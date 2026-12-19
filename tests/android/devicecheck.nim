@@ -244,7 +244,9 @@ app "devicecheck", 720, 1280:
         say "FAIL B1: no keyboard connected to the app in 15 s"
         ui.focus = 0
         enter(phUnder)
-    if keySent >= 0 and ui.now - keySent > 800:
+    # (0.99.38: as soon as it came, five seconds at most -- Android 11's slow emulator took more than
+    # the 800 ms this waited: "typed it ("")")
+    if keySent >= 0 and (typed == "8" or ui.now - keySent > 5000):
       say (if typed == "8": "PASS" else: "FAIL") & " B1: a soft keyboard's digit sent as a key typed it (" &
           escape(typed) & ")"
       ui.focus = 0

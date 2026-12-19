@@ -1,5 +1,129 @@
 # Changes
 
+## 0.99.38
+
+Jamra's fourteen findings, every one, and all 0.99.37's CI and nightly said: Windows builds
+again (0.99.37 built nothing there), a Windows frame allocates nothing, the Mac's dark mode
+checked as an app sees it, the nightly's flaky tests steady. Mermaid diagrams in Markdown --
+flowcharts, sequence diagrams, pies and Gantt charts, drawn by the kit -- and the names
+deprecated in 0.99.37 gone.
+
+**Windows, the CI, the nightly**
+
+- Windows: 0.99.37 built nothing -- the Direct3D shaders made into `src/retroui/d3dbuilt.nim`
+  were each a chain of hundreds of string literals joined by `&`, and Nim's compiler, on
+  Windows' 1 MB stack, crashed on it without a word (CI's Windows tests, tools, benchmarks and
+  every system). Each shader's bytes are now pieces of 32 joined once when the kit is compiled
+  (`tools/dxbc.nim` writes them so); the same bytes, and `nim check --os:windows` passes under
+  `ulimit -s 1024`.
+- Windows: the benchmark's scenes allocate nothing a frame (3 to 13 before): the kit's switches
+  read Windows' environment without a copy (`retroui/envread`: `envSet`, `envIs` -- Nim's
+  `getEnv` and `existsEnv` make a wide string at each call, and `RETRO_THEME` was asked every
+  frame), the threads counted once (`threadCount`). tools/bench.py holds Windows to one
+  allocation a frame, as Linux.
+- macOS: test_macreal's dark Mac -- the test's own frame loop never called `appFrameDone`, which
+  `app` calls after every frame: the Mac made dark stayed light to it since it came (0.99.34); an
+  app followed all along. uirelays' Cocoa test links IOSurface (uirelays' macOS CI).
+  `RETRO_MAC_IOSURFACE=1` stays opt in until the Mac's own check of the screen has run.
+- A program that ends while Vulkan's early thread is still in the driver waits for it, five
+  seconds at most: the driver's code torn down under it aborted the program ("pure virtual
+  method called", the nightly's test_ninepatch). Tests that count allocations let that thread
+  end first (`settle()` in tests/harness.nim): Nim's counters are the whole process's.
+- The nightly's soak of Retro Atelier, failing every night: an hour of random clicks put eight
+  big layers on the Content Collector's conveyor -- 190 MB, kept as the person's Copy is -- and
+  the soak took them for a leak. What the conveyor carries is counted as held on purpose now, and
+  random input keeps four objects on it at most, as it keeps four images (found by a recorder of
+  the blocks still held, the soak's own seed again).
+- The nightly's flaky ones: test_v09915's group of queries counts each key's load once, a
+  busy machine starting the two before the last (three, not two);
+  test_v09926 says when the machine is too busy to time a move
+  instead of failing, and asks for the early GPU whatever the job says (the web job's 32-bit run
+  has `RETRO_GPU=cpu`: its guard check failed there since 0.99.36); test_x11input unlocks Num Lock through XKB before the keypad's keys (a test
+  beside it on the shared display may leave it on). The fuzzers' finds of the night before (a
+  Type 1 font, a CFF INDEX and patterns on 32 bits) were 0.99.34's, mended in 0.99.36; the first
+  night of 0.99.37 found three more, mended: a WOFF font's table lengths and a pattern's name
+  length overflowed a 32-bit int (`comp > len - off`; a negative length refused), and a damaged
+  font's coverage of thousands of ranges was set a glyph at a time -- eight Arabic letters shaped
+  in 0.7 s, in 7 ms now (a range a word at a time, `otshape`).
+- The nightly's sanitizers (every test under ASan and UBSan) and its 32-bit run (every test as
+  a 32-bit program under UBSan) took more than their five and four hours on one runner and were
+  cancelled each night, saying nothing of the tests they had not reached: now in four and three
+  parts (`RETRO_SHARD=2/4` takes a part of the tests, tests/runall.sh and tests/run32.sh); the
+  flaky job's three rounds of every test in two; test_designer has an hour (13 minutes alone under the
+  sanitizers, stopped at runall's 30 beside three others).
+- Linux: a machine with a display but no GPU -- a virtual machine's card (Hyper-V's, QEMU's), a
+  server's, the firmware's frame buffer -- no longer loads the software renderer as the app
+  starts: a GPU is a render node in /dev/dri, not a card alone (`hasGpuDevice`). CI's runners
+  have such a card: every program loaded lavapipe and made its pipelines, some 80 MB, and
+  test_memsoak held 123 MB of its 120 (38 MB now).
+- The device check's soft keyboard digit (B1) waits until it came, five seconds at most (Android
+  11's emulator took more than the 800 ms it had).
+- Android's audit taps the WebView's field again until the keyboard is up (Android 35's
+  emulator took the first tap before the page was ready).
+- Android's emulator run (tests/android/emulator.sh): a check during which the emulator stopped
+  answering makes adb's link anew and runs once more -- Android 36's went "offline" to adb in the
+  middle of the device check, every check passed so far. The Android jobs have two hours (Android 11's ran out of
+  90 minutes).
+- The GPU's caches trimmed (the app hidden, memory short) give back the atlases' textures made
+  ahead and take the mask and colour atlases back to their first size.
+
+**Jamra's findings** (an HN reader in Harmony's look)
+
+1. Android: a dark Harmony app went white behind a page the system shows: where nothing was
+   drawn the frame was cleared see-through, for the views under the app's picture -- the
+   WebView's white showed through all of it. Now the window's colour is opaque there and only a
+   view's own place is clear (`clearGround`, on with `setTransparentWindow`); `harmonyScheme`'s
+   colours are made opaque.
+2. `htmlBlock` in a right-to-left app was mirrored: its page keeps its own sides now.
+3. `htmlBlock`'s words: a gap before an italic, bold or linked run -- a space was measured
+   alone, a pixel wider in another style; its advance is now what it adds between two words.
+4. The fault log's "the app did not answer for 57 seconds" counted the time the app was in the
+   background or the phone asleep: the watch stops while the app is paused, a long sleep is not
+   a hang, and a report says "(back from the background N seconds before)". A `--debuggable`
+   APK names its frames too (`retroapk` keeps the names table; `namedFrames`).
+5. `webAvailable()`: whether a page can be shown here (an engine, or Android's system view).
+6. A phone's title bar of the kit's left out: `setTitleBar(false)` or `app(..., caption =
+   false)`, `titleBarShown()` -- the status bar's band kept in the glass looks.
+7. `swipeActions(r, key, trailing, leading)`: actions behind any row the app draws, at its end
+   and at its start (`leading`: a swipe to the right), coloured (`colors`, `leadColors`); keys,
+   a right click's menu, a screen reader's actions as `swipeRow`'s, which is built on it now.
+8. `toolButton(..., checked, checkedGlyph, tint)`: a set state -- a filled star for an outlined
+   one in the accent's colour --, pressed to a screen reader.
+9. `settingButtons(..., chosen)`: which button is the setting now.
+10. `setSplitLook(slQuiet)`: every split's bar in the window's colour, a small grip lit under the
+    pointer (`splitLook()`; 3.1's raised bar, `slRaised`, by default).
+11. `typing()` says a text box has the keys (keep one-letter shortcuts for when it is false);
+    `entered()` is true the frame Enter is pressed in the text box drawn just before -- a
+    `searchBox`'s search made then.
+12. A `heading` wider than its room wraps.
+13. A debug build says once a row when a control comes after a `col` (or a cell that fills) in a
+    `row:` -- the column took the rest of the line, the control went out of sight.
+14. The skill: never change the list a loop draws inside that loop; note what was picked and
+    change it after the loop.
+
+**Mermaid diagrams** (Rune's eighth idea)
+
+- `retroui/mermaid`: flowcharts (`graph`, `flowchart`, every direction; boxes, round boxes,
+  stadiums, circles, diamonds, hexagons, databases, subroutines, flags; links plain, open,
+  dotted, thick, both ways, to a circle or a cross, with their words; chains and `&`;
+  subgraphs), sequence diagrams (participants and actors, messages of every arrow, notes,
+  `loop`, `alt`/`else`, `opt`, `par`/`and`, `critical`, `break`, `rect`, `autonumber`), pies
+  (`showData`) and Gantt charts (sections, tasks done, active, critical, milestones, `after`,
+  days, weeks and hours, `axisFormat`). Laid out in layers by the kit, the colours the theme's
+  when drawn; one too wide drawn smaller. `mermaid(src)` in the layout, `layoutMermaid` and
+  `drawMermaid` where the app wants it, `mermaidKind`.
+- A Markdown text's ```mermaid block is drawn as its diagram (`markdown`, `markdownView`); one
+  the kit cannot read stays code. Laid out once with the text, nothing allocated a frame.
+
+**More**
+
+- `joinText` takes `padded(v, width)`: a clock's zeros without a string made (Dial 2.21's
+  stopwatch).
+- The ten names deprecated in 0.99.37 are gone: `useVulkanVideo`, `useDmabufVideo`,
+  `forceAccessTree`, `setGpuPaths`, `vulkanFramesOff`, `d3d11FramesOff`, `videoTextOff`,
+  `accessOff`, `scrollPan2`, `loadModel3` (docs/api-breaks.txt: what to write).
+- tests/test_v09938.nim.
+
 ## 0.99.37
 
 Rune's ideas for a smoother screen, Dolphin's and Cruise's for pipelines and FerroUI's for

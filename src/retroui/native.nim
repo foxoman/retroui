@@ -37,6 +37,7 @@ import uirelays/drivers/winimport   # (Windows' functions in the import table: w
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays/services
 import std/monotimes, frameprof
+import envread                     # (0.99.38: `envSet`, `envIs` -- read each frame, nothing allocated)
 when defined(macosx) or defined(ios):
   import std/macros
 when not defined(windows):
@@ -1196,8 +1197,9 @@ proc systemPrefs*(): SystemPrefs =
   ## `RETRO_SYSTEM_CONTRAST=1` (or `0`) says high contrast on any system, for
   ## a test or a screenshot.
   result = askedPrefs()
-  let forced = getEnv("RETRO_SYSTEM_CONTRAST")
-  if forced.len > 0: result.highContrast = forced notin ["0", "false", "no", "off"]
+  # (0.99.38: read with nothing allocated -- each frame, `app` asks: Windows' getEnv made a copy)
+  if envSet("RETRO_SYSTEM_CONTRAST") and not envIs("RETRO_SYSTEM_CONTRAST", [""]):
+    result.highContrast = not envIs("RETRO_SYSTEM_CONTRAST", ["0", "false", "no", "off"])
 
 proc pageLink*(): string =
   ## In a browser (an app made with `retroweb`): what the page's address says after its "#" --

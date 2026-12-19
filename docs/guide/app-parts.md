@@ -8,7 +8,7 @@ settings page and the parts of a phone app.
 
 ## toolbar, toolButton, toolSeparator, toolSpace
 
-A tool bar of small buttons; those that do not fit go into a "more" menu. `down` shows a button held in. `toolSeparator()` is a gap between groups, `toolSeparator(line = true)` an etched line in it; `toolSpace(20)` is room of your own, and `toolSpace()` all the room the bar has left -- what follows it is at the bar's right end. Its buttons are one stop of Tab, as in Windows: the arrows go along them, Home and End to the ends, Space or Enter presses the one lit (any run of tool buttons is so: a palette's tools); a window starts at its first box, not at its tool bar. F6 goes to it from the other parts of the window.
+A tool bar of small buttons; those that do not fit go into a "more" menu. `down` shows a button held in. `checked` (0.99.38) shows a set state -- its `checkedGlyph` (a filled star for an outlined one) in the accent's colour, or `tint`'s; a screen reader hears it pressed. `toolSeparator()` is a gap between groups, `toolSeparator(line = true)` an etched line in it; `toolSpace(20)` is room of your own, and `toolSpace()` all the room the bar has left -- what follows it is at the bar's right end. Its buttons are one stop of Tab, as in Windows: the arrows go along them, Home and End to the ends, Space or Enter presses the one lit (any run of tool buttons is so: a palette's tools); a window starts at its first box, not at its tool bar. F6 goes to it from the other parts of the window.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -50,11 +50,17 @@ A tool bar button with a 16x16 icon. `down` shows it pressed in.
 
 ```nim
 proc toolButton*(caption: string; tip = ""; down = false; bold = false;
-                 enabled = true; size = 1.0): bool {.discardable.}
+                 enabled = true; size = 1.0; tint = Color(); checked = false;
+                 checkedGlyph = ""): bool {.discardable.}
 ```
 
 A tool bar button showing a short text, or an icon of the icon font
-(`toolButton(nfCopy, "Copy", size = 1.3)`).
+(`toolButton(nfCopy, "Copy", size = 1.3)`). (0.99.38) `tint`: its text's or glyph's colour;
+`checked`: a state set -- a story saved, a filter on -- shown by its glyph and colour, not
+pressed in as `down` is: `checkedGlyph` in place of `caption` (the same button, its focus
+kept as it changes), in `tint` or the accent's colour, a screen reader told it is on
+(Jamra's bookmark: `toolButton(nfBookmark, "Save", checked = saved, checkedGlyph =
+nfBookmarkCheck)`).
 
 ```nim
 proc toolSeparator*(line = false)
@@ -547,7 +553,7 @@ The user's shortcuts back from `s` (as `storeKeymap` put them).
 
 ## settingToggle, settingChoice, settingSlider, settingCombo, settingButtons, settingLink
 
-The rows of a settings page, as a phone's or the 3.1 Control Panel's: a title, a line under it and its control at the right.
+The rows of a settings page, as a phone's or the 3.1 Control Panel's: a title, a line under it and its control at the right. `settingButtons(..., chosen = i)` (0.99.38) shows which of its buttons is the setting now, in the accent's colours.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -602,11 +608,12 @@ A settings row with a slider and its value ("120%").
 
 ```nim
 proc settingButtons*(title: string; buttons: openArray[string]; detail = "";
-                     enabled = true): int
+                     enabled = true; chosen = 0): int
 ```
 
 A settings row with buttons (`["Smaller", "Normal", "Larger"]`);
-which was clicked (1-based), 0 if none.
+which was clicked (1-based), 0 if none. (0.99.38) `chosen`: the one in force (1-based; 0:
+none), in the accent's colours -- a preset of text sizes shows which is on (Jamra's).
 
 ```nim
 proc settingCombo*(title: string; options: openArray[string]; v: var int;
@@ -1340,7 +1347,7 @@ While the on-screen keyboard is up it is left out, as phone apps leave it (`keyb
 
 ## captionBar
 
-The window's 3.1 title bar where the app draws it: on phones and tablets, and on desktops with the 3.1 frame. `app` calls it every frame, so an app has nothing to do. See [The window's frame](looks.md#the-windows-frame).
+The window's 3.1 title bar where the app draws it: on phones and tablets, and on desktops with the 3.1 frame. `app` calls it every frame, so an app has nothing to do. A phone app with a bar of its own leaves it out: `setTitleBar(false)` (or `app(..., caption = false)`, 0.99.38) -- the status bar's band kept in the glass looks, the content from there (`titleBarShown()`). See [The window's frame](looks.md#the-windows-frame).
 
 *Drawn with the window's frame: see the pictures in [The window's frame](looks.md#the-windows-frame).*
 
@@ -1365,6 +1372,22 @@ inside the sizing border, its control-menu box, its minimize, maximize
 and close buttons. `app` calls it every frame; with the system's frame
 it draws nothing. An app with its own frame loop that never calls it gets no room for a
 title bar (`ui.captionLeft`).
+
+```nim
+proc setTitleBar*(on: bool)
+```
+
+(0.99.38) A phone's and a tablet's title bar of the kit's -- the bar `captionBar` draws there,
+its buttons -- shown (true, the default) or not: the app's own top from under the status bar,
+the status bar's band its colour, the padding round the content kept (`setBareWindow` takes
+that too). `app(..., caption = false)` says it at the start (Jamra's: a Harmony app on a
+tablet had the bar). Desktops: the 3.1 frame's title bar is the frame's, not this.
+
+```nim
+proc titleBarShown*(): bool
+```
+
+(0.99.38) A phone's title bar of the kit's is shown (`setTitleBar`).
 
 ---
 

@@ -86,7 +86,7 @@ left out.
 
 ## webView, webRun, webPost
 
-A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `registerWebEngine` (0.99.18) adds an engine of your own -- a package's CEF, WPE WebKit --, `webView(engineName = "name")` picks it. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `inFrame = true` (0.99.19) draws the page in the app's frame: the engine renders it off the screen (WebKitGTK on Linux) or under the app's picture (Android 8 and later), and the kit draws its pictures as its own -- under glass, clipped by a panel that scrolls, moved by an animation --, the presses, the wheel, the typing over it given to it; on macOS and Windows with `webFramesBySnapshot = true` (0.99.20) by the system's snapshots of it, about ten a second; where the engine cannot, the page is shown as without it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. A browser (0.99.32): `webSuspend` lets a page go and keeps its history and place (drawn again, or `webRestore`, it wakes), `webFind` finds in it (`findCurrent` of `findTotal`), `windows` the new windows it asked for, `menu` a long press or a right click in it, `favicon` and `security`; `webRules` allows, blocks or sends elsewhere each request, `webInject` puts scripts and styles in each site's pages, `webUserAgent`, `webDesktopMode`, `webForceDark` and `webProfile` are a page's own settings (`webSetting`); `webCapabilities` says what the engine here has; `useWebEngine` picks the engine of every page (a package's: `retro_geckoview`'s GeckoView), whose news `webInfoState` reads. The picture is the kit's own engine (the system's view is drawn by the system, not here).
+A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `registerWebEngine` (0.99.18) adds an engine of your own -- a package's CEF, WPE WebKit --, `webView(engineName = "name")` picks it. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `inFrame = true` (0.99.19) draws the page in the app's frame: the engine renders it off the screen (WebKitGTK on Linux) or under the app's picture (Android 8 and later), and the kit draws its pictures as its own -- under glass, clipped by a panel that scrolls, moved by an animation --, the presses, the wheel, the typing over it given to it; on macOS and Windows with `webFramesBySnapshot = true` (0.99.20) by the system's snapshots of it, about ten a second; where the engine cannot, the page is shown as without it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. A browser (0.99.32): `webSuspend` lets a page go and keeps its history and place (drawn again, or `webRestore`, it wakes), `webFind` finds in it (`findCurrent` of `findTotal`), `windows` the new windows it asked for, `menu` a long press or a right click in it, `favicon` and `security`; `webRules` allows, blocks or sends elsewhere each request, `webInject` puts scripts and styles in each site's pages, `webUserAgent`, `webDesktopMode`, `webForceDark` and `webProfile` are a page's own settings (`webSetting`); `webCapabilities` says what the engine here has, `webAvailable()` (0.99.38) whether a page can be shown at all (an engine, or Android's system view); `useWebEngine` picks the engine of every page (a package's: `retro_geckoview`'s GeckoView), whose news `webInfoState` reads. The picture is the kit's own engine (the system's view is drawn by the system, not here).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -164,6 +164,14 @@ and typing given to it as its own events.
 title not copied while they stay the same. `let ev {.cursor.} = webView(...)` reads it where
 it is kept (where the app changes things before it is done with it, a plain `let` is a copy:
 two texts a frame); it holds until the next `webView` of that key.
+
+```nim
+proc webAvailable*(): bool
+```
+
+(0.99.38) A web page can be shown here by `webView` -- the system's WebView on Android, a
+registered engine elsewhere -- (Jamra's: `webEngineNames` has no "system" on Android, whose
+page is the system's by another way, and the app said there was none).
 
 ```nim
 proc webGoBack*(key = ""): bool {.discardable.}
@@ -598,6 +606,55 @@ proc markdownJump*(key, anchor: string)
 The `markdownView` of `key` shows the heading `anchor` ("the-glass-look", as in a link's
 "#the-glass-look") at its top when it is next drawn -- a link from another page to a
 heading of this one; "" its top.
+
+## mermaid: diagrams in Markdown
+
+A fenced block of a Markdown text in `mermaid` is drawn as its diagram (0.99.38), and `mermaid(src)` draws one in the layout: flowcharts (`graph`, `flowchart`: boxes, round, stadiums, circles, diamonds, hexagons, databases; links plain, dotted, thick, with words; subgraphs), sequence diagrams (participants, actors, messages, notes, `loop`, `alt`, `opt`, `par`, `autonumber`), pies and Gantt charts (sections, tasks done, active, critical, milestones, `after`). Laid out once and kept; the colours are the theme's when drawn. A diagram too wide is drawn smaller; a text it cannot read shows as code. `layoutMermaid` and `drawMermaid` draw one where the app wants it.
+
+| Normal | Dark scheme |
+|---|---|
+| ![mermaid: diagrams in Markdown, normal](../controls/mermaid-normal.png) | ![mermaid: diagrams in Markdown, dark scheme](../controls/mermaid-dark-scheme.png) |
+
+```nim
+mermaid("""graph LR
+  A[Order] --> B{Paid?}
+  B -->|yes| C([Ship])
+  B -.->|no| D[Remind]
+  D --> B""",
+        back = ui.theme.window, ink = ui.theme.text)
+```
+
+**API**
+
+```nim
+proc mermaid*(src: string; w = 0; back = ui.theme.field; ink = ui.theme.fieldText)
+```
+
+A Mermaid diagram (a flowchart, a sequence diagram, a pie or a Gantt chart: see the module) in
+the layout at its own height, `w` wide at most (0: the room there is); laid out once while the
+text, the width and the text size are the same. A text it cannot draw shows as itself, in
+the code font.
+
+```nim
+proc mermaidKind*(src: string): MermaidKind
+```
+
+What the first statement of a Mermaid text says it is (`mkNone`: none of those drawn here).
+
+```nim
+proc layoutMermaid*(src: string; w = 0): MermaidDiagram
+```
+
+A Mermaid text laid out at the UI's text size, no wider than `w` when it can be (0: as wide as
+it is): a flowchart or a sequence diagram too wide is drawn smaller, to half size at most; a pie
+and a Gantt chart take the width. `kind` `mkNone`: nothing it can draw (its text as code then).
+
+```nim
+proc drawMermaid*(d: MermaidDiagram; x, y: int; back = ui.theme.field; ink = ui.theme.fieldText)
+```
+
+Draws a laid out diagram (`layoutMermaid`) with its top left at (`x`, `y`), on `back` (what it
+is drawn over: a word's box under a link, a pie's gaps) in the theme's colors, `ink` its words.
 
 ## richEdit, richToolbar
 

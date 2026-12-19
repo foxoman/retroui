@@ -1103,7 +1103,7 @@ again; the same look again, nothing).
 
 ## Splitters: split, vsplit
 
-Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings.
+Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings. `setSplitLook(slQuiet)` (0.99.38) draws every bar of the app in the window's colour, a small grip in its middle lit under the pointer (`splitLook()`; `slRaised`, 3.1's, by default).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -1146,6 +1146,18 @@ proc splitBar*(): int
 ```
 
 The thickness of the bar of `split` and `vsplit`.
+
+```nim
+proc setSplitLook*(look: SplitLook)
+```
+
+(0.99.38) The split bars' look from now on, the app's (`slRaised`: 3.1's, the default).
+
+```nim
+proc splitLook*(): SplitLook
+```
+
+(0.99.38) The split bars' look (`setSplitLook`).
 
 ## sidePane
 

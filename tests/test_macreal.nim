@@ -50,6 +50,10 @@ else:
       # 0.99.35. `defaults write` tells no running app; the kit reads the appearance at most every 5 s)
       wakeIn(100)
       endFrame()
+      # (0.99.38: what `app` does after each frame -- the colors following the system's light or
+      # dark. The loop of its own never asked: the Mac made dark stayed light, CI's failure since
+      # this test came, 0.99.34)
+      appFrameDone()
 
   discard execCmd("defaults delete -g AppleInterfaceStyle > /dev/null 2>&1")
   startApp("Mac Check", 360, 200)

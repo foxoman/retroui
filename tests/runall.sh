@@ -15,6 +15,8 @@
 #   RETRO_TEST_FLAGS="--cc:clang ..."       for every build (the sanitizers)
 #   RETRO_TEST_MINUTES=30                   a test that runs longer is stopped (one that says
 #                                           "## runall: minutes N" in its file: N, when more)
+#   RETRO_SHARD=2/4                         (0.99.38) the second fourth of them: every fourth from
+#                                           the second (1/4 the first) -- a job split in four
 #
 # Exit code: 0 when every test passed (flaky ones too, unless
 # RETRO_FLAKY_FAILS=1), else 1.
@@ -82,6 +84,11 @@ else
     echo "not in retroui.nimble's test list (CI would never run them):$left"
     exit 1
   fi
+fi
+if [ -n "${RETRO_SHARD:-}" ]; then
+  # (0.99.38: the sanitizers' run of every test took more than its five hours on CI's runner,
+  # cancelled each night -- split in parts, each a job of its own)
+  tests=$(printf '%s\n' $tests | awk -v s="${RETRO_SHARD%/*}" -v n="${RETRO_SHARD#*/}" '(NR - 1) % n == s - 1' | tr '\n' ' ')
 fi
 jobs=${RETRO_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)}
 repeat=${RETRO_REPEAT:-1}

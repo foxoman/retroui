@@ -188,6 +188,7 @@ block:
   for i in 0 ..< 70:                     # (each of its 60 frames once: its lists grown)
     still = float(i mod 60)
     run(1)
+  settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
   let before = getAllocStats()
   for i in 0 ..< 30:
     still = float(i * 2 mod 60)

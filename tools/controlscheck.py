@@ -24,7 +24,7 @@ MODULES = [
     "mapview", "view3d", "htmlview", "markdown", "richedit", "media",
     "qrcode", "canvas2d", "report", "pdfview", "board", "tilemap",
     "capture", "mediasession", "mobile", "modern", "barcode", "scanner",
-    "shelves", "dashboard", "shellparts",
+    "shelves", "dashboard", "shellparts", "mermaid",
 ]
 # Not in the list: calendar (there is no calendar.nim: `calendar` is in
 # business), photowidgets (Retro Atelier's own panels, not for other apps),
@@ -134,6 +134,7 @@ NOT_CONTROLS = {
         "keyFor", "setKey", "commandsOf", "storeKeymap", "restoreKeymap",
         "systemName", "aboutInfo", "deviceFacts",            # keymap and About data
         "globalHotkey", "globalHotkeyTaken", "releaseGlobalHotkey",  # the system's (docs/system.md)
+        "namedFrames",                                       # a crash report's frames named (docs/system.md)
     },
     "dock": {  # (the dock's model; dockPanels draws it)
         "dockPanel", "newDock", "addColumn", "addGroup", "width", "hasPanel",
@@ -219,7 +220,6 @@ NOT_CONTROLS = {
         "videoFrameAt", "closeVideoReader", "videoFrame", "videoDuration",
         "videoFrames", "addVideoPreviews", "videoEncodeAvailable", "beginVideo",
         "addFrame", "finish",
-        "videoTextOff",  # (0.99.37: setVideoText's old form, deprecated, kept for a release)
     },
     "qrcode": {
         "qrFits", "qrEncode", "qrPath", "[]",

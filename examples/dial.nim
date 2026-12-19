@@ -40,7 +40,7 @@ const
             ("Tokyo", "Asia/Tokyo"), ("Sydney", "Australia/Sydney")]      # (their summer time kept: retroui/timezones)
   DayNames = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
   Orange = color(255, 90, 31)
-  Version = "2.20"
+  Version = "2.21"
   PageNames = ["Dial", "Focus", "Stopwatch", "World"]
   Digits = ["01110 10001 10001 10001 10001 10001 01110", "00100 01100 00100 00100 00100 00100 01110",
             "01110 10001 00001 00010 00100 01000 11111", "11110 00001 00001 01110 00001 00001 11110",
@@ -216,11 +216,13 @@ var
 
 proc watchStamp(t: float): lent string =
   ## (2.20) The watch's time as text, made again only when it changed: at rest, never -- the page
-  ## made 600 strings in 120 frames standing still.
+  ## made 600 strings in 120 frames standing still. (2.21: running, written into the kept text --
+  ## the kit's `joinText` parts -- not made anew: a new one each hundredth before)
   let c = int(t * 100)
   if c != stampAt:
     stampAt = c
-    stampKept = stamp(t)
+    stampKept.setLen(0)
+    stampKept.add joinText(padded(c div 6000), ":", padded(c div 100 mod 60), ".", padded(c mod 100))
   stampKept
 
 # ---- drawing: text in the middle, an arc, digits of dots, a card ----------------------------------

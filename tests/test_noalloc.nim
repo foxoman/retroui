@@ -42,6 +42,9 @@ const Names = ["Settings", "Network", "Display", "Sound", "Battery", "Storage"]
 const Values = ["On", "Off", "42 %", "Wi-Fi", "Automatic", "12.4 GB"]
 var news: Feed
 var scene = 0
+const mermaidPage = "# Plan\n\n```mermaid\ngraph LR\n  A[Read] --> B{Fix?}\n  B -->|yes| C([Ship])\n" &
+  "  B -.->|no| A\n```\n\n```mermaid\nsequenceDiagram\n  autonumber\n  App->>Server: ask\n" &
+  "  Server-->>App: answer\n```\n\n```mermaid\npie\n  \"A\" : 3\n  \"B\" : 1\n```\n"
 var tick = 0
 var sprites: seq[Sprite]
 let ball = newBitmap(16, 16, 0xFF3070E0'u32)
@@ -218,6 +221,9 @@ view = proc () =
     # copied, the options copied to set the title, the labels copied each frame)
     discard chart(made[9], chPie, pieLabels, pieVals, height = 160)
     discard chart(made[9], chBar, barLabels, barVals, height = 160)
+  of 24:
+    # (0.99.38: Mermaid diagrams in a Markdown text -- laid out once, drawn from what was kept)
+    discard markdown(mermaidPage)
   of 23:
     # (0.99.17: a phone's rows, cards and bars with the app's words, cut to fit -- copied each frame
     # through ellipsize when they fit)
@@ -251,6 +257,7 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
                   (18, "a grid of a table's rows"), (21, "number fields, a list of a table's headers"),
                   (22, "charts with a legend and a title of the app's"),
                   (23, "a phone's rows, cards and bars with the app's words"),
+                  (24, "Mermaid diagrams in a Markdown text"),
                   (19, "a form a screen reader reads")]:
   scene = s
   if s == 7:
@@ -259,6 +266,7 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
   # (warm: a spinner's every picture loaded once, the caches filled -- the wrapped lines' and the
   # glyphs' too, each kept buffer as long as what is written into it)
   run(if s in [6, 8]: 300 else: 90)
+  settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
   let a = getAllocStats()
   var c0 = 0
   when defined(nimOrcStats) and declared(GC_orcStats): c0 = GC_orcStats().freedCyclicObjects
@@ -278,6 +286,7 @@ for i in 0 ..< 200:
   run()
   sleep(5)                       # (its folder listed on a worker meanwhile)
 block:
+  settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
   let a = getAllocStats()
   run(30)
   let d = getAllocStats() - a
@@ -289,6 +298,7 @@ removeDir(pickDir)
 scene = 11
 run(90)
 block:
+  settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
   let a = getAllocStats()
   run(30)
   let d = getAllocStats() - a
@@ -327,6 +337,7 @@ block:
   view = proc () = tasksView()
   proc atRest(what: string) =
     run(90)
+    settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
     let s0 = getAllocStats()
     run(30)
     let n = parseInt(($(getAllocStats() - s0)).split(':')[1].split(',')[0].strip)

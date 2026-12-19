@@ -355,6 +355,7 @@ proc setTransparentWindow*(on = true): bool =
   if not ok and on: return false
   clearOn = on
   transparentFrame = on
+  clearGround = on
   invalidate()
   true
 

@@ -773,9 +773,22 @@ proc addCoverage(L: Layout; at: int; bits: var seq[uint64]) =
   of 1:
     for i in 0 ..< L.u16(at + 2): put(L.u16(at + 4 + 2 * i))
   of 2:
+    # (0.99.38: a range set a word at a time -- a damaged font's thousands of ranges each of every
+    # glyph set them one by one: 0.7 s to shape eight letters, the nightly's fuzzer's slow find)
     for i in 0 ..< L.u16(at + 2):
       let r = at + 4 + 6 * i
-      for g in L.u16(r) .. min(L.u16(r + 2), bits.len * 64 - 1): put(g)
+      let a = L.u16(r)
+      let b = min(L.u16(r + 2), bits.len * 64 - 1)
+      if b < a: continue
+      let wa = a shr 6
+      let wb = b shr 6
+      let lo = not 0'u64 shl (a and 63)
+      let hi = not 0'u64 shr (63 - (b and 63))
+      if wa == wb: bits[wa] = bits[wa] or (lo and hi)
+      else:
+        bits[wa] = bits[wa] or lo
+        for w in wa + 1 ..< wb: bits[w] = not 0'u64
+        bits[wb] = bits[wb] or hi
   else: discard
 
 proc firstCoverage(L: Layout; table, kind, at: int): int =

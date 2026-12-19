@@ -3,6 +3,27 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.38 (Jamra's findings, 0.99.37's CI and nightly, Mermaid diagrams)
+
+- Windows: build again -- 0.99.37 built nothing there (its Direct3D shaders' source crashed Nim's
+  compiler on Windows' stack). A frame allocates nothing on Windows now either.
+- The names deprecated in 0.99.37 are gone: `setVulkanVideo`, `setDmabufVideo`,
+  `setAccessTree`, `setGpuPathCover`, `setVulkanFrames(false)`, `setD3d11Frames(false)`,
+  `setVideoText(key, false)`, `accessStates`, `scrollPanXY`, `loadScene`.
+- A list a loop draws is never changed inside that loop (SKILL.md's rule 11): note the row,
+  change the list after the loop.
+- Mermaid in Markdown: a ```mermaid block is drawn (flowchart, sequence, pie, gantt);
+  `mermaid(src)` alone.
+- `swipeActions(r, key, trailing, leading)` behind a row of your own; `toolButton(...,
+  checked, checkedGlyph)`; `settingButtons(..., chosen)`; `setSplitLook(slQuiet)`; `typing()`,
+  `entered()`; a `heading` wraps; `app(..., caption = false)` / `setTitleBar(false)` on a phone;
+  `webAvailable()`.
+- A label of a clock: `joinText(padded(m), ":", padded(s))` (zeros before, no string made).
+- Android: a dark app no longer turns white behind a page the system shows; `htmlBlock` keeps
+  its sides in a right-to-left app; a fault report's hang no longer counts the time in the
+  background; a `--debuggable` APK's report names its functions.
+- A debug build says when a control comes after a `col` in a `row:` (it would be out of sight).
+
 ## 0.99.37 (Rune's, Dolphin's, Cruise's, FerroUI's and CPUI's ideas, the Dial at rest, the 0.99.36 CI, macOS starting again)
 
 - Names for 1.0 -- write the new ones (the old still build, deprecated, for a release):
@@ -297,7 +318,7 @@ The whole list of every change is the kit's CHANGELOG.md.
   sort in place; a cache's miss in a proc of its own (performance.md).
 - A canvas or Lottie animation drawn every frame: gradients and clips stay on the GPU now; keep
   text and `drawImage` out of it (performance.md).
-- Linux video from VA-API without copies: `useDmabufVideo()`, opt in (controls.md).
+- Linux video from VA-API without copies: `setDmabufVideo(true)` (`useDmabufVideo` until 0.99.37), opt in (controls.md).
 - Nothing else to change: strokes and Lottie frames allocate nothing, Retro Files answers a local
   disk at once, a user font's styles are read when first drawn.
 

@@ -378,7 +378,9 @@ is no leak -- the Performance workflow runs it on each push; 0.99.27:
 tools/controlcost.py` (0.99.27: every example of the guide in its own window, its frame's time at
 rest, drawn whole, and its allocations a frame at rest, the costliest first), `nimble fuzz`,
 `sh tests/run32.sh` (0.99.18: each test with the flags `tests/runall.sh` gives it; as 32-bit programs: `apt install gcc-multilib` and
-the i386 X11 libraries), `sh tests/pshost/run.sh` (the .8bf plug-in host:
+the i386 X11 libraries; 0.99.38: `RETRO_SHARD=2/3` a part of the tests, every third from the
+second -- tests/runall.sh takes it too: the nightly's sanitizers in four parts, its 32-bit run in
+three, its flaky rounds in two), `sh tests/pshost/run.sh` (the .8bf plug-in host:
 a plug-in of the kit's own built with MinGW and run under Wine --
 `apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium),
 `sh tests/wayland/run.sh` (sway), `sh tests/term/kittycheck.sh` (the terminal driver in a real kitty on Xvfb, 0.99.35: `apt install kitty imagemagick python3-pil`), `sh tests/kiosk/run.sh`, `sh tests/gtk4/run.sh` (GTK 4 on
@@ -1396,7 +1398,11 @@ Direct3D needs nothing installed: d3d12, d3d11, dxgi and d3dcompiler_47 are in e
 and 11, linked as the kit links Windows' other functions ("Windows: an antivirus says the
 program is a virus"). WARP,
 Windows' own Direct3D on the processor, is passed over as a software renderer (`RETRO_GPU=1`
-draws with it all the same); a see-through window stays the CPU's. `RETRO_D3D_DEBUG=1` makes the
+draws with it all the same); a see-through window stays the CPU's. On Linux and the BSDs the GPU is
+tried only where /dev/dri has a render node (0.99.38): a card alone -- a virtual machine's
+display, a server's, the firmware's frame buffer -- has no GPU behind it, and the software
+renderers (llvmpipe, lavapipe: some 80 MB loaded) draw slower than the CPU (`RETRO_GPU=1` tries
+them all the same). `RETRO_D3D_DEBUG=1` makes the
 device with Direct3D's debug layer -- Settings > System > Optional features > Graphics Tools --
 and writes what it says on stderr. Built on Linux with MinGW, a Windows program's Direct3D can be
 tried under Wine (vkd3d draws Direct3D 12 with Vulkan, wined3d 11 with OpenGL): AGENTS.md says
@@ -1433,7 +1439,10 @@ in the repository. Then (0.99.37) `python3 tools/shaders.py --dxbc` compiles the
 once, into `src/retroui/d3dbuilt.nim` -- on Windows with its own compiler, elsewhere under Wine
 (`apt install wine64 mingw-w64`; Wine's compiler is vkd3d-shader's) --: a Windows app's first
 start compiles none of the kit's shaders (`--check` fails until it is made again after a
-shader changed; a shader it was not made from is compiled on the device, as before).
+shader changed; a shader it was not made from is compiled on the device, as before). (0.99.38)
+Each blob is written as pieces joined once by the compiler, not one long `&`: check the file
+as Windows compiles it, `ulimit -s 1024; nim check --os:windows src/retroui/d3dbuilt.nim`
+(Windows' 1 MB stack -- 0.99.37's chains crashed Nim there, docs/nim-bugs.md 12).
 
 An app's own shader (0.99.34): `python3 tools/shaders.py --effect my.frag` (the same tools) makes
 `myfx.nim` beside it -- its code for every API in it, so the app builds without them; keep the

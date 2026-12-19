@@ -6,7 +6,8 @@
 ## right-to-left) paragraphs are aligned right. A few inline HTML tags are
 ## understood too: `<b>`, `<i>`, `<u>`, `<s>`, `<code>`, `<kbd>`,
 ## `<mark>`, `<br>`, `<font color="...">` and `<span style="color: ...">`
-## (others are left out, their text kept).
+## (others are left out, their text kept). A fenced block in `mermaid` is drawn as its diagram
+## (0.99.38: flowcharts, sequence diagrams, pies and Gantt charts -- `retroui/mermaid`).
 ##
 ## .. code-block:: nim
 ##   let ev = markdownView(readFile("README.md"), baseDir = ".")
@@ -14,7 +15,7 @@
 
 import std/[strutils, tables, os, hashes, algorithm]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
-import core, widgets, imaging, frameprof
+import core, widgets, imaging, frameprof, mermaid
 import uirelays/input
 
 template th: untyped = ui.theme
@@ -850,17 +851,18 @@ type
     link: int
     fg: Color                  ## its own color (alpha 0: the role's)
     mark: bool                 ## highlighted (<mark>)
-  DecoKind = enum dkFill, dkBox, dkHLine, dkBar, dkCheck, dkImage, dkMissing
+  DecoKind = enum dkFill, dkBox, dkHLine, dkBar, dkCheck, dkImage, dkMissing, dkDiagram
   Deco = object
     kind: DecoKind
     r: Rect
     role: int                  ## fill: 0 code, 1 table header, 2 face
     checked: bool
-    task: int
+    task: int                  ## (a diagram: which of `diagrams`)
     src: string
   Layout = object
     pieces: seq[Piece]
     decos: seq[Deco]
+    diagrams: seq[MermaidDiagram]   ## (the ```mermaid blocks, laid out with the text)
     height: int
     links: seq[string]
     anchors: Table[string, int]
@@ -1261,7 +1263,15 @@ proc layoutBlocks(lay: var Layout; blocks: seq[MdBlock]; doc: MdDoc; x, w: int;
         lay.decos.add Deco(kind: dkHLine, r: rect(x, y, w, 1))
         y += 1
     of bkCode:
-      layoutCode(lay, b.text, x, w, y)
+      # (0.99.38: a Mermaid diagram drawn, in the middle; one the kit cannot draw stays code)
+      let d = if b.lang.toLowerAscii == "mermaid": layoutMermaid(b.text, w) else: MermaidDiagram()
+      if d.kind != mkNone:
+        lay.decos.add Deco(kind: dkDiagram, r: rect(x + max(0, (w - d.w) div 2), y, d.w, d.h),
+                           task: lay.diagrams.len)
+        lay.diagrams.add d
+        y += d.h
+      else:
+        layoutCode(lay, b.text, x, w, y)
     of bkRule:
       y += dp(4)
       lay.decos.add Deco(kind: dkHLine, r: rect(x, y, w, 1))
@@ -1376,6 +1386,7 @@ proc drawLayout(lay: ptr Layout; x, y: int; clip: Rect; dir: string;
       let b = picture(d.src, dir)
       if b != nil: drawBitmap(r, b)
     of dkMissing: discard
+    of dkDiagram: drawMermaid(lay.diagrams[d.task], r.x, r.y, th.field, th.fieldText)
   # text: from the first piece that can show
   var lo = 0
   var hi = lay.pieces.len

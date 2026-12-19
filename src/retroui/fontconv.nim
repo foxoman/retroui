@@ -90,7 +90,10 @@ proc woffToSfnt*(data: string): string =
     let off = be32(data, r + 4)
     let comp = be32(data, r + 8)
     let orig = be32(data, r + 12)
-    if off < 0 or comp < 0 or orig < 0 or off + comp > data.len or orig > 64_000_000: return ""
+    # (0.99.38: `comp > data.len - off`, not `off + comp`: two lengths near 2 GB overflow a 32-bit
+    # int -- the nightly's fuzzer's find)
+    if off < 0 or comp < 0 or orig < 0 or off > data.len or comp > data.len - off or orig > 64_000_000:
+      return ""
     if comp < orig:
       let bytes = try: zlibDecompress(data.toOpenArrayByte(off, off + comp - 1), maxOut = orig)
                   except CatchableError: return ""

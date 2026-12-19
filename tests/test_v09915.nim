@@ -131,7 +131,9 @@ for i in 0 ..< 100:
   sleep(10)
   run(1)
 check q.ready and q.value == 3, "query(group): the last key's value"
-check ran.load <= 2, "...the loads of the keys before it stopped, not tried again (" & $ran.load & " ran)"
+# (0.99.38: three at most -- each key's load once. On a machine busy with other tests "a" and "ab"
+# both start before "abc" is asked, the nightly's flaky run: started then stopped, never again)
+check ran.load <= 3, "...the loads of the keys before it stopped, not tried again (" & $ran.load & " ran)"
 
 # ---- the speed log: one text to send ----------------------------------------------------------------
 

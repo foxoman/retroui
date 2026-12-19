@@ -32,7 +32,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.37"
+const RetroVersion* = "0.99.38"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -150,6 +150,8 @@ type
                                    ## it (`keepWithNext`: a label and its field)
     keepTo: int                    ## ... which cell that is (+1; 0 none): its
                                    ## width is kept for the next frame
+    filledRow: bool                ## rows: a cell took the rest of the line (0.99.38: what comes
+                                   ## after it is told of, in a debug build)
     title: string
 
 const
@@ -1242,6 +1244,16 @@ proc decimal*(v: float; places = 1): Decimal =
   ## `joinText("Speed ", decimal(kmh, 1), " km/h")` -- "Speed 42.5 km/h".
   Decimal(v: v, places: clamp(places, 0, 9))
 
+type Padded* = object
+  ## (0.99.38) A whole number `joinText` writes with zeros before it to `width` digits: `padded(m, 2)`.
+  v: int
+  width: int
+
+proc padded*(v: int; width = 2): Padded =
+  ## (0.99.38) `v` written by `joinText` at least `width` digits wide, zeros before it (a clock's
+  ## minutes, a stopwatch's hundredths): `joinText(padded(m), ":", padded(s))` -- "07:05".
+  Padded(v: v, width: clamp(width, 1, 20))
+
 var
   joinTexts {.threadvar.}: array[32, string]
   joinAt {.threadvar.}: int
@@ -1281,12 +1293,25 @@ proc joinPart(s: var string; x: Decimal): var string =
     s.addInt f
   s
 
+proc joinPart(s: var string; x: Padded): var string =
+  if x.v < 0: s.add '-'
+  let a = if x.v < 0: -x.v else: x.v
+  var d = 1
+  var m = 10
+  while m <= a and d < 20:
+    inc d
+    if m > high(int) div 10: break
+    m *= 10
+  for _ in d ..< x.width: s.add '0'
+  s.addInt a
+  s
+
 proc joinDone(s: var string): lent string = s
 
 macro joinText*(parts: varargs[untyped]): untyped =
   ## (0.99.37, CPUI's) A text joined from its parts -- texts, characters, numbers, `decimal(v, n)`,
-  ## anything `$` takes -- into one of 32 the kit keeps and uses in turn: a label of a value that
-  ## changes each frame without a new string each frame.
+  ## `padded(v, width)` (0.99.38), anything `$` takes -- into one of 32 the kit keeps and uses in
+  ## turn: a label of a value that changes each frame without a new string each frame.
   ##
   ## .. code-block:: nim
   ##   label joinText("Frame ", n, " -- ", decimal(ms, 1), " ms")
@@ -2746,11 +2771,6 @@ proc scrollPanXY*(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int
   if hiX > 0 or scrolling(idX): panAxis(idX, vx, hiX, area, dx, -fingerAheadPx.x)
   dy != 0 or dx != 0
 
-proc scrollPan2*(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int;
-                 area: Rect): bool {.discardable, deprecated: "scrollPanXY (0.99.37)".} =
-  ## (0.99.37) `scrollPanXY`'s old name, kept for a release.
-  scrollPanXY(idY, vy, hiY, idX, vx, hiX, area)
-
 proc scrollPan*(id: Id; v: var int; hi: int; area: Rect; sideways = false): bool {.discardable.} =
   ## A finger dragging over `area` moves `v` (0 .. `hi`) with it, pixel for
   ## pixel; let go while moving, it goes on and slows down (with
@@ -3330,10 +3350,6 @@ template accessStates*(enabled: bool): set[AccessState] =
   ## A node's states: `{asDisabled}` when not `enabled` (0.99.37: `accessOff` before).
   (if enabled: {} else: {asDisabled})
 
-template accessOff*(enabled: bool): set[AccessState] {.deprecated: "accessStates (0.99.37)".} =
-  ## (0.99.37) `accessStates`' old name, kept for a release.
-  accessStates(enabled)
-
 proc accessRange*(i: int; lo, hi, now: float; step = 1.0) =
   ## Node `i`'s range and value (a slider, a spin box, a progress bar).
   if i < 0 or i >= accessTree.len: return
@@ -3848,6 +3864,7 @@ proc dragLeftWindow() =
 proc top(): ptr LFrame {.inline.} = addr ui.frames[^1]
 
 proc newline(f: ptr LFrame) =
+  f.filledRow = false
   f.cx = f.x
   f.cy += f.lineH + Gap
   f.lineH = 0
@@ -3909,6 +3926,7 @@ when androidApp:
   proc retroHangWatch(ms: cint) {.importc: "retro_hang_watch", cdecl.}
   proc retroHangUp() {.importc: "retro_hang_up", cdecl.}
   proc retroHangBusy(on: cint) {.importc: "retro_hang_busy", cdecl.}
+  proc retroHangPaused(on: cint) {.importc: "retro_hang_paused", cdecl.}   # (0.99.38: away, not stuck)
 
 when androidApp:
   # (0.99.25: the screen's rate as its vsyncs come -- Choreographer's times, the glue's -- for the
@@ -4066,6 +4084,8 @@ proc keepWithNext*() =
   let f = top()
   if f.kind == lkRow and f.nw == 0: f.keepNext = true
 
+var fillTold: seq[Id]        # (0.99.38: the rows told of a cell after one that filled them -- a debug build's)
+
 proc beginCell*(w: int; fill = false): Rect =
   ## Reserve the next layout cell; its height is given later to `endCell`.
   let f = top()
@@ -4074,6 +4094,14 @@ proc beginCell*(w: int; fill = false): Rect =
     let ww = if fill or w <= 0 or w > f.w: f.w else: w
     result = rect(if f.center: f.x + (f.w - ww) div 2 else: f.x, f.cy, ww, 0)
   of lkRow:
+    when not defined(release):
+      # (0.99.38, Jamra's: a `col` with no width in a `row:` takes the rest of the line -- what comes
+      # after it goes to the next line, or out of sight in a row kept to one: said once a row)
+      if f.filledRow and f.nw == 0 and f.id notin fillTold and fillTold.len < 64:
+        fillTold.add f.id
+        stderr.writeLine "retroui: a control after a `col` (or a cell that fills) in a `row:` has no " &
+                         "room left on its line -- the column took the rest: give it a width (`col(240):`) " &
+                         "or put the control before it (this row told once; a debug build's word)"
     var ww = if w <= 0: 80 else: w
     if f.nw > 0:
       if f.idx > 0 and f.idx mod f.nw == 0: newline(f)
@@ -4082,6 +4110,7 @@ proc beginCell*(w: int; fill = false): Rect =
       elif f.idx < f.nw: f.zeroNow += ww
     elif fill:
       ww = max(20, f.x + f.w - f.cx)
+      f.filledRow = true
     if f.keepTo > 0 and f.idx + 1 == f.keepTo:
       # (the cell a label keeps with: how wide it is, for the label next frame)
       let k = keepKey(f.id, f.idx)
@@ -5647,11 +5676,13 @@ proc applyEvent(e: Event): bool =
   of AppPauseEvent:
     ui.paused = true
     ui.keysHeld = {}
+    when androidApp: retroHangPaused(1)  # (0.99.38: not watched while away)
     guardAway()                          # (0.99.9: the GPU's start held, whatever comes next)
     for hook in pauseHooks: hook()
   of AppResumeEvent:
     ui.paused = false
     ui.force = true
+    when androidApp: retroHangPaused(0)
   of WindowHiddenEvent:
     ui.hidden = true
     ui.keysHeld = {}
@@ -6092,10 +6123,12 @@ proc busyPump(boxShown: bool) =
         else: deferred.add e
     of AppPauseEvent:
       ui.paused = true
+      when androidApp: retroHangPaused(1)
       for hook in pauseHooks: hook()
       deferred.add e
     of AppResumeEvent:
       ui.paused = false
+      when androidApp: retroHangPaused(0)
       deferred.add e
     of WindowHiddenEvent, WindowShownEvent:
       ui.hidden = e.kind == WindowHiddenEvent
@@ -6637,8 +6670,11 @@ proc setAccessTree*(on = true) =
   ## code's way to $RETRO_ACCESS=1 (0.99.37: `forceAccessTree` before).
   accessForced = on
 
-proc forceAccessTree*(on = true) {.deprecated: "setAccessTree (0.99.37)".} = setAccessTree(on)
-  ## (0.99.37) `setAccessTree`'s old name, kept for a release.
+proc typing*(): bool =
+  ## (0.99.38) A text box has the keys -- what is typed is its, not a shortcut's --, this frame or
+  ## the one before (asked before the box is drawn): keep an app's one-letter keys (J, K, / ...)
+  ## for when it is false (Jamra read `ui.takesText`).
+  ui.takesText or ui.prevTakesText
 
 proc windowDeviceSize*(): tuple[w, h: int] = (ui.devW, ui.devH)
   ## (0.99.37) The window's size in device pixels -- the screen's own, as its frames are drawn.

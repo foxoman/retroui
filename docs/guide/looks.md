@@ -328,7 +328,9 @@ states, black shadows). For `schemePair` (light and dark) or `ui.theme`.
 ```nim
 schemePair(harmonyScheme(color(0, 128, 114), color(244, 241, 234), color(22, 34, 36), false),
            harmonyScheme(color(52, 211, 178), color(9, 14, 15), color(226, 236, 233), true))
+
 ```
+(0.99.38) Its colours opaque whatever alpha they came with: a scheme's window is never clear.
 
 ```nim
 proc schemeEditor*(s: var SchemeColors; key: string; preview = true): bool {.discardable.}

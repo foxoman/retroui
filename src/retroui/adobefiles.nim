@@ -391,7 +391,8 @@ proc readPat*(s: string): seq[PatternPreset] =
     let w = be16(s, at + 10)
     at += 12
     let nameLen = be32(s, at)
-    if nameLen > (s.len - at) div 2: bad("a damaged pattern")
+    # (0.99.38: a negative length refused too: doubled, it overflowed a 32-bit int -- the fuzzer's)
+    if nameLen < 0 or nameLen > (s.len - at) div 2: bad("a damaged pattern")
     let name = utf16be(s, at + 4, nameLen)
     at += 4 + 2 * nameLen
     let idLen = u8(s, at)

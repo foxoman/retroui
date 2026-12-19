@@ -459,7 +459,7 @@ closes when it is false again. (Elsewhere: false, nothing drawn.)
 
 ## swipeRow
 
-A list's row with actions behind it: swiped left (or dragged with the mouse) it slides aside and shows them; a tap on one picks it. Left, Right and Enter with the keys; a right click opens them as a menu. One row's actions show at a time. In an `editTableGroup` being edited it is edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip.
+A list's row with actions behind it: swiped left (or dragged with the mouse) it slides aside and shows them; a tap on one picks it. Left, Right and Enter with the keys; a right click opens them as a menu. One row's actions show at a time. In an `editTableGroup` being edited it is edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip. `swipeActions(r, key, trailing, leading)` (0.99.38) puts the same behind any row the app draws itself -- a story, a card --, `leading` the actions a swipe to the right shows: draw the row at `area.face`, `area.action` and `area.lead` say what was picked.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -508,7 +508,34 @@ right click (a long press) opens them as a menu too. `detail`: a second, gray li
 none is given); `back`: the row's color (the window's). One row's actions show at a
 time. `key`: its own id (rows of the same title). In edit mode (`editTableGroup`) it is
 edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip (`tableMoved`),
-no actions behind it meanwhile.
+no actions behind it meanwhile. (0.99.38) Any row of the app's own with actions behind it,
+at its start too: `swipeActions`.
+
+```nim
+proc swipeActions*(r: Rect; key: string; trailing: openArray[string]; leading: openArray[string] = [];
+                   colors: openArray[Color] = []; leadColors: openArray[Color] = [];
+                   label = ""): SwipeArea
+```
+
+(0.99.38) Actions behind any row at `r` -- a card, a story's row, what the app draws --, as
+`swipeRow`'s: swiped toward its start (dragged with the mouse) the row slides aside and shows
+`trailing` at its end, toward its end `leading` at its start; a tap on one picks it (`action`,
+`lead`), a tap on the row hides them. The keys and a right click (a long press, the actions as
+a menu) as `swipeRow`'s. Draw the row's content after it, at `face`, over a fill of its own
+(what shows behind it is the actions'); `pushClip(r)` keeps what slides out of `r` cut off.
+`key`: the row's own id; `label`: what a screen reader says of it. One row's actions show at
+a time.
+
+```nim
+let r = place(0, dp(72), fill = true)
+let s = swipeActions(r, "story" & $story.id, ["Hide"], ["Save"])
+pushClip(r)
+fill(s.face, ui.theme.window)
+drawStory(s.face, story)
+popClip()
+if s.lead == 0: save(story)
+if s.action == 0: hide(story)
+```
 
 ## actionSheet
 

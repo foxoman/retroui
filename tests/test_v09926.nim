@@ -46,6 +46,10 @@ block:
   gpuEarly[gaVulkan] = (proc () {.nimcall.} = discard, proc () {.nimcall.} = discard,
                         proc (): bool {.nimcall.} = fakeDone)
   let modeWas = gpuMode()
+  # (0.99.38: a job that draws on the CPU -- RETRO_GPU=cpu, the web job's 32-bit run -- starts no
+  # GPU early: this check asks for it whatever the job says)
+  let gpuEnvWas = getEnv("RETRO_GPU")
+  delEnv("RETRO_GPU")
   setGpuApis([gaVulkan])
   setGpuMode(gmGpu)
   gpuRelays.startGpu = proc (): bool = false
@@ -61,6 +65,7 @@ block:
   gpuRelays = GpuRelays()
   setGpuApis([])
   setGpuMode(modeWas)
+  if gpuEnvWas.len > 0: putEnv("RETRO_GPU", gpuEnvWas)
   gpuGuardPath = ""
   removeFile(gp)
 
@@ -177,6 +182,7 @@ block:
   var y = 300
   var start = 0
   var leadSeen = 0
+  var inTime = false        # (0.99.38: a drag whose moves all came within 40 ms of each other)
   # (0.99.33: a machine busy with other tests can hold a frame past the 40 ms after which a finger
   # counts as still -- no lead then, not a wrong one: the drag tried again, three times at most)
   for attempt in 0 ..< 3:
@@ -187,6 +193,8 @@ block:
     down(200, y)
     run(1)
     start = scrolled
+    var slowest = 0'i64
+    var last = getMonoTime()
     for k in 0 ..< 10:
       y -= 12
       var e = Event(kind: MouseMoveEvent, x: 200, y: y)
@@ -195,9 +203,17 @@ block:
       run(1)
       leadSeen = max(leadSeen, (scrolled - start) - (300 - y))
       os.sleep(8)
+      let now = getMonoTime()
+      slowest = max(slowest, (now - last).inMilliseconds)
+      last = now
+    if slowest < 40: inTime = true
     if leadSeen > 0: break
-  check leadSeen > 0 and leadSeen <= 24, "a feed dragged by a finger the system times: shown ahead of it, " &
-        "at most 24 points (" & $leadSeen & ")"
+  if leadSeen == 0 and not inTime:
+    # (0.99.38: every try held past 40 ms a move -- the nightly's four tests at once: not checked)
+    echo "  (a feed dragged by a finger the system times: not checked -- this machine too busy, a move took 40 ms or more)"
+  else:
+    check leadSeen > 0 and leadSeen <= 24, "a feed dragged by a finger the system times: shown ahead of it, " &
+          "at most 24 points (" & $leadSeen & ")"
   for k in 0 ..< 4:
     os.sleep(10)
     invalidate()

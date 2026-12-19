@@ -750,7 +750,7 @@ each state, is **[docs/controls.md](docs/controls.md)**. In short:
 | From phones | `navBar`, `searchBar`, `tableGroup` (`tableRow`, `tableSwitch`, `tableButton`), `wheelPicker`, `wheelGroup`, `dateWheels`, `timeWheels`, `quantity`, `pageDots`, `swipeRow`, `actionSheet`, `alertBox`, `actionBar`, `bottomSheet`, `drawer` (from any edge), `popover`, `cardShelf`, `roundButton`, `indexBar`, `messageBubble`, `clockFace`, `appIcon`, `texture`, `checkRow` (a to-do's round check), `editRow` (a list edited: delete, drag in order), `vslider`, `ratingStars`, `coverFlow`, `slideToConfirm`, `bigButton`, `sideMenu` (`sideMenuItem`, `sideMenuHeader`; `navBar(menu = true)`; on a tablet the items down the left, `sideMenuBack`), `editTableGroup` (edit mode: minus, Delete, grips), `scopeBar`, `modalSheet`, `posterShelf` and `logoShelf` (a film or music service's shelves: tall, wide or square posters slid sideways, the ten best numbered, how much was watched, `retroui/shelves`; `posterRow`, the simplest; `backdropHeader`, a film page's picture that drifts as it scrolls), `bottomNav` with badges and the search place apart (`retroui/mobile`: on desktops too; `largeTitle`, `skeletonRows`, `liftMenu`, `growing` in `retroui/modern`; `appNavBars`: the app's own bars instead of the window's caption on phones); on a touch screen a page's ends stretch and a flick into one goes on past it and springs back, `pullRefresh`, `scrollHint`, a long page's thumb, Back by a swipe (`pageView`); dialogs as pages in Gloss on Android and iOS (`setDialogPages`); the on-screen keyboard a box asks for (`textKeyboard`: digits, an email's, a web address's...; Enter as Next, Done, Search), the bottom bars left out while it is up, a tap on nothing letting it go |
 | Business views | `chart` (21 kinds), `gauge`, `kanbanBoard`, `ganttView`, `agendaView`, `kpiTile`, `statCard`, `orgChart`, `reportView` |
 | Files | `fileList`, `filePreview`, `folderTree`, `placesView`, `trashList`, `driveBar`, `pathBar`, `textFileView`, `hexFileView`, `runJobDialog` |
-| Media and more | `mapView`, `view3d`, `canvas2d`, `htmlView`, `webView`, `markdownView`, `imageView`, `animation`, `videoView`, `audioView` (any speed) |
+| Media and more | `mapView`, `view3d`, `canvas2d`, `htmlView`, `webView`, `markdownView` (Mermaid diagrams in it), `mermaid`, `imageView`, `animation`, `videoView`, `audioView` (any speed) |
 
 Buttons with a picture show it four ways -- icon only (the label becomes the
 tooltip), text only, the text below the icon, or beside it -- and a tool bar
@@ -1236,6 +1236,14 @@ app "Notes", 420, 300:
   memory back (`dropFrame`), a text joined each frame without a new string (`joinText`), each
   benchmark scene held to a budget of its own, a macOS frame shown from IOSurfaces (opt in,
   `RETRO_MAC_IOSURFACE=1`). macOS apps start again (0.99.35 and 0.99.36 crashed at the start).
+- **Jamra's findings, 0.99.37's CI and nightly, Mermaid diagrams** (0.99.38): Windows builds again
+  (0.99.37's Direct3D shaders crashed Nim's compiler on Windows' stack) and its frames allocate
+  nothing; Mermaid's flowcharts, sequence diagrams, pies and Gantt charts drawn in Markdown
+  (`retroui/mermaid`); from an HN reader's findings: a dark Android app no longer white behind the
+  system's page, `htmlBlock` right to left and its spaces, a hang report that does not count the
+  background, `swipeActions` behind any row, a tool button's set state, the chosen setting, a quiet
+  split bar, `typing()` and `entered()`, a heading that wraps, `setTitleBar`, `webAvailable`;
+  the names deprecated in 0.99.37 gone.
 - **Nim 2.4.4 only, nothing deprecated, CI's failures fixed** (0.99.31): the
   kit made and tested with Nim 2.4.4 or newer, 2.2 no more; `takePress()`,
   `RETRO_WINDOW_SURFACE` and the last old names gone; Direct3D 12's pipeline
@@ -4447,7 +4455,8 @@ beside it (`RetroAtelier-symbols/arm64-v8a/libmain.so`; the Release has it
 as `RetroAtelier-symbols.zip`). `retrokit symbolize report.txt
 build/RetroAtelier-symbols` names each frame of a report -- the "stopped"
 screen's (`libmain.so+0x386786`) or logcat's (`#00 pc 0000000000386786
-.../libmain.so`) -- and `retroui/symbolize` does it from Nim.
+.../libmain.so`) -- and `retroui/symbolize` does it from Nim. A `--debuggable` APK (0.99.38)
+carries its names table too: its reports name each frame themselves (`namedFrames`).
 
 **One activity, one start:** the activity is its task's only one
 (`singleTask`): started again -- its icon, an intent, `adb shell am

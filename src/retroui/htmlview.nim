@@ -1331,7 +1331,9 @@ proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil
   var hoverLink = -1
   var overText = false
   pushClip(clip)
+  beginKeepSides(r)        # (0.99.38: the page lays out its own sides, as `htmlView`'s -- not mirrored)
   drawPage(page, r.x, r.y, clip, nil, canInput() and mouseIn(clip), hoverLink, overText)
+  endKeepSides()
   popClip()
   if hoverLink >= 0 and hoverLink < page.links.len:
     result.hover = page.links[hoverLink]
@@ -1589,6 +1591,7 @@ registerWebEngine("system", WebEngineProcs(
 
 template engOf(w: WebState): WebEngineProcs = webEngines[w.eng].e
 
+
 proc warmWebEngine*() =
   ## (0.99.35) The system's web engine started now -- its thread, its process --, nothing waited
   ## for: call it as the app starts (before its first frame, or in it) when it will show a page
@@ -1613,6 +1616,12 @@ var
   webs: Table[string, WebState]
   hooked = false
   webRunIds = 0
+
+proc webAvailable*(): bool =
+  ## (0.99.38) A web page can be shown here by `webView` -- the system's WebView on Android, a
+  ## registered engine elsewhere -- (Jamra's: `webEngineNames` has no "system" on Android, whose
+  ## page is the system's by another way, and the app said there was none).
+  useSystemWebView or webEngineNames().len > 0
 
 type
   WebCall* = ref object

@@ -77,17 +77,22 @@ proc work() {.thread.} =
     broadcast(doneCond)
     release(lock)
 
+var autoThreads = 0     # (0.99.38: $RETRO_THREADS or the cores, worked out once -- each frame's
+                        # `getEnv` made a copy on Windows, two to three times a frame)
+
 proc threadCount*(): int =
   ## How many threads share the work (the worker threads and the caller):
   ## one per core, or `setThreadCount`, or $RETRO_THREADS (one in a
-  ## browser).
+  ## browser; read once).
   when not compileOption("threads"):
     1
   else:
     var n = maxThreads
     if n <= 0:
-      n = try: parseInt(getEnv("RETRO_THREADS", "0")) except ValueError: 0
-    if n <= 0: n = countProcessors()
+      if autoThreads == 0:
+        autoThreads = try: parseInt(getEnv("RETRO_THREADS", "0")) except ValueError: 0
+        if autoThreads <= 0: autoThreads = countProcessors()
+      n = autoThreads
     clamp(n, 1, 16)
 
 var deviceHot* = false

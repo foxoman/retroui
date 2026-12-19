@@ -752,8 +752,8 @@ do:
     label("The page of tab " & $(tabSel + 1))
 
 example("split", "Splitters: split, vsplit",
-        "Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings.",
-        360, 110, ["split", "vsplit", "splitBar"], std3):
+        "Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings. `setSplitLook(slQuiet)` (0.99.38) draws every bar of the app in the window's colour, a small grip in its middle lit under the pointer (`splitLook()`; `slRaised`, 3.1's, by default).",
+        360, 110, ["split", "vsplit", "splitBar", "setSplitLook", "splitLook"], std3):
   var split1 = 140
   var splitFruits = @["Apple", "Banana", "Cherry", "Dates", "Figs", "Grapes"]
   var splitFruit = 1
@@ -787,7 +787,7 @@ Arabic is joined and runs right to left everywhere.
 """)
 
 example("label", "label, paragraph, heading",
-        "Static text. A `&` before a letter underlines it, and Alt with that letter moves the focus to the control after the label. Ending in ':', it names that control: in a row that wraps, the two go to the next line together. A paragraph is in the UI's font. A right-to-left paragraph -- Arabic -- in a left-to-right interface sets its lines from the right (`lineStart` tells where a line starts); text whose marks reach out of its line -- fully vowelled Arabic in large text -- is as tall as they reach (`inkReach`).",
+        "Static text (a `heading` wider than its room wraps, 0.99.38). A `&` before a letter underlines it, and Alt with that letter moves the focus to the control after the label. Ending in ':', it names that control: in a row that wraps, the two go to the next line together. A paragraph is in the UI's font. A right-to-left paragraph -- Arabic -- in a left-to-right interface sets its lines from the right (`lineStart` tells where a line starts); text whose marks reach out of its line -- fully vowelled Arabic in large text -- is as tall as they reach (`inkReach`).",
         360, 150, ["label", "paragraph", "heading", "lineStart"], std3):
   heading("Quarterly report", 2)
   label "&Name: (a label with a mnemonic)"
@@ -1099,8 +1099,8 @@ do:
   editArea(notes, lines = 4, enabled = shotEnabled)
 
 example("searchbox", "searchBox",
-        "A box with a magnifier, its hint while empty, and an x that clears it.",
-        320, 60, ["searchBox"], input4):
+        "A box with a magnifier, its hint while empty, and an x that clears it. `entered()` (0.99.38) is true the frame Enter is pressed in the text box drawn just before -- a search box, an `edit`: the search made then, not at every letter; `typing()` says a text box has the keys, so the app's one-letter shortcuts wait.",
+        320, 60, ["searchBox", "entered"], input4):
   var query = "invoices"
 do:
   searchBox(query, "Search invoices", enabled = shotEnabled)
@@ -1914,7 +1914,7 @@ settings page and the parts of a phone app.
 """)
 
 example("toolbar", "toolbar, toolButton, toolSeparator, toolSpace",
-        "A tool bar of small buttons; those that do not fit go into a \"more\" menu. `down` shows a button held in. `toolSeparator()` is a gap between groups, `toolSeparator(line = true)` an etched line in it; `toolSpace(20)` is room of your own, and `toolSpace()` all the room the bar has left -- what follows it is at the bar's right end. Its buttons are one stop of Tab, as in Windows: the arrows go along them, Home and End to the ends, Space or Enter presses the one lit (any run of tool buttons is so: a palette's tools); a window starts at its first box, not at its tool bar. F6 goes to it from the other parts of the window.",
+        "A tool bar of small buttons; those that do not fit go into a \"more\" menu. `down` shows a button held in. `checked` (0.99.38) shows a set state -- its `checkedGlyph` (a filled star for an outlined one) in the accent's colour, or `tint`'s; a screen reader hears it pressed. `toolSeparator()` is a gap between groups, `toolSeparator(line = true)` an etched line in it; `toolSpace(20)` is room of your own, and `toolSpace()` all the room the bar has left -- what follows it is at the bar's right end. Its buttons are one stop of Tab, as in Windows: the arrows go along them, Home and End to the ends, Space or Enter presses the one lit (any run of tool buttons is so: a palette's tools); a window starts at its first box, not at its tool bar. F6 goes to it from the other parts of the window.",
         360, 70, ["toolbar", "toolButton", "toolSeparator", "toolSpace"],
         @[ssNormal, ssTouch, ssDark, ssHover, ssPressed]):
   toolbar:
@@ -2055,7 +2055,7 @@ do:
   else: discard
 
 example("settings", "settingToggle, settingChoice, settingSlider, settingCombo, settingButtons, settingLink",
-        "The rows of a settings page, as a phone's or the 3.1 Control Panel's: a title, a line under it and its control at the right.",
+        "The rows of a settings page, as a phone's or the 3.1 Control Panel's: a title, a line under it and its control at the right. `settingButtons(..., chosen = i)` (0.99.38) shows which of its buttons is the setting now, in the accent's colours.",
         420, 260, ["settingToggle", "settingChoice", "settingSlider", "settingButtons", "settingCombo", "settingLink"], focus4):
   var setOn = true
   var setChoice = 1
@@ -2193,8 +2193,8 @@ do:
 opts(looks = phoneLooks)
 
 example("captionbar", "captionBar",
-        "The window's 3.1 title bar where the app draws it: on phones and tablets, and on desktops with the 3.1 frame. `app` calls it every frame, so an app has nothing to do. See [The window's frame](#the-windows-frame).",
-        360, 60, ["captionBar"], std3):
+        "The window's 3.1 title bar where the app draws it: on phones and tablets, and on desktops with the 3.1 frame. `app` calls it every frame, so an app has nothing to do. A phone app with a bar of its own leaves it out: `setTitleBar(false)` (or `app(..., caption = false)`, 0.99.38) -- the status bar's band kept in the glass looks, the content from there (`titleBarShown()`). See [The window's frame](#the-windows-frame).",
+        360, 60, ["captionBar", "setTitleBar", "titleBarShown"], std3):
   captionBar()
 opts(noPicture = "Drawn with the window's frame: see the pictures in [The window's frame](#the-windows-frame).")
 
@@ -2317,8 +2317,8 @@ do:
 opts(looks = phoneLooks, both = true)
 
 example("swiperow", "swipeRow",
-        "A list's row with actions behind it: swiped left (or dragged with the mouse) it slides aside and shows them; a tap on one picks it. Left, Right and Enter with the keys; a right click opens them as a menu. One row's actions show at a time. In an `editTableGroup` being edited it is edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip.",
-        360, 130, ["swipeRow", "SwipeHit"], @[ssNormal, ssTouch, ssDark, ssFocused]):
+        "A list's row with actions behind it: swiped left (or dragged with the mouse) it slides aside and shows them; a tap on one picks it. Left, Right and Enter with the keys; a right click opens them as a menu. One row's actions show at a time. In an `editTableGroup` being edited it is edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip. `swipeActions(r, key, trailing, leading)` (0.99.38) puts the same behind any row the app draws itself -- a story, a card --, `leading` the actions a swipe to the right shows: draw the row at `area.face`, `area.action` and `area.lead` say what was picked.",
+        360, 130, ["swipeRow", "SwipeHit", "swipeActions", "SwipeArea"], @[ssNormal, ssTouch, ssDark, ssFocused]):
   var inbox = @["Al Noor Trading", "Sohar Port"]
 do:
   for i in countdown(inbox.high, 0):
@@ -3443,8 +3443,8 @@ example("htmlview", "htmlView, htmlBlock",
            "<ul><li>North<li>South</ul>", height = 210)
 
 example("webview", "webView, webRun, webPost",
-        "A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `registerWebEngine` (0.99.18) adds an engine of your own -- a package's CEF, WPE WebKit --, `webView(engineName = \"name\")` picks it. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `inFrame = true` (0.99.19) draws the page in the app's frame: the engine renders it off the screen (WebKitGTK on Linux) or under the app's picture (Android 8 and later), and the kit draws its pictures as its own -- under glass, clipped by a panel that scrolls, moved by an animation --, the presses, the wheel, the typing over it given to it; on macOS and Windows with `webFramesBySnapshot = true` (0.99.20) by the system's snapshots of it, about ten a second; where the engine cannot, the page is shown as without it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. A browser (0.99.32): `webSuspend` lets a page go and keeps its history and place (drawn again, or `webRestore`, it wakes), `webFind` finds in it (`findCurrent` of `findTotal`), `windows` the new windows it asked for, `menu` a long press or a right click in it, `favicon` and `security`; `webRules` allows, blocks or sends elsewhere each request, `webInject` puts scripts and styles in each site's pages, `webUserAgent`, `webDesktopMode`, `webForceDark` and `webProfile` are a page's own settings (`webSetting`); `webCapabilities` says what the engine here has; `useWebEngine` picks the engine of every page (a package's: `retro_geckoview`'s GeckoView), whose news `webInfoState` reads. The picture is the kit's own engine (the system's view is drawn by the system, not here).",
-        420, 220, ["webView", "webGoBack", "webGoForward", "webReload", "webStop", "webRun",
+        "A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `registerWebEngine` (0.99.18) adds an engine of your own -- a package's CEF, WPE WebKit --, `webView(engineName = \"name\")` picks it. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `inFrame = true` (0.99.19) draws the page in the app's frame: the engine renders it off the screen (WebKitGTK on Linux) or under the app's picture (Android 8 and later), and the kit draws its pictures as its own -- under glass, clipped by a panel that scrolls, moved by an animation --, the presses, the wheel, the typing over it given to it; on macOS and Windows with `webFramesBySnapshot = true` (0.99.20) by the system's snapshots of it, about ten a second; where the engine cannot, the page is shown as without it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. A browser (0.99.32): `webSuspend` lets a page go and keeps its history and place (drawn again, or `webRestore`, it wakes), `webFind` finds in it (`findCurrent` of `findTotal`), `windows` the new windows it asked for, `menu` a long press or a right click in it, `favicon` and `security`; `webRules` allows, blocks or sends elsewhere each request, `webInject` puts scripts and styles in each site's pages, `webUserAgent`, `webDesktopMode`, `webForceDark` and `webProfile` are a page's own settings (`webSetting`); `webCapabilities` says what the engine here has, `webAvailable()` (0.99.38) whether a page can be shown at all (an engine, or Android's system view); `useWebEngine` picks the engine of every page (a package's: `retro_geckoview`'s GeckoView), whose news `webInfoState` reads. The picture is the kit's own engine (the system's view is drawn by the system, not here).",
+        420, 220, ["webView", "webAvailable", "webGoBack", "webGoForward", "webReload", "webStop", "webRun",
                    "webPost", "webAllow", "webZoom", "webMute", "webAutoplay", "webFocus", "webClose", "webPermit", "webPrint",
                    "webStartScript", "webBlockList", "webScrollBars", "webClearData", "registerWebEngine", "webEngineNames", "webAppFolder", "webAppUrl",
                    "webSnapshot", "webSnapshotNow", "webHandle", "webEmit", "webBroadcast",
@@ -3465,6 +3465,15 @@ example("markdownview", "markdownView, markdown",
   markdownView("# Notes\n\nSome **bold**, *italic* and `code`.\n\n" &
                "- [x] Invoices sent\n- [ ] Stock count\n\n" &
                "| Item | Qty |\n|---|--:|\n| Paper | 10 |\n| Ink | 2 |\n", height = 210)
+
+example("mermaid", "mermaid: diagrams in Markdown",
+        "A fenced block of a Markdown text in `mermaid` is drawn as its diagram (0.99.38), and `mermaid(src)` draws one in the layout: flowcharts (`graph`, `flowchart`: boxes, round, stadiums, circles, diamonds, hexagons, databases; links plain, dotted, thick, with words; subgraphs), sequence diagrams (participants, actors, messages, notes, `loop`, `alt`, `opt`, `par`, `autonumber`), pies and Gantt charts (sections, tasks done, active, critical, milestones, `after`). Laid out once and kept; the colours are the theme's when drawn. A diagram too wide is drawn smaller; a text it cannot read shows as code. `layoutMermaid` and `drawMermaid` draw one where the app wants it.",
+        420, 230, ["mermaid", "mermaidKind", "layoutMermaid", "drawMermaid", "MermaidKind", "MermaidDiagram"], @[ssNormal, ssDark]):
+  mermaid("""graph LR
+  A[Order] --> B{Paid?}
+  B -->|yes| C([Ship])
+  B -.->|no| D[Remind]
+  D --> B""", back = ui.theme.window, ink = ui.theme.text)
 
 example("richedit", "richEdit, richToolbar",
         "A rich text editor (bold, italic, colors, sizes, lists, quotes, links, alignment) with its tool bar; it reads and writes HTML (`richFromHtml`, `toHtml`) and checks spelling where the system can. From `retroui/richedit`.",
@@ -4470,7 +4479,7 @@ const apiModules = ["widgets", "extras", "business", "morecontrols", "records", 
   "view3d", "htmlview", "markdown", "richedit", "media", "qrcode", "pdfview", "core", "gfx",
   "platform", "files", "textfile", "mediagif", "imaging", "templates", "native", "canvas2d",
   "report", "tilemap", "gltf", "capture", "mediasession", "motion", "forcegraph", "forcelayout", "assistant", "aichat", "aiimage", "modelstore", "devicemodel", "llm", "meaning", "terminal", "mobile", "textengine", "modern", "barcode", "scanner",
-  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves", "dashboard", "shellparts"]
+  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves", "dashboard", "shellparts", "mermaid"]
   ## Where the API is read from; a name in several is shown from the first
   ## (or as "module.name").
 

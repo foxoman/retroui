@@ -980,70 +980,98 @@ var
   swipeOpen: Id                                        # (the row whose actions show: one at a time)
   swipeDrag: tuple[id: Id; x, y, off, mode: int]       # (the row being dragged; mode 1 across, 2 up or down)
 
-proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "";
-               colors: openArray[Color] = []; back = Color(); key = ""): SwipeHit =
-  ## A list's row with actions behind it, as phones have them (Archive, Delete): swiped
-  ## left -- or dragged with the mouse --, the row slides aside and shows them; a tap on one
-  ## picks it, a tap on the row closes them. With the keyboard: Left shows them (Right in a
-  ## right-to-left interface), Left and Right go along them, Enter picks, Esc hides them; a
-  ## right click (a long press) opens them as a menu too. `detail`: a second, gray line;
-  ## `glyph`: an icon before it (an icon font's); `colors`: the actions' (the last red when
-  ## none is given); `back`: the row's color (the window's). One row's actions show at a
-  ## time. `key`: its own id (rows of the same title). In edit mode (`editTableGroup`) it is
-  ## edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip (`tableMoved`),
-  ## no actions behind it meanwhile.
+type SwipeArea* = object
+  ## (0.99.38) What `swipeActions` made of a row this frame.
+  face*: Rect        ## where the row's content is drawn now -- slid aside while its actions show
+  action*: int       ## the action behind its end picked (`trailing`'s; -1: none)
+  lead*: int         ## the one behind its start picked (`leading`'s; -1: none)
+  clicked*: bool     ## the row tapped or clicked (or Enter on it) while no action showed
+  down*: bool        ## pressed now (not being slid): shade its face
+  hover*: bool       ## the pointer over it (a mouse's)
+  focused*: bool     ## it has the keyboard's focus, no action keyed
+
+proc swipeActions*(r: Rect; key: string; trailing: openArray[string]; leading: openArray[string] = [];
+                   colors: openArray[Color] = []; leadColors: openArray[Color] = [];
+                   label = ""): SwipeArea =
+  ## (0.99.38) Actions behind any row at `r` -- a card, a story's row, what the app draws --, as
+  ## `swipeRow`'s: swiped toward its start (dragged with the mouse) the row slides aside and shows
+  ## `trailing` at its end, toward its end `leading` at its start; a tap on one picks it (`action`,
+  ## `lead`), a tap on the row hides them. The keys and a right click (a long press, the actions as
+  ## a menu) as `swipeRow`'s. Draw the row's content after it, at `face`, over a fill of its own
+  ## (what shows behind it is the actions'); `pushClip(r)` keeps what slides out of `r` cut off.
+  ## `key`: the row's own id; `label`: what a screen reader says of it. One row's actions show at
+  ## a time.
+  ##
+  ## .. code-block:: nim
+  ##   let r = place(0, dp(72), fill = true)
+  ##   let s = swipeActions(r, "story" & $story.id, ["Hide"], ["Save"])
+  ##   pushClip(r)
+  ##   fill(s.face, ui.theme.window)
+  ##   drawStory(s.face, story)
+  ##   popClip()
+  ##   if s.lead == 0: save(story)
+  ##   if s.action == 0: hide(story)
   result.action = -1
-  if swipeEdited(title, detail, glyph, key, result): return
-  let two = detail.len > 0
-  let h = (if two: FontH * 2 + dp(12) else: FontH + dp(14)) + (if fingers(): dp(12) else: 0)
-  let r = place(0, h, fill = true)
-  let id = makeId(if key.len > 0: fnv(key, static(fnv("swiperow:"))) else: fnv(title, static(fnv("swiperow:"))))
-  var st = state(id)          # aux: how far it is slid now; aux2: where it goes; caret: the action keyed + 1
+  result.lead = -1
+  let id = makeId(fnv(key, static(fnv("swiperow:"))))
+  var st = state(id)   # aux: how far it is slid now; aux2: where it goes; caret: the action keyed (+1 trailing, -1 leading)
   let pad = dp(14)
-  var total = 0
-  for a in actions: total += max(dp(64), labelWidth(a) + 2 * pad)
+  var total, ltotal = 0
+  for a in trailing: total += max(dp(64), labelWidth(a) + 2 * pad)
+  for a in leading: ltotal += max(dp(64), labelWidth(a) + 2 * pad)
   if swipeOpen != id and st.aux2 != 0:
     st.aux2 = 0                                  # (another row's shown: this one's go)
     st.caret = 0
   let open = st.aux2 != 0 and st.aux == st.aux2
-  # the actions behind it, at its end
-  var ax = r.x + r.w - total
-  for i, a in actions:
-    let aw = max(dp(64), labelWidth(a) + 2 * pad)
-    let ar = rect(ax, r.y, aw, r.h)
-    let aid = id + Id(10 + i)
-    let ah = interact(aid, if open: ar else: rect(ar.x, ar.y, 0, 0), focusable = false)
-    if ah.clicked:
-      result.action = i
-      st.aux2 = 0
-      st.caret = 0
-    if st.aux < 0:
-      let c = if i < colors.len and colors[i].a != 0: colors[i]
-              elif i == actions.high: badColor()
-              else: mixColor(th.gray, th.text, 0.25)
-      if glossLook(): tintedFace(inset(ar, dp(5)), c, ah.down)
-      else: fill(ar, if ah.down: mixColor(c, black, 0.2) else: c)
-      drawLabel(ar.x + (aw - labelWidth(a)) div 2, ar.y + (ar.h - FontH) div 2, a, white)
-      if st.caret == i + 1: focusDots(inset(ar, dp(4)))
-    if accessOn: accessNode(arButton, a, id = aid, r = ar)
-    ax += aw
+  # the actions behind it: `trailing` at its end, `leading` at its start
+  # (a template, not a proc: a proc in it that used its names would be a closure, made each frame)
+  template behind(acts: openArray[string]; cols: openArray[Color]; x0: int; idBase: int; shown: bool;
+                  keyed: int; picked: var int) =
+    var ax = x0
+    for i, a in acts:
+      let aw = max(dp(64), labelWidth(a) + 2 * pad)
+      let ar = rect(ax, r.y, aw, r.h)
+      let aid = id + Id(idBase + i)
+      let ah = interact(aid, if open and shown: ar else: rect(ar.x, ar.y, 0, 0), focusable = false)
+      if ah.clicked:
+        picked = i
+        st.aux2 = 0
+        st.caret = 0
+      if shown:
+        let c = if i < cols.len and cols[i].a != 0: cols[i]
+                elif idBase == 10 and i == acts.high: badColor()
+                else: mixColor(th.gray, th.text, 0.25)
+        if glossLook(): tintedFace(inset(ar, dp(5)), c, ah.down)
+        else: fill(ar, if ah.down: mixColor(c, black, 0.2) else: c)
+        drawLabel(ar.x + (aw - labelWidth(a)) div 2, ar.y + (ar.h - FontH) div 2, a, white)
+        if keyed == i + 1: focusDots(inset(ar, dp(4)))
+      if accessOn: accessNode(arButton, a, id = aid, r = ar)
+      ax += aw
+  behind(trailing, colors, r.x + r.w - total, 10, st.aux < 0, (if st.caret > 0: st.caret else: 0),
+         result.action)
+  behind(leading, leadColors, r.x, 60, st.aux > 0, (if st.caret < 0: -st.caret else: 0), result.lead)
   # the row over them, slid aside by its offset
-  let face = rect(r.x + st.aux, r.y, r.w, r.h)
-  var hit = interact(id, rect(r.x, r.y, max(0, r.w + st.aux), r.h))
+  result.face = rect(r.x + st.aux, r.y, r.w, r.h)
+  let covered = if st.aux < 0: rect(r.x, r.y, max(0, r.w + st.aux), r.h)
+                else: rect(r.x + st.aux, r.y, max(0, r.w - st.aux), r.h)
+  var hit = interact(id, covered)
   if hit.down and ui.pressed: swipeDrag = (id, ui.mx, ui.my, st.aux, 0)
   if swipeDrag.id == id:
     if ui.mouseDown:
       let dx = ui.mx - swipeDrag.x
       let dy = ui.my - swipeDrag.y
       if swipeDrag.mode == 0 and max(abs(dx), abs(dy)) > dp(8):
-        swipeDrag.mode = if abs(dx) > abs(dy) and actions.len > 0: 1 else: 2
+        swipeDrag.mode = if abs(dx) > abs(dy) and (trailing.len > 0 or leading.len > 0): 1 else: 2
       if swipeDrag.mode == 1:
         ui.dragsActive = true
-        st.aux = clamp(swipeDrag.off + dx, -total - dp(24), 0)
+        st.aux = clamp(swipeDrag.off + dx, (if total > 0: -total - dp(24) else: 0),
+                       (if ltotal > 0: ltotal + dp(24) else: 0))
     else:
       # let go: open past half way, else closed
       if swipeDrag.mode == 1:
-        st.aux2 = if st.aux < -total div 2: -total else: 0
+        st.aux2 = if st.aux < -total div 2 and total > 0: -total
+                  elif st.aux > ltotal div 2 and ltotal > 0: ltotal
+                  else: 0
         if st.aux2 != 0: swipeOpen = id
         hit.clicked = false
       elif swipeDrag.mode == 2:
@@ -1055,31 +1083,48 @@ proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "
       st.caret = 0
     else:
       result.clicked = true
-  # the keys
-  if hit.focused and canInput() and not ui.keyUsed and actions.len > 0:
+  # the keys: toward the start (Left; Right in a right-to-left interface) the end's actions, back
+  # along them; toward the end the start's
+  if hit.focused and canInput() and not ui.keyUsed and (trailing.len > 0 or leading.len > 0):
     ui.takesEnter = true              # (Enter is the row's: its click, or the action picked)
-    let opens = if ui.rtl: KeyRight else: KeyLeft
-    let closes = if ui.rtl: KeyLeft else: KeyRight
-    if ui.key == opens:
-      ui.keyUsed = true
-      if st.aux2 == 0:
-        st.aux2 = -total
-        swipeOpen = id
-        st.caret = 1
-      else: st.caret = max(1, st.caret - 1)
-    elif ui.key == closes and st.aux2 != 0:
-      ui.keyUsed = true
-      if st.caret < actions.len: inc st.caret
-      else:
-        st.aux2 = 0
-        st.caret = 0
+    let toStart = if ui.rtl: KeyRight else: KeyLeft
+    let toEnd = if ui.rtl: KeyLeft else: KeyRight
+    if ui.key == toStart:
+      if st.caret < 0:                             # (along the start's, toward the row: hidden past the last)
+        ui.keyUsed = true
+        if -st.caret < leading.len: dec st.caret
+        else:
+          st.aux2 = 0
+          st.caret = 0
+      elif trailing.len > 0:
+        ui.keyUsed = true
+        if st.aux2 == 0:
+          st.aux2 = -total
+          swipeOpen = id
+          st.caret = 1
+        else: st.caret = max(1, st.caret - 1)
+    elif ui.key == toEnd:
+      if st.caret > 0:
+        ui.keyUsed = true
+        if st.caret < trailing.len: inc st.caret
+        else:
+          st.aux2 = 0
+          st.caret = 0
+      elif leading.len > 0:
+        ui.keyUsed = true
+        if st.aux2 == 0:
+          st.aux2 = ltotal
+          swipeOpen = id
+          st.caret = -leading.len
+        else: st.caret = min(-1, st.caret + 1)
     elif ui.key == KeyEsc and st.aux2 != 0:
       ui.keyUsed = true
       st.aux2 = 0
       st.caret = 0
-    elif (ui.key == KeyEnter or ui.key == KeySpace) and st.caret > 0:   # (Enter claimed above)
+    elif (ui.key == KeyEnter or ui.key == KeySpace) and st.caret != 0:   # (Enter claimed above)
       ui.keyUsed = true
-      result.action = st.caret - 1
+      if st.caret > 0: result.action = st.caret - 1
+      else: result.lead = -st.caret - 1
       st.aux2 = 0
       st.caret = 0
     elif ui.key == KeyEnter:          # (Enter claimed above)
@@ -1093,12 +1138,51 @@ proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "
       st.aux += (if abs(d) <= 2: d else: d div 3 + (if d > 0: 1 else: -1))
       wakeIn(16)
   state(id) = st
+  result.face = rect(r.x + st.aux, r.y, r.w, r.h)
+  result.down = hit.down and swipeDrag.mode == 0
+  result.hover = hit.showsHover
+  result.focused = hit.focused and st.caret == 0 and st.aux == 0
+  if accessOn and label.len > 0: accessNode(arListItem, label, id = id, r = r)
+  # a right click: the actions as a menu
+  ui.lastId = id
+  ui.lastRect = r
+  if trailing.len > 0 or leading.len > 0:
+    contextMenu:
+      for i, a in leading:
+        if menuItem(a): result.lead = i
+      for i, a in trailing:
+        if menuItem(a): result.action = i
+
+proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "";
+               colors: openArray[Color] = []; back = Color(); key = ""): SwipeHit =
+  ## A list's row with actions behind it, as phones have them (Archive, Delete): swiped
+  ## left -- or dragged with the mouse --, the row slides aside and shows them; a tap on one
+  ## picks it, a tap on the row closes them. With the keyboard: Left shows them (Right in a
+  ## right-to-left interface), Left and Right go along them, Enter picks, Esc hides them; a
+  ## right click (a long press) opens them as a menu too. `detail`: a second, gray line;
+  ## `glyph`: an icon before it (an icon font's); `colors`: the actions' (the last red when
+  ## none is given); `back`: the row's color (the window's). One row's actions show at a
+  ## time. `key`: its own id (rows of the same title). In edit mode (`editTableGroup`) it is
+  ## edited as `tableRow`'s are: its minus, its Delete (`deleted`), its grip (`tableMoved`),
+  ## no actions behind it meanwhile. (0.99.38) Any row of the app's own with actions behind it,
+  ## at its start too: `swipeActions`.
+  result.action = -1
+  if swipeEdited(title, detail, glyph, key, result): return
+  let two = detail.len > 0
+  let h = (if two: FontH * 2 + dp(12) else: FontH + dp(14)) + (if fingers(): dp(12) else: 0)
+  let r = place(0, h, fill = true)
+  # (each its own call: `if key.len > 0: key else: title` as the argument copies the text, each frame)
+  let s = if key.len > 0: swipeActions(r, key, actions, colors = colors, label = title)
+          else: swipeActions(r, title, actions, colors = colors, label = title)
+  result.action = s.action
+  result.clicked = s.clicked
+  let face = s.face
   # the row's face (slid aside: what goes past the row's start is cut off)
   pushClip(r)
   let bg = if back.a != 0: back else: th.window
   fill(face, bg)
-  if hit.down and swipeDrag.mode == 0: fill(face, withAlpha(th.select, 40))
-  elif hit.showsHover: fill(face, hoverColor())
+  if s.down: fill(face, withAlpha(th.select, 40))
+  elif s.hover: fill(face, hoverColor())
   var tx = face.x + Pad
   if glyph.len > 0:
     let gs = style(size = 1.3)
@@ -1113,16 +1197,10 @@ proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "
     text(tx, face.y + (face.h - FontH) div 2, ellipsizeKept(title, room)[], th.text)
   hline(tx, r.y + r.h - 1, r.x + r.w - tx, mixColor(th.window, th.text, 0.14))
   popClip()
-  if hit.focused and st.caret == 0 and st.aux == 0: focusDots(inset(r, 2))
+  if s.focused: focusDots(inset(r, 2))
   if accessOn:
-    accessNode(arListItem, title, value = detail, id = id, r = r)
-  # a right click: the actions as a menu
-  ui.lastId = id
+    accessNode(arListItem, title, value = detail, id = ui.lastId, r = r)
   ui.lastRect = r
-  if actions.len > 0:
-    contextMenu:
-      for i, a in actions:
-        if menuItem(a): result.action = i
 
 # ---- sheets: an action sheet, a bottom sheet, a popover ----------------------------------------
 
@@ -2933,9 +3011,10 @@ proc settingSlider*(title: string; v: var int; lo, hi: int; detail = "";
   ui.lastRect = c.r
 
 proc settingButtons*(title: string; buttons: openArray[string]; detail = "";
-                     enabled = true): int =
+                     enabled = true; chosen = 0): int =
   ## A settings row with buttons (`["Smaller", "Normal", "Larger"]`);
-  ## which was clicked (1-based), 0 if none.
+  ## which was clicked (1-based), 0 if none. (0.99.38) `chosen`: the one in force (1-based; 0:
+  ## none), in the accent's colours -- a preset of text sizes shows which is on (Jamra's).
   var widths = 0
   for b in buttons: widths += max(dp(56), labelWidth(b) + dp(20)) + Gap
   var stack = false
@@ -2944,7 +3023,7 @@ proc settingButtons*(title: string; buttons: openArray[string]; detail = "";
   row:
     if not stack: spring()
     for i, b in buttons:
-      if button(b, enabled = enabled, w = max(dp(56), labelWidth(b) + dp(20))):
+      if button(b, enabled = enabled, w = max(dp(56), labelWidth(b) + dp(20)), accent = i + 1 == chosen):
         result = i + 1
   discard popFrame()
   ui.lastRect = c.r

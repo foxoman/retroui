@@ -4,7 +4,7 @@
 ## it kept by the app; on the GPU, frosted glass and a mask over it as the CPU draws them, their
 ## alpha too (0.99.3).
 
-import std/os
+import std/[os, strutils]
 import retroui
 import retroui/uirelays/[eglload, screen, input]
 from retroui/gfx import gpuReadBacks
@@ -43,6 +43,25 @@ check (pixels[150 * W + 150] and 0xFF000000'u32) == 0, "the spot is see-through"
 check pixels[150 * W + 150] == 0, "nothing of the app's color under it"
 check px(310, 130) == 0xFFFFFF, "what is drawn after it is drawn on it"
 check px(50, 50) == 0xC81E1E, "the rest is the app's"
+
+# (0.99.38, Jamra's) where the app draws nothing: the window's own colour, opaque -- not clear (an
+# Android window with a web page shown went white there, the app's text dark-scheme light)
+proc ground(): uint32 =
+  let w = ui.theme.window
+  0xFF000000'u32 or (uint32(w.r) shl 16) or (uint32(w.g) shl 8) or uint32(w.b)
+let appView = view
+let appTheme = ui.theme
+ui.theme = harmonyScheme(color(52, 211, 178), color(9, 14, 15), color(226, 236, 233), true)   # (Jamra's dark)
+view = proc () = underView("video:a", spot)
+invalidate()
+run(2)
+check pixels[20 * W + 20] == ground() and (pixels[150 * W + 150] and 0xFF000000'u32) == 0,
+      "nothing drawn there: the window's colour, opaque, the spot still see-through (" &
+      toHex(pixels[20 * W + 20]) & ", " & toHex(ground()) & ")"
+view = appView
+ui.theme = appTheme
+invalidate()
+run(2)
 
 click(rect(200, 150, 10, 10), dx = 0, dy = 0)
 check sent.len >= 2 and sent[0] == "video:a 0 200,150" and sent[^1] == "video:a 1 200,150",
@@ -86,6 +105,15 @@ if directGpu or egl.openOffscreen(W, H, alpha = true):
     let g = gpuSnapshot()
     check g[150 * W + 150] == 0 and g[50 * W + 50] == 0xC81E1E'u32 and g[130 * W + 310] == 0xFFFFFF'u32,
           "the GPU's frame: see-through there too, what is after it on it"
+    view = proc () = underView("video:a", spot)
+    invalidate()
+    run(2)
+    let ga = gpuSnapshot(alpha = true)
+    check ga[20 * W + 20] == ground() and ga[150 * W + 150] == 0,
+          "the GPU's frame: where nothing is drawn the window's colour, opaque (" & toHex(ga[20 * W + 20]) & ")"
+    view = appView
+    invalidate()
+    run(2)
     # (0.99.3: frosted glass -- tinted, rounded, a lens's rim -- and a mask over the spot: their
     # alpha blurred and mixed as the CPU's, by shaders, nothing read back)
     let viewBefore = view

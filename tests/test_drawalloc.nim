@@ -31,6 +31,7 @@ proc allocs(): int = cast[array[2, int]](getAllocStats())[0]
 fakeDriver()
 startApp("allocations", W, H)
 run(4)
+settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
 for i in 0 ..< 6:          # (every state seen once: the buffers grown)
   lit = i mod 3
   run(1)

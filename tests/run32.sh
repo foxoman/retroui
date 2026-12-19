@@ -7,6 +7,8 @@
 # libxext6:i386 libxrandr2:i386 libxcursor1:i386 libxi6:i386).
 #
 #   sh tests/run32.sh [test_name ...]       (all of `nimble test`'s else)
+#   RETRO_SHARD=2/3 sh tests/run32.sh        (0.99.38) every third test from the second: a part
+#                                            of them (tests/runall.sh's)
 #   RETRO32_UBSAN=1 sh tests/run32.sh ...    (and under UBSan: a shift of 32
 #                                            on a 32-bit `uint` is undefined
 #                                            in C, and WebAssembly's optimizer
@@ -23,6 +25,11 @@ if [ $# -gt 0 ]; then
   tests="$*"
 else
   tests=$(tr '\n' ' ' < retroui.nimble | sed -n 's/.*task test,[^[]*\[\([^]]*\)\].*/\1/p' | tr -d '",')
+fi
+if [ -n "${RETRO_SHARD:-}" ]; then
+  # (0.99.38: every test as a 32-bit program under UBSan took more than its four hours on CI's
+  # runner, cancelled each night -- split in parts)
+  tests=$(printf '%s\n' $tests | awk -v s="${RETRO_SHARD%/*}" -v n="${RETRO_SHARD#*/}" '(NR - 1) % n == s - 1' | tr '\n' ' ')
 fi
 SAN_C=""
 SAN_L=""

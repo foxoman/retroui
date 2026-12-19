@@ -96,6 +96,21 @@ when defined(linux) and not defined(android):
 
   # the keypad, with Num Lock on and off
   discard sh("setxkbmap -layout us")
+  # (0.99.38: Num Lock off first -- the display is shared, and a test before this one, or beside
+  # it, may have left it on: the keypad's keys then came as digits, "flaky". Its modifier (Mod2)
+  # unlocked through XKB: nothing to read first)
+  proc xOpen(n: cstring): pointer {.importc: "XOpenDisplay", dynlib: "libX11.so(|.6)".}
+  proc xLockMods(d: pointer; device, affect, values: cuint): cint {.importc: "XkbLockModifiers",
+                                                                  dynlib: "libX11.so(|.6)".}
+  proc xSync(d: pointer; discardIt: cint): cint {.importc: "XSync", dynlib: "libX11.so(|.6)".}
+  proc xClose(d: pointer): cint {.importc: "XCloseDisplay", dynlib: "libX11.so(|.6)".}
+  block:
+    let d = xOpen(nil)
+    if d != nil:
+      discard xLockMods(d, 0x100, 0x10, 0)      # (XkbUseCoreKbd; Mod2, unlocked)
+      discard xSync(d, 0)
+      discard xClose(d)
+    drain()
   # (xdotool turns Num Lock on for KP_7, and leaves it on: the digits last)
   ks = keysOf("key KP_Enter KP_Add KP_Subtract KP_Home KP_Delete KP_Up KP_7")
   const none: set[Modifier] = {}

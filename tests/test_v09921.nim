@@ -48,6 +48,7 @@ block:
 # ---- the network asked with nothing made ---------------------------------------------------------
 
 block:
+  settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
   let before = getAllocStats()
   var on = false
   for i in 0 ..< 20: on = online() or on
@@ -104,6 +105,7 @@ run(3)
 check evTitle == "The page" and evUrl == "https://example.org/a",
       "...kept while the engine gives \"\" for them (" & $takes & " looks)"
 block:
+  settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
   let before = getAllocStats()
   run(5)
   let made = $(getAllocStats() - before)

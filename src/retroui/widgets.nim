@@ -335,6 +335,11 @@ proc harmonyScheme*(accent, paper, ink: Color; dark: bool): Theme =
   ## .. code-block:: nim
   ##   schemePair(harmonyScheme(color(0, 128, 114), color(244, 241, 234), color(22, 34, 36), false),
   ##              harmonyScheme(color(52, 211, 178), color(9, 14, 15), color(226, 236, 233), true))
+  ##
+  ## (0.99.38) Its colours opaque whatever alpha they came with: a scheme's window is never clear.
+  let accent = withAlpha(accent, 255)
+  let paper = withAlpha(paper, 255)
+  let ink = withAlpha(ink, 255)
   result = if dark: HarmonyDark else: HarmonyLight
   let white = color(255, 255, 255)
   proc readable(c, on: Color; atLeast = 4.5): Color =
@@ -4709,6 +4714,21 @@ var selGrip: tuple[id: Id; fixed, dy: int]
   ## (a finger dragging an end of a text box's selection by its handle: the box, the end that
   ## stays, and how far below the line the finger holds it)
 
+var
+  editsDrawn: int                         # (0.99.38: text boxes drawn so far -- `entered` asks the last's)
+  enterAt: tuple[n, frame: int]           # (... the one Enter was pressed in, and when)
+
+proc entered*(): bool =
+  ## (0.99.38) Enter was pressed this frame in the one-line text box drawn last -- `edit`,
+  ## `searchBox`, a combo box's, a form's: its submit, asked right after it (Jamra's search read
+  ## the key itself with `keyHit`, or put a default button beside it). The key is left for a
+  ## default button.
+  ##
+  ## .. code-block:: nim
+  ##   searchBox(query)
+  ##   if entered(): runSearch(query)
+  enterAt.frame == ui.frameNo and enterAt.n == editsDrawn
+
 proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
              allowed: set[char] = {}; right = false; frameless = false;
              wrap = false; readOnly = false; invalid = false): bool =
@@ -4724,6 +4744,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   ## Select all. In a right-to-left interface its text keeps its own
   ## direction (a line of Arabic at the right, of Latin at the left, an
   ## empty box's caret at the right), not mirrored with the frame.
+  inc editsDrawn                         # (0.99.38: `entered`)
   # (the keyboard asked for it -- `textKeyboard` --, taken by this box alone)
   let kb = ui.nextKeyboard
   ui.nextKeyboard.set = false
@@ -4993,6 +5014,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
         if multi and not readOnly:
           ui.keyUsed = true
           replaceSel("\n")
+        elif not multi:
+          enterAt = (editsDrawn, ui.frameNo)  # (0.99.38: `entered` -- the box's own Enter)
       of KeyA, KeyE:
         if macTextKeys and GuiPressed in ui.mods and not ctrl:
           # (Control+A, Control+E on a Mac -- Control is reported as the Gui key --: the line's
@@ -8917,11 +8940,17 @@ proc toolButton*(ic: Icon; tip = ""; down = false;
   hit.clicked
 
 proc toolButton*(caption: string; tip = ""; down = false; bold = false;
-                 enabled = true; size = 1.0): bool {.discardable.} =
+                 enabled = true; size = 1.0; tint = Color(); checked = false;
+                 checkedGlyph = ""): bool {.discardable.} =
   ## A tool bar button showing a short text, or an icon of the icon font
-  ## (`toolButton(nfCopy, "Copy", size = 1.3)`).
+  ## (`toolButton(nfCopy, "Copy", size = 1.3)`). (0.99.38) `tint`: its text's or glyph's colour;
+  ## `checked`: a state set -- a story saved, a filter on -- shown by its glyph and colour, not
+  ## pressed in as `down` is: `checkedGlyph` in place of `caption` (the same button, its focus
+  ## kept as it changes), in `tint` or the accent's colour, a screen reader told it is on
+  ## (Jamra's bookmark: `toolButton(nfBookmark, "Save", checked = saved, checkedGlyph =
+  ## nfBookmarkCheck)`).
   let st = style(bold = bold, size = size)
-  let shown = tr(caption)
+  let shown = if checked and checkedGlyph.len > 0: checkedGlyph else: tr(caption)
   let tw = textWidth(shown, st)
   if overflows(max(CtrlH + 1, tw + dp(10)), "tool:", caption, tip, caption, tip, enabled, down,
                result): return
@@ -8932,14 +8961,17 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
   if lit: runKeys(id, hit)
   runClicked(hit)
   if accessOn:
-    runNode(accessNode(if down: arToggleButton else: arButton, (if tip.len > 0: tip else: caption),
-                       states = offWhen(enabled) + (if down: {asPressed} else: {})), lit)
+    runNode(accessNode(if down or checked: arToggleButton else: arButton, (if tip.len > 0: tip else: caption),
+                       states = offWhen(enabled) + (if down or checked: {asPressed} else: {})), lit)
   let pr = hit.down or down
   toolFace(r, pr, enabled and hovered(r))
   if down and not hit.down and not toolFlat(): checker(inset(r, 2), th.light)   # (switched on: dithered)
   let o = if pr: 1 else: 0
-  text(r.x + (r.w - tw) div 2 + o, r.y + (r.h - lineHeight(st)) div 2 + o, shown,
-       if enabled: th.text else: th.gray, st)
+  let ink = if not enabled: th.gray
+            elif tint.a != 0: tint
+            elif checked: accentColor()
+            else: th.text
+  text(r.x + (r.w - tw) div 2 + o, r.y + (r.h - lineHeight(st)) div 2 + o, shown, ink, st)
   if lit: focusDots(inset(r, 3))
   tooltip(tip)
   hit.clicked
@@ -10145,6 +10177,21 @@ proc captionRoomEnd() =
 
 endFrameHooks.add captionRoomEnd
 
+var phoneCaption = true               # (0.99.38: `setTitleBar`)
+
+proc setTitleBar*(on: bool) =
+  ## (0.99.38) A phone's and a tablet's title bar of the kit's -- the bar `captionBar` draws there,
+  ## its buttons -- shown (true, the default) or not: the app's own top from under the status bar,
+  ## the status bar's band its colour, the padding round the content kept (`setBareWindow` takes
+  ## that too). `app(..., caption = false)` says it at the start (Jamra's: a Harmony app on a
+  ## tablet had the bar). Desktops: the 3.1 frame's title bar is the frame's, not this.
+  if phoneCaption != on:
+    phoneCaption = on
+    ui.redraw = true
+
+proc titleBarShown*(): bool = phoneCaption
+  ## (0.99.38) A phone's title bar of the kit's is shown (`setTitleBar`).
+
 proc captionBar*() =
   ## The window's 3.1 title bar where the app draws it. Phones and tablets:
   ## the system does not draw one there -- navy from the top of the screen
@@ -10157,10 +10204,19 @@ proc captionBar*() =
   ## and close buttons. `app` calls it every frame; with the system's frame
   ## it draws nothing. An app with its own frame loop that never calls it gets no room for a
   ## title bar (`ui.captionLeft`).
-  captionCalled = true
   if ui.ownFrame:
+    captionCalled = true
     if ui.captionH > 0: classicCaption()
     return
+  if not phoneCaption:
+    # (0.99.38: no title bar of the kit's -- as an app that never calls it: no room for one from
+    # the frame's end -- the status bar's band still its colour in the newer looks)
+    if ui.safe.top > 0 and glassLook():
+      pushLayer(LayerBase)
+      defer: popLayer()
+      fill(rect(0, 0, ui.w, ui.safe.top), statusBarColor())
+    return
+  captionCalled = true
   if ui.captionH == 0:
     if ui.ownCaption and ui.safe.top > 0 and glassLook():
       # (the app's own bars: the status bar over it -- black in Gloss, as phones had it then;

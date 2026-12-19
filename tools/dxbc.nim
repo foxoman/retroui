@@ -45,18 +45,22 @@ const shaders = [(mainVertInfo, mainVertHlsl, "vs"), (blitVertInfo, blitVertHlsl
 const Model = "5_0"     # (feature level 11 and 12; a level 10 device compiles its 4_0 on the device)
 
 proc bytesLit(s: string): string =
-  ## (bytes as a Nim string literal, in lines of 32)
-  result = "\n    \""
+  ## (bytes as Nim string literals of 32 each, joined when the kit is compiled -- 0.99.38: not chained
+  ## with `&`: two hundred of those nest deeper than the Windows compiler's stack, which then quits
+  ## with no word)
+  result = " joined([\n    \""
   for i, c in s:
-    if i > 0 and i mod 32 == 0: result.add "\" &\n    \""
+    if i > 0 and i mod 32 == 0: result.add "\",\n    \""
     result.add "\\x" & toHex(ord(c), 2)
-  result.add "\""
+  result.add "\"])"
 
 let outPath = if paramCount() >= 1: paramStr(1) else: "src/retroui/d3dbuilt.nim"
 var o = "## The kit's shaders for Direct3D as DXBC, compiled when the kit was made (0.99.37, `d3dshaders`):\n" &
         "## each used only for the HLSL it was made from -- `key`, that HLSL's and its target's FNV-1a --;\n" &
         "## `hash`, its source's (`tools/shaders.py --check`).\n" &
         "##\n## MADE BY tools/dxbc.nim (python3 tools/shaders.py --dxbc) -- DO NOT EDIT\n\n" &
+        "proc joined(parts: openArray[string]): string {.compileTime.} =\n" &
+        "  for p in parts: result.add p\n\n" &
         "const builtDxbc* = [\n"
 var total = 0
 for (info, hlsl, kind) in shaders:

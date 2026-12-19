@@ -32,6 +32,7 @@
 ## `canvas2d`        the HTML5 Canvas 2D API: paths, gradients, text, pictures
 ## `htmlview`        HTML (a safe subset) and the system's web view
 ## `markdown`        Markdown views
+## `mermaid`         Mermaid diagrams: flowcharts, sequence diagrams, pies, Gantt charts
 ## `media`           sound, video, animated GIFs; a player of the app's own (`audioPlayer`:
 ##                   volume, an equalizer), the device's music folders
 ## `native`          any API of the system: C libraries, Java, Objective-C, Win32
@@ -96,20 +97,20 @@
 ##       edit name
 ##     if button("&Greet", isDefault = true): echo "Hello, ", name
 
-import retroui/[core, widgets, business, extras, markdown, icons, nerdicons,
+import retroui/[core, widgets, business, extras, markdown, mermaid, icons, nerdicons,
                 pixelicons, platform, files, docfs, imaging, zip, background,
                 textfile, filewidgets, charts, memwatch, thumbcache, systemfiles]
-export core, widgets, business, extras, markdown, icons, nerdicons, pixelicons,
+export core, widgets, business, extras, markdown, mermaid, icons, nerdicons, pixelicons,
        platform, files, docfs, imaging, zip, background, textfile, filewidgets, charts,
        memwatch, thumbcache, systemfiles
 import retroui/[records, desktop, planning, view3d, mapview, htmlview, native, media,
                 report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect,
                 drive, undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile,
-                modern, nif, persist, appstate, powerwatch, dashboard, shellparts]
+                modern, nif, persist, appstate, powerwatch, dashboard, shellparts, envread]
 export records, desktop, planning, view3d, mapview, htmlview, native, media,
        report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect, drive,
        undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile, modern, nif,
-       persist, appstate, powerwatch, dashboard, shellparts
+       persist, appstate, powerwatch, dashboard, shellparts, envread
 
 when defined(macosx) and not defined(ios):
   import retroui/macmenu       # (the menus in the system's menu bar)
@@ -158,7 +159,7 @@ proc followSystemText() =
 proc followContrast(start: bool) =
   ## (`followSystemContrast`: the High Contrast colors while the system's setting is on, the
   ## user's back when it goes off)
-  if not followSystemContrast or existsEnv("RETRO_THEME"): return
+  if not followSystemContrast or envSet("RETRO_THEME"): return
   when defined(macosx) or defined(ios):
     # (Apple's Increase Contrast -- iOS's Darker Colors --: the look's own colors, firmer, not
     # another scheme: `moreContrast` as the setting goes on and off, 0.95)
@@ -167,33 +168,33 @@ proc followContrast(start: bool) =
       if sys or not start: moreContrast = sys
       contrastSeen = sys
       invalidate()
-    return
-  let on = contrastFollowed()
-  if not (start or on or contrastAsked): return
-  if not on and themeIndex() < 0: return           # (a theme of the app's own stays)
-  if systemPrefs().highContrast:
-    # (black, or white in a light system -- and, where the colors follow the system, as it goes)
-    let t = if on and not systemColors: ui.theme
-            elif systemDarkMode() or (not on and themeIsDark(ui.theme)): HighContrast
-            else: HighContrastWhite
-    if not on or ui.theme != t: bringContrast(t)
-  elif on:
-    # (the setting off: the colors kept, else the look's own, as light or dark as the system)
-    let back = if appLook.len > 0:
-                 (let k = loadSettings(appLook); keptScheme(k.getInt("look.colors", -1),
-                                                            k.getOrDefault("look.scheme", "")))
-               else: -1
-    let (l, d) = lookSchemes(uiLook)
-    ui.theme = if back in 0 .. builtinThemes.high: builtinThemes[back].theme
-               elif systemDarkMode(): d else: l
-    invalidate()
+  else:
+    let on = contrastFollowed()
+    if not (start or on or contrastAsked): return
+    if not on and themeIndex() < 0: return           # (a theme of the app's own stays)
+    if systemPrefs().highContrast:
+      # (black, or white in a light system -- and, where the colors follow the system, as it goes)
+      let t = if on and not systemColors: ui.theme
+              elif systemDarkMode() or (not on and themeIsDark(ui.theme)): HighContrast
+              else: HighContrastWhite
+      if not on or ui.theme != t: bringContrast(t)
+    elif on:
+      # (the setting off: the colors kept, else the look's own, as light or dark as the system)
+      let back = if appLook.len > 0:
+                   (let k = loadSettings(appLook); keptScheme(k.getInt("look.colors", -1),
+                                                              k.getOrDefault("look.scheme", "")))
+                 else: -1
+      let (l, d) = lookSchemes(uiLook)
+      ui.theme = if back in 0 .. builtinThemes.high: builtinThemes[back].theme
+                 elif systemDarkMode(): d else: l
+      invalidate()
 
 var pairOf: tuple[on, follow, dark: bool; light, darkT: Theme]
   ## (0.99.34: the app's two schemes -- `schemePair`)
 
 proc followPair() =
   ## (the pair's scheme now: the system's light or dark, or the app's choice -- one cross-fade)
-  if not pairOf.on or existsEnv("RETRO_THEME"): return
+  if not pairOf.on or envSet("RETRO_THEME"): return
   let want = if pairOf.follow: systemDarkMode() else: pairOf.dark
   let t = if want: pairOf.darkT else: pairOf.light
   if ui.theme != t:
@@ -279,7 +280,7 @@ proc followSystemColors*() =
   if pairOf.on:
     followPair()
     return
-  if not systemColors or themeIndex() < 0 or existsEnv("RETRO_THEME"): return
+  if not systemColors or themeIndex() < 0 or envSet("RETRO_THEME"): return
   # (a scheme as dark as the system stays -- Gloss Onyx in a dark system; else the look's own)
   let dark = systemDarkMode()
   if themeIsDark(ui.theme) == dark: return
@@ -291,7 +292,7 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
               userFrame = true; gpu = gpuMode(); zoom = 0; scale = 0;
               font = uiFont(); id = ""; icon = ""; look = ""; resizable = true;
               version = ""; captionIcon = false; captionAlign = caCenter;
-              captionStyle = TextStyle()) =
+              captionStyle = TextStyle(); caption = true) =
   ## `app`'s start: opens the window with `app`'s options, which are the
   ## same by name (see `app` for each and its default). For an app that runs
   ## its own frame loop instead of `app`'s block:
@@ -320,6 +321,7 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   core.captionIcon = captionIcon
   core.captionAlign = captionAlign
   core.captionStyle = captionStyle
+  if not caption: setTitleBar(false)
   if fontCacheDir.len == 0: fontCacheDir = cacheFolder("retro-fonts")   # (CFF fonts made once: 0.97)
   startApp(title, w, h, theme, zoom)
   # (the system's settings for every app: less movement, larger text --
@@ -347,7 +349,7 @@ proc setLook*(look: UiLook) =
   ## `look` keeps only what the user changes).
   uiLook = look
   let (l, d) = lookSchemes(look)
-  let dark = if systemColors and not existsEnv("RETRO_THEME"): systemDarkMode()
+  let dark = if systemColors and not envSet("RETRO_THEME"): systemDarkMode()
              else: themeIsDark(ui.theme)
   ui.theme = if dark: d else: l
   invalidate()
@@ -415,6 +417,8 @@ macro app*(args: varargs[untyped]): untyped =
   ##   draws (the 3.1 frame's, a phone's) with the app's `icon` before its
   ##   title, the title at the left (`caLeft`), in a style of its own
   ##   (`style(bold = true, serif = true, size = 1.4)`: the bar grows)
+  ## - `caption`: a phone's and a tablet's title bar of the kit's (true, the
+  ##   default); false: none, the app's own top (`setTitleBar`, 0.99.38)
   ##
   ## The block's `let`s and `var`s are each frame's own (0.99.14): a closure made in it -- given to
   ## `runWhenStill`, kept as a callback -- keeps those it uses, as in any proc. (At a module's top

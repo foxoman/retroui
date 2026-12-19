@@ -147,7 +147,7 @@ copied and scrolled through, not changed (a log, a message's source).
 
 ## searchBox
 
-A box with a magnifier, its hint while empty, and an x that clears it.
+A box with a magnifier, its hint while empty, and an x that clears it. `entered()` (0.99.38) is true the frame Enter is pressed in the text box drawn just before -- a search box, an `edit`: the search made then, not at every letter; `typing()` says a text box has the keys, so the app's one-letter shortcuts wait.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -174,6 +174,20 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
 
 A text box with a magnifier and a clear button; true when the text
 changed. Esc clears it. (On a phone its keyboard's Enter says Search.)
+
+```nim
+proc entered*(): bool
+```
+
+(0.99.38) Enter was pressed this frame in the one-line text box drawn last -- `edit`,
+`searchBox`, a combo box's, a form's: its submit, asked right after it (Jamra's search read
+the key itself with `keyHit`, or put a default button beside it). The key is left for a
+default button.
+
+```nim
+searchBox(query)
+if entered(): runSearch(query)
+```
 
 ## autocomplete
 

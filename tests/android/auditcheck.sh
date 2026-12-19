@@ -52,11 +52,18 @@ for i in $(seq 1 240); do
       for w in $(seq 1 30); do a shell run-as $pkg ls files/webready > /dev/null 2>&1 && break; sleep 1; done
       set -- $(xy webview)
       if [ $# -eq 2 ]; then
-        a shell input tap "$1" "$2"
-        for w in 1 2 3 4 5 6 7 8; do
-          a shell dumpsys input_method 2>/dev/null | grep -q "mInputShown=true" && break
-          sleep 1
+        # (0.99.38: tapped again until the keyboard is up, three times at most -- Android 15's
+        # emulator took the first tap before the page's field was there -- and said which)
+        shown=no
+        for t in 1 2 3; do
+          a shell input tap "$1" "$2"
+          for w in 1 2 3 4 5 6; do
+            if a shell dumpsys input_method 2>/dev/null | grep -q "mInputShown=true"; then shown=yes; break; fi
+            sleep 1
+          done
+          [ $shown = yes ] && break
         done
+        echo "INFO the WebView's field tapped $t time(s), the keyboard up: $shown"
         sleep 1
         a shell input text abc
         sleep 1

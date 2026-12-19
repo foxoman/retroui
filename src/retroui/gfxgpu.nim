@@ -563,6 +563,19 @@ proc trimGpuCaches() =
   lastInsts.setLen(0)
   lastBatches.setLen(0)
   gpuMasks.setLen(0)
+  # (0.99.38: the atlases too, back to their first size when they grew -- their glyphs and masks
+  # made again as they are next drawn: an app in the background, or short of memory, held them
+  # at their most)
+  for a in [addr maskAtlas, addr colorAtlas]:
+    if a.ahead != Tex(0):
+      be.freeTexture(a.ahead)
+      a.ahead = Tex(0)
+  if maskAtlas.tex != Tex(0) and maskAtlas.size > min(AtlasMaskSize, maxTex):
+    be.freeTexture(maskAtlas.tex)
+    maskAtlas.initAtlas(AtlasMaskSize, AtlasMaskMost, tkMask)
+  if colorAtlas.tex != Tex(0) and colorAtlas.size > min(AtlasColorSize, maxTex):
+    be.freeTexture(colorAtlas.tex)
+    colorAtlas.initAtlas(AtlasColorSize, AtlasColorMost, tkColor)
   be.trim()
 
 # ---- drawing ------------------------------------------------------------------------------------
@@ -2825,7 +2838,7 @@ proc drawFrameParts(parts: openArray[Rect]; whole: bool) =
   ## them (`whole`), or each part's (the GPU touches no pixel outside it, and
   ## what lies wholly outside is not even sent).
   # (a clear window: clear where nothing is)
-  let (cc, ca) = if transparentFrame: (0'u32, 0'u8) else: (clearColor and 0xFFFFFF'u32, 255'u8)
+  let (cc, ca) = if clearGround: (0'u32, 0'u8) else: (clearColor and 0xFFFFFF'u32, 255'u8)
   if gpuCoverCut: coverPass()
   if whole:
     be.clip(Rect())
@@ -3100,7 +3113,7 @@ proc gpuOverlay(r: Rect) =
   lastVerts.setLen(0)
   lastInsts.setLen(0)
   lastBatches.setLen(0)
-  be.clear(if transparentFrame: 0'u32 else: clearColor and 0xFFFFFF'u32, if transparentFrame: 0'u8 else: 255'u8)
+  be.clear(if clearGround: 0'u32 else: clearColor and 0xFFFFFF'u32, if clearGround: 0'u8 else: 255'u8)
   flushDraw()
   for c in layers[0]: gpuCmd(c)
   discard endGpuFrame()
@@ -3183,16 +3196,19 @@ proc stopGpu() =
 from std/os import nil
 
 proc hasGpuDevice(): bool =
-  ## A desktop Linux or BSD with a graphics device (/dev/dri: a card or a
-  ## render node). Without one, OpenGL could only be a software renderer
-  ## (llvmpipe) -- slower than drawing on the CPU here, and loading it
-  ## costs some 70 MB -- so it is not even started.
+  ## A desktop Linux or BSD with a graphics device that draws (/dev/dri: a render node). Without
+  ## one, OpenGL and Vulkan could only be a software renderer (llvmpipe, lavapipe) -- slower than
+  ## drawing on the CPU here, and loading it costs some 80 MB -- so it is not even started.
+  ## (0.99.38: a card alone is a display with no GPU -- a virtual machine's (Hyper-V's, QEMU's),
+  ## a server's, the firmware's frame buffer (simpledrm) --: every driver that draws gives a
+  ## render node. CI's runners have such a card: every test loaded lavapipe, 80 MB more, and
+  ## test_memsoak held 123 MB.)
   ## (A web page's browser says itself: the GPU's name, read after.)
   when (defined(linux) or defined(bsd)) and not androidApp and not defined(wasm):
     try:
       for kind, p in os.walkDir("/dev/dri"):
         let n = os.extractFilename(p)
-        if (n.len >= 7 and n[0 ..< 7] == "renderD") or (n.len >= 4 and n[0 ..< 4] == "card"): return true
+        if n.len >= 7 and n[0 ..< 7] == "renderD": return true
     except OSError: discard
     false
   else: true

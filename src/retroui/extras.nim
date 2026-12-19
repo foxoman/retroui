@@ -38,14 +38,19 @@ proc iconLabel*(glyph, s: string; color = Color(); iconColor = Color();
   drawLabel(r.x + gw + dp(6), r.y, s, orText(color), bold)
 
 proc heading*(s: string; level = 1; color = Color()) =
-  ## A title in large bold text (level 1 largest .. 4).
+  ## A title in large bold text (level 1 largest .. 4). (0.99.38) Wrapped at its words when it is
+  ## wider than its room, as `label(s, size)` is -- a long title was cut (Jamra's stories).
   let size = case level
     of 1: 1.6
     of 2: 1.35
     of 3: 1.15
     else: 1.0
   let st = style(bold = true, size = size)
-  let s = tr(s)
+  let shown = tr(s)
+  if textWidth(shown, st) > cellRoom() and cellRoom() > dp(40):
+    label(s, size, bold = true, color = color)
+    return
+  let s = shown
   # (taller by what its marks reach out of the line: vowelled Arabic -- `inkReach`)
   let reach = inkReach(s, st)
   let r = place(textWidth(s, st), lineHeight(st) + reach.above + reach.below)

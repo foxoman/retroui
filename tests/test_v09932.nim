@@ -21,6 +21,7 @@ template check(cond: bool; what: string) =
 proc allocsOf(frames: int): int =
   ## (the allocations of `frames` frames, once the movements ended)
   run(70)                               # (the harness's clock: 16 ms a frame)
+  settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
   let before = getAllocStats()
   run(frames)
   let made = $(getAllocStats() - before)

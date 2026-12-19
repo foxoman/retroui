@@ -1,10 +1,33 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.37 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.38 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.38
+
+- A Mermaid diagram in Markdown: a fenced block in `mermaid` is drawn (`markdown`,
+  `markdownView`) -- flowcharts, sequence diagrams, pies, Gantt charts; `mermaid(src)` draws one
+  in the layout (`retroui/mermaid`; `layoutMermaid`, `drawMermaid`). A text it cannot read shows
+  as code.
+- Actions behind any row of your own drawing: `let a = swipeActions(r, key, ["Delete"],
+  leading = ["Save"])` -- draw the row at `a.face`; `a.action` (the end's) or `a.lead` (the
+  start's) say which was picked. `swipeRow` is built on it.
+- `toolButton(glyph, "Saved", checked = saved, checkedGlyph = filledStar)`: a set state shown in
+  the accent's colour (`tint` another), pressed to a screen reader.
+- `settingButtons(title, buttons, chosen = mode + 1)` shows the chosen one.
+- `setSplitLook(slQuiet)` once: splits' bars in the window's colour with a small grip.
+- `typing()`: a text box has the keys -- check it before one-letter shortcuts (not
+  `ui.takesText`). `entered()` right after `searchBox(q)` or `edit(s)`: Enter pressed in it.
+- `heading` wraps when it is wider than its room.
+- A phone app with its own top bar: `app(..., caption = false)` or `setTitleBar(false)` --
+  the status bar's band stays in the glass looks (`titleBarShown()`).
+- `webAvailable()` before offering a web page (an engine here, or Android's system view).
+- Gone (deprecated in 0.99.37): `useVulkanVideo`, `useDmabufVideo`, `forceAccessTree`,
+  `setGpuPaths`, `vulkanFramesOff`, `d3d11FramesOff`, `videoTextOff`, `accessOff`, `scrollPan2`,
+  `loadModel3` -- their `set...` and new names.
 
 ## New in 0.99.37
 
@@ -664,7 +687,9 @@ costs what its visible rows cost.
 |---|---|---|
 | Keeping state in a local of the frame's code | it starts again every frame | a `var` at the top, or a field of an object you keep |
 | The same control drawn twice in a loop without `withId` | they share their state: one's text in the other | `withId(i): ...` round each |
-| A `col` in a plain `row` | it takes all the room, what follows is squeezed to nothing | give the row its widths: `row([40, -1, 0])` |
+| A `col` in a plain `row` | it takes all the room, what follows is squeezed to nothing (a debug build says so, 0.99.38) | give the row its widths: `row([40, -1, 0])`, or the `col` a width |
+| Deleting or adding items of a seq inside the `for` that draws it | Nim stops the loop; rows after it swap their ids | note the index, change the seq after the loop |
+| `if ui.takesText` before a one-letter shortcut | false the frame the box gets the keys | `if not typing():` (0.99.38) |
 | A control of your own taking presses with `hover(r) and takePress()` | gone (0.99.31): it fails to build | `interact(id, r)`, or `takePressIn(r)`; a press anywhere: `takeAnyPress()` |
 | A control of your own that is dragged, `interact(id, r)` alone | with a finger it stops a few pixels on: the page under it pans, `dragging` goes false (the mouse drags fine) | `interact(id, r, drags = true)` (0.99.31) |
 | Drawing a button by hand to change its color | no keys, no focus ring, no screen reader | a `ControlStyle`, the control's own options, or `control(id, r, role, label)` |

@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.37, the 1.0 candidate: the names it uses are the ones 1.0 keeps
+This skill is for 0.99.38, the 1.0 candidate: the names it uses are the ones 1.0 keeps
 (`tools/skillnames.py` checks each against the kit). This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
@@ -47,7 +47,8 @@ code under its control, `var` lines at the top -- and never write a file it hold
    value: `proc ask(i: int) = runWhenStill(proc () = use(i))`. In the `app` block (0.99.14 on) a
    closure keeps the block's `let`s and `var`s it uses.
 5. Rows take widths: a number is design pixels, `0` the control's own width, `-1` a share of
-   what is left: `row([50, -1]):`. A `col` in a plain `row` takes all the room.
+   what is left: `row([50, -1]):`. A `col` in a plain `row` takes all the room (a debug build
+   says so once a row when a control comes after it: give the `col` a width).
 6. A control of your own: `let r = place(w, h)`, `let h = interact(idOf("dial"), r)`, draw with
    the kit's shapes, `accessNode(arSlider, "Volume", $v)` so a screen reader and a script find it.
    **One that is dragged takes `drags = true`** (`interact(id, r, drags = true)`): without it a
@@ -68,6 +69,12 @@ code under its control, `var` lines at the top -- and never write a file it hold
    its frames at rest made).
 10. Check it: `RETRO_SMOKE=14 ./app` runs it for real and says if it is busy at rest; the
     speed log (`speedLog()`) gives one text from a phone (references/performance.md).
+11. **Never change the list a loop draws inside that loop** -- a feed's stories, a page's rows:
+    a press in a row notes what to do (`var hide = -1` ... `if button(...): hide = i`) and the
+    list changes after the loop (`if hide >= 0: stories.delete(hide)`), or in the next frame.
+    Changed inside, Nim stops the `for` ("the length of the seq changed while iterating over
+    it") and the rows after it take each other's ids. A `countdown` loop that deletes the row
+    it is on is the one exception.
 
 ## The shape of every app
 

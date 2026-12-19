@@ -1709,9 +1709,11 @@ proc startFresh*(): bool =
   ## folders leaves them this once.
   stopped.fresh
 
-proc namedFrames(report: string): string =
+proc namedFrames*(report: string): string =
   ## (0.99.4, an Android app: a crash's frames in the app's library named from the table of its
-  ## functions' names the APK carries -- `retroapk` puts it in --, nothing to look up elsewhere)
+  ## functions' names the APK carries -- `retroapk` puts it in --, nothing to look up elsewhere.
+  ## 0.99.38: exported -- an app's own report of `takeFaults` names them too, the "Report a
+  ## Problem" box does, and a debuggable build's APK carries the table)
   result = report
   when androidApp:
     if "libmain.so+0x" notin report: return
@@ -1812,7 +1814,7 @@ proc reportProblem*(text = "") =
   ## Opens the "Report a Problem" box (Help > Report a Problem; draw it with
   ## `problemBox`): `text`, else what the fault log holds (`takeFaults`),
   ## for the user to add what they were doing, then copy or send.
-  var t = if text.len > 0: text else: takeFaults()
+  var t = if text.len > 0: text else: namedFrames(takeFaults())
   if t.len == 0: t = "(Nothing went wrong since the program started.)"
   problem = (true, true, t & "\n\nWhat I was doing:\n")
 
@@ -1823,7 +1825,7 @@ proc problemBox*(app: string; version = reportedVersion) =
   ## clipboard; Send by Email writes it to the developer.
   if not problem.checked:
     problem.checked = true
-    let f = takeFaults()
+    let f = namedFrames(takeFaults())
     if f.len > 0: problem = (true, true, f & "\n\nWhat I was doing:\n")
   if not problem.on: return
   dialog(problem.on, "Report a Problem", 540):

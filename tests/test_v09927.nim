@@ -22,6 +22,7 @@ template check(cond: bool; what: string) =
 proc allocsOf(frames: int): int =
   ## (the allocations of `frames` frames, after three to warm the caches up)
   run(3)
+  settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
   let before = getAllocStats()
   run(frames)
   let made = $(getAllocStats() - before)

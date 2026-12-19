@@ -637,7 +637,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   VK_GOOGLE_display_timing each present carries its number (`gPresentNo`), the past timings are
   read after each present into `gGlass`, and `gpuPresentId` / `gpuGlassNs` hand them to core's
   "input to the glass".
-- Vulkan's video on Android (0.99.12): `useVulkanVideo` (gpubackend's `gpuVulkanVideo`) asks
+- Vulkan's video on Android (0.99.12): `setVulkanVideo` (gpubackend's `gpuVulkanVideo`) asks
   vulkan.nim for the AHardwareBuffer extension and the YCbCr feature; `GpuBackend.video` (vkdirect's
   `vdVideo`, the C in vkvideo_android.c: the import, the conversion, its pipeline) draws a buffer
   that RetroMedia's `ImageReader` gave (`media.texFrame` in its "hb" mode, the buffer through the
@@ -1904,6 +1904,39 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     recording and replay, the mirrored frame, a scrolled view's note, the CPU's bands, the GPU's
     command and its textures kept -- and a test of the CPU's pixels against each GPU API's
     (OpenGL and Vulkan here, Direct3D 12 and 11 under Wine).
+- **What 0.99.38 taught** (keep to it):
+  - A generated Nim file is checked as Windows compiles it: `ulimit -s 1024` and `nim check
+    --os:windows` (Windows gives the compiler 1 MB of stack). A chain of 200 `&` crashed it with
+    no word -- 0.99.37 built nothing on Windows (docs/nim-bugs.md 12): pieces in an array joined
+    by a `{.compileTime.}` proc instead.
+  - Nothing reads the environment each frame on Windows: Nim's `getEnv` and `existsEnv` make a
+    wide string at each call. `envSet` / `envIs` (`retroui/envread`) read it in place, or read it
+    once and keep it.
+  - A proc nested in another that uses its locals is a closure -- made at each call: a helper of
+    a control is a template, or a proc that takes what it needs. `if a: s1 else: s2` as an
+    argument copies the string: call twice in the two branches.
+  - Nim's allocation counters are the process's: a test that counts a frame's lets the kit's own
+    threads (Vulkan's early device) end first (`settle()`).
+  - A program that ends while a thread is in a driver waits for it (Vulkan's early thread): the
+    driver's code torn down under it aborts.
+  - A test's own frame loop does what `app` does after each frame (`appFrameDone`) when it checks
+    what follows the system -- light and dark, contrast, text size.
+  - Where nothing is drawn the frame is the window's colour, opaque; only a view's own place is
+    left clear for what lies under the app's picture (`clearGround` for a window that is see-through).
+  - A picture of the guide that changes with the date, the disk's room or an animation's phase is
+    not a change: keep the pictures whose control changed (tools/shots.nim writes them all).
+  - A soak's "held" is found, not guessed: run the app again with the soak's own seed
+    (`RETRO_SMOKE_SEED`, printed at its start) and a small LD_PRELOAD shim over malloc, free and
+    realloc that keeps the blocks over 256 KB with their backtraces (`backtrace()`, a hash table
+    -- a list scanned at each free slowed the app until the random input went elsewhere), dumped
+    every minute; `addr2line -f -C -i` on a `--debugger:native -no-pie` build names the owner.
+    What a person keeps on purpose -- a copy, the conveyor -- is counted in `heldAccounted`.
+  - A nightly job "cancelled" is a failure too: one that ran out of its time ran nothing it had
+    not reached. Split it (`RETRO_SHARD`) before it nears its limit, and read the durations.
+  - A runner is not this machine: a test that passes here and fails there with the same code
+    reads the machine -- its devices (/dev/dri had a card and no render node there: lavapipe
+    loaded, 80 MB), its cores, its memory. Make the difference here (a card file in /dev/dri)
+    before changing the test.
 - **What 0.99.37 taught** (keep to it):
   - Retro Designer's registry is made from the controls' doc comments and parameters, and from
     tools/controlscheck.py's NOT_CONTROLS: after any change to a control or to that list,

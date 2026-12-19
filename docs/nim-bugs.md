@@ -505,6 +505,36 @@ Expected: `false` (the process's `environ`), as at the top of the module -- or a
 so in 0.99.35: `CFPreferencesAppSynchronize(NULL)` crashed every app at its start (0.99.37:
 declared outside the proc).
 
+## 12. A long chain of `&` crashes the compiler on a small stack, without a word
+
+**Title:** `const s = "a" & "b" & ...` of 200 literals overflows the compiler's stack at 1 MB (Windows' default): the compiler dies, no error
+
+The compiler walks a chain of `&` -- a tree as deep as the chain is long -- by recursion, a few
+kilobytes of stack a level. Linux's 8 MB stack takes a chain of 2,000 and more; Windows gives a
+program 1 MB, and 200 literals are too many: `nim` ends with no message and no file made.
+
+```nim
+const s = "\x00\x01" &
+  "\x01\x01" &
+  # ... 200 of them
+  "\xc7\x01"
+echo s.len
+```
+
+```
+$ ulimit -s 1024; nim check a.nim
+Segmentation fault (exit 139)
+$ ulimit -s 8192; nim check a.nim       # (and 1,200 of them)
+(no error)
+```
+
+Expected: the same on any stack -- the tree walked without recursion, or an error saying the
+expression is too deep. Retro Nim UI's Direct3D shaders, carried as bytes (0.99.37,
+src/retroui/d3dbuilt.nim), were such chains: nothing built on Windows -- CI's tests, tools and
+benchmarks all failed at the compile. 0.99.38 writes them as an array of pieces joined once by a
+compile-time proc (`joined([...])`, tools/dxbc.nim); check a generated file with `ulimit -s 1024`
+before trusting it on Windows.
+
 ---
 
 The first two were found while running Retro Nim UI's tests under

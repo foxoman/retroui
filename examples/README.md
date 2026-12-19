@@ -1417,7 +1417,9 @@ speed log had the page at 9 to 29 ms of the app's own time a frame. (2.20, the k
 Its Stopwatch and World pages at rest make nothing: the running time's text is made once a
 hundredth, the laps', the alarm wheel's and the buttons' words once each (`keptText`), the speed
 log's lines once a change -- 609 and 212 allocations at rest before, none now
-(`tools/restallocs.sh dial@Stopwatch dial@World`, in CI).
+(`tools/restallocs.sh dial@Stopwatch dial@World`, in CI). (2.21, the kit's 0.99.38) The running
+stopwatch's time is written into its kept text with zeros (`joinText(padded(m), ":", ...)`):
+no text made a hundredth either.
 
 ```sh
 nim c -r -d:release examples/dial.nim

@@ -18,14 +18,31 @@
 # (0.99.31) After each, the emulator asked if it still answers: one that froze -- its own video
 # decoder, the device check's resize -- is said once and the rest left, the job ended in its time
 # (before, each check after it waited its 20 minutes and the job was cancelled at 90).
+#
+# (0.99.38) One that stopped answering is asked again once adb's link is made anew (three minutes
+# at most), and its check run once more: Android 36's emulator went "offline" to adb in the
+# middle of the device check, every check of it passed so far -- adb's link, not the emulator.
 set -u
 bounded() {
   timeout -k 10 1200 "$@"; r=$?
   [ $r -eq 124 ] && echo "FAIL $2: still running after 20 minutes, stopped"
-  alive || { echo "FAIL the emulator stopped answering during $2: the checks after it not run"; exit 1; }
+  if ! alive; then
+    revive || { echo "FAIL the emulator stopped answering during $2: the checks after it not run"; exit 1; }
+    echo "INFO the emulator answers again (adb's link made anew): $2 run once more"
+    timeout -k 10 1200 "$@"; r=$?
+    [ $r -eq 124 ] && echo "FAIL $2: still running after 20 minutes, stopped"
+    alive || { echo "FAIL the emulator stopped answering during $2 again: the checks after it not run"; exit 1; }
+  fi
   return $r
 }
 alive() { timeout 60 adb shell true < /dev/null > /dev/null 2>&1; }
+revive() {
+  adb reconnect offline > /dev/null 2>&1
+  timeout 180 adb wait-for-device > /dev/null 2>&1 && alive && return 0
+  adb kill-server > /dev/null 2>&1
+  adb start-server > /dev/null 2>&1
+  timeout 180 adb wait-for-device > /dev/null 2>&1 && alive
+}
 bounded sh tests/live/android.sh; live=$?
 gpu=0
 if [ -f build/gpu3dcheck.apk ]; then

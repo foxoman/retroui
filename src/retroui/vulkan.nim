@@ -860,6 +860,17 @@ proc vulkanEarlyEnd*() =
     delEnv("VK_LOADER_DRIVERS_SELECT")
     vkEarlyGlobs = ""
 
+when compileOption("threads"):
+  addExitProc(proc () =
+    # (0.99.38: a program that ends while the early thread is still in the driver -- a test over in
+    # a moment -- waits for it, five seconds at most: the driver's own code torn down under it
+    # aborted the program, "pure virtual method called", the nightly's test_ninepatch)
+    var waited = 0
+    while vkEarlyRunning.load and waited < 5000:
+      sleep(5)
+      waited += 5
+    if vkEarlyStarted and not vkEarlyRunning.load: vulkanEarlyEnd())
+
 proc vulkanEarlyFinished*(): bool = not vkEarlyRunning.load
   ## (0.99.26) The early thread has ended (or none was started).
 
@@ -1656,9 +1667,6 @@ proc setVulkanFrames*(on: bool) =
       frSwapchain = 0
       frSurface = 0
       frOn = false
-
-proc vulkanFramesOff*() {.deprecated: "setVulkanFrames(false) (0.99.37)".} = setVulkanFrames(false)
-  ## (0.99.37) `setVulkanFrames(false)`'s old form, kept for a release.
 
 include vkframes
 include vkdirect

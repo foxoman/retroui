@@ -131,7 +131,8 @@ static void caughtSignal(int sig, siginfo_t *si, void *ctx) {
  * next start's report shows where. Once each time, six times a run at most; not before the app
  * has drawn (`retro_hang_up`). */
 static volatile int64_t busySince;     /* (ms; 0: the loop waits) */
-static volatile int hangUpOk, hangAsked;
+static volatile int64_t backAt;        /* (0.99.38: ms the app came back from the background; 0: never) */
+static volatile int hangUpOk, hangAsked, hangPaused;
 static pid_t appTid;
 static int hangMs, hangReports;
 
@@ -149,8 +150,14 @@ static void hangSignal(int sig, siginfo_t *si, void *ctx) {
   if (fd < 0) return;
   int64_t b = busySince;
   put(fd, "--- the app did not answer for ");
-  putDec(fd, b ? (long)((monoMs() - b) / 1000) : 0);
+  int64_t now = monoMs();
+  putDec(fd, b ? (long)((now - b) / 1000) : 0);
   put(fd, " seconds: its thread was in\n");
+  if (backAt) {     /* (0.99.38: whether it was away -- what a report from a minute out of sight needs) */
+    put(fd, "  (back from the background ");
+    putDec(fd, (long)((now - backAt) / 1000));
+    put(fd, " seconds before)\n");
+  }
   walk(fd, ctx);
   close(fd);
 }
@@ -158,11 +165,18 @@ static void hangSignal(int sig, siginfo_t *si, void *ctx) {
 static void *hangWatch(void *arg) {
   (void)arg;
   int64_t toldFor = 0;          /* (the work told of: told again only when other work stops) */
+  int64_t last = monoMs();
   for (;;) {
     struct timespec d = {0, 250000000};
     nanosleep(&d, NULL);
+    /* (0.99.38: a quarter of a second that took two seconds -- the process frozen, as Android does
+       to an app in the background, or the device asleep --: the work timed from now, not from
+       before; and nothing while the app is paused -- Jamra's "57 seconds", its minute away) */
+    int64_t now = monoMs();
+    if (now - last > 2000 && busySince) busySince = now;
+    last = now;
     int64_t b = busySince;
-    if (!b || b == toldFor || !hangUpOk || hangReports >= 6 || monoMs() - b < hangMs) continue;
+    if (hangPaused || !b || b == toldFor || !hangUpOk || hangReports >= 6 || now - b < hangMs) continue;
     toldFor = b;
     hangReports++;
     hangAsked = 1;
@@ -196,6 +210,16 @@ void retro_hang_up(void) { hangUpOk = 1; }
 /* The app's loop: about to wait for an event (0), or taking events -- back from the wait, or one
    polled -- its work timed from now (1). */
 void retro_hang_busy(int on) { busySince = on ? monoMs() : 0; }
+
+/* (0.99.38) The app put in the background (1) or back (0): not watched meanwhile, its work timed
+   again from its return. */
+void retro_hang_paused(int on) {
+  hangPaused = on;
+  if (!on) {
+    backAt = monoMs();
+    if (busySince) busySince = backAt;
+  }
+}
 
 void retro_crash_log(const char *path) {
   size_t n = strlen(path);

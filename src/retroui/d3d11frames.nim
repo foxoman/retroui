@@ -131,6 +131,3 @@ else:
                           whole: bool): bool = false
   proc setD3d11Frames*(on: bool) = discard
     ## (0.99.37) Direct3D 11's frames: none off Windows.
-
-proc d3d11FramesOff*() {.deprecated: "setD3d11Frames(false) (0.99.37)".} = setD3d11Frames(false)
-  ## (0.99.37) `setD3d11Frames(false)`'s old form, kept for a release.

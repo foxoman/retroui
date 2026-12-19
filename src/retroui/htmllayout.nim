@@ -806,7 +806,9 @@ proc measureStyles(c: var Lay) =
     t.ts = ts
     t.fh = int32(lineHeight(ts))
     t.asc = int32(round(float(FontAscent) * float(t.fh) / float(max(1, FontH))))
-    t.spaceW = int32(textWidth(" ", ts))
+    # (0.99.38: a space's advance alone -- a text's width has the room its last letter's slant or
+    # boldness takes, a lone space's too: one before an italic or bold word came out wider, Jamra's)
+    t.spaceW = int32(max(1, textWidth("  ", ts) - textWidth(" ", ts)))
     let lh = case t.lhKind
       of lhNormal: int(t.fh) + max(1, int(t.fh) div 8)
       of lhFactor: int(round(clamp(float(t.lhVal), 0.0, 20.0) * float(t.fontPx) * c.fk))

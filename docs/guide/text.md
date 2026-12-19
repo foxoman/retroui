@@ -8,7 +8,7 @@ Arabic is joined and runs right to left everywhere.
 
 ## label, paragraph, heading
 
-Static text. A `&` before a letter underlines it, and Alt with that letter moves the focus to the control after the label. Ending in ':', it names that control: in a row that wraps, the two go to the next line together. A paragraph is in the UI's font. A right-to-left paragraph -- Arabic -- in a left-to-right interface sets its lines from the right (`lineStart` tells where a line starts); text whose marks reach out of its line -- fully vowelled Arabic in large text -- is as tall as they reach (`inkReach`).
+Static text (a `heading` wider than its room wraps, 0.99.38). A `&` before a letter underlines it, and Alt with that letter moves the focus to the control after the label. Ending in ':', it names that control: in a row that wraps, the two go to the next line together. A paragraph is in the UI's font. A right-to-left paragraph -- Arabic -- in a left-to-right interface sets its lines from the right (`lineStart` tells where a line starts); text whose marks reach out of its line -- fully vowelled Arabic in large text -- is as tall as they reach (`inkReach`).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -58,7 +58,8 @@ right.
 proc heading*(s: string; level = 1; color = Color())
 ```
 
-A title in large bold text (level 1 largest .. 4).
+A title in large bold text (level 1 largest .. 4). (0.99.38) Wrapped at its words when it is
+wider than its room, as `label(s, size)` is -- a long title was cut (Jamra's stories).
 
 ```nim
 proc lineStart*(r: Rect; lineW: int; rtlText: bool): int

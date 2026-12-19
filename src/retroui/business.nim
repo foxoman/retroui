@@ -1523,16 +1523,17 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           box(b, th.edge)
           let done = rect(b.x + 1, b.y + 1, int(float(b.w - 2) * f), b.h - 2)
           fill(done, if cs.fg.a != 0: cs.fg else: th.select)
-          let pt = $int(f * 100 + 0.5) & "%"
+          # (0.99.38: its figure joined into a text the kit keeps -- each cell made a string a frame)
+          let pc = int(f * 100 + 0.5)
           let small = style(size = 0.85)
-          let tx = b.x + (b.w - textWidth(pt, small)) div 2
+          let tx = b.x + (b.w - textWidth(joinText(pc, '%'), small)) div 2
           let ty = b.y + (b.h - lineHeight(small)) div 2
           # the figure in two colors, as on a 3.1 gauge: light over the bar
           pushClip(rect(done.x + done.w, b.y, b.x + b.w - done.x - done.w, b.h))
-          text(tx, ty, pt, th.text, small)
+          text(tx, ty, joinText(pc, '%'), th.text, small)
           popClip()
           pushClip(done)
-          text(tx, ty, pt, th.selectText, small)
+          text(tx, ty, joinText(pc, '%'), th.selectText, small)
           popClip()
         of ckButton:
           let b = rect(cr.x + 2, cr.y + 1, cr.w - 5, cr.h - 3)
@@ -2790,6 +2791,21 @@ proc endPane(id: Id; a: Rect) =
     ui.redraw = true
   state(id) = st
 
+type SplitLook* = enum
+  ## (0.99.38) How the bars of `split`, `vsplit` and `sidePane` look.
+  slRaised    ## 3.1's: a raised bar in the face's colour
+  slQuiet     ## the window's colour, a small grip in its middle lit under the pointer and while
+              ## it is dragged -- a reader's split between a list and a page (Jamra's)
+
+var splitLookNow = slRaised
+
+proc setSplitLook*(look: SplitLook) =
+  ## (0.99.38) The split bars' look from now on, the app's (`slRaised`: 3.1's, the default).
+  splitLookNow = look
+
+proc splitLook*(): SplitLook = splitLookNow
+  ## (0.99.38) The split bars' look (`setSplitLook`).
+
 proc beginSplit*(pos: var int; height: int; vertical = false) =
   ## Starts two panes (see `split` / `vsplit`): the first one's widgets
   ## follow, then `splitNext`, the second's, and `endSplit`. A pane whose
@@ -2817,8 +2833,17 @@ proc splitNext*() =
   let t = splitStack[^1]
   let (a, bar, b) = splitRects(t.r, t.pos, t.vert)
   endPane(t.id + 101, a)
-  fill(bar, th.face)
-  raised(bar, 1)
+  if splitLookNow == slQuiet:
+    fill(bar, th.window)
+    let lit = ui.active == t.id or (canInput() and mouseIn(bar))
+    let c = if lit: accentColor() else: mixColor(th.window, th.text, 0.28)
+    let (gl, gt) = (dp(28), max(2, min(dp(3), (if t.vert: bar.h else: bar.w) - 2)))
+    let g = if t.vert: rect(bar.x + (bar.w - gl) div 2, bar.y + (bar.h - gt) div 2, gl, gt)
+            else: rect(bar.x + (bar.w - gt) div 2, bar.y + (bar.h - gl) div 2, gt, gl)
+    roundRect(g, float(gt) / 2, c)
+  else:
+    fill(bar, th.face)
+    raised(bar, 1)
   beginPane(t.id + 102, b)
 
 proc endSplit*() =

@@ -186,8 +186,6 @@ proc setGpuPathCover*(on: bool) = onOff("RETRO_GPU_PATHS", on, "0", "")
   ## (0.99.36) A shape the GPU has not drawn before covered by its shader from its edges, no mask
   ## made on the CPU (on: the default); off, its mask made on the CPU, as before. The same pixels,
   ## to a level. (0.99.37: `setGpuPaths` before, `gpuPathCover`'s name now.)
-proc setGpuPaths*(on: bool) {.deprecated: "setGpuPathCover (0.99.37)".} = setGpuPathCover(on)
-  ## (0.99.37) `setGpuPathCover`'s old name, kept for a release.
 proc setGlPrograms*(on: bool) = onOff("RETRO_GL_PROGRAMS", on, "0", "")
   ## (0.99.24) OpenGL's programs kept on the disk as the driver's binaries (the app's cache
   ## folder), given back at the next start, nothing compiled (on: the default; the driver checks

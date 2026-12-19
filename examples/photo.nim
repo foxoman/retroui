@@ -1136,6 +1136,11 @@ proc memLogTick() =
   try: stderr.writeLine s
   except IOError: discard
 
+proc conveyorBytes(): int64
+  ## (in photo/vectortools: what the Content Collector's conveyor holds)
+proc conveyorKeep(most: int)
+  ## (in photo/vectortools: the conveyor's oldest items taken off past `most`)
+
 heldAccounted = proc (): int64 =
   ## (what the open images hold on purpose, for a soak's count: their layers, their undo steps in
   ## memory, their picture put together and the view's) -- an image in two windows (Window > New
@@ -1151,6 +1156,9 @@ heldAccounted = proc (): int64 =
     result += int64(d.historyBytes.ram)
     result += int64(d.w) * int64(d.h) * 4
   result += int64(clip.px.len) * 4          # (what Copy keeps, to paste)
+  # (0.99.38: what the Content Collector carries, as Copy does -- an hour of random clicks put
+  # eight big layers on it, 190 MB, and the night's soak called it held)
+  result += conveyorBytes()
 
 # (in photo/dialogs)
 proc startCameraRaw(raw: RawImage)
@@ -1272,6 +1280,7 @@ proc smokeBound() =
   ## would, not how much it was made to pile up)
   if not smokeOn(): return
   while docs.len > 4: closeDoc(docs[0])
+  conveyorKeep(4)            # (0.99.38: four objects carried at most, as images)
   # (and what their layers hold together kept under 256 MB: four images of forty big layers
   # are 1.6 GB, and how many layers stood open at the end, not a leak, made the hour's memory)
   var held = 0

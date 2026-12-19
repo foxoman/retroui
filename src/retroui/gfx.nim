@@ -3469,8 +3469,15 @@ proc screenWaitMs*(): float = screenWaited
   ## however little the frame did. `frameTime` holds it; `frameWork` does not.
 
 var transparentFrame* = false
-  ## The frame is drawn clear where nothing is drawn, for a window that shows what is behind it
-  ## (`setTransparentWindow`): its alpha kept, premultiplied, by the GPU and the CPU alike.
+  ## The frame keeps its alpha, premultiplied, by the GPU and the CPU alike: for a window that
+  ## shows what is behind it (`setTransparentWindow`), or system views laid under the app's
+  ## picture (Android's `underView`, its holes clear).
+
+var clearGround* = false
+  ## (0.99.38) Where nothing is drawn the frame is clear -- a window that shows what is behind it
+  ## (`setTransparentWindow`). False: the window's colour there, opaque, even when the frame keeps
+  ## its alpha for a view under it -- an Android app with a web page shown went white wherever the
+  ## app drew nothing of its own (Jamra, its dark scheme).
 
 var frameShown* = Rect()
   ## The part of the frame the screen shows (device pixels; empty: all of it): a floating
@@ -5020,11 +5027,11 @@ proc flatUnder*(r: Rect; c: var Color; before = -1; holes = false): bool =
   ## Nothing but one flat color is under `r` so far this frame -- its blur would be that color,
   ## so a pane of glass over it needs no blur (0.87: a card on a plain page, the glass of a
   ## floating window over nothing). `c` the color: the window's own where nothing is drawn, none
-  ## (no alpha) in a window clear there (`transparentFrame`). `before`: only the current layer's
+  ## (no alpha) in a window clear there (`clearGround`). `before`: only the current layer's
   ## commands before that mark (`cmdMark`) count -- what is drawn on the pane came first.
   ## `holes`: a hole cut for a view under the app's drawing counts as a flat ground of its own
   ## (what a scrolled view's pixels may move over, 0.99.3; not what glass would blur).
-  var base = if transparentFrame: 0xFF000000'u32 else: clearColor   # (0xFF000000: clear)
+  var base = if clearGround: 0xFF000000'u32 else: clearColor   # (0xFF000000: clear)
   for l in 0 .. curLayer:
     let n = if l == curLayer and before >= 0: min(before, layers[l].len) else: layers[l].len
     for ci in 0 ..< n:
@@ -5440,7 +5447,7 @@ proc drawRegion(d: Rect; band, item: int): bool =
   ## system-font text is there.
   bandClip = d
   let p = fbPtr()
-  let cc = if transparentFrame: 0'u32 else: clearColor or 0xFF000000'u32   # (a clear window: clear)
+  let cc = if clearGround: 0'u32 else: clearColor or 0xFF000000'u32   # (a clear window: clear)
   # (what a later fill or opaque picture paints over is not drawn: going back from the last
   # command, each fill or picture hidden whole by one after it is left out, a big fill drawn
   # only where it shows -- and the clearing, when one paints all of `d`; the same pixels. Only
@@ -5947,7 +5954,8 @@ proc tileRuns(force: var bool; result: var seq[Rect]) =
       eachTile(d, t):
         mix(tileSalt[t], b.stamp)
   tileHash.setLen(n)
-  let clearKey = clearColor.uint64 * 31 + (if transparentFrame: 0x9E3779B97F4A7C15'u64 else: 0)
+  let clearKey = clearColor.uint64 * 31 + (if transparentFrame: 0x9E3779B97F4A7C15'u64 else: 0) +
+                 (if clearGround: 0x632BE59BD9B4E019'u64 else: 0)
   for t in 0 ..< n: tileHash[t] = (clearKey + t.uint64) xor tileSalt[t]
   barriers.setLen(0)
   for l in 0 ..< MaxLayers:

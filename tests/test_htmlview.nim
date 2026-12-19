@@ -665,4 +665,33 @@ block blockLists:
   useSystemWebView = false
   webBlockList([])
 
+block jamraFindings:
+  # (0.99.38) the space before an italic or bold word as wide as any other (Jamra's: a gap before
+  # each styled run) -- a lone space measured in a slanted or bold font had its last letter's room
+  for z in [1.0, 2.5]:
+    let info = htmlPageInfo("<p>on a <i>very</i> deep <b>bold</b> model <a href='x'>link</a>.</p>", 900, zoom = z)
+    var gaps: seq[int]
+    for k in 1 ..< info.words.len - 1:
+      gaps.add info.words[k].r.x - (info.words[k - 1].r.x + info.words[k - 1].r.w)
+    doAssert gaps.len == 5 and max(gaps) - min(gaps) <= 1, "spaces before styled words, zoom " & $z & ": " & $gaps
+  # an htmlBlock in a right-to-left interface keeps its own sides, as htmlView does (Jamra's: it
+  # came out right-aligned, its runs in reverse)
+  ui.rtl = true
+  var r: Rect
+  view = proc () =
+    htmlBlock("<p>Hello <b>world</b> again</p>", w = 300)
+    r = ui.lastRect
+  run(2)
+  let sr = rect(W - r.x - r.w, r.y, r.w, r.h)     # (where the screen shows it)
+  var first = W
+  for y in sr.y ..< sr.y + min(sr.h, 30):
+    for x in sr.x ..< sr.x + sr.w:
+      if ((pixels[y * W + x] shr 8) and 255) < 100:
+        first = min(first, x)
+        break
+  ui.rtl = false
+  doAssert first - sr.x < 12, "htmlBlock right to left: its text from its left (" & $(first - sr.x) & " px in)"
+  view = proc () = discard
+  run(2)
+
 echo "html view tests passed"

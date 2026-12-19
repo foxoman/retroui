@@ -985,10 +985,6 @@ proc setVideoText*(key: string; on: bool) =
   if v == nil or v.gst == nil: return
   when declared(chooseTrack): v.gst.chooseTrack(false, -1)
 
-proc videoTextOff*(key: string) {.deprecated: "setVideoText(key, false) (0.99.37)".} =
-  ## (0.99.37) `setVideoText(key, false)`'s old form, kept for a release.
-  setVideoText(key, false)
-
 proc videoCue*(key: string): string =
   ## (0.99.4) The words of the subtitles chosen for the `videoView` of `key`, shown now ("" none;
   ## lines apart by a new line) -- for the app to draw on the picture where it likes.

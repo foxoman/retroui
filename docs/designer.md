@@ -71,7 +71,10 @@ designer with other packages is built once more, beside the first.
   after 0.99.19 too -- a nine-patch picture (`import retroui/ninepatch`), the speed log
   (`retroui/speedlog`) among them; 0.99.34's -- `dragNumbers`, `scrollPage`, a path moved along -- too
 (`schemeEditor` is the Colors tab); 0.99.35's -- `toggleGroup`, a calendar of two months, a grid's
-range of cells, `descriptionList`, `avatarGroup`, `drawer`, a stepped chart -- too: 252 examples.
+range of cells, `descriptionList`, `avatarGroup`, `drawer`, a stepped chart -- too; 0.99.37's
+`streamingText` and 0.99.38's Mermaid diagram (`mermaid`, a flowchart drawn by the kit): 254
+examples. 0.99.38's controls' new options are in the Property Editor: a tool button's `checked`,
+`settingButtons`' `chosen`, `swipeActions`.
 - **The window being designed** (middle): the file's window in its 3.1
   frame. The **Page** list has every window of the file and, under each
   one, its dialogs; **Look** shows it on a touch screen, in the dark

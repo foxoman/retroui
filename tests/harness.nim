@@ -49,6 +49,12 @@ when not defined(wasm):
   # graphics device, and a backend off the screen needs no window to start on)
   if directGpu: setGpuMode(gmCpu)
 
+proc settle*() =
+  ## (0.99.38) The kit's own thread that started with the app -- Vulkan's device made early -- done
+  ## with: a test that counts allocations counts its own (Nim's counters are the process's: under
+  ## the nightly's load that thread was still making the device as test_v09921 counted).
+  when not defined(wasm): vulkanEarlyEnd()
+
 var
   queue*: seq[Event]
   pixels* = newSeq[uint32](W * H)

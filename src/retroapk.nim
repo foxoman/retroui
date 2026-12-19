@@ -163,8 +163,8 @@ Options:
   --debuggable       allow debugging (run-as, logcat of the app; RETRO_ settings
                      in its start's extras -- RETRO_DRIVE, RETRO_SCRIPT...: without
                      it only those that change the look are taken); its library
-                     not stripped, a crash's report names the functions,
-                     Nim's stack traces on
+                     not stripped, Nim's stack traces on, the table of its
+                     functions' names in it as a release build's (0.99.38)
                      (without it the library in the APK is stripped and a
                      copy with its functions' names is kept beside it, in
                      APP-symbols/ABI/libmain.so: `retrokit symbolize`; the
@@ -2602,9 +2602,11 @@ proc main() =
         die abi.name & ": libmain.so needs " & n & ", which is not part of " &
             "Android; an app cannot load it (on Termux, libraries in $PREFIX " &
             "are not visible to apps)"
-    if strip.len > 0 and crashNames:
+    if (strip.len > 0 or debuggable) and crashNames:
       # (0.99.4: the functions' names, a small table in the APK -- its "stopped" screen names a
-      # crash's frames by itself, nothing to look up on a computer)
+      # crash's frames by itself, nothing to look up on a computer. 0.99.38: a debuggable build's
+      # too -- its functions are hidden from `dladdr` whatever is exported, Nim makes them so: its
+      # fault report showed places, not names, Jamra's)
       let e = readElfSymbols(readFile(lib))
       if e.ok:
         let t = work / ("symbols-" & abi.name & ".txt")

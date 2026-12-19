@@ -81,7 +81,9 @@ GATES = [("cpuMsPerFrame", 0.10, 0.05, "a frame"), ("peakKb", 0.10, 1024, "memor
 # (0.99.37, CPUI's) Each busy scene's own budget on each system, whatever came before it: a frame's
 # processor time (ms), the most memory (MB), allocations a frame -- three times the time, twice the
 # memory and one allocation more than the runners measured from 0.99.32 to 0.99.36, room for a
-# shared runner. --check holds this tree to them too: a creep of pushes each under GATES' 10% is
+# shared runner (0.99.38: Windows' allocations one a frame, as Linux's -- 3 to 13 before, the
+# environment read each frame and the threads counted again; none now under Wine's Direct3D 12).
+# --check holds this tree to them too: a creep of pushes each under GATES' 10% is
 # caught, and a scene that gives no numbers at all (macOS' crashed at every start in 0.99.35 and
 # 0.99.36, the job green: nothing to compare).
 BUDGETS = {
@@ -96,11 +98,11 @@ BUDGETS = {
                "memo": (2.5, 184, 1), "sidebar": (8.5, 188, 1), "table": (8.5, 187, 1),
                "messages": (3.5, 188, 1), "quotes": (6.5, 186, 1), "lottie": (7.5, 196, 1),
                "turned": (10.5, 185, 1), "shapes": (6.5, 180, 1), "glass": (6, 180, 1), "paths": (10, 184, 1)},
-    "Windows": {"list": (2.5, 48, 4), "dashboard": (4, 47, 6), "document": (3, 54, 5), "type": (3, 58, 6),
-                "phone": (4, 48, 6), "feed": (2.5, 107, 6), "gallery": (2.5, 105, 6), "bunnymark": (41, 54, 5),
-                "springs": (3.5, 45, 3), "spinner": (1, 48, 3), "memo": (1.5, 49, 13), "sidebar": (2.5, 48, 3),
-                "table": (4.5, 48, 6), "messages": (1, 48, 4), "quotes": (2, 48, 3), "lottie": (10.5, 54, 6),
-                "turned": (196.5, 49, 6), "shapes": (25, 45, 6), "glass": (2.5, 68, 3), "paths": (4.5, 46, 6)}}
+    "Windows": {"list": (2.5, 48, 1), "dashboard": (4, 47, 1), "document": (3, 54, 1), "type": (3, 58, 1),
+                "phone": (4, 48, 1), "feed": (2.5, 107, 1), "gallery": (2.5, 105, 1), "bunnymark": (41, 54, 1),
+                "springs": (3.5, 45, 1), "spinner": (1, 48, 1), "memo": (1.5, 49, 1), "sidebar": (2.5, 48, 1),
+                "table": (4.5, 48, 1), "messages": (1, 48, 1), "quotes": (2, 48, 1), "lottie": (10.5, 54, 1),
+                "turned": (196.5, 49, 1), "shapes": (25, 45, 1), "glass": (2.5, 68, 1), "paths": (4.5, 46, 1)}}
 
 
 def over_budget(results, system):

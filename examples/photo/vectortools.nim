@@ -92,6 +92,14 @@ proc collect(d: Doc; layers: seq[Layer]) =
   conveyorAt = conveyor.high
   status = tr("Content Collector: on the conveyor -- ") & item.name & " (" & $conveyor.len & ")"
 
+proc conveyorBytes(): int64 =
+  for it in conveyor:
+    for L in it.layers: result += int64(layerBytes(L))
+
+proc conveyorKeep(most: int) =
+  while conveyor.len > most: conveyor.delete(0)
+  conveyorAt = clamp(conveyorAt, 0, max(0, conveyor.high))
+
 proc placeConveyor(d: Doc; x, y: float) =
   ## (the Content Placer: the conveyor's item put down with its top left at `x, y`)
   if conveyor.len == 0:

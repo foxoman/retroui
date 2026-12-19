@@ -8,6 +8,9 @@
 ##   nim c -r tests/test_designer.nim        (`nimble test` runs it)
 ##
 ## It needs Nim's compiler sources (tests/test_designer.nims finds them).
+## (0.99.38) Under the sanitizers it takes 13 minutes alone, more with three tests beside it --
+## the nightly stopped it at runall's 30:
+## runall: minutes 60
 
 import std/[os, strutils, osproc, sequtils, tables]
 when not defined(windows): import std/posix

@@ -183,6 +183,7 @@ block:
     ms += 0.37
     text(4, 4, joinText("Frame ", n, " -- ", decimal(ms, 1), " ms, ", n mod 3 == 0), color(0, 0, 0))
   run(40)                                 # (every digit's glyph drawn once: kept from then on)
+  settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
   let before = getAllocStats()
   run(30)
   let made = $(getAllocStats() - before)

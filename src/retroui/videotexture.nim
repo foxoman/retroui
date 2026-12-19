@@ -607,8 +607,3 @@ proc closePlayerVideo*(key: string) =
       others.del key
       if o.p != nil: o.p.close()
   else: discard key
-
-proc useVulkanVideo*(on = true) {.deprecated: "setVulkanVideo (0.99.37)".} = setVulkanVideo(on)
-  ## (0.99.37) `setVulkanVideo`'s old name, kept for a release.
-proc useDmabufVideo*(on = true) {.deprecated: "setDmabufVideo (0.99.37)".} = setDmabufVideo(on)
-  ## (0.99.37) `setDmabufVideo`'s old name, kept for a release.

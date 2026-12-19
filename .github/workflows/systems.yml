@@ -462,7 +462,10 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # (0.99.38: two hours -- Android 11's emulator ran out of 90 minutes in 0.99.37's run, during
+    # the apps, after each check's own 20; a check run once more after adb's link is made anew
+    # needs room too)
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
