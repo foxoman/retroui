@@ -3467,13 +3467,31 @@ example("markdownview", "markdownView, markdown",
                "| Item | Qty |\n|---|--:|\n| Paper | 10 |\n| Ink | 2 |\n", height = 210)
 
 example("mermaid", "mermaid: diagrams in Markdown",
-        "A fenced block of a Markdown text in `mermaid` is drawn as its diagram (0.99.38), and `mermaid(src)` draws one in the layout: flowcharts (`graph`, `flowchart`: boxes, round, stadiums, circles, diamonds, hexagons, databases; links plain, dotted, thick, with words; subgraphs), sequence diagrams (participants, actors, messages, notes, `loop`, `alt`, `opt`, `par`, `autonumber`), pies and Gantt charts (sections, tasks done, active, critical, milestones, `after`). Laid out once and kept; the colours are the theme's when drawn. A diagram too wide is drawn smaller; a text it cannot read shows as code. `layoutMermaid` and `drawMermaid` draw one where the app wants it.",
+        "A fenced block of a Markdown text in `mermaid` is drawn as its diagram (0.99.38), and `mermaid(src)` draws one in the layout: flowcharts (`graph`, `flowchart`: boxes, round, stadiums, circles, diamonds, hexagons, databases; links plain, dotted, thick, with words; subgraphs), sequence diagrams (participants, actors, messages, notes, `loop`, `alt`, `opt`, `par`, `autonumber`), pies and Gantt charts (sections, tasks done, active, critical, milestones, `after`); (0.99.39) state, class and entity diagrams (below). Laid out once and kept; the colours are the theme's when drawn. A diagram too wide is drawn smaller; a text it cannot read shows as code. `layoutMermaid` and `drawMermaid` draw one where the app wants it.",
         420, 230, ["mermaid", "mermaidKind", "layoutMermaid", "drawMermaid", "MermaidKind", "MermaidDiagram"], @[ssNormal, ssDark]):
   mermaid("""graph LR
   A[Order] --> B{Paid?}
   B -->|yes| C([Ship])
   B -.->|no| D[Remind]
   D --> B""", back = ui.theme.window, ink = ui.theme.text)
+
+example("mermaidclass", "mermaid: state, class and entity diagrams",
+        "(0.99.39) `stateDiagram` (`[*]` a start or an end, links with words, a state with states in it, `<<choice>>`, `<<fork>>`, `<<join>>`), `classDiagram` (classes with their fields and methods, `<<interface>>`, generics; relations `<|--`, `*--`, `o--`, `-->`, `..>`, `..|>` with numbers at their ends and words) and `erDiagram` (entities and their attributes; relations `||--o{` with each end's crow's feet as numbers, `..` dashed), laid out in layers as flowcharts are. Mind maps, timelines and the rest show as code.",
+        420, 250, ["mermaid"], @[ssNormal, ssDark]):
+  mermaid("""classDiagram
+  direction LR
+  Shape <|-- Circle
+  Shape "1" o-- "*" Point : corners
+  class Shape {
+    <<interface>>
+    +area() float
+  }
+  class Circle {
+    +float radius
+    +area() float
+  }
+  Point : +int x
+  Point : +int y""", back = ui.theme.window, ink = ui.theme.text)
 
 example("richedit", "richEdit, richToolbar",
         "A rich text editor (bold, italic, colors, sizes, lists, quotes, links, alignment) with its tool bar; it reads and writes HTML (`richFromHtml`, `toHtml`) and checks spelling where the system can. From `retroui/richedit`.",

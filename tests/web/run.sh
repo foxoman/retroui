@@ -20,6 +20,14 @@
 
 set -u
 cd "$(dirname "$0")/../.."
+# (0.99.39: each browser's check ten minutes at most -- 0.99.38's threads check hung three hours,
+# until the job was cancelled, and said nothing of the checks after it)
+drive() {
+  timeout 600 node "$@"
+  r=$?
+  [ $r -eq 124 ] && echo "FAIL $1: still running after ten minutes, stopped"
+  return $r
+}
 OUT=${RETRO_WEB_OUT:-$(mktemp -d)}
 mkdir -p "$OUT/files"
 cp tests/web/files/* "$OUT/files/"
@@ -33,10 +41,10 @@ sleep 1
 failed=0
 for scale in 1 2; do
   echo "== $scale x"
-  node tests/web/run.js "http://127.0.0.1:$PORT/" "$scale" || failed=$((failed + 1))
+  drive tests/web/run.js "http://127.0.0.1:$PORT/" "$scale" || failed=$((failed + 1))
 done
 echo "== the frame put through WebGPU (?webgpu=1, 0.99.2)"
-node tests/web/run.js "http://127.0.0.1:$PORT/?webgpu=1" 1 || failed=$((failed + 1))
+drive tests/web/run.js "http://127.0.0.1:$PORT/?webgpu=1" 1 || failed=$((failed + 1))
 kill $server 2> /dev/null
 # with threads: through a server that says nothing of isolation (the
 # service worker does)
@@ -46,9 +54,9 @@ kill $server 2> /dev/null
 server=$!
 sleep 1
 echo "== with threads, the frame put by a worker (OffscreenCanvas: 0.99.2, by default)"
-node tests/web/run.js "http://127.0.0.1:$PORT/" 1 threads || failed=$((failed + 1))
+drive tests/web/run.js "http://127.0.0.1:$PORT/" 1 threads || failed=$((failed + 1))
 echo "== with threads, the frame put on the page's thread (?offscreen=0)"
-node tests/web/run.js "http://127.0.0.1:$PORT/?offscreen=0" 1 threads || failed=$((failed + 1))
+drive tests/web/run.js "http://127.0.0.1:$PORT/?offscreen=0" 1 threads || failed=$((failed + 1))
 kill $server 2> /dev/null
 "$OUT/retroweb" tests/web/threadcheck.nim --threads:4 --out:"$OUT/threadcheck" --path:src \
   > "$OUT/threadcheck.log" 2>&1 || { echo "FAIL threadcheck's build"; tail "$OUT/threadcheck.log"; exit 1; }
@@ -56,8 +64,8 @@ kill $server 2> /dev/null
 server=$!
 sleep 1
 echo "== threads"
-node tests/web/threads.js "http://127.0.0.1:$PORT/" threads || failed=$((failed + 1))
-node tests/web/threads.js "http://127.0.0.1:$PORT/?threads=0" one || failed=$((failed + 1))
+drive tests/web/threads.js "http://127.0.0.1:$PORT/" threads || failed=$((failed + 1))
+drive tests/web/threads.js "http://127.0.0.1:$PORT/?threads=0" one || failed=$((failed + 1))
 kill $server 2> /dev/null
 # a big app's needs (tests/web/bigcheck): big files left in the browser's storage, working offline,
 # WebGPU's numbers for a thread
@@ -67,7 +75,7 @@ kill $server 2> /dev/null
 server=$!
 sleep 1
 echo "== a big app"
-node tests/web/big.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
+drive tests/web/big.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
 kill $server 2> /dev/null
 # the GPU renderer in a page (tests/web/gpucheck): asked for, the canvas's WebGL 2 as OpenGL ES 2,
 # the frame the CPU's; without threads and with them (the program's memory shared)
@@ -78,11 +86,11 @@ for t in no-threads threads:2; do
   server=$!
   sleep 1
   echo "== the GPU ($t)"
-  node tests/web/gpu.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
+  drive tests/web/gpu.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
   # (0.99.6: WebGPU first, WebGL 2 without it, the CPU: each frame the CPU's -- in Playwright's Chromium,
   # whose WebGPU runs on SwiftShader here)
   echo "== WebGPU ($t)"
-  node tests/web/webgpu.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
+  drive tests/web/webgpu.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
   kill $server 2> /dev/null
 done
 # the kit's pictures drawn by WebGPU in a page (tests/test_golden, ?testgpu=webgpu), the pictures kept
@@ -94,7 +102,7 @@ mkdir -p "$OUT/goldfiles" && cp -r tests/golden "$OUT/goldfiles/"
 server=$!
 sleep 1
 echo "== the kit's pictures, drawn by WebGPU"
-node tests/web/webgputest.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
+drive tests/web/webgputest.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
 kill $server 2> /dev/null
 # chat over a WebSocket (a small XMPP server of Python's websockets)
 if python3 -c "import websockets" 2> /dev/null; then
@@ -106,7 +114,7 @@ if python3 -c "import websockets" 2> /dev/null; then
   server=$!
   sleep 1
   echo "== chat"
-  node tests/web/threads.js "http://127.0.0.1:$PORT/" chat || failed=$((failed + 1))
+  drive tests/web/threads.js "http://127.0.0.1:$PORT/" chat || failed=$((failed + 1))
   kill $server $xmppws 2> /dev/null
 else
   echo "(no chat check: pip install websockets)"
@@ -118,7 +126,7 @@ RETROWEB="$OUT/retroweb" RETRO_SITE_OUT="$OUT/site" sh tools/site.sh site > "$OU
 server=$!
 sleep 1
 echo "== the site"
-node tests/web/site.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
+drive tests/web/site.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
 kill $server 2> /dev/null
 # retroweb's own server (retrokit run --web): the page, a part of a video
 # (seeking), the version the page polls to reload itself

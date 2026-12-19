@@ -64,6 +64,14 @@ for i in $(seq 1 240); do
           [ $shown = yes ] && break
         done
         echo "INFO the WebView's field tapped $t time(s), the keyboard up: $shown"
+        if [ $shown = no ]; then
+          # (0.99.39: where the keys went -- Android 15's emulator, three releases running, "the
+          # letters typed did not reach the page" with the keyboard never up: for the next look)
+          a shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp|mFocusedWindow" | head -3 |
+            sed 's/^ */INFO focus: /'
+          a shell dumpsys input_method 2>/dev/null | grep -E "mServedView|mCurFocusedWindow|mInputShown|mImeWindowVis|mCurTokenDisplayId" |
+            head -6 | sed 's/^ */INFO input method: /'
+        fi
         sleep 1
         a shell input text abc
         sleep 1

@@ -3,6 +3,21 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.39 (Jamra 0.8.7's findings, Mermaid's state, class and entity diagrams, Smart Objects shared)
+
+- `label(s, size)` keeps its lines as the plain one does: a list of sized labels allocates
+  nothing a frame. Its `&` is shown as it is (a title's "Q&A"), as before.
+- `toolButton(..., down = true)`: the look's own pressed face in Glass, Gloss and Harmony,
+  dithered in Classic alone -- in a tool bar or out of one.
+- `htmlBlock` at a font size: no gap before a styled word after a long run.
+- Mermaid: `stateDiagram`, `classDiagram` and `erDiagram` are drawn too (`mkState`, `mkClass`,
+  `mkEr`).
+- Atelier's API: `SmartData.src` is a `SmartPx` -- shared, never copied. Make one with
+  `smartPx(px)` (`SmartData(src: smartPx(pixels), ...)`); read it as a seq (`len`, `[]`,
+  `items`, `==`) or take `src.px` where a seq is wanted.
+- `tools/heldblocks.py` (with `tools/heldblocks.c`): what big blocks your app still holds and
+  where each was made (Linux).
+
 ## 0.99.38 (Jamra's findings, 0.99.37's CI and nightly, Mermaid diagrams)
 
 - Windows: build again -- 0.99.37 built nothing there (its Direct3D shaders' source crashed Nim's

@@ -2548,11 +2548,11 @@ proc smartFile(s: SmartData): tuple[data, fileType, ext: string] =
       let sub = docOfRpdBytes(s.file)
       var p = psdOf(sub)
       p.big = true
-      if s.src.len == sub.w * sub.h and s.w == sub.w and s.h == sub.h: p.composite = s.src
+      if s.src.len == sub.w * sub.h and s.w == sub.w and s.h == sub.h: p.composite = s.src.px
       return (writePsd(p), "8BPB", ".psb")
     except CatchableError: discard
   var b = newBitmap(s.w, s.h)
-  b.px = s.src
+  b.px = s.src.px
   (encodePng(b, level = 6), "png ", ".png")
 
 proc smartJson(s: SmartData): string =
@@ -2655,7 +2655,7 @@ proc smartOfPsd*(P: PsdLayer; p: PsdDoc): SmartData =
   if c == newSeq[float](8): c = @[0.0, 0, w.float, 0, w.float, h.float, 0, h.float]
   var q: Quad
   for k in 0 .. 3: q[k] = (c[2 * k], c[2 * k + 1])
-  result = SmartData(src: src, w: w, h: h, quad: q, name: f.name, file: file)
+  result = SmartData(src: smartPx(src), w: w, h: h, quad: q, name: f.name, file: file)
   let rj = P.smartDesc["retroSmart"]
   if rj != nil and rj.kind == pkText:
     try:

@@ -197,9 +197,20 @@ def compare(ref, runs, check, out_json):
     base_src = open(os.path.join(base_dir, "tools", "bench.nim")).read()
     # (0.99.29: a scene sharing its `of` with another -- `of "spinner", "memo":` -- counted too)
     base_scenes = {s for s in SCENES if s == "rest" or re.search(r'\bof [^\n:]*"%s"' % s, base_src)}
+    base_built = True
     try:
         build(ROOT, head)
-        build(base_dir, base)
+        try:
+            build(base_dir, base)
+        except subprocess.CalledProcessError:
+            # (0.99.38: the commit before does not build here -- 0.99.37's Direct3D shaders crashed
+            # Nim's compiler on Windows -- this tree is held to its budgets alone, and said so)
+            base_built = False
+            print("bench: %s does not build here: this tree held to its budgets alone" % ref, flush=True)
+            summary = os.environ.get("GITHUB_STEP_SUMMARY")
+            if summary:
+                with open(summary, "a") as f:
+                    f.write("%s does not build here: this tree held to its budgets alone.\n\n" % ref)
     finally:
         subprocess.run(["git", "worktree", "remove", "--force", base_dir], cwd=ROOT)
     env = dict(os.environ)
@@ -210,7 +221,7 @@ def compare(ref, runs, check, out_json):
         for _ in range(n):
             for s in scenes:
                 for which, exe in (("base", base), ("head", head)):
-                    if which == "base" and s not in base_scenes:
+                    if which == "base" and (not base_built or s not in base_scenes):
                         continue
                     t0 = time.time()
                     r = run(exe, s, env, False, rest_ms=300)

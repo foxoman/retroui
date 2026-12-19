@@ -3,7 +3,8 @@
 ##
 ## - a soft keyboard that sends a digit as a key types it;
 ## - a web page laid under the app's drawing shows there, what the app draws on it too; one over
-##   the drawing shows, a menu's corner drawn over it too;
+##   the drawing shows, a menu's corner drawn over it too; (0.99.39) in a dark Harmony scheme, the
+##   window's own colour where nothing is drawn, not white;
 ## - a video under the drawing, the window resized while it plays: no crash (0.99.31: in the
 ##   emulator -- RETRO_DEVICECHECK_VIDEO=0, the script says it -- a web page under it instead: the
 ##   emulator's own decoder, on the host, froze the whole emulator when its window was resized,
@@ -85,6 +86,8 @@ var
   etcStep = 0
   abStep = 0                         # (0.99.27: which of the four ways the list is dragged now)
   abSet = false
+  lookWas = lookClassic              # (0.99.39: the look and scheme before the pages under)
+  themeWas: Theme
 if outDir.len == 0: outDir = dataDir("devicecheck")
 let loop = getEnv("RETRO_TEST_LOOP").len > 0   # (a Game Loop test: no script answers)
 createDir(outDir)
@@ -253,7 +256,13 @@ app "devicecheck", 720, 1280:
       enter(phUnder)
   of phUnder:
     # (B5, E2) a page under the drawing, the app's drawing on it; a page over it, a menu's corner
-    # drawn over that
+    # drawn over that. (0.99.39, B6) In a dark Harmony scheme: where nothing is drawn, the window's
+    # own colour -- Jamra's went white behind a page the system showed, 0.99.37 and before
+    if uiLook != lookHarmony:
+      lookWas = uiLook
+      themeWas = ui.theme
+      uiLook = lookHarmony
+      ui.theme = HarmonyDark
     webView("html:<body style='margin:0;background:#ff00ff'></body>", height = 400, key = "under",
             under = true)
     let under = ui.lastRect
@@ -270,12 +279,21 @@ app "devicecheck", 720, 1280:
       expect("ffff00", sub)
       expect("00ffff", rect(over.x + over.w div 3, over.y + over.h div 3, over.w * 2 div 3, over.h * 2 div 3))
       expect("0000ff", corner)
+      let rest = over.y + over.h + dp(12)
+      if ui.h - rest > dp(30):
+        let g = ui.theme.window
+        expect(toHex(int(g.r), 2).toLowerAscii & toHex(int(g.g), 2).toLowerAscii & toHex(int(g.b), 2).toLowerAscii,
+               rect(0, rest, ui.w, ui.h - rest - dp(12)))
+      else: say "INFO B6: no room under the pages here for the window's own colour"
       try: writeFile(outDir / "phase.txt", "under-ready")
       except IOError: discard
-    if loopDone(since, "B5/E2: pages under and over the drawing"): enter(phVideo)
+    if loopDone(since, "B5/E2/B6: pages under and over the drawing, a dark Harmony ground"): enter(phVideo)
     elif acked(phUnder) or since > 60000:
       if not acked(phUnder): say "FAIL B5: the script never looked at the pages"
       enter(phVideo)
+    if phase != phUnder:
+      uiLook = lookWas
+      ui.theme = themeWas
     wakeIn(200)
   of phVideo:
     # (B3) a video under the drawing, the window resized as it plays

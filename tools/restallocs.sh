@@ -17,6 +17,11 @@
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 set -u
 cd "$(dirname "$0")/.."
+# (0.99.39: with a session bus, as CI's runners and a desktop have -- Now Playing's player read over
+# D-Bus wrote its times anew each frame there, eight strings, and nowhere without one)
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -z "${RESTALLOCS_BUS:-}" ] && command -v dbus-run-session > /dev/null; then
+  RESTALLOCS_BUS=1 exec dbus-run-session -- sh "$0" "$@"
+fi
 # (0.99.31: mail@Cancel, higdesk@OK -- their first start's wizard and tip closed: a fresh home opens
 # them, as for a user; CI said "a dialog is open" of both since 0.99.23)
 names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail@Cancel native podcast communicator tasks grow music site retrodns gallery higdesk@OK higphone starcatch nowplaying dial dial@Stopwatch dial@World reel dhakira retroboard photo~20 filemanager taskman}"

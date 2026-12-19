@@ -1,6 +1,6 @@
 ## Mermaid diagrams drawn by the kit (0.99.38): a fenced block of a Markdown text whose language is
 ## `mermaid` (`markdown`, `markdownView`) shows as its picture, and `mermaid(src)` draws one in the
-## layout. Four kinds are read:
+## layout. Seven kinds are read:
 ##
 ## - flowcharts (`graph` or `flowchart`, `TD`/`TB`, `BT`, `LR`, `RL`): nodes as boxes `A[..]`,
 ##   round `A(..)`, stadiums `A([..])`, circles `A((..))`, diamonds `A{..}`, hexagons `A{{..}}`,
@@ -15,6 +15,20 @@
 ## - Gantt charts (`gantt`, `title`, `dateFormat YYYY-MM-DD`, `axisFormat` with `%Y %y %m %d %e %b`,
 ##   `section`, tasks `Name :done, active, crit, milestone, id, 2026-01-05, 3d` -- a start a date or
 ##   `after id`, an end a date or days, weeks, hours)
+## - (0.99.39) state diagrams (`stateDiagram`, `stateDiagram-v2`): `[*]` a start or an end, `A -->
+##   B : words`, `state "Words" as A`, `A : words`, a state with states in it `state A { ... }` (a
+##   link to it goes to its start), `<<choice>>`, `<<fork>>`, `<<join>>`, `direction`; notes left
+##   out
+## - (0.99.39) class diagrams (`classDiagram`): `class A`, a body `class A { +int age; +run() }` or
+##   `A : +int age`, `<<interface>>`, generics `List~int~`, `A["Words"]`; relations `<|--`, `*--`,
+##   `o--`, `-->`, `--`, `..>`, `..|>`, `..`, either way round, numbers at their ends `"1"` `"*"`,
+##   words `: has`; `direction`; notes and styles left out
+## - (0.99.39) entity diagrams (`erDiagram`): entities and their attributes `A { string name PK }`;
+##   relations `A ||--o{ B : words` -- each end's crow's feet as numbers ("1", "0..1", "0..*",
+##   "1..*"), `..` dashed
+##
+## Mind maps, timelines, journeys, Git graphs, quadrant and XY charts are not read: Markdown shows
+## them as code.
 ##
 ## The colors are the theme's, picked when drawn: a diagram laid out once follows a light or dark
 ## change. A text that is none of these, or that gives nothing to draw, is `mkNone`: Markdown shows
@@ -35,7 +49,7 @@ type
   MermaidKind* = enum
     ## What a Mermaid text draws (`mermaidKind`); `mkNone`: nothing this kit reads.
     mkNone = "none", mkFlowchart = "flowchart", mkSequence = "sequence", mkPie = "pie",
-    mkGantt = "gantt"
+    mkGantt = "gantt", mkState = "state", mkClass = "class", mkEr = "er"
 
   OpKind = enum okShape, okLine, okText, okSlice
   Tone = enum
@@ -43,8 +57,8 @@ type
     tOnPal, tNone
   Shape = enum
     shBox, shRound, shStadium, shCircle, shDiamond, shHexagon, shDatabase, shSubroutine, shFlag,
-    shStick, shTag, shNote, shDot
-  EndMark = enum emNone, emArrow, emOpen, emCircle, emCross
+    shStick, shTag, shNote, shDot, shStart, shEnd, shBar
+  EndMark = enum emNone, emArrow, emOpen, emCircle, emCross, emTriangle, emDiamond, emDiamondOpen
 
   MOp = object
     kind: OpKind
@@ -183,6 +197,9 @@ proc mermaidKind*(src: string): MermaidKind =
     of "sequencediagram": return mkSequence
     of "pie": return mkPie
     of "gantt": return mkGantt
+    of "statediagram", "statediagram-v2": return mkState
+    of "classdiagram", "classdiagram-v2": return mkClass
+    of "erdiagram": return mkEr
     else: return mkNone
   mkNone
 
@@ -199,12 +216,17 @@ type
     rank, order: int
     cross, main: float          # the centre along a layer, and across them
     dummy: bool
+    bold: bool                  # (0.99.39: a class's or an entity's name, bold over its parts)
+    anno: string                # (a class's `<<interface>>`, shown over its name)
+    parts: seq[seq[string]]     # (its boxes under the name: a class's fields and methods, an
+                                # entity's attributes)
   FEdge = object
     a, b: int
     label: string
     dash, thick: bool
     head, tail: EndMark
     rev: bool                   # (drawn against the ranks: a cycle's back edge)
+    aText, bText: string        # (0.99.39: words at its ends -- a relation's "1", "0..*")
     path: seq[int]              # (its nodes in the ranks' order, dummies between)
   FGroup = object
     title: string
@@ -366,16 +388,364 @@ proc parseFlow(src: string): Flow =
             result.edges.add x
         prev = next
 
+# ---- state, class and entity diagrams (0.99.39): read into a flowchart's nodes and links ----------
+
+proc readDir(st: string; f: var Flow) =
+  let p = st.splitWhitespace
+  if p.len > 1 and p[1].toUpperAscii in ["TD", "TB", "BT", "LR", "RL"]: f.dir = p[1].toUpperAscii
+
+proc parseState(src: string): Flow =
+  ## (`[*]` a start where a link leaves it, an end where one comes to it -- each group its own;
+  ## a state with states in it a group, a link to it going to its start; `<<choice>>` a diamond,
+  ## `<<fork>>` and `<<join>>` a bar; notes and `--` left out)
+  var f = Flow(dir: "TB")
+  var ids: seq[string]
+  var where: Table[string, int]            # (the group a state was first named in)
+  var labels: Table[string, seq[string]]
+  var shapes: Table[string, Shape]
+  var composite: Table[string, int]        # (a state with states in it: its group)
+  var raw: seq[(string, string, string)]
+  var stack: seq[int]
+  var first = true
+  var inNote = false
+  template curGroup: int = (if stack.len > 0: stack[^1] else: -1)
+  template mention(id: string) =
+    if id.len > 0 and id notin where:
+      where[id] = curGroup
+      ids.add id
+  for st in statements(src):
+    if first:
+      first = false
+      continue
+    let w = firstWord(st)
+    if inNote:
+      if st.toLowerAscii == "end note": inNote = false
+      continue
+    if w == "note":
+      if ':' notin st: inNote = true
+      continue
+    if w in ["direction"]:
+      readDir(st, f)
+      continue
+    if st == "}":
+      if stack.len > 0: discard stack.pop()
+      continue
+    if st == "--" or w in ["classdef", "class", "style", "click", "acctitle", "accdescr"]: continue
+    if w == "state":
+      var rest = st[5 .. ^1].strip
+      let opens = rest.endsWith("{")
+      if opens: rest = rest[0 .. ^2].strip
+      var shape = shRound
+      for (tag, sh) in [("<<choice>>", shDiamond), ("<<fork>>", shBar), ("<<join>>", shBar)]:
+        if rest.endsWith(tag):
+          rest = rest[0 ..< rest.len - tag.len].strip
+          shape = sh
+      var id = rest
+      var label = ""
+      if rest.startsWith("\""):
+        let q = rest.find('"', 1)
+        if q > 0:
+          label = rest[1 ..< q]
+          let after = rest[q + 1 .. ^1].strip
+          id = if after.toLowerAscii.startsWith("as "): after[3 .. ^1].strip else: label
+      else:
+        let k = rest.find(" as ")
+        if k > 0:
+          id = rest[0 ..< k].strip
+          label = unquote(rest[k + 4 .. ^1])
+      if id.len == 0: continue
+      mention(id)
+      if label.len > 0: labels[id] = labelLines(label)
+      if shape != shRound: shapes[id] = shape
+      if opens:
+        f.groups.add FGroup(title: if label.len > 0: label else: id, parent: curGroup)
+        composite[id] = f.groups.high
+        stack.add f.groups.high
+      continue
+    let arrow = st.find("-->")
+    if arrow > 0:
+      let a = st[0 ..< arrow].strip
+      var rest = st[arrow + 3 .. ^1]
+      var words = ""
+      let c = rest.find(':')
+      if c >= 0:
+        words = rest[c + 1 .. ^1].strip
+        rest = rest[0 ..< c]
+      let b = rest.strip
+      let ida = if a == "[*]": "[*]>" & $curGroup else: a
+      let idb = if b == "[*]": "[*]<" & $curGroup else: b
+      mention(ida)
+      mention(idb)
+      raw.add (ida, idb, words)
+      continue
+    let c = st.find(':')
+    if c > 0:
+      # (`Id : words`: what the state says, under its name the first time, then more lines)
+      let id = st[0 ..< c].strip
+      mention(id)
+      let more = labelLines(st[c + 1 .. ^1].strip)
+      if id in labels and labels[id] != @[id]: labels[id].add more
+      else: labels[id] = more
+    elif st.allCharsInSet(IdentChars + {'-', '.'}): mention(st)
+  for id in ids:
+    if id in composite: continue
+    var n = FNode(id: id, group: where[id], shape: shRound, lines: labels.getOrDefault(id, @[id]))
+    if id.startsWith("[*]>"): (n.shape = shStart; n.lines = @[""])
+    elif id.startsWith("[*]<"): (n.shape = shEnd; n.lines = @[""])
+    elif id in shapes:
+      n.shape = shapes[id]
+      if id notin labels: n.lines = @[""]
+    f.byId[id] = f.nodes.len
+    f.nodes.add n
+  proc endOf(f: Flow; composite: Table[string, int]; id: string; arriving: bool): int =
+    if id in f.byId: return f.byId[id]
+    if id notin composite: return -1
+    let g = composite[id]
+    let key = (if arriving: "[*]>" else: "[*]<") & $g
+    if key in f.byId: return f.byId[key]
+    if arriving:
+      for k in 0 ..< f.nodes.len:
+        if f.nodes[k].group == g: return k
+    else:
+      for k in countdown(f.nodes.high, 0):
+        if f.nodes[k].group == g: return k
+    -1
+  for (a, b, words) in raw:
+    let x = endOf(f, composite, a, false)
+    let y = endOf(f, composite, b, true)
+    if x >= 0 and y >= 0: f.edges.add FEdge(a: x, b: y, label: words, head: emArrow)
+  f
+
+proc generics(s: string): string =
+  ## (`List~int~` as `List<int>`)
+  var open = false
+  for c in s:
+    if c == '~':
+      result.add(if open: '>' else: '<')
+      open = not open
+    else: result.add c
+
+type Rel = object
+  a, b, aCard, bCard, label: string
+  tail, head: EndMark
+  dash: bool
+
+proc cardOf(m: string): string =
+  ## (an entity relation's end: crow's feet as words)
+  case m
+  of "|o", "o|": "0..1"
+  of "||": "1"
+  of "}o", "o{": "0..*"
+  of "}|", "|{": "1..*"
+  else: ""
+
+proc readRelation(st: string; er: bool; r: var Rel): bool =
+  ## (`A "1" <|-- "*" B : words`; an entity's `A ||--o{ B : words`)
+  var quoted = false
+  var at = -1
+  for i in 0 ..< st.len - 1:
+    if st[i] == '"': quoted = not quoted
+    elif not quoted and st[i] in {'-', '.'} and st[i + 1] == st[i]:
+      at = i
+      break
+  if at < 0: return false
+  var e = at + 2
+  while e < st.len and st[e] == st[at]: inc e
+  r.dash = st[at] == '.'
+  var l = at
+  if er:
+    if l < 2 or e + 2 > st.len: return false
+    r.aCard = cardOf(st[l - 2 ..< l])
+    r.bCard = cardOf(st[e ..< e + 2])
+    if r.aCard.len == 0 or r.bCard.len == 0: return false
+    l -= 2
+    e += 2
+  else:
+    template sep(k: int): bool = k < 0 or k >= st.len or st[k] in Whitespace or st[k] == '"'
+    if l >= 2 and st[l - 2 ..< l] == "<|": (r.tail = emTriangle; l -= 2)
+    elif l >= 1 and st[l - 1] == '*': (r.tail = emDiamond; dec l)
+    elif l >= 1 and st[l - 1] == '<': (r.tail = emArrow; dec l)
+    elif l >= 1 and st[l - 1] == 'o' and sep(l - 2): (r.tail = emDiamondOpen; dec l)
+    if e + 2 <= st.len and st[e ..< e + 2] == "|>": (r.head = emTriangle; e += 2)
+    elif e < st.len and st[e] == '*': (r.head = emDiamond; inc e)
+    elif e < st.len and st[e] == '>': (r.head = emArrow; inc e)
+    elif e < st.len and st[e] == 'o' and sep(e + 1): (r.head = emDiamondOpen; inc e)
+  var left = st[0 ..< l].strip
+  var right = st[e .. ^1]
+  let c = right.find(':')
+  if c >= 0:
+    r.label = unquote(right[c + 1 .. ^1])
+    right = right[0 ..< c]
+  right = right.strip
+  if not er and left.endsWith("\""):
+    let q = left.rfind('"', last = left.len - 2)
+    if q >= 0:
+      r.aCard = left[q + 1 .. ^2]
+      left = left[0 ..< q].strip
+  if not er and right.startsWith("\""):
+    let q = right.find('"', 1)
+    if q > 0:
+      r.bCard = right[1 ..< q]
+      right = right[q + 1 .. ^1].strip
+  r.a = left
+  r.b = right
+  r.a.len > 0 and r.b.len > 0
+
+proc classNode(f: var Flow; raw: string): int =
+  ## (`Name`, `Name~T~`, `Name["Label"]`, `` `Name` ``, `Name:::style`)
+  var id = raw.strip
+  let st = id.find(":::")
+  if st >= 0: id = id[0 ..< st].strip
+  var label = ""
+  let b = id.find('[')
+  if b > 0 and id.endsWith("]"):
+    label = unquote(id[b + 1 .. ^2])
+    id = id[0 ..< b].strip
+  id = id.strip(chars = {'`'})
+  var shown = id
+  let g = id.find('~')
+  if g > 0:
+    shown = generics(id)
+    id = id[0 ..< g]
+  if id.len == 0: return -1
+  result = f.nodeOf(id)
+  f.nodes[result].bold = true
+  if label.len > 0: f.nodes[result].lines = labelLines(label)
+  elif g > 0: f.nodes[result].lines = @[shown]
+
+proc addMember(f: var Flow; n: int; m: string) =
+  let t = generics(m.strip)
+  if t.len == 0: return
+  if f.nodes[n].parts.len < 2: f.nodes[n].parts.setLen(2)
+  f.nodes[n].parts[if '(' in t: 1 else: 0].add t
+
+proc parseClass(src: string): Flow =
+  ## (classes, their fields and methods -- a body or `Name : member` --, `<<interface>>`; the
+  ## relations with their ends' marks, numbers and words; notes, styles and links left out)
+  var f = Flow(dir: "TB")
+  var open = -1
+  var first = true
+  for st in statements(src):
+    if first:
+      first = false
+      continue
+    let w = firstWord(st)
+    if open >= 0:
+      if st == "}": open = -1
+      elif st.startsWith("<<") and st.endsWith(">>"): f.nodes[open].anno = st[2 .. ^3].strip
+      else: f.addMember(open, st)
+      continue
+    if w == "direction":
+      readDir(st, f)
+      continue
+    if w in ["note", "classdef", "cssclass", "style", "click", "callback", "link", "acctitle",
+             "accdescr", "namespace"] or st == "}":
+      continue
+    if w == "class":
+      var rest = st[5 .. ^1].strip
+      let opens = rest.endsWith("{")
+      if opens: rest = rest[0 .. ^2].strip
+      let n = f.classNode(rest)
+      if n >= 0 and opens:
+        open = n
+        if f.nodes[n].parts.len < 2: f.nodes[n].parts.setLen(2)
+      continue
+    if st.startsWith("<<"):
+      let k = st.find(">>")
+      if k > 0:
+        let n = f.classNode(st[k + 2 .. ^1])
+        if n >= 0: f.nodes[n].anno = st[2 ..< k].strip
+      continue
+    var r: Rel
+    if readRelation(st, false, r):
+      let a = f.classNode(r.a)
+      let b = f.classNode(r.b)
+      if a >= 0 and b >= 0:
+        f.edges.add FEdge(a: a, b: b, label: r.label, dash: r.dash, head: r.head, tail: r.tail,
+                          aText: r.aCard, bText: r.bCard)
+      continue
+    let c = st.find(':')
+    if c > 0:
+      let n = f.classNode(st[0 ..< c])
+      if n >= 0: f.addMember(n, st[c + 1 .. ^1])
+  f
+
+proc parseEr(src: string): Flow =
+  ## (entities, their attributes -- `type name PK "comment"`, the comment left out --, the
+  ## relations: crow's feet as their numbers, `..` dashed)
+  var f = Flow(dir: "TB")
+  var open = -1
+  var first = true
+  for st in statements(src):
+    if first:
+      first = false
+      continue
+    if open >= 0:
+      if st == "}": open = -1
+      else:
+        var t = st
+        let q = t.find('"')
+        if q > 0: t = t[0 ..< q]
+        let words = t.splitWhitespace
+        if words.len > 0:
+          if f.nodes[open].parts.len < 1: f.nodes[open].parts.setLen(1)
+          f.nodes[open].parts[0].add words.join(" ")
+      continue
+    if firstWord(st) == "direction":
+      readDir(st, f)
+      continue
+    var r: Rel
+    if readRelation(st, true, r):
+      let a = f.classNode(r.a)
+      let b = f.classNode(r.b)
+      if a >= 0 and b >= 0:
+        f.edges.add FEdge(a: a, b: b, label: r.label, dash: r.dash, aText: r.aCard, bText: r.bCard)
+      continue
+    if st.endsWith("{"):
+      let n = f.classNode(st[0 .. ^2])
+      if n >= 0:
+        open = n
+        if f.nodes[n].parts.len < 1: f.nodes[n].parts.setLen(1)
+    elif st.allCharsInSet(IdentChars + {'-'}): discard f.classNode(st)
+  f
+
+proc annoLine(n: FNode): string = (if n.anno.len > 0: "\u00AB" & n.anno & "\u00BB" else: "")
+
+proc titleHeight(n: FNode; s: float): float =
+  ## (a class's or an entity's name, its `<<interface>>` over it)
+  textSize(n.lines, s, true)[1] + (if n.anno.len > 0: lh(s * 0.85) else: 0.0)
+
+proc partHeight(p: seq[string]; s: float): float = float(max(1, p.len)) * lh(s * 0.92) + 6 * s
+
 proc sizeNodes(f: var Flow; s: float) =
   let padX = 14 * s
   let padY = 8 * s
   for n in f.nodes.mitems:
+    if n.bold:
+      # (0.99.39: a class or an entity -- its name bold, its parts under it, each left aligned)
+      var w = max(textSize(n.lines, s, true)[0], tw(annoLine(n), s * 0.85))
+      var h = titleHeight(n, s) + 2 * padY
+      for p in n.parts:
+        w = max(w, textSize(p, s * 0.92)[0])
+        h += partHeight(p, s)
+      (n.w, n.h) = (max(w + 2 * padX, 60 * s), h)
+      continue
     let (w, h) = textSize(n.lines, s)
     case n.shape
+    of shStart, shEnd:
+      (n.w, n.h) = (16 * s, 16 * s)
+      continue
+    of shBar:
+      (n.w, n.h) = if f.dir in ["LR", "RL"]: (7 * s, 60 * s) else: (60 * s, 7 * s)
+      continue
+    of shDiamond:
+      if n.lines == @[""]:
+        (n.w, n.h) = (24 * s, 24 * s)          # (a choice: a small diamond, no words)
+        continue
+      (n.w, n.h) = (w * 1.5 + 2 * padX, h * 2.4 + 2 * padY)
     of shCircle:
       let d = max(w, h) + 2 * padY + 6 * s
       (n.w, n.h) = (d, d)
-    of shDiamond: (n.w, n.h) = (w * 1.5 + 2 * padX, h * 2.4 + 2 * padY)
     of shHexagon: (n.w, n.h) = (w + 2 * padX + (h + 2 * padY) * 0.6, h + 2 * padY)
     of shStadium: (n.w, n.h) = (w + 2 * padX + (h + 2 * padY) * 0.4, h + 2 * padY)
     of shFlag: (n.w, n.h) = (w + 2 * padX + (h + 2 * padY) * 0.35, h + 2 * padY)
@@ -531,12 +901,13 @@ proc borderPoint(v: FNode; cx, cy, px, py: float): (float, float) =
   var t: float
   case v.shape
   of shDiamond: t = 1 / (abs(dx) / hw + abs(dy) / hh)
-  of shCircle: t = hw / sqrt(dx * dx + dy * dy)
+  of shCircle, shStart, shEnd: t = hw / sqrt(dx * dx + dy * dy)
   else: t = min(if dx != 0: hw / abs(dx) else: Inf, if dy != 0: hh / abs(dy) else: Inf)
   (cx + dx * t, cy + dy * t)
 
-proc layoutFlow(src: string; s: float): MermaidDiagram =
-  var f = parseFlow(src)
+proc layoutGraph(read: sink Flow; kind: MermaidKind; s: float): MermaidDiagram =
+  ## (a flowchart laid out in layers; a state, class or entity diagram read into one, 0.99.39)
+  var f = read
   let real = f.nodes.len
   if real == 0: return MermaidDiagram(kind: mkNone)
   f.sizeNodes(s)
@@ -549,6 +920,10 @@ proc layoutFlow(src: string; s: float): MermaidDiagram =
   var gapMain = (if vertical: 34.0 else: 44.0) * s
   if labels: gapMain += lh(s * 0.92) + (if vertical: 4 * s else: 30 * s)
   if f.groups.len > 0: gapMain += lh(s) + 8 * s
+  var ends = false
+  for e in f.edges:
+    if e.aText.len > 0 or e.bText.len > 0: ends = true
+  if ends: gapMain += lh(s * 0.85) + 6 * s
   f.placeNodes(s, gapCross, gapMain)
   var deepest = 0.0
   for v in f.nodes: deepest = max(deepest, v.main)
@@ -623,12 +998,25 @@ proc layoutFlow(src: string; s: float): MermaidDiagram =
       let (mx, my) = ((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2)
       let (dx, dy) = (pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
       let l = max(0.001, sqrt(dx * dx + dy * dy))
-      let off = 16 * s * float((again + 1) div 2) * (if again mod 2 == 1: 1.0 else: -1.0)
+      # (0.99.39: words on it, as far aside as they are wide: the straight one's beside them)
+      let room = if e.label.len > 0: max(16 * s, textSize(labelLines(e.label), s * 0.92)[0] + 8 * s) else: 16 * s
+      let off = room * float((again + 1) div 2) * (if again mod 2 == 1: 1.0 else: -1.0)
       pts.insert((mx - dy / l * off, my + dx / l * off), 1)
     pts[0] = borderPoint(a, pts[0][0], pts[0][1], pts[1][0], pts[1][1])
     pts[^1] = borderPoint(b, pts[^1][0], pts[^1][1], pts[^2][0], pts[^2][1])
     if e.rev: pts.reverse()
     ops.addLine(pts, tLine, if e.thick: 2.6 * s else: 1.3 * s, e.dash, e.head, e.tail)
+    # (0.99.39: the words at its ends -- a relation's numbers -- beside the line, off its end)
+    for (txt, tip, nxt) in [(e.aText, pts[0], pts[1]), (e.bText, pts[^1], pts[^2])]:
+      if txt.len == 0: continue
+      let (dx, dy) = (nxt[0] - tip[0], nxt[1] - tip[1])
+      let l = max(0.001, sqrt(dx * dx + dy * dy))
+      let (ux, uy) = (dx / l, dy / l)
+      let tw0 = tw(txt, s * 0.85)
+      let along = 14 * s + (if abs(ux) > 0.5: tw0 / 2 else: lh(s * 0.85) / 2)
+      let cx = tip[0] + ux * along - uy * (8 * s + tw0 / 2)
+      let cy = tip[1] + uy * along + ux * (6 * s + lh(s * 0.85) / 2)
+      labelOps.addText(txt, cx - tw0 / 2, cy - lh(s * 0.85) / 2, s * 0.85, tMuted)
     if e.label.len > 0:
       let ls = labelLines(e.label)
       let (lw, lhh) = textSize(ls, s * 0.92)
@@ -644,12 +1032,45 @@ proc layoutFlow(src: string; s: float): MermaidDiagram =
   for v in 0 ..< real:
     let n = f.nodes[v]
     let (cx, cy) = xy(n)
-    ops.addShape(n.shape, cx - n.w / 2, cy - n.h / 2, n.w, n.h)
+    let (x0, y0) = (cx - n.w / 2, cy - n.h / 2)
+    if n.bold:
+      # (0.99.39: a class or an entity: its name, then each part under a line)
+      ops.addShape(shBox, x0, y0, n.w, n.h)
+      var yy = y0 + 8 * s
+      if n.anno.len > 0:
+        ops.addLines(@[annoLine(n)], cx, yy, s * 0.85, tMuted)
+        yy += lh(s * 0.85)
+      ops.addLines(n.lines, cx, yy, s, tText, bold = true)
+      yy = y0 + titleHeight(n, s) + 16 * s
+      for p in n.parts:
+        ops.addLine(@[(x0, yy), (x0 + n.w, yy)], tEdge, 1.0 * s)
+        var ly = yy + 3 * s
+        for l in p:
+          ops.addText(l, x0 + 10 * s, ly, s * 0.92)
+          ly += lh(s * 0.92)
+        yy += partHeight(p, s)
+      continue
+    case n.shape
+    of shStart:
+      ops.addShape(shDot, x0, y0, n.w, n.h, tLine, tNone)
+      continue
+    of shEnd:
+      ops.addShape(shCircle, x0, y0, n.w, n.h, tBack, tLine, width = 1.4 * s)
+      ops.addShape(shDot, x0 + 4 * s, y0 + 4 * s, n.w - 8 * s, n.h - 8 * s, tLine, tNone)
+      continue
+    of shBar:
+      ops.addShape(shNote, x0, y0, n.w, n.h, tLine, tNone)
+      continue
+    else: discard
+    ops.addShape(n.shape, x0, y0, n.w, n.h)
     let (_, th) = textSize(n.lines, s)
     let top = cy - th / 2 + (if n.shape == shDatabase: 4 * s else: 0.0)
     ops.addLines(n.lines, cx + (if n.shape == shFlag: n.h * 0.12 else: 0.0), top, s)
   ops.add labelOps
-  finish(mkFlowchart, ops, 4 * s)
+  finish(kind, ops, 4 * s)
+
+proc layoutFlow(src: string; s: float): MermaidDiagram =
+  layoutGraph(parseFlow(src), mkFlowchart, s)
 
 # ---- sequence diagrams ---------------------------------------------------------------------------
 
@@ -1223,8 +1644,8 @@ proc layoutGantt(src: string; s: float; avail: int): MermaidDiagram =
 
 proc layoutMermaid*(src: string; w = 0): MermaidDiagram =
   ## A Mermaid text laid out at the UI's text size, no wider than `w` when it can be (0: as wide as
-  ## it is): a flowchart or a sequence diagram too wide is drawn smaller, to half size at most; a pie
-  ## and a Gantt chart take the width. `kind` `mkNone`: nothing it can draw (its text as code then).
+  ## it is): a flowchart, a sequence, state, class or entity diagram too wide is drawn smaller, to
+  ## half size at most; a pie and a Gantt chart take the width. `kind` `mkNone`: nothing it can draw (its text as code then).
   let kind = mermaidKind(src)
   var s = 1.0
   for attempt in 0 .. 1:
@@ -1233,8 +1654,12 @@ proc layoutMermaid*(src: string; w = 0): MermaidDiagram =
              of mkSequence: layoutSequence(src, s)
              of mkPie: layoutPie(src, s, w)
              of mkGantt: layoutGantt(src, s, w)
+             of mkState: layoutGraph(parseState(src), mkState, s)
+             of mkClass: layoutGraph(parseClass(src), mkClass, s)
+             of mkEr: layoutGraph(parseEr(src), mkEr, s)
              of mkNone: MermaidDiagram(kind: mkNone)
-    if w <= 0 or result.w <= w or kind notin {mkFlowchart, mkSequence} or attempt == 1: break
+    if w <= 0 or result.w <= w or kind notin {mkFlowchart, mkSequence, mkState, mkClass, mkEr} or
+       attempt == 1: break
     s = max(0.5, float(w) / float(result.w) * 0.98)
 
 const palLight = [color(76, 114, 176), color(221, 132, 82), color(85, 168, 104), color(196, 78, 82),
@@ -1295,6 +1720,22 @@ proc endMark(mark: EndMark; tip, src: (float, float); al, width: float; c, back:
     let box = rect(int(tip[0] - ux * r - r), int(tip[1] - uy * r - r), int(2 * r) + 1, int(2 * r) + 1)
     roundRect(box, r, back)
     roundFrame(box, r, width, c)
+  of emTriangle:
+    # (0.99.39: a class's parent: a hollow triangle)
+    let bx = tip[0] - ux * al * 1.2
+    let by = tip[1] - uy * al * 1.2
+    let hw = al * 0.65
+    let pts = [tip, (bx - uy * hw, by + ux * hw), (bx + uy * hw, by - ux * hw)]
+    polygon(pts, back)
+    for k in 0 .. 2: thickLine(pts[k][0], pts[k][1], pts[(k + 1) mod 3][0], pts[(k + 1) mod 3][1], width, c)
+  of emDiamond, emDiamondOpen:
+    # (what it is made of, `*`, filled; a part of it, `o`, hollow)
+    let L = al * 1.7
+    let hw = al * 0.5
+    let (mx, my) = (tip[0] - ux * L / 2, tip[1] - uy * L / 2)
+    let pts = [tip, (mx - uy * hw, my + ux * hw), (tip[0] - ux * L, tip[1] - uy * L), (mx + uy * hw, my - ux * hw)]
+    polygon(pts, if mark == emDiamond: c else: back)
+    for k in 0 .. 3: thickLine(pts[k][0], pts[k][1], pts[(k + 1) mod 4][0], pts[(k + 1) mod 4][1], width, c)
   of emCross:
     let r = al * 0.45
     let cx = tip[0] - ux * r
@@ -1343,8 +1784,14 @@ proc drawMermaid*(d: MermaidDiagram; x, y: int; back = ui.theme.field; ink = ui.
       # (the line stops short of an arrow's point: a thick line's end would show past it)
       var first = at(0)
       var last = at(n - 1)
-      if o.head in {emArrow, emCircle}: last = shortened(at(n - 2), last, al * 0.7)
-      if o.tail in {emArrow, emCircle}: first = shortened(at(1), first, al * 0.7)
+      proc back(m: EndMark; al: float): float =
+        case m
+        of emArrow, emCircle: al * 0.7
+        of emTriangle: al * 1.2
+        of emDiamond, emDiamondOpen: al * 1.7
+        else: 0.0
+      if back(o.head, al) > 0: last = shortened(at(n - 2), last, back(o.head, al))
+      if back(o.tail, al) > 0: first = shortened(at(1), first, back(o.tail, al))
       for k in 0 ..< n - 1:
         segment(if k == 0: first else: at(k), if k == n - 2: last else: at(k + 1), o.width, o.dash, c)
       endMark(o.head, at(n - 1), at(n - 2), al, o.width, c, back)
@@ -1373,7 +1820,7 @@ proc drawMermaid*(d: MermaidDiagram; x, y: int; back = ui.theme.field; ink = ui.
           thickLine(ox + ow - k, oy, ox + ow - k, oy + oh, lw, edgeC)
       of shRound: rounded(min(oh / 2, 10.0 * oh / 34))
       of shStadium: rounded(oh / 2)
-      of shCircle, shDot: rounded(min(ow, oh) / 2)
+      of shCircle, shDot, shStart, shEnd: rounded(min(ow, oh) / 2)
       of shDatabase:
         rounded(min(ow / 2, oh / 6))
         if o.edge != tNone:
@@ -1407,7 +1854,7 @@ proc drawMermaid*(d: MermaidDiagram; x, y: int; back = ui.theme.field; ink = ui.
         let pts = [(ox, oy), (ox + ow, oy), (ox + ow, oy + oh - k), (ox + ow - k, oy + oh), (ox, oy + oh)]
         if o.tone != tNone: polygon(pts, fillC)
         outline(pts)
-      of shNote:
+      of shNote, shBar:
         if o.tone != tNone: fill(r, fillC)
         if o.edge != tNone: box(r, edgeC)
       of shStick:
@@ -1426,7 +1873,8 @@ proc drawMermaid*(d: MermaidDiagram; x, y: int; back = ui.theme.field; ink = ui.
 var kept: seq[(Hash, int, int, MermaidDiagram)]   # (a few laid out, by their text, width and size)
 
 proc mermaid*(src: string; w = 0; back = ui.theme.field; ink = ui.theme.fieldText) =
-  ## A Mermaid diagram (a flowchart, a sequence diagram, a pie or a Gantt chart: see the module) in
+  ## A Mermaid diagram (a flowchart, a sequence diagram, a pie, a Gantt chart; 0.99.39 a state, a
+  ## class or an entity diagram: see the module) in
   ## the layout at its own height, `w` wide at most (0: the room there is); laid out once while the
   ## text, the width and the text size are the same. A text it cannot draw shows as itself, in
   ## the code font.

@@ -13,6 +13,12 @@ const { chromium } = require("playwright");
   const page = await (await browser.newContext()).newPage();
   let failures = 0, done = null;
   const lines = [];
+  // (0.99.39: a page whose own thread never answers again -- an evaluate waits for ever: 0.99.38's
+  // CI waited three hours -- said with what it said last, and ended)
+  setTimeout(() => {
+    console.log("FAIL the page stopped answering after 150 s:\n  " + lines.slice(-12).join("\n  "));
+    process.exit(failures + 1);
+  }, 150000);
   page.on("console", (m) => {
     const t = m.text();
     lines.push(t);

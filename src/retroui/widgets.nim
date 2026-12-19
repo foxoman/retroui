@@ -3015,6 +3015,8 @@ var labelMemo = initLru[(Hash, int, bool, bool), LabelLines](256)
 proc wrapStamp(): int
   ## (the font's measure this frame: what was wrapped in another is wrapped again)
 
+proc labelText(s: string; bold: bool; color: Color; enabled, literal, marks: bool)
+
 proc label*(s: string; bold = false; color = Color(); enabled = true; literal = false) =
   ## Static text; '\n' starts a new line, '&' underlines the next letter
   ## (Alt + that letter moves the focus to the control after the label, as
@@ -3027,11 +3029,16 @@ proc label*(s: string; bold = false; color = Color(); enabled = true; literal = 
   ## kept.
   ## Ending in ':', it names the field after it: in a row that wraps, the
   ## two go to the next line together (`keepWithNext`).
-  if not literal and s.len > 1 and s[^1] == ':': keepWithNext()
+  labelText(s, bold, color, enabled, literal, marks = not literal)
+
+proc labelText(s: string; bold: bool; color: Color; enabled, literal, marks: bool) =
+  ## (a label's body: `literal` not translated; `marks`: '&' underlines the next letter and a
+  ## line ending ':' keeps with the next -- the sized label's '&' shown as it is, 0.99.39)
+  if marks and s.len > 1 and s[^1] == ':': keepWithNext()
   if '\n' notin s and (literal or uiLanguageCode() in ["", "en"]):
     # (one line, nothing to look up: when it fits, drawn as below, without
     # the text split into lines and copied every frame)
-    let w1 = if literal: textWidth(s, bold) else: labelWidth(s, bold)
+    let w1 = if not marks: textWidth(s, bold) else: labelWidth(s, bold)
     let room1 = cellRoom()
     if not (w1 > room1 and room1 > dp(40)):
       # (taller by what its marks reach out of the line: vowelled Arabic -- `inkReach`)
@@ -3042,9 +3049,9 @@ proc label*(s: string; bold = false; color = Color(); enabled = true; literal = 
       if accessOn:
         accessLabelFor(s)
         accessNode(arLabel, s, id = 0, r = r, states = offWhen(enabled))
-      if enabled and not literal and '&' in s and mnemonicHit(s): focusNext()
+      if enabled and marks and '&' in s and mnemonicHit(s): focusNext()
       let c = if not enabled: th.gray elif color.a == 0: th.text else: color
-      if literal: text(r.x, r.y + reach.above, s, c, bold)
+      if not marks: text(r.x, r.y + reach.above, s, c, bold)
       else: drawLabel(r.x, r.y + reach.above, s, c, bold)
       return
   # (0.99.16: its lines -- looked up, split, wrapped, measured -- kept while its text, its room and
@@ -3053,7 +3060,7 @@ proc label*(s: string; bold = false; color = Color(); enabled = true; literal = 
   let room = cellRoom()
   let ts = textStyleNow()            # (the text's style now -- `withTextStyle` -- part of the key)
   let key = (hash(s) !& hashF(ts.size) !& hash(ts.mono) !& hash(ts.serif) !& hash(ts.read) !&
-             hash(ts.light) !& hash(ts.italic) !& hash(ts.bold) !& hash(FontH), room, bold, literal)
+             hash(ts.light) !& hash(ts.italic) !& hash(ts.bold) !& hash(FontH) !& hash(marks), room, bold, literal)
   var e = labelMemo.lookup(key)
   if e == nil or e.s != s or e.stamp != wrapStamp() or e.lang != uiLanguageCode():
     e = labelMemo.slot(key)
@@ -3062,11 +3069,11 @@ proc label*(s: string; bold = false; color = Color(); enabled = true; literal = 
     e.lang = uiLanguageCode()
     e.shown = s
     if not literal and uiLanguageCode() notin ["", "en"]:
-      let plain = s.replace("&&", "\1").replace("&", "").replace("\1", "&")
+      let plain = if marks: s.replace("&&", "\1").replace("&", "").replace("\1", "&") else: s
       let t = tr(plain)
       if t != plain: e.shown = t
     template width(line: string): int =
-      (if literal: textWidth(line, bold) else: labelWidth(line, bold))
+      (if not marks: textWidth(line, bold) else: labelWidth(line, bold))
     e.lines.setLen(0)
     e.rtls.setLen(0)
     e.w = 0
@@ -3101,57 +3108,27 @@ proc label*(s: string; bold = false; color = Color(); enabled = true; literal = 
     accessLabelFor(e.shown)
     accessNode(arLabel, e.shown, id = 0, r = r, states = offWhen(enabled))
   # Alt + its underlined letter: the control after it takes the focus
-  if enabled and not literal and '&' in s and mnemonicHit(s): focusNext()
+  if enabled and marks and '&' in s and mnemonicHit(s): focusNext()
   let c = if not enabled: th.gray elif color.a == 0: th.text else: color
   var y = r.y
   for i in 0 ..< e.lines.len:
     let x = if e.rtls[i]: lineStart(r, e.widths[i], true) else: r.x
     y += e.reaches[i].above
-    if literal: text(x, y, e.lines[i], c, bold)
+    if not marks: text(x, y, e.lines[i], c, bold)
     else: drawLabel(x, y, e.lines[i], c, bold)
     y += FontH + e.reaches[i].below
 
 proc label*(s: string; size: float; bold = false; color = Color(); enabled = true) =
   ## A label at `size` times the UI's text (0.99: 1.4 a large line, 0.85 a small one); as the
   ## other `label` -- translated, wrapped in the room it has, each line from its own side.
+  ## (0.99.39: the other `label`'s body in that size -- its lines kept while its text, room and
+  ## size are the same: Jamra's list of fifty sized labels made 534 allocations a frame, split and
+  ## measured again every frame. Its '&' is shown as it is, as before.)
   if size == 1.0 or size <= 0:
     label(s, bold, color, enabled)
     return
-  let st = style(bold = bold, size = size)
-  let shown = tr(s)
-  let room = cellRoom()
-  var lines: seq[string]
-  for para in shown.split('\n'):
-    # (words to the line while they fit)
-    var line = ""
-    for word in para.split(' '):
-      let tryLine = if line.len == 0: word else: line & " " & word
-      if line.len > 0 and room > dp(40) and textWidth(tryLine, st) > room:
-        lines.add line
-        line = word
-      else: line = tryLine
-    lines.add line
-  var w = 0
-  for l in lines: w = max(w, textWidth(l, st))
-  let lh = lineHeight(st)
-  var reaches: seq[tuple[above, below: int]]
-  var h = 0
-  for l in lines:
-    reaches.add inkReach(l, st)
-    h += lh + reaches[^1].above + reaches[^1].below
-  let r = place(max(1, min(w, max(room, w))), h)
-  ui.lastId = 0
-  ui.lastRect = r
-  if accessOn:
-    accessLabelFor(shown)
-    accessNode(arLabel, shown, id = 0, r = r, states = offWhen(enabled))
-  let c = if not enabled: th.gray elif color.a == 0: th.text else: color
-  var y = r.y
-  for i in 0 ..< lines.len:
-    template l: untyped = lines[i]   # (`pairs` copies each, every frame)
-    y += reaches[i].above
-    text(lineStart(r, textWidth(l, st), textIsRtl(l)), y, l, c, st)
-    y += lh + reaches[i].below
+  withTextStyle(style(size = size)):
+    labelText(s, bold, color, enabled, literal = false, marks = false)   # ('&' as it is, as before)
 
 var wrapSpare: seq[string]   # (line buffers a shorter wrap set free: taken again, nothing allocated)
 
@@ -8911,9 +8888,9 @@ proc toolFace(r: Rect; pressed, hot: bool) =
     elif hot: roundRect(pr, rad, withAlpha(th.text, if onDark(): 26 else: 14))
   else: buttonFace(r, pressed, bevel = 1, hot = hot)
 
-proc toolFlat(): bool {.inline.} = tbar.on and glassLook() and not glossLook()
-  ## (a tool bar's buttons with no face of their own: one switched on is the gray pill, not
-  ## 3.1's dithering)
+# (0.99.39: a tool button switched on -- `down` -- is 3.1's dithering in the Classic look alone; in
+# the newer looks the look's own pressed face says it, in a tool bar or out of one: Jamra's round
+# Harmony button in a row had the dithered square over its face)
 
 proc toolButton*(ic: Icon; tip = ""; down = false;
                  enabled = true): bool {.discardable.} =
@@ -8930,7 +8907,7 @@ proc toolButton*(ic: Icon; tip = ""; down = false;
                        states = offWhen(enabled) + (if down: {asPressed} else: {})), lit)
   let pr = hit.down or down
   toolFace(r, pr, enabled and hovered(r))
-  if down and not hit.down and not toolFlat(): checker(inset(r, 2), th.light)   # (switched on: dithered)
+  if down and not hit.down and not glassLook(): checker(inset(r, 2), th.light)   # (switched on: dithered, 3.1 alone)
   let o = if pr: 1 else: 0
   # (the icon itself, not a copy of it, when it is not grayed)
   if enabled: image(r.x + (r.w - ic.w) div 2 + o, r.y + (r.h - ic.h) div 2 + o, ic)
@@ -8965,7 +8942,7 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
                        states = offWhen(enabled) + (if down or checked: {asPressed} else: {})), lit)
   let pr = hit.down or down
   toolFace(r, pr, enabled and hovered(r))
-  if down and not hit.down and not toolFlat(): checker(inset(r, 2), th.light)   # (switched on: dithered)
+  if down and not hit.down and not glassLook(): checker(inset(r, 2), th.light)   # (switched on: dithered, 3.1 alone)
   let o = if pr: 1 else: 0
   let ink = if not enabled: th.gray
             elif tint.a != 0: tint
@@ -9130,7 +9107,7 @@ proc barButton*(pic: ButtonPic; label: string; tip = ""; down = false; enabled =
                        states = offWhen(enabled) + (if down: {asPressed} else: {}), help = tip), lit)
   let pr = hit.down or down
   toolFace(r, pr, enabled and hovered(r))
-  if down and not hit.down and not toolFlat(): checker(inset(r, 2), th.light)   # (switched on: dithered)
+  if down and not hit.down and not glassLook(): checker(inset(r, 2), th.light)   # (switched on: dithered, 3.1 alone)
   drawLabeled(inset(r, 1), pic, label, lk, enabled, pr)
   if lit: focusDots(inset(r, 3))
   if tip.len > 0: tooltip(tip)

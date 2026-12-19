@@ -265,7 +265,7 @@ block checkDocument:
   discard d.addTextLayer(f)
   discard d.addShapeLayer(ShapeData(path: rectPath(100, 600, 400, 800), fill: solidPaint(0xFFCCCCCC'u32)), "Frame 1")
   let P = d.newLayer("Small picture")
-  P.smart = SmartData(src: newSeq[uint32](100 * 100), w: 100, h: 100,
+  P.smart = SmartData(src: smartPx(newSeq[uint32](100 * 100)), w: 100, h: 100,
                       quad: [(500.0, 600.0), (1100.0, 600.0), (1100.0, 1200.0), (500.0, 1200.0)])
   d.insertLayer(P)
   let H = d.addLayer("Hidden")

@@ -185,8 +185,9 @@ block:
         mermaidKind("%% a note\nflowchart LR\n  A --> B") == mkFlowchart and
         mermaidKind("sequenceDiagram\n  A->>B: hi") == mkSequence and
         mermaidKind("pie\n  \"A\" : 1") == mkPie and mermaidKind("gantt\n  t :2026-01-01, 1d") == mkGantt and
-        mermaidKind("classDiagram\n  A <|-- B") == mkNone,
-        "mermaidKind: a flowchart, a sequence, a pie, a Gantt chart; a class diagram none of them"
+        mermaidKind("mindmap\n  root") == mkNone,
+        "mermaidKind: a flowchart, a sequence, a pie, a Gantt chart; a mind map none of them (0.99.39: " &
+        "a class diagram is drawn now)"
   let lr = layoutMermaid("graph LR\n  A[One] --> B{Two}\n  B -->|yes| C((Three))\n  B -.-> A")
   let td = layoutMermaid("flowchart TD\n  A --> B --> C\n  A & B --> D")
   check lr.kind == mkFlowchart and lr.w > lr.h and td.h > td.w,
@@ -215,7 +216,7 @@ block:
   var blue = 0
   for p in pixels:
     if (p and 0xFFFFFF'u32) == 0x4C72B0'u32: inc blue
-  md = "Pets:\n\n```mermaid\nclassDiagram\n  A <|-- B\n```\n"
+  md = "Pets:\n\n```mermaid\nmindmap\n  root\n```\n"
   run(2)
   var blueAfter = 0
   for p in pixels:

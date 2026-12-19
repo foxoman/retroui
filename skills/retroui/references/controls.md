@@ -1,10 +1,19 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.38 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.39 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.39
+
+- Mermaid: state diagrams (`stateDiagram-v2`: `[*]`, `A --> B : words`, `state A { ... }`,
+  `<<choice>>`), class diagrams (`classDiagram`: members, `<<interface>>`, `<|--`, `*--`, `o--`,
+  `..>` with `"1"` `"*"` at the ends) and entity diagrams (`erDiagram`: `A ||--o{ B : has`) are
+  drawn as flowcharts are, in Markdown or by `mermaid(src)`.
+- `label(s, size)` is the plain label in that size: its lines kept (no allocation a frame).
+- A tool button switched on (`down = true`) shows the look's pressed face in the newer looks.
 
 ## New in 0.99.38
 

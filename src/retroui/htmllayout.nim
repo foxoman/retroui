@@ -1579,6 +1579,13 @@ proc layoutLines(c: var Lay; b: Box; x, w: int; y: var int) =
           let adj = if isRtl: abs(int(nx.vx) + int(nx.w) + int(nx.gap) - x0) <= 1
                     else: abs(x1 + int(nx.gap) - int(nx.vx)) <= 1
           if not adj: break
+          # (0.99.39: joined only while the piece drawn is as wide as the words laid out -- the
+          # font's own space inside a piece is narrower than the layout's whole pixels, a little
+          # each word: a long piece ended short of the next, and a gap of two spaces showed before
+          # a styled word, Jamra's at its reading size)
+          let joinedW = textWidth(text & (if nx.gap > 0: " " else: "") & (if nx.part: nx.text else: nit.text), t.ts)
+          let laidW = if isRtl: x1 - int(nx.vx) else: int(nx.vx) + int(nx.w) - x0
+          if abs(joinedW - laidW) > 1: break
           if nx.gap > 0: text.add ' '
           text.add(if nx.part: nx.text else: nit.text)
           x0 = min(x0, int(nx.vx))

@@ -609,7 +609,7 @@ heading of this one; "" its top.
 
 ## mermaid: diagrams in Markdown
 
-A fenced block of a Markdown text in `mermaid` is drawn as its diagram (0.99.38), and `mermaid(src)` draws one in the layout: flowcharts (`graph`, `flowchart`: boxes, round, stadiums, circles, diamonds, hexagons, databases; links plain, dotted, thick, with words; subgraphs), sequence diagrams (participants, actors, messages, notes, `loop`, `alt`, `opt`, `par`, `autonumber`), pies and Gantt charts (sections, tasks done, active, critical, milestones, `after`). Laid out once and kept; the colours are the theme's when drawn. A diagram too wide is drawn smaller; a text it cannot read shows as code. `layoutMermaid` and `drawMermaid` draw one where the app wants it.
+A fenced block of a Markdown text in `mermaid` is drawn as its diagram (0.99.38), and `mermaid(src)` draws one in the layout: flowcharts (`graph`, `flowchart`: boxes, round, stadiums, circles, diamonds, hexagons, databases; links plain, dotted, thick, with words; subgraphs), sequence diagrams (participants, actors, messages, notes, `loop`, `alt`, `opt`, `par`, `autonumber`), pies and Gantt charts (sections, tasks done, active, critical, milestones, `after`); (0.99.39) state, class and entity diagrams (below). Laid out once and kept; the colours are the theme's when drawn. A diagram too wide is drawn smaller; a text it cannot read shows as code. `layoutMermaid` and `drawMermaid` draw one where the app wants it.
 
 | Normal | Dark scheme |
 |---|---|
@@ -630,7 +630,8 @@ mermaid("""graph LR
 proc mermaid*(src: string; w = 0; back = ui.theme.field; ink = ui.theme.fieldText)
 ```
 
-A Mermaid diagram (a flowchart, a sequence diagram, a pie or a Gantt chart: see the module) in
+A Mermaid diagram (a flowchart, a sequence diagram, a pie, a Gantt chart; 0.99.39 a state, a
+class or an entity diagram: see the module) in
 the layout at its own height, `w` wide at most (0: the room there is); laid out once while the
 text, the width and the text size are the same. A text it cannot draw shows as itself, in
 the code font.
@@ -646,8 +647,8 @@ proc layoutMermaid*(src: string; w = 0): MermaidDiagram
 ```
 
 A Mermaid text laid out at the UI's text size, no wider than `w` when it can be (0: as wide as
-it is): a flowchart or a sequence diagram too wide is drawn smaller, to half size at most; a pie
-and a Gantt chart take the width. `kind` `mkNone`: nothing it can draw (its text as code then).
+it is): a flowchart, a sequence, state, class or entity diagram too wide is drawn smaller, to
+half size at most; a pie and a Gantt chart take the width. `kind` `mkNone`: nothing it can draw (its text as code then).
 
 ```nim
 proc drawMermaid*(d: MermaidDiagram; x, y: int; back = ui.theme.field; ink = ui.theme.fieldText)
@@ -655,6 +656,44 @@ proc drawMermaid*(d: MermaidDiagram; x, y: int; back = ui.theme.field; ink = ui.
 
 Draws a laid out diagram (`layoutMermaid`) with its top left at (`x`, `y`), on `back` (what it
 is drawn over: a word's box under a link, a pie's gaps) in the theme's colors, `ink` its words.
+
+## mermaid: state, class and entity diagrams
+
+(0.99.39) `stateDiagram` (`[*]` a start or an end, links with words, a state with states in it, `<<choice>>`, `<<fork>>`, `<<join>>`), `classDiagram` (classes with their fields and methods, `<<interface>>`, generics; relations `<|--`, `*--`, `o--`, `-->`, `..>`, `..|>` with numbers at their ends and words) and `erDiagram` (entities and their attributes; relations `||--o{` with each end's crow's feet as numbers, `..` dashed), laid out in layers as flowcharts are. Mind maps, timelines and the rest show as code.
+
+| Normal | Dark scheme |
+|---|---|
+| ![mermaid: state, class and entity diagrams, normal](../controls/mermaidclass-normal.png) | ![mermaid: state, class and entity diagrams, dark scheme](../controls/mermaidclass-dark-scheme.png) |
+
+```nim
+mermaid("""classDiagram
+  direction LR
+  Shape <|-- Circle
+  Shape "1" o-- "*" Point : corners
+  class Shape {
+    <<interface>>
+    +area() float
+  }
+  class Circle {
+    +float radius
+    +area() float
+  }
+  Point : +int x
+  Point : +int y""",
+        back = ui.theme.window, ink = ui.theme.text)
+```
+
+**API**
+
+```nim
+proc mermaid*(src: string; w = 0; back = ui.theme.field; ink = ui.theme.fieldText)
+```
+
+A Mermaid diagram (a flowchart, a sequence diagram, a pie, a Gantt chart; 0.99.39 a state, a
+class or an entity diagram: see the module) in
+the layout at its own height, `w` wide at most (0: the room there is); laid out once while the
+text, the width and the text size are the same. A text it cannot draw shows as itself, in
+the code font.
 
 ## richEdit, richToolbar
 

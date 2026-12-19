@@ -4231,7 +4231,7 @@ module retroui/mermaid
   proc mermaid(src: string; w = 0; back = ui.theme.field; ink = ui.theme.fieldText)
   proc mermaidKind(src: string): MermaidKind
   type MermaidDiagram fields: kind w h
-  type MermaidKind enum: mkNone mkFlowchart mkSequence mkPie mkGantt
+  type MermaidKind enum: mkNone mkFlowchart mkSequence mkPie mkGantt mkState mkClass mkEr
 
 module retroui/mime
   proc `$`(a: MailAddress): string
@@ -5400,7 +5400,11 @@ module retroui/photo
   const PaintModes
   const colorModes
   const editModes
+  iterator items(s: SmartPx): uint32
   iterator pixelLayers(d: Doc): Layer
+  proc `==`(a: SmartPx; b: SmartPx): bool
+  proc `==`(a: SmartPx; b: seq[uint32]): bool
+  proc `[]`(s: SmartPx; i: int): uint32
   proc addGroup(d: Doc; name = ""): Layer
   proc addLayer(d: Doc; name = ""; above = -1; fresh = false): Layer
   proc addLayerMask(d: Doc; how = mfRevealAll; i = -1)
@@ -5584,6 +5588,7 @@ module retroui/photo
   proc layerFxFrom(j: JsonNode): LayerFx
   proc layerOfUid(d: Doc; uid: int): Layer
   proc leaveQuickMask(d: Doc)
+  proc len(s: SmartPx): int
   proc liftForWarp(d: Doc; original: seq[uint32]; r: Rect; mask: seq[uint8]; vacated: uint32): tuple[part, base: seq[uint32]]
   proc linkLayers(d: Doc; idxs: seq[int])
   proc liveChanged(d: Doc)
@@ -5653,6 +5658,7 @@ module retroui/photo
   proc purgeCaches(d: Doc)
   proc putInside(d: Doc; frame: Layer; layers: openArray[Layer]): int
   proc px(L: Layer): var seq[uint32]
+  proc px(s: SmartPx): lent seq[uint32]
   proc px=(L: Layer; v: sink seq[uint32])
   proc quadIsFine(q: Quad): bool
   proc quadMap(r: Rect; q: Quad): proc (x, y: float): (float, float)
@@ -5713,6 +5719,7 @@ module retroui/photo
   proc sizeLayerBox(d: Doc; L: Layer; x0: float; y0: float; x1: float; y1: float): bool
   proc sizeOk(w: int; h: int): bool
   proc sizeText(bytes: int): string
+  proc smartPx(px: sink seq[uint32]): SmartPx
   proc smoothSelection(d: Doc; px: int)
   proc snapCoord(d: Doc; v: float; vertical: bool; tol: float; grid = 0.0; guides = true; edges = true): float
   proc snapStep(d: Doc; name: string)
@@ -5857,6 +5864,7 @@ module retroui/photo
   type ShapePaintKind enum: spNone spColor spGradient spPattern
   type SmartData fields: src w h quad filters name file warp link linkStamp
   type SmartFilter fields: name args text opacity mode off
+  type SmartPx
   type Snapshot fields: name
   type SpotChannel fields: name ch
   type Step fields: name
@@ -8794,8 +8802,8 @@ module retroui/uirelays/access
   var accessRequests
 
 module retroui/uirelays/atspi
+  iterator atspiFds(): cint
   proc atspiBusName(): string
-  proc atspiFds(): seq[cint]
   proc atspiProcess()
   proc atspiStart(): bool
   proc atspiUpdate(now: openArray[AccessNode]; focus: int)

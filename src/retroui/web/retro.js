@@ -3530,6 +3530,7 @@ class RetroThreads {
     this.count = count;
     this.slots = [];
     this.waiting = [];          // threads asked for while every worker was busy
+    this.pending = [];          // (0.99.39) workers made, not yet ready
   }
   start(module, env) {
     this.module = module;
@@ -3546,6 +3547,7 @@ class RetroThreads {
       const slot = { box, ctl: new Int32Array(box), vals: new Float64Array(box, BOX_VALS) };
       const w = new Worker(scriptUrl, { name: "retro-thread-" + this.slots.length });
       slot.w = w;
+      this.pending.push(slot);
       // (0.99.1: the fetch worker, one for every thread, its event loop free while a thread waits
       // on what it fetches -- a thread's own cannot run, and the page's may be the one waiting)
       if (!this.fetcher) {
@@ -3557,7 +3559,7 @@ class RetroThreads {
       w.onmessage = (e) => {
         const d = e.data;
         if (d === 0) { this.serve(); return; }
-        if (d.ready) { this.slots.push(slot); this.next(); ok(); return; }
+        if (d.ready) { this.adopt(slot); ok(); return; }
         if (d.reap) {
           try { this.rt.instance.exports.retro_thread_reap(d.reap); } catch (err) { console.error(err); }
           this.next();
@@ -3590,6 +3592,14 @@ class RetroThreads {
     this.add().catch(() => {});
     return 0;
   }
+  adopt(slot) {
+    // (a worker ready: told by its message, or -- the page's thread spinning, no message read --
+    // by its box, 0.99.39)
+    const i = this.pending.indexOf(slot);
+    if (i >= 0) this.pending.splice(i, 1);
+    if (!this.slots.includes(slot)) this.slots.push(slot);
+    this.next();
+  }
   next() {
     while (this.waiting.length) {
       const free = this.slots.find((s) => Atomics.load(s.ctl, 24) === 0);
@@ -3600,6 +3610,12 @@ class RetroThreads {
   }
   // the calls the threads are waiting for: done
   serve() {
+    // (0.99.39: and, while the page's thread spins, the threads asked for while every worker was
+    // busy given the workers that are free or ready -- their messages are not read meanwhile: the
+    // page waited for a thread that never started, threadcheck one run in five, CI's web job hung
+    // three hours)
+    for (const s of this.pending.slice()) if (Atomics.load(s.ctl, 28) === 1) this.adopt(s);
+    if (this.waiting.length) this.next();
     for (const s of this.slots) {
       const ctl = s.ctl, vals = s.vals;
       if (Atomics.load(ctl, 0) !== 1) continue;
@@ -4021,6 +4037,7 @@ function threadWorker(d) {
   const names = WebAssembly.Module.imports(d.module).filter((i) => i.kind === "function").map((i) => i.name);
   names.forEach((n, i) => { env[n] = local[n] || ((...args) => call(i, args)); });
   const ex = new WebAssembly.Instance(d.module, { env }).exports;
+  Atomics.store(ctl, 28, 1);               // (ready, for a page that spins: 0.99.39)
   postMessage({ ready: true });
   for (;;) {
     let v;

@@ -96,7 +96,8 @@ app "Auditcheck", 400, 600:
     if acked(phWebview):
       if posted == "abc" or since > 20_000:
         if posted == "abc": say "PASS the WebView: a field tapped and typed into, the letters in the page"
-        else: say "FAIL the WebView: the letters typed did not reach the page (" & posted.escape & ")"
+        else: say "FAIL the WebView: the letters typed did not reach the page (" & posted.escape &
+                  "; the keys with " & (if underHasKeys().len > 0: underHasKeys() else: "the app") & ")"
         let told = if systemRelays.webChanged != nil: systemRelays.webChanged() else: -1
         if told < 0: say "FAIL the WebView: the glue does not tell the app when a page changes"
         elif told > toldBefore: say "PASS the WebView told the app the page changed (" & $(told - toldBefore) & " times)"

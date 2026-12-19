@@ -1,6 +1,6 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.38 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.39 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.

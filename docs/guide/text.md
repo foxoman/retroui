@@ -45,6 +45,9 @@ proc label*(s: string; size: float; bold = false; color = Color(); enabled = tru
 
 A label at `size` times the UI's text (0.99: 1.4 a large line, 0.85 a small one); as the
 other `label` -- translated, wrapped in the room it has, each line from its own side.
+(0.99.39: the other `label`'s body in that size -- its lines kept while its text, room and
+size are the same: Jamra's list of fifty sized labels made 534 allocations a frame, split and
+measured again every frame. Its '&' is shown as it is, as before.)
 
 ```nim
 proc paragraph*(s: string; w = 0; color = Color())

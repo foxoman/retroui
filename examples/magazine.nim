@@ -142,7 +142,7 @@ proc placeEmbedded(d: Doc; src: Doc; r: Rect; name: string; file = ""): Layer =
   let x = r.x.float + (r.w.float - w) / 2
   let y = r.y.float + (r.h.float - h) / 2
   result = d.newLayer(name)
-  result.smart = SmartData(src: px, w: src.w, h: src.h, name: (if file.len > 0: file else: name & ".rpd"),
+  result.smart = SmartData(src: smartPx(px), w: src.w, h: src.h, name: (if file.len > 0: file else: name & ".rpd"),
                            quad: [(x, y), (x + w, y), (x + w, y + h), (x, y + h)])
   d.insertLayer(result)
   result.px = renderSmart(result.smart, d.w, d.h)

@@ -118,6 +118,12 @@ proc tap() =
 proc tone(pct: float): Color =
   if pct >= 88: badColor() elif pct >= 72: warnColor() else: accentColor()
 
+proc ringWidget(u, w: float) =
+  # (0.99.39: in a proc of its own -- the drawing's closure takes `u` and `w`, and a closure made in
+  # `takeSample` gave it an environment made at every call, each frame: one allocation a frame at
+  # rest, CI's tools/restallocs.sh)
+  homeWidgetPicture("memory", 160, 160, proc () = ring(u, w))
+
 proc takeSample() =
   let s = latestSample()
   if s == nil or s.memTotal <= 0 or (cur != nil and s.at == cur.at): return
@@ -176,8 +182,7 @@ proc takeSample() =
   # (the home screen's widget: the ring again each half a minute while the window is open)
   if s.at - widgetAt >= 30:
     widgetAt = s.at
-    let (u, w) = (usedPct, swapPct)
-    homeWidgetPicture("memory", 160, 160, proc () = ring(u, w))
+    ringWidget(usedPct, swapPct)
 
 proc run(what, cmd: string) =
   (working, workCmd) = (what, cmd)

@@ -370,7 +370,12 @@ as there are cores: `sh tests/runall.sh`), `nim c -r tests/audit_desktop.nim`
 (the desktop audit's probes in each of the four looks, docs/desktop-audit.md:
 PASS, or FINDING with the look and the steps to see it), `sh tools/soak.sh` (each app an
 hour under random input, its memory watched; one that fails prints the
-end of its own log), `python3 tools/scenesoak.py` (0.99.26: the bench's feed, messages and
+end of its own log; 0.99.39: what one holds, and where it was made -- `cc -O2 -shared -fPIC
+-o build/heldblocks.so tools/heldblocks.c -ldl -lpthread`, the app built with `--debugger:native
+--passL:-no-pie --passC:-fno-pie`, run with `BIG_DUMP=build/big LD_PRELOAD=build/heldblocks.so`
+and the soak's own `RETRO_SMOKE_SEED`, then `python3 tools/heldblocks.py build/app build/big.*`:
+the big blocks still held grouped by the app's and the kit's calls, the biggest first, and what
+grew from the first minute's dump to the last), `python3 tools/scenesoak.py` (0.99.26: the bench's feed, messages and
 Lottie three minutes each, drawn by the CPU and by Vulkan, failing when the memory's floor
 rises more than 1 MB a minute -- its ceiling too since 0.99.31: memory that swings between levels
 is no leak -- the Performance workflow runs it on each push; 0.99.27:

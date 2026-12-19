@@ -8,6 +8,7 @@ import std/[os, strutils]
 import retroui
 import retroui/[gfx, gpubackend, frameprof]
 import retroui/uirelays/[eglload, screen]
+when defined(windows): import retroui/d3dshaders   # (0.99.39: whether the kit's shaders came built)
 import harness
 
 var passed = 0
@@ -126,7 +127,14 @@ if real.len > 0:
     var kept = 0
     for kind, f in walkDir(cache):
       if extractFilename(f).startsWith("d3d-") and f.endsWith(".dxbc") and getFileSize(f) > 0: inc kept
-    check kept >= 9, "its shaders kept compiled in the cache folder for the next start (" & $kept & ")"
+    # (0.99.39: since 0.99.37 the kit's shaders come compiled with it -- none compiled here, none
+    # kept: this check, still counting what Windows' compiler kept, failed 0.99.37's and 0.99.38's
+    # Windows GPU runs)
+    when defined(windows):
+      if d3dBuiltShaders:
+        check kept == 0, "its shaders as compiled with the kit: none compiled here, none kept (" & $kept & ")"
+      else:
+        check kept >= 9, "its shaders kept compiled in the cache folder for the next start (" & $kept & ")"
 else:
   check not drawnWithGpu() and gpuDescription().startsWith("CPU ("), "no API draws here: the CPU, saying why: " &
         gpuDescription()

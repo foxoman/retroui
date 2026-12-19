@@ -253,7 +253,7 @@ proc makeMockup*(kind: MockupKind; design: seq[uint32]; dw, dh: int; w = 1600; h
   inc bg.ver
   bg.name = "Scene"
   let D = result.newLayer("Your Design")
-  D.smart = SmartData(src: design, w: dw, h: dh, quad: sc.quad, name: "Your Design",
+  D.smart = SmartData(src: smartPx(design), w: dw, h: dh, quad: sc.quad, name: "Your Design",
                       warp: (if sc.warp.len == 16: sc.warp else: @[]))
   D.px = renderSmart(D.smart, w, h)
   if sc.clip.len == w * h:

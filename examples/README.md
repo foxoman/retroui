@@ -1449,7 +1449,9 @@ settings that turns the swap on and off (`onTile`, `tileState`); "Keep watching 
 background" -- a foreground service whose line says the memory, a warning when it runs short
 (`startService`, `onServiceTick`); the home screen's widget a ring of the memory, drawn by the kit
 every 30 seconds (`homeWidgetPicture`); and an Apps page -- every app's memory and swap, with root
-or with Shizuku (`setProcessInterval`, `appLabelOf`; `packages/retro_shizuku`).
+or with Shizuku (`setProcessInterval`, `appLabelOf`; `packages/retro_shizuku`). (The kit's 0.99.39) At rest
+again: the widget's drawing, a closure of two numbers, has a proc of its own -- made in the proc
+that reads each sample, it gave that proc an environment made every frame.
 
 ```sh
 nim c -r -d:release -d:useMalloc examples/dhakira.nim
@@ -1515,7 +1517,8 @@ two permissions it is a small window that floats over the other apps (`retroui/f
 the kit's glass (`glassMaterial`) over the wallpaper, blurred (`wallpaperPicture`). The record
 and the artwork are drawn with the kit's shapes and turned pictures, on the GPU where frames are;
 nothing is made again each frame. On a Linux desktop it shows the MPRIS players, on Windows the
-system's media sessions.
+system's media sessions. (The kit's 0.99.39) The slider's two times are written in place: on a
+desktop with a session D-Bus they were eight strings a frame at rest.
 
 ```sh
 nim c -r -d:release examples/nowplaying/nowplaying.nim      # NOWPLAYING_DEMO=1: a made-up player

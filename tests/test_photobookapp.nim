@@ -603,7 +603,7 @@ block tablesChartsMapsFramesExport:
   let P = d.newLayer("Photo")
   var src = newSeq[uint32](400 * 100)
   for p in src.mitems: p = 0xFF2040C0'u32
-  P.smart = SmartData(src: src, w: 400, h: 100, quad: [(0.0, 0.0), (400.0, 0.0), (400.0, 100.0), (0.0, 100.0)])
+  P.smart = SmartData(src: smartPx(src), w: 400, h: 100, quad: [(0.0, 0.0), (400.0, 0.0), (400.0, 100.0), (0.0, 100.0)])
   d.cur = d.layers.find(F)
   d.insertLayer(P)
   P.clipped = true

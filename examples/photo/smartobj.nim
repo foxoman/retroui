@@ -165,7 +165,7 @@ proc placeSmart(d: Doc; path: string) =
             d.deleteLayer(bi + 1)
             d.cur = d.layers.find(base)
         let L = d.newLayer(path.splitFile.name)
-        L.smart = SmartData(src: px, w: src.w, h: src.h, name: path.extractFilename, file: file,
+        L.smart = SmartData(src: smartPx(px), w: src.w, h: src.h, name: path.extractFilename, file: file,
                             quad: [(x, y), (x + w, y), (x + w, y + h), (x, y + h)],
                             link: (if linking: path.absolutePath else: ""),
                             linkStamp: (if linking: fileStamp(path) else: 0))
@@ -202,7 +202,7 @@ proc editSmartContents(d: Doc; L: Layer) =
     except CatchableError: child = nil
   if child == nil:
     child = newDoc(L.smart.w, L.smart.h, 0, d.dpi, L.name)
-    child.layers[0].px = L.smart.src
+    child.layers[0].px = L.smart.src.px
     child.layers[0].background = false
     child.layers[0].name = "Layer 1"
     inc child.layers[0].ver
@@ -294,7 +294,7 @@ proc smartFiles() =
       if p.splitFile.ext.len == 0: p &= ".png"
       try:
         let b = newBitmap(d.current.smart.w, d.current.smart.h)
-        b.px = d.current.smart.src
+        b.px = d.current.smart.src.px
         writeFile(p, encodePng(b))
         status = "Saved " & p.extractFilename
       except CatchableError:

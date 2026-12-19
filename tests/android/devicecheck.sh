@@ -127,9 +127,9 @@ FAIL the app stopped (phase $(phase))"
           [ -n "$color" ] || continue
           got=$(build/colorcount "$dir/under.png" "$color")
           if [ "$got" -ge "$least" ]; then extra="$extra
-PASS B5/E2: #$color on the screen ($got pixels, $least at least)"
+PASS B5/E2/B6: #$color on the screen ($got pixels, $least at least)"
           else extra="$extra
-FAIL B5/E2: #$color on the screen ($got pixels, $least at least)"; fi
+FAIL B5/E2/B6: #$color on the screen ($got pixels, $least at least)"; fi
         done < "$dir/expect.txt"
         looked=1
         ack under

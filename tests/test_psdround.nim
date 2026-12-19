@@ -129,7 +129,7 @@ proc makeDoc(): Doc =
   # a Smart Object in perspective, with Smart Filters
   let S = d.addLayer("Smart")
   let pic = pattern(40, 30)
-  S.smart = SmartData(src: pic, w: 40, h: 30, quad: [(20.0, 70.0), (70.5, 72.0), (68.0, 110.0), (22.0, 105.25)],
+  S.smart = SmartData(src: smartPx(pic), w: 40, h: 30, quad: [(20.0, 70.0), (70.5, 72.0), (68.0, 110.0), (22.0, 105.25)],
                       name: "photo.png",
                       filters: @[SmartFilter(name: "Gaussian Blur", args: @[2.5], opacity: 80, mode: bmMultiply),
                                  SmartFilter(name: "Invert", off: true, text: "x")])
@@ -143,7 +143,7 @@ proc makeDoc(): Doc =
   inc dot.ver
   sub.markAll()
   let S2 = d.addLayer("Smart doc")
-  S2.smart = SmartData(src: sub.flattened(), w: 16, h: 12, quad: quadOf(rect(180, 20, 32, 24)), name: "inner.rpd",
+  S2.smart = SmartData(src: smartPx(sub.flattened()), w: 16, h: 12, quad: quadOf(rect(180, 20, 32, 24)), name: "inner.rpd",
                        file: rpdOf(sub))
   S2.px = renderSmart(S2.smart, d.w, d.h)
   inc S2.ver
@@ -234,7 +234,7 @@ suite "Photoshop documents: what stays editable":
     check placed == 2
     # the PNG holds the picture as it is
     let b = decodePng(p.linked[0].data)
-    check b.w == 40 and b.h == 30 and b.px == d.named("Smart").smart.src
+    check b.w == 40 and b.h == 30 and d.named("Smart").smart.src == b.px
 
   test "Smart Objects back: picture, corners, filters, name; a document with its layers":
     let back = docOfPsd(p, "back")

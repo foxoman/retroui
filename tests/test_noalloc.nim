@@ -224,6 +224,12 @@ view = proc () =
   of 24:
     # (0.99.38: Mermaid diagrams in a Markdown text -- laid out once, drawn from what was kept)
     discard markdown(mermaidPage)
+  of 25:
+    # (0.99.39: labels in a size -- Jamra's list of fifty: 534 allocations a frame, each split and
+    # measured again; kept as the plain label's lines)
+    for i in 0 ..< 50:
+      label(if i mod 2 == 0: "The reading list, kept for the night: the long line wraps in the room it has" else: "Chapter",
+            size = (if i mod 3 == 0: 1.2 else: 0.85), bold = i mod 5 == 0)
   of 23:
     # (0.99.17: a phone's rows, cards and bars with the app's words, cut to fit -- copied each frame
     # through ellipsize when they fit)
@@ -258,6 +264,7 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
                   (22, "charts with a legend and a title of the app's"),
                   (23, "a phone's rows, cards and bars with the app's words"),
                   (24, "Mermaid diagrams in a Markdown text"),
+                  (25, "fifty labels in sizes, some wrapped"),
                   (19, "a form a screen reader reads")]:
   scene = s
   if s == 7:

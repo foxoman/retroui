@@ -635,12 +635,20 @@ type
     mode*: BlendMode        ## how its result mixes with what it filtered
     off*: bool              ## turned off (kept, not done)
 
+  SmartPx* = object
+    ## (0.99.39) A Smart Object's picture's pixels, shared by every Smart Object made from it --
+    ## moved, turned, filtered, warped, copied -- as it never changes: a Free Transform's every
+    ## frame, each undo step of one, the Content Collector's copy made a whole copy of the picture
+    ## before. Read as a seq (`len`, `[]`, `items`, `==`); `px` the seq itself; `smartPx(px)`
+    ## makes one of pixels.
+    data: ref seq[uint32]
+
   SmartData* = ref object
     ## What a Smart Object holds: its picture as placed (never resampled:
     ## scaling and turning it again loses nothing), where its corners are in
     ## the document, its Smart Filters. Never changed once made: a change is
     ## a new one (so undo keeps the old).
-    src*: seq[uint32]       ## its picture's pixels, as placed (`w` x `h`)
+    src*: SmartPx           ## its picture's pixels, as placed (`w` x `h`; 0.99.39: shared, not copied)
     w*, h*: int             ## its picture's size
     quad*: Quad             ## where the picture's corners are in the document
     filters*: seq[SmartFilter]  ## its Smart Filters, done in order
@@ -1355,6 +1363,39 @@ type
 
 when defined(linux) and not defined(android):
   proc mallocTrim(pad: csize_t): cint {.importc: "malloc_trim", header: "<malloc.h>".}
+
+proc smartPx*(px: sink seq[uint32]): SmartPx =
+  ## (0.99.39) Pixels taken as a Smart Object's picture (`SmartData(src: smartPx(px))`).
+  new(result.data)
+  result.data[] = px
+
+let noSmartPx: seq[uint32] = @[]
+
+proc px*(s: SmartPx): lent seq[uint32] =
+  ## (0.99.39) A Smart Object's picture's pixels as the seq they are (not copied).
+  if s.data == nil: return noSmartPx
+  s.data[]
+
+proc len*(s: SmartPx): int {.inline.} =
+  ## How many pixels (`w` x `h`; 0 none).
+  if s.data == nil: 0 else: s.data[].len
+
+proc `[]`*(s: SmartPx; i: int): uint32 {.inline.} =
+  ## Pixel `i` (row by row).
+  s.data[][i]
+
+proc `==`*(a, b: SmartPx): bool =
+  ## The same pixels (the very same, or equal).
+  a.data == b.data or a.px == b.px
+
+proc `==`*(a: SmartPx; b: seq[uint32]): bool =
+  ## The pixels `b`.
+  a.px == b
+
+iterator items*(s: SmartPx): uint32 =
+  ## Each pixel, row by row.
+  if s.data != nil:
+    for p in s.data[]: yield p
 
 proc purgeCaches*(d: Doc) =
   ## Lets go of what is only kept to be quick (the zoomed-out copies, the
@@ -10483,7 +10524,7 @@ proc rpdParts*(d: Doc): seq[RpdPart] =
     if L.smart != nil and L.smart.src.len == L.smart.w * L.smart.h and L.smart.w > 0:
       # a Smart Object: its picture, corners, warp and filters
       let sf = "smart" & $i & ".png"
-      addPx(sf, L.smart.src, L.smart.w, L.smart.h)
+      addPx(sf, L.smart.src.px, L.smart.w, L.smart.h)
       var q = newJArray()
       for c in L.smart.quad: q.add %*[c[0], c[1]]
       var fs = newJArray()
@@ -10820,7 +10861,7 @@ proc loadRpd*(path: string): Doc =
           if qa.len == 4:
             for k in 0 .. 3:
               q[k] = (qa[k]{0}.getFloat, qa[k]{1}.getFloat)
-            var s2 = SmartData(src: sb.px, w: sb.w, h: sb.h, quad: q, name: sj{"name"}.getStr,
+            var s2 = SmartData(src: smartPx(sb.px), w: sb.w, h: sb.h, quad: q, name: sj{"name"}.getStr,
                                link: sj{"link"}.getStr, linkStamp: sj{"linkStamp"}.getBiggestInt(0))
             for fj in sj{"filters"}.getElems:
               var f = SmartFilter(name: fj{"name"}.getStr, text: fj{"text"}.getStr,

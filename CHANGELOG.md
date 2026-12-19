@@ -1,5 +1,80 @@
 # Changes
 
+## 0.99.39
+
+Jamra 0.8.7's findings on 0.99.38, every one; Mermaid's state, class and entity diagrams; a
+Smart Object's picture shared, not copied -- a Free Transform made a whole copy of it every
+frame --; and what 0.99.38's CI said.
+
+**Jamra 0.8.7's findings** (desktop, Harmony's look)
+
+1. `label(s, size)` split and measured its text every frame -- Jamra's list of fifty sized
+   labels made 534 allocations a frame. It is the other `label` in that size now, its lines kept
+   while its text, room and size are the same: none a frame (test_noalloc's fifty). Its `&` is
+   shown as it is, as before -- a title's "Q&A" is no mnemonic.
+2. `toolButton(..., down = true)` out of a tool bar was dithered in Harmony: 3.1's dithering is
+   the Classic look's alone now; Glass, Gloss and Harmony show their own pressed face, in a tool
+   bar or out of one.
+3. `htmlBlock` with a font size: a gap of two spaces before a styled word after a long plain run.
+   The words of one style were drawn as one piece, its own spaces narrower than the layout's whole
+   pixels -- a little each word, so a long piece ended short of the word laid out after it. Words
+   are joined into a piece only while it is as wide drawn as laid out (test_htmlview, 16 and 20
+   pixels: 0.99.38 showed 13 pixels where the plain text has 6). `htmlPageInfo`'s `words` may
+   give a long run of one style as more than one piece now.
+4. Android: the device check sees what Jamra saw -- a dark Harmony app with pages under and over
+   its drawing shows its window's own colour where nothing is drawn, not white (B6).
+
+**Mermaid** (more of it)
+
+- State diagrams (`stateDiagram`, `stateDiagram-v2`): `[*]` a start or an end, links with words,
+  `state "Words" as A`, `A : words`, a state with states in it (a link to it goes to its start),
+  `<<choice>>`, `<<fork>>`, `<<join>>`, `direction`.
+- Class diagrams (`classDiagram`): classes with their fields and methods (a body or `A : member`),
+  `<<interface>>`, generics; relations `<|--`, `*--`, `o--`, `-->`, `--`, `..>`, `..|>`, `..`,
+  their ends' numbers and their words.
+- Entity diagrams (`erDiagram`): entities and their attributes; relations `||--o{`, each end's
+  crow's feet as numbers ("1", "0..1", "0..*", "1..*"), `..` dashed.
+- Laid out in layers as flowcharts are (`mkState`, `mkClass`, `mkEr`). A second link between the
+  same two, with words, goes as far aside as its words are wide. Mind maps, timelines and the
+  rest still show as code.
+
+**Memory**
+
+- A Smart Object's picture is shared by every Smart Object made from it -- moved, turned,
+  filtered, warped, copied -- as it never changes (`SmartPx`: `SmartData.src` reads as a seq --
+  `len`, `[]`, `items`, `==`; `px` the seq; `smartPx(px)` makes one). A Free Transform made a
+  whole copy of the picture every frame, each undo step kept one, and Retro Atelier's Content
+  Collector a copy of each object's: the night's soak held eight of 12.6 MB.
+- `tools/heldblocks.c` and `tools/heldblocks.py`: what big blocks an app still holds and where
+  each was made, grouped, the biggest first, and what grew between the first dump and the last
+  (Linux, `LD_PRELOAD`) -- how the Content Collector's copies were found.
+
+**CI**
+
+- Every system's Windows GPU job failed since 0.99.37: test_gpubackends counted the shaders
+  Windows' compiler kept, and the kit's shaders come compiled with it since then -- none kept now
+  is right.
+- Performance: a push whose commit before does not build here (0.99.37's Windows) is held to its
+  budgets alone, and says so (tools/bench.py), not failed.
+- Android 11's and 15's emulators: the WebView's typing check, failing for several releases with
+  the keyboard never up, says where the keys went (the window with the focus, the input method's
+  view, the app's or the page's).
+- The web build's warning in `retroui/background` (the clock only threads use) gone.
+- The web, threads: a page whose own thread waited -- for a channel, a lock, a thread's end -- while
+  every worker was busy waited for ever: the thread asked for went to a worker made for it, whose
+  "ready" the page reads only between its frames. The page now gives it a worker that came free,
+  or one made for it, while it waits (its box says it is ready). Every system's web job hung three
+  hours on it (tests/web/threadcheck.nim, one run in five here; none in twenty now) -- and each
+  browser's check there has ten minutes now, the threads' saying what the page said last.
+- CI's apps at rest (tools/restallocs.sh): Dhakira made one allocation a frame -- the closure that
+  draws its home screen widget took two locals of the proc that reads each sample, so that proc
+  made its environment at every call --, Now Playing eight on a desktop with a session D-Bus (its
+  demo player's times written anew each frame; in place now). And every Linux program where a
+  session bus is -- a desktop's, CI's -- made a list at each wait for its events, the accessibility
+  bus's sockets (`atspiFds` an iterator now, uirelays), Wayland's a list of what it polls (kept).
+  tools/restallocs.sh runs the apps with a session bus where there is none, as CI's runners have
+  one.
+
 ## 0.99.38
 
 Jamra's fourteen findings, every one, and all 0.99.37's CI and nightly said: Windows builds

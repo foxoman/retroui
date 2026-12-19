@@ -660,7 +660,7 @@ block objectsAcrossTheSpine:
   var pic = newSeq[uint32](200 * 60)
   for k in 0 ..< pic.len: pic[k] = if k mod 200 < 100: 0xFF2040C0'u32 else: 0xFF20A040'u32
   let photo = d.addLayer("Photo")
-  photo.smart = SmartData(src: pic, w: 200, h: 60, quad: quadOf(rect(w - 100, 120, 200, 60)), name: "photo")
+  photo.smart = SmartData(src: smartPx(pic), w: 200, h: 60, quad: quadOf(rect(w - 100, 120, 200, 60)), name: "photo")
   photo.px = renderSmart(photo.smart, d.w, d.h)
   inc photo.ver
   # a text box across the spine
@@ -781,7 +781,7 @@ block aPhotoInAFrameAcrossTheSpine:
   var pic = newSeq[uint32](300 * 120)
   for k in 0 ..< pic.len: pic[k] = 0xFF20A040'u32
   let photo = d.addLayer("Photo")
-  photo.smart = SmartData(src: pic, w: 300, h: 120, quad: quadOf(rect(w - 150, 20, 300, 120)), name: "photo")
+  photo.smart = SmartData(src: smartPx(pic), w: 300, h: 120, quad: quadOf(rect(w - 150, 20, 300, 120)), name: "photo")
   photo.px = renderSmart(photo.smart, d.w, d.h)
   inc photo.ver
   d.beginStep("Put Inside")
@@ -1077,7 +1077,7 @@ block textWrapTurned:
   for k in 0 ..< pic.len: pic[k] = 0xFF2040C0'u32
   let P = d.addLayer("Turned")
   # (a square turned 45 degrees round (300, 200): a diamond 200 across)
-  P.smart = SmartData(src: pic, w: 100, h: 100,
+  P.smart = SmartData(src: smartPx(pic), w: 100, h: 100,
                       quad: [(300.0, 129.29), (370.71, 200.0), (300.0, 270.71), (229.29, 200.0)])
   P.px = renderSmart(P.smart, d.w, d.h)
   inc P.ver
@@ -1143,7 +1143,7 @@ block textWrapAcrossTheSpine:
   var pic = newSeq[uint32](120 * 60)
   for k in 0 ..< pic.len: pic[k] = 0xFF2040C0'u32
   let P = d.addLayer("Photo")
-  P.smart = SmartData(src: pic, w: 120, h: 60, quad: quadOf(rect(w - 60, 150, 120, 60)), name: "photo")
+  P.smart = SmartData(src: smartPx(pic), w: 120, h: 60, quad: quadOf(rect(w - 60, 150, 120, 60)), name: "photo")
   P.px = renderSmart(P.smart, d.w, d.h)
   inc P.ver
   P.wrap = 1

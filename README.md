@@ -1236,6 +1236,12 @@ app "Notes", 420, 300:
   memory back (`dropFrame`), a text joined each frame without a new string (`joinText`), each
   benchmark scene held to a budget of its own, a macOS frame shown from IOSurfaces (opt in,
   `RETRO_MAC_IOSURFACE=1`). macOS apps start again (0.99.35 and 0.99.36 crashed at the start).
+- **Jamra 0.8.7's findings, Mermaid's state, class and entity diagrams, Smart Objects shared**
+  (0.99.39): a sized `label` keeps its lines (none allocated a frame), a tool button switched on
+  without 3.1's dithering in the newer looks, `htmlBlock`'s gap before a styled word at a font
+  size gone; `stateDiagram`, `classDiagram` and `erDiagram` drawn; a Smart Object's picture shared
+  by every one made from it, not copied (`SmartPx`); `tools/heldblocks.py` names what an app still
+  holds; Every system's Windows GPU job green again.
 - **Jamra's findings, 0.99.37's CI and nightly, Mermaid diagrams** (0.99.38): Windows builds again
   (0.99.37's Direct3D shaders crashed Nim's compiler on Windows' stack) and its frames allocate
   nothing; Mermaid's flowcharts, sequence diagrams, pies and Gantt charts drawn in Markdown

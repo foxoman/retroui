@@ -1904,6 +1904,33 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     recording and replay, the mirrored frame, a scrolled view's note, the CPU's bands, the GPU's
     command and its textures kept -- and a test of the CPU's pixels against each GPU API's
     (OpenGL and Vulkan here, Direct3D 12 and 11 under Wine).
+- **What 0.99.39 taught** (keep to it):
+  - A control in a size is the plain control inside `withTextStyle`, never a copy of it: the copy
+    (the sized `label`) missed what the plain one learned -- its lines kept -- and split its text
+    every frame.
+  - A piece of text drawn whole must be as wide as the words laid out: the font's own spaces are
+    narrower than the layout's whole pixels, and a long piece ends short of what follows. Join
+    pieces only while the widths agree, and test at the sizes a reader picks (16, 20 pixels).
+  - A look's own face says a state in the newer looks: 3.1's dithering is the Classic look's;
+    check a control's states in Harmony and Glass, in a bar and out of one.
+  - What never changes is shared, not copied: an object made "anew" from another (`withQuad`) that
+    copies a picture of megabytes copies it every frame of a drag and keeps one in every undo
+    step. A `ref` held inside (`SmartPx`) and read through procs; no converter -- a converter from
+    seq made Nim pick the new `[]` for every seq (`addr s[0]`: "expression has no address").
+    A new exported name is one no common module nor tests/harness.nim has: `pixels` (the
+    harness's frame) made `photo.pixels` ambiguous in every test that imports both -- `px`, the
+    name a layer's pixels already have.
+  - A test that checks what the kit keeps on disk follows the kit: the shaders built with it are
+    not compiled, so none are kept (test_gpubackends failed two releases on it).
+  - On the web the page's thread that waits never reads a message: what it needs from a worker
+    meanwhile -- a call, "I am ready" -- comes through shared memory (the thread's box), and every
+    browser check has a time limit (a hang said nothing for three hours).
+  - An app's frames at rest are checked where CI runs them: a session D-Bus (tools/restallocs.sh
+    makes one) changed what Now Playing drew, and made the X11 and Wayland waits list the
+    accessibility bus's sockets at each wait (an iterator now, the poll list kept); a closure made in a proc that runs every frame -- even
+    in a branch that rarely runs -- gives that proc an environment at every call.
+  - `tools/heldblocks.c` and `tools/heldblocks.py` before guessing: what an app still holds and where
+    it was made.
 - **What 0.99.38 taught** (keep to it):
   - A generated Nim file is checked as Windows compiles it: `ulimit -s 1024` and `nim check
     --os:windows` (Windows gives the compiler 1 MB of stack). A chain of 200 `&` crashed it with

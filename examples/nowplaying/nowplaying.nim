@@ -246,10 +246,18 @@ proc refresh(t: float) =
 
 proc soon() = lastRead = epochTime() - 0.3      # (read again in a moment: the command's result)
 
-proc clock(ms: int): string =
+proc addClock(dst: var string; ms: int) =
+  ## (a time as "m:ss" or "h:mm:ss", added to `dst`: no string made)
   let s = max(0, ms) div 1000
-  if s >= 3600: $(s div 3600) & ":" & align($(s mod 3600 div 60), 2, '0') & ":" & align($(s mod 60), 2, '0')
-  else: $(s div 60) & ":" & align($(s mod 60), 2, '0')
+  if s >= 3600:
+    dst.addInt s div 3600
+    dst.add ':'
+    if s mod 3600 div 60 < 10: dst.add '0'
+    dst.addInt s mod 3600 div 60
+  else: dst.addInt s div 60
+  dst.add ':'
+  if s mod 60 < 10: dst.add '0'
+  dst.addInt s mod 60
 
 proc winDp(units: int): int =
   ## Units of the kit's (at its scale now) as the floating window's design pixels.
@@ -350,17 +358,25 @@ proc slideRow(r: Rect; t: float): bool =
       soon()
   discard popFrame()
 
-proc timesNow(volMode: bool): tuple[left, right: string] =
-  ## What stands at the slider's two ends.
-  result.left = if volMode: "VOLUME"
-                elif now.has: clock(if seekTo >= 0: seekTo else: positionNow(now))
-                else: "-:--"
-  result.right = if volMode: $(now.vol * 100 div max(1, now.volMax)) & "%"
-                 elif now.has and now.durMs > 0 and remainSel == 1:
-                   "-" & clock(now.durMs - (if seekTo >= 0: seekTo else: positionNow(now)))
-                 elif now.has and now.durMs > 0: clock(now.durMs)
-                 elif now.has: "LIVE"
-                 else: "-:--"
+var timeL, timeR: string      # (the slider's two ends, written in place: 0.99.39, a frame at rest
+                              # made eight strings -- CI's tools/restallocs.sh, a desktop with D-Bus)
+
+proc timesNow(volMode: bool) =
+  ## What stands at the slider's two ends: `timeL` and `timeR`.
+  timeL.setLen 0
+  timeR.setLen 0
+  if volMode: timeL.add "VOLUME"
+  elif now.has: timeL.addClock(if seekTo >= 0: seekTo else: positionNow(now))
+  else: timeL.add "-:--"
+  if volMode:
+    timeR.addInt now.vol * 100 div max(1, now.volMax)
+    timeR.add '%'
+  elif now.has and now.durMs > 0 and remainSel == 1:
+    timeR.add '-'
+    timeR.addClock(now.durMs - (if seekTo >= 0: seekTo else: positionNow(now)))
+  elif now.has and now.durMs > 0: timeR.addClock(now.durMs)
+  elif now.has: timeR.add "LIVE"
+  else: timeR.add "-:--"
 
 proc rightTime(xRight, y: int; s: string; c: Color; st: TextStyle) =
   ## The time at the slider's right end, pressed: the track's length, or what is left of it.
@@ -455,9 +471,9 @@ proc drawPill(x0, y0: int; t: float; floating: bool; body = true) =
 
     # the times, and between them the playing app's own buttons (a like, a shuffle)
     let ly = y0 + dp(92)
-    let (left, right) = timesNow(volMode)
-    text(mx, ly, left, quiet(), small)
-    rightTime(mx + mw, ly, right, quiet(), small)
+    timesNow(volMode)
+    text(mx, ly, timeL, quiet(), small)
+    rightTime(mx + mw, ly, timeR, quiet(), small)
     ownButtonsAt(mx + mw div 2, ly + lineHeight(small) div 2)
 
     # the buttons: the kit's own, their faces the app's style
@@ -685,10 +701,11 @@ proc drawCard(x0, y0: int; t: float; floating: bool; open: float; body = true) =
       let sy = y0 + dp(76)
       let tw = dp(46)
       let volMode = slideRow(rect(x0 + pad + tw, sy, w - 2 * pad - 2 * tw, 0), t)
-      let (left, right) = timesNow(volMode)
+      timesNow(volMode)
       let ty = sy + dp(3)
-      text(x0 + pad, ty, (if volMode: "VOL" else: left), soft, small)
-      rightTime(x0 + w - pad, ty, right, soft, small)
+      if volMode: text(x0 + pad, ty, "VOL", soft, small)
+      else: text(x0 + pad, ty, timeL, soft, small)
+      rightTime(x0 + w - pad, ty, timeR, soft, small)
       styled(buttonStyle, flat()):
         let bs = dp(36)
         let by = y0 + h - dp(9) - bs
@@ -778,10 +795,10 @@ proc drawCard(x0, y0: int; t: float; floating: bool; open: float; body = true) =
       text(x0 + pad, b - dp(162), byNow(), soft, style(size = 1.05))
       popClip()
       let volMode = slideRow(rect(x0 + pad, b - dp(132), w - 2 * pad, 0), t)
-      let (left, right) = timesNow(volMode)
+      timesNow(volMode)
       let ly = b - dp(104)
-      text(x0 + pad, ly, left, soft, small)
-      rightTime(x0 + w - pad, ly, right, soft, small)
+      text(x0 + pad, ly, timeL, soft, small)
+      rightTime(x0 + w - pad, ly, timeR, soft, small)
       ownButtonsAt(x0 + w div 2, ly + lineHeight(small) div 2)
       let cx = x0 + w div 2
       styled(buttonStyle, flat()):

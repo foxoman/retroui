@@ -39,12 +39,12 @@
 ## decode pictures: a folder is shown while its thumbnails are still
 ## being made, and a question nobody answers holds up no picture.
 
-import std/[locks, tables, os, times, strutils, monotimes]
+import std/[locks, tables, os, times, strutils]
 import gfx, files, imaging, core, thumbcache, docfs
 from uirelays/input import getTicks
 from uirelays/services import places
 when compileOption("threads"):
-  import std/[typedthreads, cpuinfo]
+  import std/[typedthreads, cpuinfo, monotimes]   # (0.99.39: the clock only threads wait on -- the web's has none)
   import parallel
 
 type

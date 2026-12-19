@@ -722,7 +722,7 @@ proc renderSmart*(s: SmartData; w, h: int; filterOf: proc (f: SmartFilter): Filt
   ## corners (and warp), its Smart Filters done on that in order.
   result = newSeq[uint32](w * h)
   if s == nil or s.src.len != s.w * s.h or s.w == 0: return
-  let src = Img(w: s.w, h: s.h, px: s.src)
+  let src = Img(w: s.w, h: s.h, px: s.src.px)
   # (more grid on a big picture in perspective)
   let g = quadGrid(src, s.quad, s.warp, if s.warp.len == 16: 32 else: 8)
   drawMesh(result, w, h, src, (if s.warp.len == 16: 32 else: 8), (if s.warp.len == 16: 32 else: 8), g.pos, g.tex)
@@ -752,7 +752,7 @@ proc smartOf*(px: seq[uint32]; w, h: int; r: Rect; name = ""): SmartData =
       let xx = r.x + x
       let yy = r.y + y
       if xx >= 0 and yy >= 0 and xx < w and yy < h: src[y * r.w + x] = px[yy * w + xx]
-  SmartData(src: src, w: r.w, h: r.h, quad: quadOf(r), name: name)
+  SmartData(src: smartPx(src), w: r.w, h: r.h, quad: quadOf(r), name: name)
 
 proc withQuad*(s: SmartData; q: Quad): SmartData =
   ## The same Smart Object with its corners elsewhere (a new one: they are
@@ -773,7 +773,7 @@ proc withWarp*(s: SmartData; m: seq[MeshPt]): SmartData =
 proc withSource*(s: SmartData; src: seq[uint32]; w, h: int; file = ""): SmartData =
   ## The same Smart Object holding another picture (Edit Contents, Replace
   ## Contents): in the same corners.
-  SmartData(src: src, w: w, h: h, quad: s.quad, filters: s.filters, name: s.name, file: file, warp: s.warp, link: s.link,
+  SmartData(src: smartPx(src), w: w, h: h, quad: s.quad, filters: s.filters, name: s.name, file: file, warp: s.warp, link: s.link,
            linkStamp: s.linkStamp)
 
 # ---- the Blur Gallery -------------------------------------------------------------------------------------------

@@ -694,4 +694,38 @@ block jamraFindings:
   view = proc () = discard
   run(2)
 
+block jamraSizedGaps:
+  # (0.99.39, Jamra 0.8.7's: with a font-size, after a long plain run, the space before a styled
+  # word was two -- the run drawn as one piece, its own spaces narrower than the layout's whole
+  # pixels, ended short of the word laid out after it) -- the gap before "very" as wide as the
+  # same text's with no tags, at 16 and 20 pixels
+  var src = ""
+  var at: Rect
+  view = proc () =
+    fill(rect(0, 0, W, H), color(255, 255, 255))
+    htmlBlock(src, w = 630)
+    at = ui.lastRect
+  proc widestGap(px: string; styled: bool): int =
+    # (the widest run of empty columns between the line's letters: a space, the widest of them)
+    let v = if styled: "<i>very</i>" else: "very"
+    src = "<div style=\"font-size:" & px & ";line-height:150%\"><p>this is the long run of plain words in front " &
+          v & " after</p></div>"
+    run(3)
+    let line = htmlPageInfo(src, 630).words[0].r
+    var last = -1
+    for x in at.x ..< at.x + at.w:
+      var ink = false
+      for y in at.y + line.y ..< at.y + line.y + line.h:
+        if (pixels[y * W + x] and 0xFF) < 128: ink = true
+      if ink:
+        if last >= 0: result = max(result, x - last - 1)
+        last = x
+  for px in ["16px", "20px"]:
+    let plain = widestGap(px, false)
+    let styled = widestGap(px, true)
+    doAssert styled <= plain + 2, "a styled word after a long run, " & px & ": a gap of " & $styled &
+             " pixels where the plain text has " & $plain
+  view = proc () = discard
+  run(2)
+
 echo "html view tests passed"

@@ -98,7 +98,7 @@ proc merged*(design: Doc; table: DataTable; row: int; pictures: PictureOpener; f
     let frame = rect(int(x0), int(y0), max(1, int(x1 - x0)), max(1, int(y1 - y0)))
     let q = contentQuad(frame, b.w, b.h, ffFill)
     let P = result.newLayer(F.name.strip(chars = {'@'}))
-    P.smart = SmartData(src: b.px, w: b.w, h: b.h, quad: q)
+    P.smart = SmartData(src: smartPx(b.px), w: b.w, h: b.h, quad: q)
     P.px = renderSmart(P.smart, result.w, result.h)
     P.clipped = true                # (in the frame: a clipping mask of it)
     result.insertLayer(P, result.layers.find(F))

@@ -32,9 +32,19 @@ let
              ("arabic", arabic), ("plain", plain), ("receipt", receipt)]
 
 proc word(info: HtmlPageInfo; t: string): Rect =
-  ## The first piece of text drawn that has `t` in it.
+  ## The first piece of text drawn that has `t` in it -- or where `t` starts, across the pieces of
+  ## a line (0.99.39: a style's words are drawn as pieces only while as wide as laid out, a long run
+  ## in more than one).
   for w in info.words:
     if t in w.text: return w.r
+  for i in 0 ..< info.words.len:
+    var line = ""
+    for k in i ..< min(info.words.len, i + 12):
+      if info.words[k].r.y != info.words[i].r.y: break
+      if line.len > 0: line.add ' '
+      line.add info.words[k].text
+      let at = line.find(t)
+      if at >= 0 and at < info.words[i].text.len: return info.words[i].r
   doAssert false, "not drawn: " & t
 
 proc hasWord(info: HtmlPageInfo; t: string): bool =
@@ -398,13 +408,14 @@ block linksAndSelection:
   doAssert ev.link == "https://intranet.example/safety/fire-2026.pdf", ev.link
   # a drag selects; Ctrl+C copies it
   let s = info.word("Sounds good")
+  let e = info.word("schedules.")     # (the sentence's end: its own piece, maybe, 0.99.39)
   down(o.x + s.x + 1, o.y + s.y + 3)
   run()
   move(o.x + s.x + 60, o.y + s.y + 3)
   run()
-  move(o.x + right(s) + 30, o.y + s.y + 3)
+  move(o.x + right(e) + 30, o.y + s.y + 3)
   run()
-  up(o.x + right(s) + 30, o.y + s.y + 3)
+  up(o.x + right(e) + 30, o.y + s.y + 3)
   run()
   key(KeyC, {CtrlPressed})
   run()
@@ -530,7 +541,9 @@ block zoomLayout:
   let s1 = htmlPageInfo(gmail, 560)
   let sHalf = htmlPageInfo(gmail, 560, zoom = 0.5)
   doAssert sHalf.height * 10 <= s1.height * 7, $s1.height & " -> " & $sHalf.height
-  doAssert sHalf.word("the updated drill").w * 10 <= s1.word("the updated drill").w * 6
+  # (its type's height: a piece's width depends on where its words were joined, 0.99.39)
+  doAssert sHalf.word("the updated drill").h * 10 <= s1.word("the updated drill").h * 6,
+           $sHalf.word("the updated drill") & " " & $s1.word("the updated drill")
   doAssert htmlPageInfo(gmail, 560, zoom = 1.1).word("Khalid").h > s1.word("Khalid").h
   setUiFont(font)
   # the extremes do no harm (0 and NaN: 1; beyond 0.5 .. 3: those)
