@@ -1744,6 +1744,8 @@ proc wlPollEvent(e: var input.Event; flags: set[InputFlag]): bool =
   keyRepeats()
   takeEvent(e)
 
+var waitPollFds: seq[TPollfd]   # (the sockets a wait polls: kept)
+
 proc wlWaitEvent(e: var input.Event; timeoutMs: int; flags: set[InputFlag]): bool =
   if takeEvent(e): return true
   if wlPollEvent(e, flags): return true
@@ -1757,7 +1759,10 @@ proc wlWaitEvent(e: var input.Event; timeoutMs: int; flags: set[InputFlag]): boo
     if repeatKey >= 0 and keyboardWin >= 0:
       let toRepeat = max(0, repeatAt - wlTicks())
       wait = if wait < 0: toRepeat else: min(wait, toRepeat)
-    var fds = @[TPollfd(fd: conn.fd, events: POLLIN)]
+    # (a list kept from wait to wait: one made at every wait was an allocation at rest)
+    template fds: untyped = waitPollFds
+    fds.setLen 0
+    fds.add TPollfd(fd: conn.fd, events: POLLIN)
     if gAtspi:
       for fd in atspiFds(): fds.add TPollfd(fd: fd, events: POLLIN)
     for fd in eachWaitFd(): fds.add TPollfd(fd: fd, events: POLLIN)

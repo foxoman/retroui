@@ -694,10 +694,11 @@ proc atspiStart*(): bool =
   if getEnv("RETRO_ACCESS") == "1" or statusOn(): register()
   true
 
-proc atspiFds*(): seq[cint] =
-  ## The sockets to wait on (with the window's events).
-  if session != nil and session.fd >= 0: result.add session.fd
-  if bus != nil and bus.fd >= 0: result.add bus.fd
+iterator atspiFds*(): cint =
+  ## The sockets to wait on (with the window's events). (An iterator: a seq made at every wait
+  ## was a program's allocation at rest wherever a session bus is.)
+  if session != nil and session.fd >= 0: yield session.fd
+  if bus != nil and bus.fd >= 0: yield bus.fd
 
 proc atspiProcess*() =
   ## What came on the buses: questions answered, requests queued.
