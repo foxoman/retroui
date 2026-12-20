@@ -3,6 +3,14 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.41 (0.99.40's CI on Android)
+
+- `homePressed()` is true on Android 15 and 16 too: Home with the app in front is told when the
+  app is started, not only when its window has the focus. Nothing to change in an app.
+- A page you test in `webView` on a phone: give it `<meta name=viewport
+  content='width=device-width'>`, or the WebView lays it out 980 wide and shows it whole -- a tap
+  aimed at a field may land under it.
+
 ## 0.99.40 (Ramsa TV's fonts, Kaff's launcher calls, 0.99.39's CI: a memo at rest)
 
 - An app that carries only its own font: `-d:retroFonts=none` and `setUiFontVariable(...)` (or

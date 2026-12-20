@@ -71,9 +71,13 @@ proc finish() =
   except IOError: discard
 
 # (0.99.35: the field the page's whole height -- the script taps the view's middle, and the field of
-# 0.99.34, at its top, was missed: the letters went nowhere)
-const Page = "html:<html><body style='margin:0'><textarea id=f autofocus style='font-size:40px;" &
-             "box-sizing:border-box;width:90%;height:260px;margin:20px 5%' " &
+# 0.99.34, at its top, was missed: the letters went nowhere. 0.99.41: as wide as the view and as
+# high -- without a viewport the WebView laid the page out 980 wide and showed it whole, the field
+# 260 of its 968 at the top, and Android 11's and 15's small emulators' tap at the middle went to
+# the body under it: what the page saw said so, "down touch BODY 490,483")
+const Page = "html:<html><head><meta name=viewport content='width=device-width,initial-scale=1'>" &
+             "</head><body style='margin:0'><textarea id=f autofocus style='font-size:40px;" &
+             "box-sizing:border-box;width:90%;height:calc(100vh - 40px);margin:20px 5%' " &
              "oninput='retro.post(this.value)'></textarea>" &
              # (0.99.40: what the page saw -- a press, where and on what, the focus, a key --, said
              # when the letters do not come: Android 11's and 15's emulators, the WebView served the

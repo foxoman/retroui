@@ -756,11 +756,17 @@ public class RetroActivity extends NativeActivity {
   // into the cache, taken by the native side with "sharedIn".
   static final java.util.ArrayList<String> shared = new java.util.ArrayList<String>();
 
+  // (0.99.41: started -- seen, not stopped: Home with the app in front comes to it started, from
+  // another app to it stopped. Android 15's and 16's emulators took the window's focus before)
+  boolean started;
+  @Override protected void onStart() { started = true; super.onStart(); }
+  @Override protected void onStop() { started = false; super.onStop(); }
+
   @Override protected void onNewIntent(Intent i) {
     // (0.99.40: counted -- Home pressed with a launcher already in front comes so, and nothing
-    // else told the app. In front: its window has the focus -- it is paused before a new intent,
-    // its focus kept -- and it was not brought to the front by this one)
-    boolean front = hasWindowFocus() && i != null &&
+    // else told the app. In front: started or its window has the focus -- it is paused before a
+    // new intent -- and it was not brought to the front by this one)
+    boolean front = (started || hasWindowFocus()) && i != null &&
                     (i.getFlags() & Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0;
     super.onNewIntent(i);
     newIntents++;

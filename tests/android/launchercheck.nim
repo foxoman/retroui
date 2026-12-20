@@ -93,7 +93,11 @@ app "Launchercheck", 400, 600:
         say (if gotIntent: "PASS" else: "FAIL") & " newIntent: the intent Home brought"
         say (if openNotifications(): "INFO" else: "FAIL") & " openNotifications asked (the script looks)"
         enter phShade
-    else: phaseAt = ui.now
+    else:
+      # (0.99.41: the intent that started it again before the ack not counted -- only Home's)
+      phaseAt = ui.now
+      gotHome = false
+      gotIntent = false
   of phShade:
     if acked(phShade): enter phNotified
   of phNotified:

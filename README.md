@@ -1251,6 +1251,9 @@ app "Notes", 420, 300:
   on Windows it ran every frame the mouse lay on it; a Smart Object's shared picture counted once
   in what Retro Atelier holds; `htmlBlock`'s pieces measured word by word; the guide's pictures
   made in a fixed count of frames; Android's emulator checks bounded where the emulator ended.
+- **0.99.40's CI on Android** (0.99.41): `homePressed` told on Android 15 and 16 too (the app
+  started, not only focused); the launcher check's notification listener named right; the
+  WebView's typing check's field fills its view -- the tap had landed under it.
 - **Jamra's findings, 0.99.37's CI and nightly, Mermaid diagrams** (0.99.38): Windows builds again
   (0.99.37's Direct3D shaders crashed Nim's compiler on Windows' stack) and its frames allocate
   nothing; Mermaid's flowcharts, sequence diagrams, pies and Gantt charts drawn in Markdown

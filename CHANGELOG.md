@@ -1,5 +1,33 @@
 # Changes
 
+## 0.99.41
+
+What 0.99.40's CI found on Android's emulators: Home with a launcher in front told it again on
+Android 15 and 16, the launcher check's notification listener named right, and the WebView's
+typing check's field where its tap lands.
+
+**Android**
+
+- `homePressed`: Home with the app in front is told when the app is started -- seen, not stopped
+  -- or its window has the focus, and Home did not bring it to the front. Android 15's and 16's
+  emulators took the window's focus before the intent came, and Home was never told (Android 11's
+  was).
+
+**The checks**
+
+- Android's WebView typing check: its page is as wide as the view and its field as high. Without
+  a viewport the WebView laid the page out 980 wide and showed it whole: the field was the top
+  260 of its 968, and Android 11's and 15's small emulators' tap at the view's middle went to the
+  body under it -- what the page saw said so ("down touch BODY 490,483"). 0.99.40's finger tool
+  type was not the reason: the keys came, the field had lost the focus to the tap.
+- The launcher check (tests/android/launchercheck.nim): the notification listener named in single
+  quotes -- the device's shell read `$Watch` as a variable, no listener was allowed, and
+  `notifiedPackages` failed on every emulator; the home role given too (Android 10 and later), who
+  has it and what is in front after Home said; `newIntent` counts only the intent Home brought,
+  not the start before it.
+- CI's test job: all its tests passed in four hours of its five and a half, and the C it built
+  was kept for the next run (0.99.40's own cache step) -- 0.99.39's had been cancelled at four.
+
 ## 0.99.40
 
 Ramsa TV 2.10.0's fonts -- an app that carries only its own font starts, and what its font has

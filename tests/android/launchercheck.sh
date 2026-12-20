@@ -39,12 +39,19 @@ for i in $(seq 1 120); do
       ack install ;;
     home)
       # (the check the home app, then Home with it in front)
+      # (0.99.41: the home role too -- Android 10 and later give it so -- and said who has it, and
+      # what is in front after Home: Android 15's and 16's emulators, "homePressed" failed)
       a shell cmd package set-home-activity "$act" > /dev/null 2>&1
+      a shell cmd role add-role-holder --user 0 android.app.role.HOME $pkg > /dev/null 2>&1
+      echo "INFO home: $(a shell cmd package resolve-activity --brief -c android.intent.category.HOME 2>/dev/null | tr -d '\r' | tail -1)" >> "$dir/script.txt"
       a shell am start -W -n "$act" > /dev/null 2>&1
       sleep 2
       ack home
       sleep 1
-      a shell input keyevent KEYCODE_HOME ;;
+      a shell input keyevent KEYCODE_HOME
+      sleep 2
+      a shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | tr -d '\r' |
+        sed 's/^ */INFO after Home: /' >> "$dir/script.txt" ;;
     shade)
       sleep 2
       focus=$(a shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | tr -d '\r')
@@ -55,7 +62,9 @@ for i in $(seq 1 120); do
       a shell cmd statusbar collapse > /dev/null 2>&1
       ack shade ;;
     notified)
-      a shell cmd notification allow_listener "$pkg/org.retro.RetroSessions\$Watch" > /dev/null 2>&1
+      # (0.99.41: in single quotes -- the device's shell read "$Watch" as a variable, and the
+      # listener named was org.retro.RetroSessions, none: "notifiedPackages" failed everywhere)
+      a shell cmd notification allow_listener "'$pkg/org.retro.RetroSessions\$Watch'" > /dev/null 2>&1
       sleep 2
       a shell cmd notification post -t "Launchercheck" launchercheck "a dot" > /dev/null 2>&1
       ack notified ;;
@@ -82,6 +91,7 @@ a shell run-as $pkg cat "$d/results.txt" > "$dir/results.txt" 2>/dev/null
 [ -f "$dir/script.txt" ] && cat "$dir/script.txt" >> "$dir/results.txt"
 # (put back: the home app it was, no work profile, the notification gone)
 [ -n "$was" ] && a shell cmd package set-home-activity "$was" > /dev/null 2>&1
+[ -n "$was" ] && a shell cmd role add-role-holder --user 0 android.app.role.HOME "${was%%/*}" > /dev/null 2>&1
 [ -n "$user" ] && a shell pm remove-user "$user" > /dev/null 2>&1
 a shell cmd notification cancel launchercheck > /dev/null 2>&1
 a shell am force-stop $pkg

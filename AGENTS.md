@@ -1922,7 +1922,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A shared picture is counted once wherever memory is summed (`layerBytes(L, seen)`).
   - An event the kit makes for a system view is made whole, as the system's would be: its source
     and its pointer's tool (a finger's), not the short `MotionEvent.obtain`, whose pointer is of no
-    known tool -- what Android 11's and 15's WebViews are thought to have taken as no tap.
+    known tool. (0.99.40 thought it was why Android 11's and 15's WebViews typed nothing; 0.99.41
+    found the tap missed the field -- see there.)
   - A check run on the emulator never waits without a limit on adb: `adb logcat` waits for a
     device that is gone (90 minutes, the job cancelled).
   - "None carried" is a state every font path handles: a face the program does not carry reads
@@ -1951,6 +1952,17 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.41 taught** (keep to it):
+  - A test page in a WebView has a viewport (`width=device-width`) and the field a tap aims at
+    fills the view: without one the page is laid out 980 wide and shown whole, and on a small
+    screen the tap at the middle lands under the field. What the page saw (its presses, where and
+    on what) told it; 0.99.40's reason -- the finger's tool -- was a guess the notes then took
+    for a cause. A reason is "likely" until a run shows it.
+  - A name with `$` given to `adb shell` is single-quoted for the device's shell too: the device
+    runs the line again, and `RetroSessions$Watch` became `RetroSessions`.
+  - "In front" for an activity is "started" as much as "has the window's focus": Android 15's and
+    16's emulators took the focus before Home's intent came. A check that something arrived counts
+    only what came after the act it checks (the start before Home is not Home).
 - **What 0.99.39 taught** (keep to it):
   - A control in a size is the plain control inside `withTextStyle`, never a copy of it: the copy
     (the sized `label`) missed what the plain one learned -- its lines kept -- and split its text
