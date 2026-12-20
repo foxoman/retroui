@@ -45,6 +45,7 @@ when not (defined(wasm) or androidApp):
   import std/streams
 import uirelays/services
 import native, notify
+from core import ui, smokeOn
 when androidApp: import offframe, std/atomics
 
 export notify.notify, notify.notifyAvailable, notify.clearNotification, notify.setBadge,
@@ -540,6 +541,130 @@ proc homeWidget*(title, text: string; buttons: openArray[string] = []): bool {.d
     not widgetNone.load
   else:
     false
+
+# ---- a launcher's (0.99.40: Kaff's list) -----------------------------------------------------------
+
+type
+  InstalledApp* = object
+    ## An app with an icon in a launcher (`installedApps`).
+    label*: string       ## its name as the launcher shows it
+    package*: string     ## its package ("com.android.chrome")
+    activity*: string    ## the activity its icon opens
+    profile*: int        ## the profile it is in: its user's serial number
+    work*: bool          ## in another profile than this app's -- a work profile's
+
+  AppShortcut* = object
+    ## One of an app's shortcuts (`appShortcuts`): what a long press on its icon offers.
+    id*: string          ## what `openShortcut` takes
+    label*: string       ## its short label
+
+proc appsOf(r: string): seq[InstalledApp] =
+  ## (Java's answer read: label, package, activity, profile, work -- a tab apart, \x01 between)
+  if r.len == 0 or r == "\0": return
+  for e in r.split('\x01'):
+    let f = e.split('\t')
+    if f.len < 5: continue
+    result.add InstalledApp(label: f[0], package: f[1], activity: f[2],
+                            profile: (try: parseInt(f[3]) except ValueError: 0), work: f[4] == "1")
+
+proc shortcutsOf(r: string): seq[AppShortcut] =
+  if r.len == 0 or r == "\0": return
+  for e in r.split('\x01'):
+    let f = e.split('\t')
+    if f.len >= 2: result.add AppShortcut(id: f[0], label: f[1])
+
+proc installedApps*(): seq[InstalledApp] =
+  ## (0.99.40) Every app with an icon in a launcher, every profile's -- a work profile's too --,
+  ## in one call to Android (its LauncherApps). Not cheap: ask when `packagesChanged` says so, not
+  ## each frame. Android only (retroapk sees it used and adds the query for launchers); elsewhere
+  ## none.
+  when androidApp: appsOf(systemCall("launcher.apps", ""))
+
+proc launcherCall(what: string; app: InstalledApp; extra = ""): bool =
+  # (0.99.40: a smoke run opens nothing, removes nothing -- Kaff's run opened the apps it reached)
+  if smokeOn(): return false
+  when androidApp:
+    systemCall("launcher." & what, app.package & "\t" & app.activity & "\t" & $app.profile &
+               (if extra.len > 0: "\t" & extra else: "")) == "1"
+  else:
+    discard what
+    discard app
+    discard extra
+    false
+
+proc openApp*(app: InstalledApp): bool {.discardable.} =
+  ## (0.99.40) Opens `app` as its icon does -- in its own profile. False where it cannot.
+  launcherCall("open", app)
+
+proc appDetails*(app: InstalledApp): bool {.discardable.} =
+  ## (0.99.40) Android's page of `app`'s details (its storage, permissions, Force stop).
+  launcherCall("details", app)
+
+proc removeApp*(app: InstalledApp): bool {.discardable.} =
+  ## (0.99.40) Asks the user, in Android's own question, to remove `app` (retroapk adds
+  ## REQUEST_DELETE_PACKAGES when it sees this used). True when the question was shown.
+  launcherCall("remove", app)
+
+proc packagesChanged*(): bool =
+  ## (0.99.40) True once after an app was installed, updated or removed -- in any profile --
+  ## since the last time it said so: read `installedApps` again then. Cheap: ask it each frame
+  ## (Android tells the app; it is not asked each frame). Android only.
+  when androidApp:
+    var asked {.global.}: JavaAsked
+    if not askJava(asked, 60_000): return false
+    systemCall("launcher.changed", "") == "1"
+  else: false
+
+proc appShortcuts*(app: InstalledApp): seq[AppShortcut] =
+  ## (0.99.40) `app`'s shortcuts -- its own, those it publishes, those pinned. Android gives them
+  ## only to the launcher the user chose as theirs: none otherwise.
+  when androidApp:
+    shortcutsOf(systemCall("launcher.shortcuts", app.package & "\t" & app.activity & "\t" & $app.profile))
+  else: discard app
+
+proc openShortcut*(app: InstalledApp; id: string): bool {.discardable.} =
+  ## (0.99.40) Opens `app`'s shortcut `id` (`appShortcuts`).
+  launcherCall("openShortcut", app, id)
+
+var intentsSeen = [-1, -1]
+var intentFrame = [-1, -1]
+
+proc intentsNow(): array[2, int] =
+  ## (the intents counted so far, and Home presses among them -- asked only when Java said one came)
+  when androidApp:
+    var asked {.global.}: JavaAsked
+    var last {.global.} = [0, 0]
+    if askJava(asked, 60_000):
+      let f = systemCall("launcher.intents", "").split(' ')
+      if f.len == 2:
+        try: last = [parseInt(f[0]), parseInt(f[1])] except ValueError: discard
+    last
+  else: [0, 0]
+
+proc intentCame(k: int): bool =
+  let n = intentsNow()[k]
+  if intentsSeen[k] < 0: intentsSeen[k] = n
+  if n != intentsSeen[k]:
+    intentsSeen[k] = n
+    intentFrame[k] = ui.frameNo
+  intentFrame[k] == ui.frameNo
+
+proc newIntent*(): bool =
+  ## (0.99.40) A new intent came to the app while it was running -- opened again from its icon, a
+  ## link, a share, Home for a launcher: true for the frame that sees it. Android only.
+  intentCame(0)
+
+proc homePressed*(): bool =
+  ## (0.99.40) Home pressed while the app -- a launcher, `retroapk --home` -- was already in
+  ## front (Android tells the activity, nothing else): true for the frame that sees it -- go back
+  ## to the first page, close what is open. Android only.
+  intentCame(1)
+
+proc openNotifications*(): bool {.discardable.} =
+  ## (0.99.40) Pulls down the notification panel (Android: StatusBarManager's, not a public call
+  ## -- retroapk adds EXPAND_STATUS_BAR when it sees this used). False where it cannot.
+  when androidApp: not smokeOn() and systemCall("launcher.notifications", "") == "1"
+  else: false
 
 # ---- a tap felt ------------------------------------------------------------------------------------
 

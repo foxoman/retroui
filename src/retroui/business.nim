@@ -3159,6 +3159,9 @@ proc axisColor*(label: string): Color =
   of "Z", "B": Color(r: 56, g: 112, b: 214, a: 255)
   else: accentColor()
 
+proc dragNumberOf(v: var float; id: Id; speed: float; lo, hi: float; decimals, w: int;
+                  label: string; enabled: bool): bool
+
 proc dragNumber*(v: var float; speed = 0.1; lo = NegInf; hi = Inf; decimals = 2; w = 80;
                  label = ""; enabled = true): bool {.discardable.} =
   ## (0.99.34) A number dragged across: right more, left less, `speed` a pixel (Shift ten times
@@ -3167,7 +3170,13 @@ proc dragNumber*(v: var float; speed = 0.1; lo = NegInf; hi = Inf; decimals = 2;
   ## away takes it, Esc leaves it); with the keyboard the arrows step it. `label`: a tab at its
   ## left ("X": red, "Y": green, "Z": blue -- `axisColor`). Kept from `lo` to `hi`, shown and kept
   ## to `decimals` places. True when `v` changed.
-  let id = idOf(v, "dragnum")
+  dragNumberOf(v, idOf(v, "dragnum"), speed, lo, hi, decimals, w, label, enabled)
+
+proc dragNumberOf(v: var float; id: Id; speed: float; lo, hi: float; decimals, w: int;
+                  label: string; enabled: bool): bool =
+  ## (`dragNumber`, its id given: `dragNumbers`' each of its numbers', 0.99.40 -- not the address
+  ## of the float it copies each into, which a build may move from frame to frame: the sanitizers'
+  ## did, and a click on one was a press on another)
   let typeId = id + 7
   let editId = typeId + 31
   let d = clamp(decimals, 0, 12)
@@ -3265,7 +3274,7 @@ proc dragNumbers*[T: SomeFloat](v: var openArray[T]; speed = 0.1; lo = NegInf; h
       var x = float(v[i])
       let lab = if i < labels.len: $labels[i] else: ""
       withId(i):
-        if dragNumber(x, speed, lo, hi, decimals, each, lab, enabled):
+        if dragNumberOf(x, idOf(v[i], "dragnum"), speed, lo, hi, decimals, each, lab, enabled):
           v[i] = T(x)
           result = true
 

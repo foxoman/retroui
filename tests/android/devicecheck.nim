@@ -263,7 +263,10 @@ app "devicecheck", 720, 1280:
       themeWas = ui.theme
       uiLook = lookHarmony
       ui.theme = HarmonyDark
-    webView("html:<body style='margin:0;background:#ff00ff'></body>", height = 400, key = "under",
+    # (0.99.40: a band where nothing is drawn, at the top -- 0.99.39 looked for room under the pages
+    # and the emulator's screen had none: B6 never looked)
+    let ground = place(0, dp(40), fill = true)
+    webView("html:<body style='margin:0;background:#ff00ff'></body>", height = 340, key = "under",
             under = true)
     let under = ui.lastRect
     let sub = rect(under.x + under.w div 4, under.y + under.h div 3, under.w div 2, under.h div 3)
@@ -279,12 +282,9 @@ app "devicecheck", 720, 1280:
       expect("ffff00", sub)
       expect("00ffff", rect(over.x + over.w div 3, over.y + over.h div 3, over.w * 2 div 3, over.h * 2 div 3))
       expect("0000ff", corner)
-      let rest = over.y + over.h + dp(12)
-      if ui.h - rest > dp(30):
-        let g = ui.theme.window
-        expect(toHex(int(g.r), 2).toLowerAscii & toHex(int(g.g), 2).toLowerAscii & toHex(int(g.b), 2).toLowerAscii,
-               rect(0, rest, ui.w, ui.h - rest - dp(12)))
-      else: say "INFO B6: no room under the pages here for the window's own colour"
+      let g = ui.theme.window
+      expect(toHex(int(g.r), 2).toLowerAscii & toHex(int(g.g), 2).toLowerAscii & toHex(int(g.b), 2).toLowerAscii,
+             ground)
       try: writeFile(outDir / "phase.txt", "under-ready")
       except IOError: discard
     if loopDone(since, "B5/E2/B6: pages under and over the drawing, a dark Harmony ground"): enter(phVideo)

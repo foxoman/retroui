@@ -135,6 +135,10 @@ Options:
                      was opened with is retroui/device's takeLink()
   --pip              the app can go on in a small window over the others
                      (picture in picture: retroui/device's pictureInPicture)
+  --home             (0.99.40) the app is a home screen, a launcher: it answers
+                     Home (MAIN, HOME, DEFAULT), its task cleared when brought
+                     back, nothing kept for the system to restore; Home pressed
+                     while it is in front is retroui/system's homePressed()
   --overlay          the app floats its window over the other apps (retroui/
                      floating's setFloatingWindow: "Display over other apps";
                      added by itself when the code uses it)
@@ -281,6 +285,16 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
   if uses("sysmon", ["appLabelOf"]):
     # (not a permission: the launchers' apps seen, their names -- retroapk adds the query)
     need("QUERY_LAUNCHERS", "the apps' names in the processes (retroui/sysmon's appLabelOf)")
+  if uses("system", ["installedApps", "appShortcuts"]) or uses("sysmon", ["themedIcon"]):
+    # (0.99.40: a launcher's -- the apps with an icon, theirs)
+    need("QUERY_LAUNCHERS", "the apps with an icon (retroui/system's installedApps)")
+  if uses("system", ["removeApp"]):
+    need("REQUEST_DELETE_PACKAGES", "an app removed, the user asked (retroui/system's removeApp)")
+  if uses("system", ["openNotifications"]):
+    need("EXPAND_STATUS_BAR", "the notification panel pulled down (retroui/system's openNotifications)")
+  if uses("mediasession", ["notifiedPackages"]):
+    need("BIND_NOTIFICATION_LISTENER_SERVICE",
+         "the packages with notifications (retroui/mediasession's notifiedPackages)")
   if uses("media", ["setPlayerEqualizer"]):
     need("MODIFY_AUDIO_SETTINGS", "the equalizer (setPlayerEqualizer)")
   if uses("media", ["askMusicAccess"]):
@@ -470,7 +484,10 @@ const ManifestAttrIds = [
   ("priority", 0x0101001c'u32), ("description", 0x01010020'u32), ("value", 0x01010024'u32),
   ("resource", 0x01010025'u32), ("maxSdkVersion", 0x01010271'u32),
   ("required", 0x0101028e'u32), ("stopWithTask", 0x0101036a'u32),
-  ("directBootAware", 0x01010505'u32), ("foregroundServiceType", 0x01010599'u32)]
+  ("directBootAware", 0x01010505'u32), ("foregroundServiceType", 0x01010599'u32),
+  # (0.99.40: a launcher's -- Kaff's activity entries)
+  ("clearTaskOnLaunch", 0x01010015'u32), ("stateNotNeeded", 0x01010016'u32),
+  ("excludeFromRecents", 0x01010017'u32), ("targetActivity", 0x01010202'u32)]
   ## (the android: attributes manifest.txt may use, with their resource ids)
 
 const InManifest = ["uses-permission", "uses-feature", "permission", "queries"]
@@ -495,6 +512,17 @@ proc entryAttr(name, v: string; android: bool): XAttr =
   elif v.len > 0 and v.len < 10 and v.allCharsInSet(Digits):
     iAttr(name, id, parseInt(v))
   else: sAttr(name, id, v)
+
+proc makeHome*(activity: var XNode) =
+  ## (0.99.40, `--home`) The app's activity a home screen: it answers Home (MAIN, HOME, DEFAULT)
+  ## beside its icon's LAUNCHER, its task cleared when it is brought back
+  ## (`clearTaskOnLaunch`), nothing of it kept for the system to bring back (`stateNotNeeded`).
+  activity.kids.add XNode(name: "intent-filter", kids: @[
+    XNode(name: "action", attrs: @[sAttr("name", 0x01010003, "android.intent.action.MAIN")]),
+    XNode(name: "category", attrs: @[sAttr("name", 0x01010003, "android.intent.category.HOME")]),
+    XNode(name: "category", attrs: @[sAttr("name", 0x01010003, "android.intent.category.DEFAULT")])])
+  activity.attrs.add bAttr("clearTaskOnLaunch", 0x01010015, true)
+  activity.attrs.add bAttr("stateNotNeeded", 0x01010016, true)
 
 proc parseManifestEntries*(text: string): seq[XNode] =
   ## The elements of a manifest.txt, with those inside them. Raises
@@ -2366,6 +2394,7 @@ proc main() =
     overlay, floatOnly, mediaWatch = false
     shareTypes, openTypes, linkSchemes: seq[string]
     pip = false
+    home = false            ## (--home: a launcher, 0.99.40)
     tvApp = false
     gameLoop = false        ## (--game-loop: started by Firebase Test Lab's Game Loop, 0.99.4)
     shots: seq[(string, int)]   ## (--screenshot: the file, the seconds before it)
@@ -2426,6 +2455,7 @@ proc main() =
         for t in val.split(','):
           if t.strip.len > 0: linkSchemes.add t.strip
       of "pip": pip = true
+      of "home": home = true
       of "overlay": overlay = true
       of "floatonly": floatOnly = true; overlay = true
       of "mediasessions": mediaWatch = true
@@ -2773,6 +2803,7 @@ proc main() =
     activity.kids.add f
   if pip:
     activity.attrs.add bAttr("supportsPictureInPicture", 0x010104f7, true)
+  if home: makeHome(activity)
   if floatOnly:
     # (only a floating window: the activity see-through and not in the recent apps, never seen)
     activity.attrs.add iAttr("theme", 0x01010000, 0x0103000f, TRef)   # Translucent.NoTitleBar

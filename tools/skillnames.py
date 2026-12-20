@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Every name the skill (skills/retroui) tells an app to call is one the kit exports: each call in
 its code spans -- `name(` -- and each `module.name` is looked up in docs/api.txt (what
-tools/apicheck.py writes). Lists those it cannot find and ends with 1 when there are any.
+tools/apicheck.py writes). Lists those it cannot find and ends with 1 when there are any. Each
+file SKILL.md points at (`references/x.md`) is there and not empty (0.99.40: 0.99.37 emptied one).
 
   python3 tools/skillnames.py
 
@@ -104,7 +105,14 @@ def main():
         seen.add((f, n))
         print("%s: %s" % (f, n))
     print("skillnames: %d names the skill calls that the kit does not export" % len(seen))
-    sys.exit(1 if seen else 0)
+    base = os.path.join(ROOT, "skills", "retroui")
+    gone = []
+    for r in sorted(set(re.findall(r"references/[\w.-]+\.md", open(os.path.join(base, "SKILL.md"), encoding="utf-8").read()))):
+        f = os.path.join(base, r)
+        if not os.path.isfile(f) or os.path.getsize(f) < 200:
+            gone.append(r)
+            print("skills/retroui/%s: SKILL.md points at it, and it is missing or empty" % r)
+    sys.exit(1 if seen or gone else 0)
 
 
 if __name__ == "__main__":

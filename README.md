@@ -1242,6 +1242,15 @@ app "Notes", 420, 300:
   size gone; `stateDiagram`, `classDiagram` and `erDiagram` drawn; a Smart Object's picture shared
   by every one made from it, not copied (`SmartPx`); `tools/heldblocks.py` names what an app still
   holds; Every system's Windows GPU job green again.
+- **Ramsa TV's fonts, Kaff's launcher calls, 0.99.39's CI** (0.99.40): an app that carries only
+  its own font (`-d:retroFonts=none`) starts, and what its font has not comes from the system's
+  fonts, found by the letter (`setFontFallback`) -- Chinese, which drew nothing, is drawn; a
+  launcher's calls (`retroapk --home`, `installedApps` with the work profile, `packagesChanged`,
+  `homePressed`, `themedIcon`, `notifiedPackages`); a picture in a colour, text cut and wrapped as
+  a text box wraps it, `focusEdit`, `swiped`, a sheet in a column; a `memo` under a pointer at rest is drawn as kept --
+  on Windows it ran every frame the mouse lay on it; a Smart Object's shared picture counted once
+  in what Retro Atelier holds; `htmlBlock`'s pieces measured word by word; the guide's pictures
+  made in a fixed count of frames; Android's emulator checks bounded where the emulator ended.
 - **Jamra's findings, 0.99.37's CI and nightly, Mermaid diagrams** (0.99.38): Windows builds again
   (0.99.37's Direct3D shaders crashed Nim's compiler on Windows' stack) and its frames allocate
   nothing; Mermaid's flowcharts, sequence diagrams, pies and Gantt charts drawn in Markdown

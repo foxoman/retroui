@@ -105,27 +105,24 @@ final class RetroUnder {
           downAt = now;
           if (v.isFocusable()) v.requestFocus();     // (a web page's box takes the keyboard)
         }
-        MotionEvent e;
-        if (two) {
-          MotionEvent.PointerProperties[] pp = new MotionEvent.PointerProperties[2];
-          MotionEvent.PointerCoords[] pc = new MotionEvent.PointerCoords[2];
-          for (int i = 0; i < 2; i++) {
-            pp[i] = new MotionEvent.PointerProperties();
-            pp[i].id = i;
-            pp[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
-            pc[i] = new MotionEvent.PointerCoords();
-            pc[i].x = (i == 0 ? x : x2) - p[0];
-            pc[i].y = (i == 0 ? y : y2) - p[1];
-            pc[i].pressure = 1;
-            pc[i].size = 1;
-          }
-          int act = (action == 5 || action == 6) ? action | (1 << 8) : action;  // (the second's)
-          e = MotionEvent.obtain(downAt, now, act, 2, pp, pc, 0, 0, 1, 1, 0, 0,
-                                 InputDevice.SOURCE_TOUCHSCREEN, 0);
-        } else {
-          e = MotionEvent.obtain(downAt, now, action, x - p[0], y - p[1], 0);
-          e.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        // (0.99.40: one finger as two are -- a finger's, said so: the short obtain's pointer is of
+        // no known tool, and Android 11's and 15's WebViews took no tap from it)
+        int n = two ? 2 : 1;
+        MotionEvent.PointerProperties[] pp = new MotionEvent.PointerProperties[n];
+        MotionEvent.PointerCoords[] pc = new MotionEvent.PointerCoords[n];
+        for (int i = 0; i < n; i++) {
+          pp[i] = new MotionEvent.PointerProperties();
+          pp[i].id = i;
+          pp[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
+          pc[i] = new MotionEvent.PointerCoords();
+          pc[i].x = (i == 0 ? x : x2) - p[0];
+          pc[i].y = (i == 0 ? y : y2) - p[1];
+          pc[i].pressure = 1;
+          pc[i].size = 1;
         }
+        int act = two && (action == 5 || action == 6) ? action | (1 << 8) : action;  // (the second's)
+        MotionEvent e = MotionEvent.obtain(downAt, now, act, n, pp, pc, 0, 0, 1, 1, 0, 0,
+                                           InputDevice.SOURCE_TOUCHSCREEN, 0);
         try { v.dispatchTouchEvent(e); } catch (Throwable t) { }
         e.recycle();
       }});

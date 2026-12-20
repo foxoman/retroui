@@ -1359,6 +1359,7 @@ type ColorPickerState* = object
   field, strip: Bitmap
   fieldKey, stripKey: string
   opened: bool
+  opacity: int               # (the opacity slider's percent: its id is this field's place)
   libraries*: bool           ## Color Libraries shown in the picker's place
   source*: int               ## the colors under the picker: 0 the swatches (`pickerSwatches`), k
                              ## the k-th of the Color Libraries
@@ -1782,9 +1783,9 @@ proc colorPickerDialog*(open: var bool; title: string; c: var uint32;
       # its opacity: 0 % is transparent (a color stop that fades the gradient out)
       row:
         label "Opacity:"
-        var op = int(round(p.alpha / 255 * 100))
-        if slider(op, 0, 100, w = dp(200)): p.alpha = int(round(op / 100 * 255))
-        if spin(op, 0, 100, w = dp(64)): p.alpha = int(round(op / 100 * 255))
+        p.opacity = int(round(p.alpha / 255 * 100))
+        if slider(p.opacity, 0, 100, w = dp(200)): p.alpha = int(round(p.opacity / 100 * 255))
+        if spin(p.opacity, 0, 100, w = dp(64)): p.alpha = int(round(p.opacity / 100 * 255))
         label "%"
         if button("Transparent", w = dp(100)): p.alpha = 0
         tooltip("Opacity 0 %: the color see-through (a gradient fades out to it)")

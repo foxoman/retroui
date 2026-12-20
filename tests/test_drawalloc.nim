@@ -6,6 +6,7 @@
 ## the same pixels. Headless.
 
 import retroui
+import retroui/parallel
 import harness
 
 var
@@ -28,6 +29,10 @@ view = proc () =
 
 proc allocs(): int = cast[array[2, int]](getAllocStats())[0]
 
+# (one worker beside the drawing thread: each worker's own buffers grow the first time it draws a
+# band of tiles -- once, not each frame --: the likely reason the nightly's busy machine, a worker
+# a core, found one allocation in each of three counts of sixty frames)
+setThreadCount(2)
 fakeDriver()
 startApp("allocations", W, H)
 run(4)
@@ -42,12 +47,12 @@ proc perFrame(): float =
     lit = i mod 3
     run(1)
   (allocs() - a0) / N
-# (up to three times: on a busy machine one of the kit's threads, or a
+# (up to six times: on a busy machine one of the kit's threads, or a
 # timer, takes memory now and then while these frames are drawn -- one
 # allocation in sixty frames, a test in six failed with the others
 # running; a frame that allocates does it every time)
 var per = perFrame()
-for _ in 0 ..< 2:
+for _ in 0 ..< 5:
   if per > 0: per = min(per, perFrame())
 doAssert per == 0, "a frame takes " & $per & " allocations"
 

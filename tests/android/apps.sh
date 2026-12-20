@@ -23,6 +23,19 @@ adb logcat -G 16M < /dev/null > /dev/null 2>&1
 # (every adb here reads from /dev/null: adb shell reads its input, and would
 # eat the rest of the list -- only the first app was tried)
 alive() { [ -n "$(adb shell pidof "$1" < /dev/null 2>/dev/null | tr -d '\r')" ]; }
+# (0.99.40: adb's logcat waits for a device that is gone -- the emulator ended under Retro Atelier
+# and the job waited 90 minutes, cancelled: each read of the log has a time limit)
+logcat() { timeout 60 adb logcat "$@" < /dev/null 2>/dev/null; }
+# (0.99.40: Android 11's emulator by OpenGL ES, as the device check and the audit: its host's
+# Vulkan ended the whole emulator now and then)
+gl=""
+emu=$(adb shell getprop ro.boot.qemu < /dev/null 2>/dev/null | tr -d '\r')
+[ "$emu" = 1 ] || emu=$(adb shell getprop ro.kernel.qemu < /dev/null 2>/dev/null | tr -d '\r')
+sdk=$(adb shell getprop ro.build.version.sdk < /dev/null 2>/dev/null | tr -d '\r')
+if [ "$emu" = 1 ] && [ "${sdk:-99}" -le 30 ]; then
+  gl="--es RETRO_GPU_API gl"
+  echo "apps: Android $sdk's emulator: by OpenGL ES, not Vulkan"
+fi
 crashed() {
   # (the app's own crash lines in the log: Java's, or a native signal)
   grep -A2 "FATAL EXCEPTION" "$2" | grep -q "Process: $1" ||
@@ -53,7 +66,7 @@ start() {
   act=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$1" \
         < /dev/null 2>/dev/null | tr -d '\r' | tail -1)
   case $act in
-    */*) adb shell am start -W -n "$act" < /dev/null > /dev/null 2>&1 ;;
+    */*) adb shell am start -W -n "$act" $gl < /dev/null > /dev/null 2>&1 ;;
     *) adb shell monkey -p "$1" -c android.intent.category.LAUNCHER 1 < /dev/null > /dev/null 2>&1 ;;
   esac
   for i in 1 2 3 4 5 6; do
@@ -68,11 +81,11 @@ why() {
   echo "--- $1: $2"
   adb shell dumpsys activity exit-info "$1" < /dev/null 2>/dev/null | tr -d '\r' |
     grep -E "ApplicationExitInfo|reason=|status=|importance=|description=|timestamp=" | head -24
-  adb logcat -d -b crash < /dev/null 2>/dev/null | tail -60
-  adb logcat -d -b events < /dev/null 2>/dev/null |
+  logcat -d -b crash | tail -60
+  logcat -d -b events |
     grep -E "am_proc_died|am_crash|am_kill|wm_finish_activity|wm_destroy_activity|wm_relaunch|am_proc_start" |
     grep "$1" | tail -20
-  adb logcat -d < /dev/null 2>/dev/null | grep -E " uirelays *:|$1|AndroidRuntime|DEBUG *:|libc *:" |
+  logcat -d | grep -E " uirelays *:|$1|AndroidRuntime|DEBUG *:|libc *:" |
     grep -v "monkey\|InputDispatcher\|ImeTracker\|InputMethod" | tail -40
   echo "---"
 }
@@ -90,7 +103,7 @@ back() {
   # (brought back from the background as its icon does: not stopped first)
   act=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$1" \
         < /dev/null 2>/dev/null | tr -d '\r' | tail -1)
-  adb shell am start -n "$act" < /dev/null > /dev/null 2>&1
+  adb shell am start -n "$act" $gl < /dev/null > /dev/null 2>&1
   sleep 4
 }
 appNo=0
@@ -99,7 +112,10 @@ while read -r pkg apk; do
   appNo=$((appNo + 1))
   name=$(basename "$apk" .apk)
   echo "== $name ($pkg)"
-  online || echo "(the emulator is offline)"
+  if ! online; then
+    echo "FAIL the emulator stopped answering: $name and the apps after it not run"
+    failed=$((failed + 1)); break
+  fi
   adb uninstall "$pkg" < /dev/null >/dev/null 2>&1
   if ! adb install -r "$apk" < /dev/null >/dev/null; then
     # (once more, the emulator back first)
@@ -109,8 +125,8 @@ while read -r pkg apk; do
       failed=$((failed + 1)); continue
     fi
   fi
-  adb logcat -c < /dev/null
-  adb logcat -b crash -c < /dev/null 2>/dev/null
+  logcat -c
+  logcat -b crash -c
   bad=""
   # 1. opened with nothing allowed yet
   start "$pkg"
@@ -152,7 +168,7 @@ while read -r pkg apk; do
     adb shell am force-stop "$pkg" < /dev/null
     act=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$pkg" \
           < /dev/null 2>/dev/null | tr -d '\r' | tail -1)
-    adb shell am start -W -n "$act" --es RETRO_DRIVE $port < /dev/null > /dev/null 2>&1
+    adb shell am start -W -n "$act" $gl --es RETRO_DRIVE $port < /dev/null > /dev/null 2>&1
     adb forward tcp:$port tcp:$port < /dev/null > /dev/null 2>&1
     sleep 5
     build/tour --port $port --name "$name" --touch --keyboard < /dev/null > "$out/$name-tour.txt" 2>&1
@@ -170,14 +186,14 @@ while read -r pkg apk; do
        -t text/plain < /dev/null 2>/dev/null | tr -d '\r' | grep -q "^$pkg/"; then
     link="https://podcasts.files.bbci.co.uk/p02nq0gn.rss"
     adb shell am start -W -a android.intent.action.SEND -t text/plain \
-      --es android.intent.extra.TEXT "$link" "$pkg" < /dev/null > /dev/null 2>&1
+      --es android.intent.extra.TEXT "$link" $gl "$pkg" < /dev/null > /dev/null 2>&1
     sleep 4
     adb exec-out screencap -p < /dev/null > "$out/$name-4c-shared.png" 2>/dev/null
     alive "$pkg" || { bad="it closed when a link was shared with it"; why "$pkg" "$bad"; }
     if [ -z "$bad" ]; then
       adb shell am force-stop "$pkg" < /dev/null
       adb shell am start -W -a android.intent.action.SEND -t text/plain \
-        --es android.intent.extra.TEXT "$link" "$pkg" < /dev/null > /dev/null 2>&1
+        --es android.intent.extra.TEXT "$link" $gl "$pkg" < /dev/null > /dev/null 2>&1
       for i in 1 2 3 4 5 6; do sleep 5; alive "$pkg" && break; done
       sleep 3
       adb exec-out screencap -p < /dev/null > "$out/$name-4d-shared-cold.png" 2>/dev/null
@@ -192,7 +208,7 @@ while read -r pkg apk; do
   if [ -z "$bad" ] && grep -q "// CRASH: $pkg\|// NATIVE CRASH: $pkg\|// NOT RESPONDING: $pkg" "$out/$name-monkey.txt"; then
     bad="it stopped under the monkey ($(grep -m1 "// CRASH: $pkg\|// NATIVE CRASH: $pkg\|// NOT RESPONDING: $pkg" "$out/$name-monkey.txt"))"
   fi
-  adb logcat -d < /dev/null > "$out/$name-logcat.txt" 2>/dev/null
+  logcat -d > "$out/$name-logcat.txt"
   [ -z "$bad" ] && crashed "$pkg" "$out/$name-logcat.txt" && bad="a crash in its log"
   # (what the app wrote down itself: the kit's fault log)
   adb shell run-as "$pkg" cat files/faults.log < /dev/null > "$out/$name-faults.txt" 2>/dev/null

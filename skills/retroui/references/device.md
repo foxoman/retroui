@@ -1,9 +1,22 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.39 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.40 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
+
+## New in 0.99.40
+
+- A launcher (`retroapk --home`): `installedApps()` -- every app with an icon, a work profile's
+  too, in one call -- with `openApp`, `appDetails`, `removeApp`, `appShortcuts`, `openShortcut`;
+  read the list again when `packagesChanged()` says so; `homePressed()` when Home comes with it in
+  front (back to the first page); `openNotifications()`; `themedIcon(pkg)` (a mask, Android 13 on)
+  drawn with `drawBitmap(r, b, tint = c)`; `notifiedPackages()` for the dots (Notification
+  access, as `mediaSessions`).
+- A letter the app's font has not -- Chinese in an Arabic app's font -- comes from the system's
+  fonts, found by the letter (Android's fallback list): `setFontFallback([ffSystem])` when the
+  app carries no FreeFont (`-d:retroFonts=none`).
+- A smoke run (RETRO_SMOKE) on a phone writes a data folder of its own, not the user's.
 
 ## New in 0.99.37
 

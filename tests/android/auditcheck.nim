@@ -36,6 +36,7 @@ var
   phaseAt = 0
   toldBefore = -1
   posted = ""
+  pageSaw: seq[string]              # (0.99.40: what the page said it saw: presses, focus, keys)
   dialogOpen = false
   textBefore = 0.0
   safeBefore: ScreenLayout
@@ -73,7 +74,16 @@ proc finish() =
 # 0.99.34, at its top, was missed: the letters went nowhere)
 const Page = "html:<html><body style='margin:0'><textarea id=f autofocus style='font-size:40px;" &
              "box-sizing:border-box;width:90%;height:260px;margin:20px 5%' " &
-             "oninput='retro.post(this.value)'></textarea></body></html>"
+             "oninput='retro.post(this.value)'></textarea>" &
+             # (0.99.40: what the page saw -- a press, where and on what, the focus, a key --, said
+             # when the letters do not come: Android 11's and 15's emulators, the WebView served the
+             # keyboard, the keys given to it, nothing typed)
+             "<script>function n(s){retro.post('~'+s)}" &
+             "addEventListener('pointerdown',function(e){n('down '+e.pointerType+' '+e.target.tagName+' '+e.clientX+','+e.clientY)},true);" &
+             "addEventListener('focusin',function(e){n('focus '+e.target.tagName)},true);" &
+             "addEventListener('keydown',function(e){n('key '+e.key)},true);" &
+             "addEventListener('load',function(){n('loaded, focus on '+(document.activeElement||{}).tagName+', '+" &
+             "innerWidth+'x'+innerHeight+' at '+devicePixelRatio)})</script></body></html>"
 
 let setCursorWas = windowRelays.setCursor
 windowRelays.setCursor = proc (c: CursorKind) =
@@ -88,7 +98,10 @@ app "Auditcheck", 400, 600:
     if toldBefore < 0 and systemRelays.webChanged != nil: toldBefore = systemRelays.webChanged()
     let ev = webView(Page, height = 300, key = "audit")
     spot("webview", ui.lastRect)
-    for m in ev.messages: posted = m
+    for m in ev.messages:
+      if m.startsWith("~"):
+        if pageSaw.len < 12: pageSaw.add m[1 .. ^1]
+      else: posted = m
     # (0.99.37: the page loaded -- it told the app it changed --: the script taps it now)
     if systemRelays.webChanged != nil and systemRelays.webChanged() > toldBefore and
        not fileExists(outDir / "webready"):
@@ -97,7 +110,8 @@ app "Auditcheck", 400, 600:
       if posted == "abc" or since > 20_000:
         if posted == "abc": say "PASS the WebView: a field tapped and typed into, the letters in the page"
         else: say "FAIL the WebView: the letters typed did not reach the page (" & posted.escape &
-                  "; the keys with " & (if underHasKeys().len > 0: underHasKeys() else: "the app") & ")"
+                  "; the keys with " & (if underHasKeys().len > 0: underHasKeys() else: "the app") &
+                  "; the page saw: " & (if pageSaw.len > 0: pageSaw.join(" | ") else: "nothing") & ")"
         let told = if systemRelays.webChanged != nil: systemRelays.webChanged() else: -1
         if told < 0: say "FAIL the WebView: the glue does not tell the app when a page changes"
         elif told > toldBefore: say "PASS the WebView told the app the page changed (" & $(told - toldBefore) & " times)"

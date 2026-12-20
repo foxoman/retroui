@@ -47,7 +47,7 @@ import std/[strutils, monotimes, times, envvars, algorithm]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/services          # (the system's memory warning: `memoryWarning`)
 import core
-from typeset import userFontBytes, fontMemory, fontsHeld, FaceId
+from typeset import userFontBytes, fontMemory, fontsHeld, FaceId, systemLettersDrawn, systemFontsUsed
 from gfx import drawingMemory
 from gpubackend import gpuBackendFacts, gpuMemoryAsked
 from frameprof import profilerFacts, memoryReportHook
@@ -606,6 +606,15 @@ proc memoryFacts*(): seq[(string, string)] =
     let handed = userFontBytes()
     if handed > 0: which.add (if which.len > 0: ", " else: " -- ") & "handed over " & sizeText(handed)
     result.add ("the kit's fonts", sizeText(fonts) & which)
+  if systemLettersDrawn() > 0:
+    # (0.99.40: the letters no font of the kit's or the app's had, drawn from the system's -- their
+    # files mapped, the system's pages)
+    var files = ""
+    for f in systemFontsUsed():
+      let name = f.split('#')[0]
+      files.add (if files.len > 0: ", " else: "") & name[max(name.rfind('/'), name.rfind('\\')) + 1 .. ^1] &
+                (if f.endsWith("#0"): "" else: " (" & f[f.rfind('#') + 1 .. ^1] & ")")
+    result.add ("letters drawn from the system's fonts", $systemLettersDrawn() & ", from " & files)
   for (what, bytes) in drawingMemory():
     if bytes > 0: result.add ("the kit's " & what, sizeText(bytes))
   # (0.99.17: its textures counted by part, beside the GPU API's own count -- which are whose; the

@@ -48,6 +48,11 @@ public class RetroActivity extends NativeActivity {
   static void posted() {
     try { nativeWake(); } catch (Throwable t) { }
   }
+
+  /** (0.99.40, RetroLauncher's "intents") the intents that came to the activity while it was
+   *  there, and of them Home pressed while it was in front (a launcher's: retroui/system's
+   *  newIntent, homePressed) */
+  static volatile int newIntents, homePresses;
   static native void nativeInsets(int top, int left, int bottom, int right);
   /** What a screen reader asked of node `id` (RetroAccess); -1 one came, -2 it went. */
   static native void nativeAccess(int action, int id, String text, double num);
@@ -752,7 +757,15 @@ public class RetroActivity extends NativeActivity {
   static final java.util.ArrayList<String> shared = new java.util.ArrayList<String>();
 
   @Override protected void onNewIntent(Intent i) {
+    // (0.99.40: counted -- Home pressed with a launcher already in front comes so, and nothing
+    // else told the app. In front: its window has the focus -- it is paused before a new intent,
+    // its focus kept -- and it was not brought to the front by this one)
+    boolean front = hasWindowFocus() && i != null &&
+                    (i.getFlags() & Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0;
     super.onNewIntent(i);
+    newIntents++;
+    if (front && Intent.ACTION_MAIN.equals(i.getAction()) && i.hasCategory(Intent.CATEGORY_HOME))
+      homePresses++;
     setIntent(i);
     takeShared(i);
     takeAction(i);
@@ -928,6 +941,7 @@ public class RetroActivity extends NativeActivity {
       if (name.equals("sessions.art")) return RetroSessions.art(this, arg);
       if (name.equals("sessions.appIcon")) return RetroSessions.appIcon(this, arg);
       if (name.equals("sessions.actionIcon")) return RetroSessions.actionIcon(this, arg);
+      if (name.equals("launcher.themedIcon")) return RetroLauncher.themedIcon(this, arg);   // (0.99.40)
       if (name.equals("web.picture")) return RetroWeb.pictureBytes(arg);   // (0.99.19)
       String r = call(name, arg);
       return r == null ? null : r.getBytes("UTF-8");

@@ -1764,7 +1764,7 @@ proc fromHsl*(h, s, l: float): Color =
         uint8(round(hue(p, q, hh - 1 / 3) * 255)))
 
 var cdlg: tuple[open: bool; key, title: string; c, was: Color; h, s, l: float; done: bool;
-                spectrum: Bitmap; specKey: string; custom: int; alpha: bool; a: int]
+                spectrum: Bitmap; specKey: string; custom: int; alpha: bool; a: int; op: int]
   ## (the one Color dialog: whose well opened it, the color being made; `alpha`: its opacity
   ## shown, `a`, 0..255)
 
@@ -1951,9 +1951,9 @@ proc colorDialogBody() =
           # its opacity: 0 % is transparent
           row:
             label "&Opacity:"
-            var op = int(round(cdlg.a / 255 * 100))
-            if slider(op, 0, 100, w = dp(150)): cdlg.a = int(round(op / 100 * 255))
-            if intEdit(op, w = dp(52), lo = 0, hi = 100): cdlg.a = int(round(op / 100 * 255))
+            cdlg.op = int(round(cdlg.a / 255 * 100))   # (kept in cdlg: the slider's id is its place)
+            if slider(cdlg.op, 0, 100, w = dp(150)): cdlg.a = int(round(cdlg.op / 100 * 255))
+            if intEdit(cdlg.op, w = dp(52), lo = 0, hi = 100): cdlg.a = int(round(cdlg.op / 100 * 255))
             label "%"
             if button("&Transparent", w = dp(100)): cdlg.a = 0
             if button("O&paque", w = dp(80)): cdlg.a = 255
@@ -3170,8 +3170,8 @@ proc schemeEditor*(s: var SchemeColors; key: string; preview = true): bool {.dis
       if colorWell(s.paper, key & ":paper", title = "Window"): result = true
       label "&Text:"
       if colorWell(s.ink, key & ":ink", title = "Text"): result = true
-      var dk = s.dark
-      if checkbox("&Dark", dk):
+      if checkbox("&Dark", s.dark):    # (bound to s itself: a copy's place is no id)
+        s.dark = not s.dark
         s = darkOf(s)
         result = true
     row:

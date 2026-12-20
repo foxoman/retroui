@@ -256,6 +256,19 @@ proc buildTtf(m: MadeFont): string =
                    ("glyf", glyf), ("cmap", cmapTable(m.cmap, m.symbol)),
                    ("name", nameTable(m.family, m.style)), ("OS/2", os2), ("post", post)])
 
+proc emptyTtf*(letters: openArray[int] = []): string =
+  ## (0.99.40) A TrueType font of no letters -- its missing glyph and a space, both empty: what
+  ## the kit draws in where no font is carried and none given yet (`-d:retroFonts=none` before
+  ## the app gives its own): nothing drawn, nothing raised. `letters`: characters it says it has,
+  ## each an empty glyph half an em wide (a test's font of just those).
+  var m = MadeFont(family: "No Font", style: "Regular", weight: 400, upem: 1000, ascent: 900,
+                   descent: -200, lineGap: 100, glyphs: @[MadeGlyph(adv: 500), MadeGlyph(adv: 250)],
+                   cmap: @[(32, 1)])
+  for c in letters:
+    m.cmap.add (c, m.glyphs.len)
+    m.glyphs.add MadeGlyph(adv: 500)
+  buildTtf(m)
+
 proc glyphOfPath(path: CffPath; mat: array[6, float]; upem, adv: int): MadeGlyph =
   result.adv = adv
   var b: tuple[x0, y0, x1, y1: int] = (high(int), high(int), low(int), low(int))

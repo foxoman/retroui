@@ -10,7 +10,7 @@ window left with a text box focused runs no frames.
 
 ## edit
 
-A one-line text box bound to a `string`: true when the text changed. `password` hides it, `readOnly` lets it be selected and copied only. A double click chooses a word (held, the choice grows by words); on a touch screen what a finger chose has a handle at each end, dragged to move that end, and a finger held on a word chooses it with its menu.
+A one-line text box bound to a `string`: true when the text changed. `password` hides it, `readOnly` lets it be selected and copied only. `focusEdit(id)` gives it the focus, its caret at the end, nothing selected (the focus Tab gives selects it all); letters typed while it is drawn `inert` wait for it. A double click chooses a word (held, the choice grows by words); on a touch screen what a finger chose has a handle at each end, dragged to move that end, and a finger held on a word chooses it with its menu.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -69,6 +69,15 @@ Its menu (a right click, a long press): Cut, Copy, Paste, Delete,
 Select all. In a right-to-left interface its text keeps its own
 direction (a line of Arabic at the right, of Latin at the left, an
 empty box's caret at the right), not mirrored with the frame.
+
+```nim
+proc focusEdit*(id: Id; caretAtEnd = true)
+```
+
+(0.99.40, Kaff) Gives the text box `id` the focus, its caret at the end of its text (or its
+start), nothing selected: typing anywhere goes on in it -- a launcher's search. (The focus
+Tab gives a one-line box selects all of it, which the next letter replaced.) Its id: the
+box's `ui.lastId` from a frame before.
 
 ## edit with maxLen, autoExit
 

@@ -446,7 +446,7 @@ applet). Empty (and nothing made) when nothing was pressed.
 
 ## mediaSessions: what the other apps play
 
-The media sessions of the other apps -- a music app, a podcast, a video in a browser -- each with what plays (`title`, `artist`, `album`), where it is, whether it plays and the buttons it takes: `pressSession(s, mkPlayPause)` presses one, `pressSessionAction` one of its own (a like, a shuffle), `sessionArt` gives its picture's bytes (from an address, or the notification's, when the session gives none). Its own volume: `volume`, `volumeMax`, `setSessionVolume`; the playing app's icon: `sessionAppIcon`; its own buttons' icons: `sessionActionIcon`; the app brought up: `openSessionApp`; where it is between reads: `sessionPositionNow` (from its `speed` and `readAt`). Android: the user gives the app "Notification access" (`canSeeSessions`, `askToSeeSessions`; `retroapk --media-sessions`, added by itself); Linux and BSD: the MPRIS players on the session bus. Ask once a second: a position goes on by itself while it plays.
+The media sessions of the other apps -- a music app, a podcast, a video in a browser -- each with what plays (`title`, `artist`, `album`), where it is, whether it plays and the buttons it takes: `pressSession(s, mkPlayPause)` presses one, `pressSessionAction` one of its own (a like, a shuffle), `sessionArt` gives its picture's bytes (from an address, or the notification's, when the session gives none). Its own volume: `volume`, `volumeMax`, `setSessionVolume`; the playing app's icon: `sessionAppIcon`; its own buttons' icons: `sessionActionIcon`; the app brought up: `openSessionApp`; where it is between reads: `sessionPositionNow` (from its `speed` and `readAt`). The packages with a notification -- a launcher's dots -- `notifiedPackages` (the same access). Android: the user gives the app "Notification access" (`canSeeSessions`, `askToSeeSessions`; `retroapk --media-sessions`, added by itself); Linux and BSD: the MPRIS players on the session bus. Ask once a second: a position goes on by itself while it plays.
 
 *The other apps draw them; the app reads them.*
 
@@ -547,6 +547,16 @@ proc setSessionVolume*(s: MediaSession; v: int): bool {.discardable.}
 ```
 
 The session's own volume, 0 .. `volumeMax` (when `canSetVolume`). Android; 0.87.
+
+```nim
+proc notifiedPackages*(): lent seq[string]
+```
+
+(0.99.40, Android) The packages with a notification now -- not a group's summary, not one
+whose channel keeps it off the icons --: a launcher's dots on its apps. It needs the same
+"Notification access" as the sessions (`canSeeSessions`, `askToSeeSessions`); none without
+it, and elsewhere. Cheap: ask it each frame (Android tells the app when they change; nothing
+is copied).
 
 ## audioView
 

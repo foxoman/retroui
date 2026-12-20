@@ -503,6 +503,9 @@ jobs:
           # (0.99.34: the Android audit's "not tried here" and the WebView's keys, in the emulator)
           build/retroapk tests/android/auditcheck.nim --abi:x86_64 --debuggable \
             --id:org.retro.auditcheck --name:Auditcheck --nim:--path:src -o:build/auditcheck.apk
+          # (0.99.40: a launcher's calls -- Kaff's list -- with --home)
+          build/retroapk tests/android/launchercheck.nim --abi:x86_64 --debuggable --home \
+            --id:org.retro.launchercheck --name:Launchercheck --nim:--path:src -o:build/launchercheck.apk
           nim c -d:release --hints:off --path:src -o:build/colorcount tests/android/colorcount.nim
       - name: The stream check's APK -- retro_exoplayer with FFmpeg's sound decoders (x86_64; 0.99.7)
         # (FFmpeg 6.0 and Media3's JNI built with the runner's NDK, the emulator's ABI alone; ffmpeg

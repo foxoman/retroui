@@ -84,9 +84,11 @@ template memo*(key: string; inputs: typed; body: untyped)
 A part of the window whose code runs again only when `inputs` changed (React's memo,
 Compose's skipping; 0.97): while they are the same, what it drew last is drawn again as it
 was -- its code is not run -- so an animation elsewhere in the window, a caret blinking, a
-video playing re-run their own parts, not this one. It runs as usual when the pointer is
-over it, a key is pressed, it has the focus, a screen reader reads the window, its place,
-its width, the colors or the look changed, or it asked for a frame itself (an animation).
+video playing re-run their own parts, not this one. It runs as usual when the pointer moves
+over it, a button is down, a key is pressed, it has the focus, a screen reader reads the
+window, its place, its width, the colors or the look changed, or it asked for a frame itself
+(an animation). (0.99.40) While the pointer rests where it was when it ran, nothing pressed,
+it is drawn as kept: the control under it still lit, its tooltip and the pointer's shape kept.
 (0.99.3) A part with a system view in it -- a video, a web page, a package's view
 (`viewNode`) -- is not kept: the view is shown by its code, which runs every frame.
 `inputs`: everything it shows (a tuple of them, an object) -- what it reads that is not in

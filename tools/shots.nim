@@ -174,10 +174,11 @@ proc run(n = 1) =
     ticks += 16
 
 proc settle(ms: int) =
-  ## Frames for `ms` milliseconds of real time: work on other threads (a
-  ## folder listed, pictures decoded) gets done.
-  let t0 = epochTime()
-  while (epochTime() - t0) * 1000 < ms.float:
+  ## Frames for `ms` milliseconds: work on other threads (a folder listed, pictures decoded) gets
+  ## done meanwhile. (0.99.40: as many frames whatever the machine's speed -- a frame each 16 ms of
+  ## the app's clock, 15 ms of real time slept between --, so a spinner's or an animation's phase is
+  ## the same in every run: a busy machine's fewer frames changed a dozen pictures each time)
+  for i in 0 ..< max(1, ms div 16):
     run(1)
     os.sleep(15)
   run(2)
@@ -733,8 +734,9 @@ opts(looks = @[look("A desktop window", proc () = discard, proc () = discard),
                look("A phone", proc () = discard, proc () = discard, w = 230, h = 260, touch = true)])
 
 example("scroll", "Scrolling: scrollPanel, panel, pane",
-        "The window's page scrolls by itself. `scrollPanel(height)` scrolls a part of it, in a frame; `panel` is a framed white page down to the bottom (a page beside a tree, as in File Manager); `pane` scrolls on the dialog's face. `withId` gives the rows drawn by a loop ids of their own. Rows you draw yourself cost on every frame, each one: `visibleRows` draws only those in view and keeps the others' room, so a list of thousands costs what fits on the screen. Scrolling areas inside one another pass a swipe on at their ends, as on Android: a list in a panel swiped down at its top moves the panel; the scroller a swipe began with keeps it (`panShare`, for a scroller of your own).",
-        340, 140, ["scrollPanel", "panel", "pane", "visibleRows", "revealInPanel", "withId", "pushId", "panShare"], std3):
+        "The window's page scrolls by itself. `scrollPanel(height)` scrolls a part of it, in a frame; `panel` is a framed white page down to the bottom (a page beside a tree, as in File Manager); `pane` scrolls on the dialog's face. `withId` gives the rows drawn by a loop ids of their own. Rows you draw yourself cost on every frame, each one: `visibleRows` draws only those in view and keeps the others' room, so a list of thousands costs what fits on the screen -- `scrollToRow(n, key)` brings its row `n` to the top. Scrolling areas inside one another pass a swipe on at their ends, as on Android: a list in a panel swiped down at its top moves the panel; the scroller a swipe began with keeps it (`panShare`, for a scroller of your own).",
+        340, 140, ["scrollPanel", "panel", "pane", "visibleRows", "revealInPanel", "withId", "pushId", "panShare",
+                   "scrollToRow"], std3):
   var scrollChecks = newSeq[bool](20)
 do:
   label "Twenty rows in 100 pixels:"
@@ -851,8 +853,9 @@ do:
 opts(act = acClick, reset = proc () = helpAsked = false)
 
 example("ellipsize", "ellipsize, ellipsizeMiddle, ellipsizePath",
-        "Words cut short to fit: `ellipsize` at their end, `ellipsizeMiddle` in their middle (names whose ends tell them apart), `ellipsizePath` a path as the guide has it -- its first folder and its name kept, \"...\" for the folders between. Show the whole as the tooltip.",
-        380, 90, ["ellipsize", "ellipsizeMiddle", "ellipsizePath"], std3):
+        "Words cut short to fit: `ellipsize` at their end, `ellipsizeMiddle` in their middle (names whose ends tell them apart), `ellipsizePath` a path as the guide has it -- its first folder and its name kept, \"...\" for the folders between. Show the whole as the tooltip. `elided(s, maxW)` is `ellipsize` kept for a text drawn every frame: nothing copied, nothing measured again. `wrappedLines(s, editTextWidth(w))` are the lines a multi-line text box `w` wide shows; `editHeight(s, w)` the height it needs to show them all.",
+        380, 90, ["ellipsize", "ellipsizeMiddle", "ellipsizePath", "elided", "wrappedLines", "editTextWidth",
+                  "editHeight"], std3):
   label ellipsizePath("/home/sultan/Documents/Reports/2026/November/annual-report-final.pdf", dp(300))
   label ellipsizeMiddle("annual-report-final-version-three.pdf", dp(220))
   label ellipsize("A long title that does not fit in the room it has", dp(220))
@@ -1069,8 +1072,8 @@ window left with a text box focused runs no frames.
 """)
 
 example("edit", "edit",
-        "A one-line text box bound to a `string`: true when the text changed. `password` hides it, `readOnly` lets it be selected and copied only. A double click chooses a word (held, the choice grows by words); on a touch screen what a finger chose has a handle at each end, dragged to move that end, and a finger held on a word chooses it with its menu.",
-        320, 90, ["edit", "editAt"], input4):
+        "A one-line text box bound to a `string`: true when the text changed. `password` hides it, `readOnly` lets it be selected and copied only. `focusEdit(id)` gives it the focus, its caret at the end, nothing selected (the focus Tab gives selects it all); letters typed while it is drawn `inert` wait for it. A double click chooses a word (held, the choice grows by words); on a touch screen what a finger chose has a handle at each end, dragged to move that end, and a finger held on a word chooses it with its menu.",
+        320, 90, ["edit", "editAt", "focusEdit"], input4):
   var name = "Sultan"
   var secret = "hunter2"
 do:
@@ -3905,10 +3908,10 @@ opts(noPicture = "The system draws it, outside the app.")
 
 
 example("othersessions", "mediaSessions: what the other apps play",
-        "The media sessions of the other apps -- a music app, a podcast, a video in a browser -- each with what plays (`title`, `artist`, `album`), where it is, whether it plays and the buttons it takes: `pressSession(s, mkPlayPause)` presses one, `pressSessionAction` one of its own (a like, a shuffle), `sessionArt` gives its picture's bytes (from an address, or the notification's, when the session gives none). Its own volume: `volume`, `volumeMax`, `setSessionVolume`; the playing app's icon: `sessionAppIcon`; its own buttons' icons: `sessionActionIcon`; the app brought up: `openSessionApp`; where it is between reads: `sessionPositionNow` (from its `speed` and `readAt`). Android: the user gives the app \"Notification access\" (`canSeeSessions`, `askToSeeSessions`; `retroapk --media-sessions`, added by itself); Linux and BSD: the MPRIS players on the session bus. Ask once a second: a position goes on by itself while it plays.",
+        "The media sessions of the other apps -- a music app, a podcast, a video in a browser -- each with what plays (`title`, `artist`, `album`), where it is, whether it plays and the buttons it takes: `pressSession(s, mkPlayPause)` presses one, `pressSessionAction` one of its own (a like, a shuffle), `sessionArt` gives its picture's bytes (from an address, or the notification's, when the session gives none). Its own volume: `volume`, `volumeMax`, `setSessionVolume`; the playing app's icon: `sessionAppIcon`; its own buttons' icons: `sessionActionIcon`; the app brought up: `openSessionApp`; where it is between reads: `sessionPositionNow` (from its `speed` and `readAt`). The packages with a notification -- a launcher's dots -- `notifiedPackages` (the same access). Android: the user gives the app \"Notification access\" (`canSeeSessions`, `askToSeeSessions`; `retroapk --media-sessions`, added by itself); Linux and BSD: the MPRIS players on the session bus. Ask once a second: a position goes on by itself while it plays.",
         420, 80, ["mediaSessions", "MediaSession", "canSeeSessions", "askToSeeSessions", "sessionArt",
                   "pressSession", "pressSessionAction", "sessionPositionNow", "sessionAppIcon",
-                  "sessionActionIcon", "openSessionApp", "setSessionVolume"], std3):
+                  "sessionActionIcon", "openSessionApp", "setSessionVolume", "notifiedPackages"], std3):
   for s in mediaSessions():
     if s.playing and s.canPause: pressSession(s, mkPause)
     discard sessionPositionNow(s)

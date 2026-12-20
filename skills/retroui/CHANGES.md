@@ -3,6 +3,37 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.40 (Ramsa TV's fonts, Kaff's launcher calls, 0.99.39's CI: a memo at rest)
+
+- An app that carries only its own font: `-d:retroFonts=none` and `setUiFontVariable(...)` (or
+  `-d:retroAppFontVariable=path`, `-d:retroAppFontDastkhat`), then `setFontFallback([ffSystem])`:
+  what the font has not comes from the system's fonts, found by the letter. The default
+  `[ffBuiltin, ffSystem]` draws Chinese, Japanese, Korean and Indic from the system too.
+- A launcher: `retroapk --home`; `installedApps()` (work profile too), `openApp`, `appDetails`,
+  `removeApp`, `packagesChanged()`, `appShortcuts`, `openShortcut`, `homePressed()`,
+  `newIntent()`, `openNotifications()` (`retroui/system`), `themedIcon` (`retroui/sysmon`),
+  `notifiedPackages()` (`retroui/mediasession`). Drop the reflection.
+- Write `drawBitmap(r, icon, tint = c)` -- not the mask's `ink` set and `changed` --, `elided(s,
+  maxW)` -- not a cut of your own --, `editHeight(s, w)` and `wrappedLines(s, editTextWidth(w))`
+  -- not a guess of the box's inner width --, `focusEdit(id)` -- not `state(id).aux` --,
+  `scrollToRow(n, key)`, `swiped()`, `interact(..., sideways = true)` and `hit.held`, and
+  `sheetCard(open, h, within = column)`.
+- A smoke run writes a data folder of its own; letters typed while the focused box is inert wait
+  for it.
+
+- Nothing to change in an app. A `memo` under a pointer at rest is drawn as kept (its control
+  still lit, its tooltip kept): it runs again when the pointer moves, a button goes down or it
+  leaves -- on Windows a memo under the mouse allocated every frame.
+- Atelier's API: `layerBytes(L, seen)` counts a Smart Object's shared picture once across layers
+  (`var seen: seq[pointer]` for the whole count).
+- `textWidthF(s, style)`: a text's width before it is rounded, to add widths up without the
+  rounding of each.
+- references/looks.md is back: 0.99.37 emptied it by mistake.
+- Fixed: `dragNumbers`' fields, `schemeEditor`'s Dark box and the color dialogs' Opacity keep
+  their ids in a sanitized build; `stopLanguageServer` frees what its readers used; a Mermaid
+  flowchart with an edge across several ranks no longer reads freed memory; a .psb with a length
+  past 2^62 is refused.
+
 ## 0.99.39 (Jamra 0.8.7's findings, Mermaid's state, class and entity diagrams, Smart Objects shared)
 
 - `label(s, size)` keeps its lines as the plain one does: a list of sized labels allocates

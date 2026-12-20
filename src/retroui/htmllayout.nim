@@ -1571,6 +1571,8 @@ proc layoutLines(c: var Lay; b: Box; x, w: int; y: var int) =
         var x0 = int(li.vx)
         var x1 = int(li.vx) + int(li.w)
         var j = k + 1
+        var drawnF = -1'f32            # (0.99.40: the piece's width as drawn, unrounded, as it grows)
+        var spaceF = 0'f32             # (... and a space's in it)
         while j < lis.len:
           let nx = addr lis[j]
           if nx.kind != ikText: break
@@ -1583,9 +1585,17 @@ proc layoutLines(c: var Lay; b: Box; x, w: int; y: var int) =
           # font's own space inside a piece is narrower than the layout's whole pixels, a little
           # each word: a long piece ended short of the next, and a gap of two spaces showed before
           # a styled word, Jamra's at its reading size)
-          let joinedW = textWidth(text & (if nx.gap > 0: " " else: "") & (if nx.part: nx.text else: nit.text), t.ts)
+          # (0.99.40: measured word by word, not the whole piece again at each -- a piece of a long
+          # line was made and measured anew for each word it took)
+          if drawnF < 0:
+            drawnF = textWidthF(text, t.ts)
+            spaceF = textWidthF("  ", t.ts) - textWidthF(" ", t.ts)
+          let wordF = textWidthF(if nx.part: nx.text else: nit.text, t.ts)
+          let gapF = if nx.gap > 0: spaceF else: 0'f32
+          let joinedW = int(ceil(drawnF + gapF + wordF - 0.01))
           let laidW = if isRtl: x1 - int(nx.vx) else: int(nx.vx) + int(nx.w) - x0
           if abs(joinedW - laidW) > 1: break
+          drawnF += gapF + wordF
           if nx.gap > 0: text.add ' '
           text.add(if nx.part: nx.text else: nit.text)
           x0 = min(x0, int(nx.vx))

@@ -1934,9 +1934,14 @@ proc pickGlyph(f: Face; cp: int; emoji = false): (Face, int) =
   let g = f.glyphOf(cp)
   if g != 0: return (f, g)
   for id in [fSans, arabicSource(false), fSerif, fIcons]:
+    if not carried(id): continue          # (0.99.40: FreeFont the program does not carry)
     let ff = ownFace(id)
     let gg = ff.glyphOf(cp)
     if gg != 0: return (ff, gg)
+  if not typeWorker():
+    # (0.99.40: the system's fonts, as the UI's text has them -- CJK, the scripts of India)
+    let (sid, sg) = systemGlyph(cp)
+    if sg != 0: return (face(sid), sg)
   if cp >= 0x2000 and not ignorable(cp):
     # (an emoji: from a font of them)
     let ef = emojiFace()

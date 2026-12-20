@@ -526,6 +526,21 @@ proc canSeeSessions*(): bool =
     getEnv("DBUS_SESSION_BUS_ADDRESS").len > 0 or getEnv("XDG_RUNTIME_DIR").len > 0
   else: false
 
+var notifiedNow: seq[string]   # (the last answer: given each frame, not copied)
+
+proc notifiedPackages*(): lent seq[string] =
+  ## (0.99.40, Android) The packages with a notification now -- not a group's summary, not one
+  ## whose channel keeps it off the icons --: a launcher's dots on its apps. It needs the same
+  ## "Notification access" as the sessions (`canSeeSessions`, `askToSeeSessions`); none without
+  ## it, and elsewhere. Cheap: ask it each frame (Android tells the app when they change; nothing
+  ## is copied).
+  when androidApp:
+    var asked {.global.}: JavaAsked
+    if askJava(asked, 60_000):
+      let r = systemCall("sessions.notified", "")
+      notifiedNow = if r.len == 0 or r == "\0": @[] else: r.split('\x01')
+  notifiedNow
+
 proc askToSeeSessions*() =
   ## Android: opens the system's page where the user gives the app "Notification access" (it
   ## reads no notification: the system gives the media sessions only to such an app).

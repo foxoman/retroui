@@ -1214,6 +1214,22 @@ proc appIconOf*(package: string): string =
     discard package
     ""
 
+proc themedIcon*(package: string; size = 96): Bitmap =
+  ## (0.99.40, Android 13 on) An app's themed icon: its adaptive icon's monochrome layer, `size`
+  ## pixels square, as a mask (`bfAlpha8`) -- draw it in any colour with `ink` (`drawBitmap(r, b,
+  ## tint = c)`). nil when the app has none, before Android 13, and elsewhere.
+  when androidApp:
+    let n = clamp(size, 8, 512)
+    let r = systemCall("launcher.themedIcon", package & "\t" & $n)
+    if r.len != n * n: return nil
+    result = Bitmap(w: n, h: n, format: bfAlpha8, packed: newSeq[byte](n * n))
+    copyMem(addr result.packed[0], unsafeAddr r[0], n * n)
+    changed(result)
+  else:
+    discard package
+    discard size
+    nil
+
 proc makeLocks() =
   if not locksMade:
     initLock(lock)

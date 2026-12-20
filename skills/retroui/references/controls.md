@@ -1,10 +1,24 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.39 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.40 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.40
+
+- Text cut to a width, drawn every frame: `elided(s, maxW)` (kept: nothing copied). A note's box
+  as tall as its text: `editHeight(s, w)`; its lines as the box wraps them:
+  `wrappedLines(s, editTextWidth(w))`.
+- The focus to a box, typing going on after its text: `focusEdit(id)` (its `ui.lastId`).
+- A `visibleRows` list scrolled to a row: `scrollToRow(n, key)` inside its panel.
+- Gestures without keeping the press yourself: `swiped()` (which way a press let go far and
+  straight went), `interact(id, r, sideways = true)` -- `hit.sideways`, `hit.dx`, `hit.swiped`
+  for a row swiped away --, `hit.held` for a long press.
+- An icon in a colour: `drawBitmap(r, b, tint = c, alpha = 255)`; a mask faded:
+  `drawBitmapFaded(r, mask, a)`.
+- A sheet in a tablet's column: `sheetCard(open, h, within = col)`, `sheetScrim(t, r, within = col)`.
 
 ## New in 0.99.39
 

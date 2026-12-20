@@ -803,7 +803,8 @@ proc rankNodes(f: var Flow) =
     if e.a == e.b: continue
     let (u, v) = if e.rev: (e.b, e.a) else: (e.a, e.b)
     e.path = @[u]
-    for r in f.nodes[u].rank + 1 ..< f.nodes[v].rank:
+    let (r0, r1) = (f.nodes[u].rank + 1, f.nodes[v].rank)   # (read before the adds: an iterator reads its bounds in place)
+    for r in r0 ..< r1:
       f.nodes.add FNode(dummy: true, rank: r, group: -1)
       e.path.add f.nodes.high
     e.path.add v

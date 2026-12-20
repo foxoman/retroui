@@ -1904,6 +1904,53 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     recording and replay, the mirrored frame, a scrolled view's note, the CPU's bands, the GPU's
     command and its textures kept -- and a test of the CPU's pixels against each GPU API's
     (OpenGL and Vulkan here, Direct3D 12 and 11 under Wine).
+- **What 0.99.40 taught** (keep to it):
+  - An at-rest check runs with the pointer where a person leaves it: over the window, still. The
+    Windows runner's pointer lay over the benchmark's window and a `memo` ran every frame "because
+    the mouse is over it"; Linux's Xvfb pointer lay outside. Under Wine, move it there
+    (`xdotool mousemove`) after the window opens. Kept work is replayed while nothing about the
+    pointer changed -- the same place, nothing pressed -- with what it gave the frame (the
+    control lit, the tooltip, the pointer's shape).
+  - A release's diff is read file by file for a file it emptied: 0.99.37 committed the skill's
+    references/looks.md empty and three releases passed every check -- a reference SKILL.md
+    points at is checked to be there and not empty.
+  - A picture compared between runs is made in the same number of frames, not the same time: a
+    busy machine drew fewer frames, and every spinner's phase moved.
+  - A check makes the room it looks at on every screen: B6's "no room under the pages" was a note,
+    and the check passed a release without looking. A check that fails on a device says what the
+    device saw, so the next run shows why.
+  - A shared picture is counted once wherever memory is summed (`layerBytes(L, seen)`).
+  - An event the kit makes for a system view is made whole, as the system's would be: its source
+    and its pointer's tool (a finger's), not the short `MotionEvent.obtain`, whose pointer is of no
+    known tool -- what Android 11's and 15's WebViews are thought to have taken as no tap.
+  - A check run on the emulator never waits without a limit on adb: `adb logcat` waits for a
+    device that is gone (90 minutes, the job cancelled).
+  - "None carried" is a state every font path handles: a face the program does not carry reads
+    nothing at start (its lines from a table), stands in for the font given, and draws nothing
+    -- no raise -- before one is given. A new `FaceId` range goes through every array and range
+    of faces (`fontMemory`, `fontsHeld`, the report's bold set: `isBold`, not a list).
+  - A letter looked for in the system is asked once and its file kept open for the rest of its
+    script; a family that gives its place lets go of its glyphs (`facesChanged`: the masks' key
+    has `fontGen`). Checked with fonts of one letter each (`emptyTtf(letters)`), not the
+    machine's fonts.
+  - A call an app polls each frame (a launcher's `packagesChanged`, `homePressed`) asks Java only
+    when Java said something came (`askJava`; `RetroActivity.posted()` from the Java side), and
+    a list it returns is `lent`, not copied.
+  - `inert` takes the frame's typed text away while it draws: what a focused box inside it would
+    have taken is held as the block ends (`holdTyped`), not looked for inside it.
+  - A widget's id is never the address of a copy made for it (`var x = float(v[i])` and
+    `idOf(x)`): the sanitizers' build moves locals from frame to frame (dragNumbers' click went to
+    another field; schemeEditor's Dark box, the color dialogs' Opacity). The id of what it
+    edits -- `idOf(v[i])`, `checkbox(..., s.dark)` --, or a field of the dialog's own state.
+  - A channel a thread writes is freed when the thread is joined, not left to the end: the
+    sanitizers call it lost once the thread ends first (stopLanguageServer).
+  - A loop's bounds read from a seq the loop adds to are read before it (`let (a, b) = ...`):
+    a `for r in x[u].rank ..< x[v].rank` reads `b` in place each turn, freed once `x` grows.
+  - A length read from a file is capped so that two added never overflow (psd's `u64` as its
+    `u32`): a place plus a length past 2^62 is an OverflowDefect, not a refusal.
+  - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
+    the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
+    fails once builds everything anew from then on -- slower, then out of time.
 - **What 0.99.39 taught** (keep to it):
   - A control in a size is the plain control inside `withTextStyle`, never a copy of it: the copy
     (the sized `label`) missed what the plain one learned -- its lines kept -- and split its text

@@ -10,7 +10,10 @@
 ## (FreeSerif's in serif text), Thai from FreeSerif, symbols from the regular
 ## of the family, then FreeSans and FreeSerif, icons from the Nerd Fonts
 ## symbols. Thai's vowels and tone marks are stacked over and under their
-## letter here (`thaiMark`).
+## letter here (`thaiMark`). (0.99.40) What none of them has comes from the system's fonts --
+## found for the letter, their files mapped (`ffSystem`) --, in the order the app sets
+## (`setFontFallback`); a program that carries no FreeFont (`-d:retroFonts=none`) draws in the
+## font it gives and the system's.
 ##
 ## The faces are GNU FreeFont -- FreeSans, its Arabic Sultan Al Isaiee's RetroSans
 ## drawn for it (0.95), FreeSerif and FreeMono; `tools/genfreefont.py` cuts them down and
@@ -22,6 +25,7 @@
 
 import std/[tables, unicode, locks, algorithm, monotimes, times, math]
 import ttf, arabicdata, unpacking, otshape, lru
+from fontconv import emptyTtf
 
 type
   FaceId* = enum
@@ -29,7 +33,25 @@ type
     fSerif, fSerifBold, fSerifItalic, fSerifBoldItalic,   ## FreeSerif
     fMono, fMonoBold, fMonoItalic, fMonoBoldItalic,       ## FreeMono (Oblique, Bold Oblique)
     fUser, fUserBold, fUserItalic, fUserBoldItalic,       ## a font from a file (`setUserFont`)
+    fSys1, fSys1Bold, fSys1Italic, fSys1BoldItalic,       ## (0.99.40) the system's fonts letters
+    fSys2, fSys2Bold, fSys2Italic, fSys2BoldItalic,       ## were found in, none of the others having
+    fSys3, fSys3Bold, fSys3Italic, fSys3BoldItalic,       ## them (`setFontFallback`'s `ffSystem`):
+    fSys4, fSys4Bold, fSys4Italic, fSys4BoldItalic,       ## a family each, its files mapped, not
+    fSys5, fSys5Bold, fSys5Italic, fSys5BoldItalic,       ## copied -- eight at most open; the one
+    fSys6, fSys6Bold, fSys6Italic, fSys6BoldItalic,       ## drawn from least lately gives its place
+    fSys7, fSys7Bold, fSys7Italic, fSys7BoldItalic,
+    fSys8, fSys8Bold, fSys8Italic, fSys8BoldItalic,
     fIcons                                                ## the icons (Nerd Fonts symbols)
+
+  FontFallback* = enum
+    ## (0.99.40) Where a letter the text's font has not drawn is looked for, in the order
+    ## `setFontFallback` gives.
+    ffBuiltin   ## GNU FreeFont the program carries (FreeSans, its Arabic RetroSans's, FreeSerif,
+                ## FreeMono: `-d:retroFonts`) -- none of it with `-d:retroFonts=none`
+    ffSystem    ## the system's fonts: its own (Roboto, Segoe UI), then the one of its fonts that
+                ## has the letter -- Android's fallback list, fontconfig's match on Linux, Core
+                ## Text's cascade on macOS and iOS, font linking on Windows; never in a program that
+                ## reads no system font (`setSystemFont(false)`, `-d:retroNoSystemFont`, the web)
 
   PGlyph* = object
     ## A shaped glyph: from which face, which glyph, where.
@@ -69,7 +91,11 @@ else:
     ## beside the program (or $RETRO_FONTS) when they are there -- the .ttf.z
     ## files of src/retroui/fonts -- else drawn with FreeSans in the same
     ## style. FreeSans has its own Arabic (RetroSans's, 0.95), FreeSerif and
-    ## FreeMono theirs.
+    ## FreeMono theirs. (0.99.40) "none" with no files beside: the program starts on no face --
+    ## FreeSans's lines known without it --, draws in the font the app gives (`setUiFontFile`,
+    ## `setUiFontVariable`, `-d:retroAppFont`, `-d:retroAppFontVariable`,
+    ## `-d:retroAppFontDastkhat`) or the system's, monospaced and serif text in it too, and the
+    ## letters it has not from the system's fonts (`setFontFallback([ffSystem])`).
   const builtin: set[FaceId] =
     when retroFonts == "all": {fSans .. fMonoBoldItalic}
     elif retroFonts == "sans": {fSans .. fSansBoldItalic}
@@ -137,6 +163,35 @@ var
   userVar: array[FaceId, seq[(string, float)]]
     # a variable font from a file: each style's axis values (`setUserFontVariable`; none: the
     # style made from the regular)
+  givenIndex: array[FaceId, int]            # (0.99.40) the face of a collection (.ttc) given
+  carriedKnown: array[FaceId, int8]         # (0.99.40) FreeFont's face in the program: 1 yes,
+                                            # -1 no, 0 not known yet (`carried`)
+
+const SysFaces = {fSys1 .. fSys8BoldItalic}
+  ## (0.99.40) the system's fonts letters were found in: eight families of four
+
+type SystemFontHit* = tuple[regular: string; index: int; bold: string; boldIndex: int; variable: bool]
+  ## (0.99.40) A font of the system's that has a letter (`systemFontFor`): its file, the face in
+  ## it (a collection's), and its bold's when the system has one ("": made bold, or from its
+  ## weight axis when `variable` -- Android's Roboto, macOS's San Francisco).
+
+var
+  fallbackOrder = @[ffBuiltin, ffSystem]
+  systemFontFor*: proc (cp: int): SystemFontHit {.nimcall.}
+    ## (0.99.40, `retroui/platform`'s) The system's font that has letter `cp` -- Android's
+    ## fallback list, fontconfig, Core Text, Windows' font linking --; nil, or "" back: none.
+  facesChanged*: proc () {.nimcall.}
+    ## (0.99.40, `gfx`'s) A family of the system's fonts gave its place to another: the glyphs
+    ## kept for its faces let go of.
+  sysFile: array[8, string]                 # (each family's file and face: "" a free place)
+  sysUsed: array[8, int]                    # (when it last gave a letter: the least lately gives
+  sysTick = 0                               # its place)
+  sysAsked: Table[int32, int8]              # (a letter asked of the system: its family 1..8, 0 none)
+  sysBlocks: Table[int32, int8]             # (a block of 128 letters: those of it the system had
+                                            # none for, -1 once it had one -- asked no more after
+                                            # two with none: a page of a script no font here has
+                                            # asked twice, not once a letter)
+  sysLetters: int                           # (the letters drawn from them so far, each once)
 
 var unpackLock: Lock
 initLock(unpackLock)
@@ -162,6 +217,20 @@ proc builtinFace*(id: FaceId): bool {.inline.} =
   ## Face `id` is one of the program's own (GNU FreeFont, the icons).
   id == fIcons or id <= fMonoBoldItalic
 
+proc carried*(id: FaceId): bool =
+  ## (0.99.40) GNU FreeFont's face `id` is in the program -- built in (`-d:retroFonts`), its file
+  ## beside it, or FreeSans standing in for it --: drawn from it when a font lacks a letter
+  ## (`ffBuiltin`). Every other face: true.
+  if id == fIcons or not builtinFace(id): return true
+  when defined(wasm): true
+  else:
+    if id in builtin: return true
+    if carriedKnown[id] == 0: carriedKnown[id] = (if packedFont(id).len > 0: 1 else: -1)
+    carriedKnown[id] == 1
+
+proc sysSlot(id: FaceId): int {.inline.} = (ord(id) - ord(fSys1)) div 4
+  ## (the family of the system's a face of `SysFaces` is: 0 .. 7)
+
 proc lastResort(id: FaceId): FaceId =
   ## (a face with no font of its own, none of its family either: drawn as)
   styled(fSans, isBold(id), isItalic(id))
@@ -174,7 +243,12 @@ proc resolve(id: FaceId) =
   resolved[id] = true
   standIn[id] = id
   faux[id] = (false, false)
-  if builtinFace(id) or given[id].size > 0: return
+  if builtinFace(id) or given[id].size > 0:
+    # (0.99.40: FreeFont's face not carried -- `-d:retroFonts=none` -- drawn as the font given, in
+    # its style; none given yet: a font of no letters, nothing drawn and nothing raised)
+    if id != fIcons and builtinFace(id) and not carried(id) and given[fUser].size > 0:
+      standIn[id] = styled(fUser, isBold(id), isItalic(id))
+    return
   let bold = isBold(id)
   let italic = isItalic(id)
   let reg = regularOf(id)
@@ -199,7 +273,7 @@ proc unpackFacesSoon*(ids: openArray[FaceId]) =
   ## for the first frame to find them there: the bold of the UI, the icons.
   withLock unpackLock:
     for id in ids:
-      if (id == fIcons or builtinFace(id)) and fontFiles[id].size == 0 and soon[id] < 0:
+      if (id == fIcons or builtinFace(id)) and carried(id) and fontFiles[id].size == 0 and soon[id] < 0:
         soon[id] = unpackSoon(if id == fIcons: iconsPacked else: packedFont(id))
 
 proc forgetSoonBut*(keep: openArray[FaceId]) =
@@ -222,8 +296,9 @@ proc load(id: FaceId) =
       fontFiles[id] = fontBytes(unpacked(soon[id]))   # (unpacked meanwhile, or waited for)
       soon[id] = -1
       if fontFiles[id].size > 0: return
-    let packed = if id == fIcons: iconsPacked else: packedFont(id)
-    fontFiles[id] = fontBytes(unpackBytes(packed))   # (zlib, or LZMA: `retroui/lzma`)
+    let packed = if id == fIcons: iconsPacked elif carried(id): packedFont(id) else: ""
+    let raw = if packed.len > 0: unpackBytes(packed) else: ""   # (zlib, or LZMA: `retroui/lzma`)
+    fontFiles[id] = fontBytes(if raw.len > 0: raw else: emptyTtf())
   elif given[id].size > 0:
     fontFiles[id] = given[id]                # (shared, not copied)
 
@@ -254,8 +329,11 @@ proc fauxStyle*(id: FaceId): tuple[bold, italic: bool] =
     result.bold = result.bold or faux[x].bold
     result.italic = result.italic or faux[x].italic
     if standIn[x] == x: return
-    # (a stand-in from another family: its own style is the one asked for)
-    if regularOf(standIn[x]) != regularOf(x): return
+    # (a stand-in from another family: its own style is the one asked for -- that face's own
+    # making of it, 0.99.40: FreeSans not carried, the font given's bold made from its regular)
+    if regularOf(standIn[x]) != regularOf(x):
+      let o = fauxStyle(standIn[x])
+      return (result.bold or o.bold, result.italic or o.italic)
     x = standIn[x]
 
 proc faceBytes*(id: FaceId): string =
@@ -263,13 +341,22 @@ proc faceBytes*(id: FaceId): string =
   ## of its own (faces are not shared between threads; see `threadFace`).
   {.cast(gcsafe).}:
     withLock unpackLock:
-      result = fontFiles[dataOfLocked(id)].copyBytes   # (a mapped file's not kept copied)
+      let d = dataOfLocked(id)
+      result = fontFiles[d].copyBytes   # (a mapped file's not kept copied)
+      # (0.99.40: a collection's face alone -- the system's fonts are often .ttc)
+      if result.len >= 4 and result[0 .. 3] == "ttcf": result = sfntOf(result, givenIndex[d])
 
 proc threadFace*(id: FaceId): Face =
   ## Face `id` parsed anew, for a worker thread.
   {.cast(gcsafe).}:
-    result = parseFace(faceBytes(id))
-    if userVar[id].len > 0: result = result.variation(userVar[id])
+    var v = id
+    withLock unpackLock:
+      discard dataOfLocked(id)
+      let s = standIn[id]
+      # (0.99.40: drawn as an instance of another family's variable font: that instance)
+      if s != id and regularOf(s) != regularOf(id) and userVar[s].len > 0: v = s
+    result = parseFace(faceBytes(v))
+    if userVar[v].len > 0: result = result.variation(userVar[v])
 
 var
   faceDepth = 0
@@ -303,9 +390,18 @@ proc faceMake(id: FaceId): Face =
   ## (`face`'s first use: the face unpacked and read)
   if faces[id] == nil:
     let d = dataOf(id)
+    let s = standIn[id]
+    if s != id and regularOf(s) != regularOf(id) and (userVar[s].len > 0 or standIn[s] != s):
+      # (0.99.40: drawn as another family's face that is itself made -- FreeSans not carried, the
+      # variable font given's bold --: that face as it is made)
+      faces[id] = face(s)
+      asciiAdv[id] = asciiAdv[s]
+      asciiKern[id] = asciiKern[s]
+      boldExtra[id] = boldExtra[s]
+      return faces[id]
     if userVar[id].len > 0:
       # (a style of a variable font: the font at that style's axis values, its data shared)
-      let v = (if d != id: face(d) else: parseFace(fontFiles[id])).variation(userVar[id])
+      let v = (if d != id: face(d) else: parseFace(fontFiles[id], givenIndex[id])).variation(userVar[id])
       faces[id] = v
     elif d != id:
       # (drawn from another face's file: that face, shared; made bold, its
@@ -324,7 +420,11 @@ proc faceMake(id: FaceId): Face =
           # (a style read when first drawn: one that cannot be, the regular -- 0.99.22)
           try: parseFace(fontFiles[id])
           except CatchableError: face(fUser)
-        else: parseFace(fontFiles[id])
+        elif id in SysFaces and isBold(id):
+          # (a system font's bold: one that cannot be read, its regular -- made bold)
+          try: parseFace(fontFiles[id], givenIndex[id])
+          except CatchableError: face(regularOf(id))
+        else: parseFace(fontFiles[id], givenIndex[id])
     let f = faces[id]
     let em = float32(f.unitsPerEm)
     for c in 32 .. 126:
@@ -361,6 +461,15 @@ proc forgetFaces(ids: openArray[FaceId]) =
     runCache[id].clear()
     rtlCache[id].clear()
     chains[id] = @[]
+  if fUser in ids:
+    # (0.99.40: FreeFont's faces not carried are drawn as the font given: worked out again)
+    for id in fSans .. fMonoBoldItalic:
+      if not carried(id):
+        faces[id] = nil
+        checked[id] = nil
+        withLock unpackLock: fontFiles[id] = nil
+        resolved[id] = false
+        joinsArabic[id] = -1
 
 for id in FaceId:
   joinsArabic[id] = -1
@@ -411,7 +520,8 @@ proc fontMemory*(): int64 =
   ## them in use.
   {.cast(gcsafe).}:
     withLock unpackLock:
-      for f in fontFiles: result += int64(f.size)
+      for id in FaceId:
+        if id notin SysFaces: result += int64(fontFiles[id].size)
   result += userFontBytes()
 
 proc fontsHeld*(): seq[tuple[face: FaceId; bytes: int]] =
@@ -420,7 +530,8 @@ proc fontsHeld*(): seq[tuple[face: FaceId; bytes: int]] =
   {.cast(gcsafe).}:
     withLock unpackLock:
       for id in FaceId:
-        if fontFiles[id].size > 0: result.add (id, fontFiles[id].size)
+        # (the system's fonts mapped for their letters: the system's pages, said apart -- `systemFontsUsed`)
+        if fontFiles[id].size > 0 and id notin SysFaces: result.add (id, fontFiles[id].size)
   for i in 1 ..< result.len:
     var j = i
     while j > 0 and result[j].bytes > result[j - 1].bytes:
@@ -471,7 +582,9 @@ const builtinLines*: array[fSans .. fMonoBoldItalic, tuple[upem, ascent, descent
 
 proc lineNumbers(id: FaceId): tuple[upem, ascent, descent, gap: int; builtin: bool] =
   when not defined(wasm):
-    if id <= fMonoBoldItalic and id in builtin:
+    # (0.99.40: and FreeFont's face not carried, nothing given -- `-d:retroFonts=none` at the
+    # start: the line known without reading a face, as FreeSans's)
+    if id <= fMonoBoldItalic and (id in builtin or (not carried(id) and given[fUser].size == 0)):
       let m = builtinLines[id]
       return (int(m.upem), int(m.ascent), int(m.descent), int(m.gap), true)
   let f = face(id)
@@ -1237,11 +1350,14 @@ proc visualCodepoints*(s: string): seq[tuple[cp: int; rtl: bool]] =
 
 # ---- runs ---------------------------------------------------------------------------------
 
+var sysAskAt: array[FaceId, int]   # (where in a face's chain the system is asked: -1 never)
+
 proc chainOf(base: FaceId): lent seq[FaceId] =
   ## The faces a character is looked for in, text in face `base`: the face,
-  ## its upright, the family's regular (symbols are only there), FreeSans
-  ## and FreeSerif in the same style, then their regulars, FreeMono, the
-  ## icons.
+  ## its upright, the family's regular (symbols are only there), then as
+  ## `setFontFallback` says -- FreeSans and FreeSerif in the same style, their
+  ## regulars, FreeMono, those carried (`ffBuiltin`); the system's fonts opened
+  ## for letters before, then the system asked (`ffSystem`) --, the icons.
   if chains[base].len == 0:
     var c: seq[FaceId]
     template add(f: FaceId) =
@@ -1251,14 +1367,25 @@ proc chainOf(base: FaceId): lent seq[FaceId] =
     add base
     add styled(base, b, false)
     add regularOf(base)
-    # (a font from a file or the system's: the letters it has not drawn -- Arabic in Roboto --
-    # from FreeSans, its Arabic RetroSans's, then FreeSerif)
-    for fam in [fSans, fSerif]:
-      add styled(fam, b, i)
-      add styled(fam, b, false)
-    add fSans
-    add fSerif
-    add fMono
+    sysAskAt[base] = -1
+    for ff in fallbackOrder:
+      case ff
+      of ffBuiltin:
+        # (a font from a file or the system's: the letters it has not drawn -- Arabic in Roboto --
+        # from FreeSans, its Arabic RetroSans's, then FreeSerif; 0.99.40: those the program carries)
+        for fam in [fSans, fSerif]:
+          if carried(fam):
+            add styled(fam, b, i)
+            add styled(fam, b, false)
+        for f in [fSans, fSerif, fMono]:
+          if carried(f): add f
+      of ffSystem:
+        for k in 0 .. 7:
+          if sysFile[k].len > 0:
+            let r = FaceId(ord(fSys1) + 4 * k)
+            add styled(r, b, i)
+            add styled(r, b, false)
+        sysAskAt[base] = c.len
     add fIcons
     chains[base] = c
   chains[base]
@@ -1285,6 +1412,127 @@ proc glyphIn(id: FaceId; cp: int): int {.inline.} =
     let letter = isolatedOf.getOrDefault(cp, 0)
     if letter != 0: result = face(id).glyphOf(letter)
 
+proc openSystemFont(hit: SystemFontHit; cp: int): int =
+  ## (the family of the system's font `hit`, opened for letter `cp` -- its file mapped, not
+  ## copied --: 0 .. 7, in a free place or the least lately drawn from's; -1 when it cannot be
+  ## read or has not the letter, or is open already and has not it)
+  let key = hit.regular & "#" & $hit.index
+  for k in 0 .. 7:
+    if sysFile[k] == key: return -1
+  let data = try: fontFileBytes(hit.regular) except CatchableError: nil
+  if data.size == 0: return -1
+  let f = try: parseFace(data, hit.index) except CatchableError: nil
+  if f == nil or f.unitsPerEm <= 0 or f.glyphOf(cp) == 0: return -1
+  var k = -1
+  for j in 0 .. 7:
+    if sysFile[j].len == 0:
+      k = j
+      break
+  let evicted = k < 0
+  if evicted:
+    # (eight open: the one drawn from least lately gives its place, what was known of it let go of
+    # -- shortcut: a text laid out before keeps its widths until laid out again; eight families
+    # are seldom all wanted at once)
+    k = 0
+    for j in 1 .. 7:
+      if sysUsed[j] < sysUsed[k]: k = j
+    var gone: seq[int32]
+    for c, v in sysAsked:
+      if v == int8(k + 1): gone.add c
+    for c in gone: sysAsked.del c
+  let r = FaceId(ord(fSys1) + 4 * k)
+  var bold: FontBytes = nil
+  if hit.bold.len > 0 and (hit.bold != hit.regular or hit.boldIndex != hit.index):
+    bold = if hit.bold == hit.regular: data
+           else: (try: fontFileBytes(hit.bold) except CatchableError: nil)
+  let ids = [r, FaceId(ord(r) + 1), FaceId(ord(r) + 2), FaceId(ord(r) + 3)]
+  given[ids[0]] = data
+  givenIndex[ids[0]] = hit.index
+  given[ids[1]] = bold
+  givenIndex[ids[1]] = hit.boldIndex
+  given[ids[2]] = nil
+  given[ids[3]] = nil
+  for id in ids: userVar[id] = @[]
+  if hit.variable and bold == nil:
+    # (one file of every weight: its regular and bold at 400 and 700 on its weight axis)
+    for a in f.axes:
+      if a.tag == "wght":
+        userVar[ids[0]] = @[("wght", 400.0)]
+        userVar[ids[1]] = @[("wght", 700.0)]
+  forgetFaces(ids)
+  checked[r] = f
+  sysFile[k] = key
+  if evicted and facesChanged != nil: facesChanged()
+  k
+
+proc askSystem(base: FaceId; cp: int): (FaceId, int) =
+  ## (letter `cp`, which no face of `base`'s chain has, from the system's font that has it --
+  ## asked once a letter; the time it took counted as a face's first use)
+  if systemFontFor == nil or cp < 32: return (base, 0)
+  if sysAsked.getOrDefault(int32(cp), -1) >= 0: return (base, 0)   # (asked: none, or open)
+  let blk = int32(cp shr 7)
+  if sysBlocks.getOrDefault(blk) >= 2: return (base, 0)
+  let t0 = getMonoTime()
+  let hit = systemFontFor(cp)
+  let k = if hit.regular.len > 0: openSystemFont(hit, cp) else: -1
+  if k < 0:
+    sysAsked[int32(cp)] = 0
+    if sysBlocks.getOrDefault(blk) >= 0: sysBlocks[blk] = sysBlocks.getOrDefault(blk) + 1
+    return (base, 0)
+  sysBlocks[blk] = -1
+  let us = int((getMonoTime() - t0).inMicroseconds)
+  let r = FaceId(ord(fSys1) + 4 * k)
+  facesMadeUs += us
+  if facesMadeNow.len < 16: facesMadeNow.add (r, us)
+  sysAsked[int32(cp)] = int8(k + 1)
+  inc sysLetters
+  inc sysTick
+  sysUsed[k] = sysTick
+  let id = styled(r, isBold(base), isItalic(base))
+  (id, glyphIn(id, cp))
+
+proc setFontFallback*(order: openArray[FontFallback]) =
+  ## (0.99.40) Where a letter the text's font has not drawn is looked for, in this order -- after
+  ## the font's own styles, before the icons: `ffBuiltin` (FreeFont, what the program carries of
+  ## it) and `ffSystem` (the system's fonts, its own and then the one that has the letter). The
+  ## default, `[ffBuiltin, ffSystem]`: FreeSans first, as before, and what FreeFont has not --
+  ## Chinese, Japanese, Korean, the scripts of India -- from the system. An app that carries
+  ## only its own font (`-d:retroFonts=none`): `[ffSystem]`; `[ffSystem, ffBuiltin]` takes the
+  ## system's Cyrillic before FreeSans's. Empty: the font's own letters only.
+  fallbackOrder = @order
+  for id in FaceId:
+    chains[id] = @[]
+    runCache[id].clear()
+    rtlCache[id].clear()
+  if facesChanged != nil: facesChanged()
+
+proc fontFallback*(): seq[FontFallback] = fallbackOrder
+  ## (0.99.40) See `setFontFallback`.
+
+proc systemFontsUsed*(): seq[string] =
+  ## (0.99.40) The files of the system's fonts letters are drawn from now (a collection's face
+  ## after "#": "/system/fonts/NotoSansCJK-Regular.ttc#2"), the oldest open first.
+  for k in 0 .. 7:
+    if sysFile[k].len > 0: result.add sysFile[k]
+
+proc systemGlyph*(cp: int; bold = false; italic = false): (FaceId, int) =
+  ## (0.99.40) Letter `cp` from the system's fonts, when the fallback has them (`ffSystem`): those
+  ## opened for letters before, then the system asked. Its glyph 0: none has it. On the screen's
+  ## thread.
+  if ffSystem notin fallbackOrder: return (fSans, 0)
+  for k in 0 .. 7:
+    if sysFile[k].len > 0:
+      let id = styled(FaceId(ord(fSys1) + 4 * k), bold, italic)
+      let g = glyphIn(id, cp)
+      if g != 0: return (id, g)
+  askSystem(styled(fSans, bold, italic), cp)
+
+proc systemLettersDrawn*(): int = sysLetters
+  ## (0.99.40) The letters drawn from the system's fonts so far, each counted once (`ffSystem`).
+
+proc isSystemFallback*(id: FaceId): bool {.inline.} = id in SysFaces
+  ## (0.99.40) Face `id` is one of the system's fonts a letter was found in (`ffSystem`).
+
 proc pick(base: FaceId; cp: int): (FaceId, int) =
   if (cp in 0xE000 .. 0xF8FF or cp in 0xF0000 .. 0xFFFFD) and base != fIcons:
     # (the private use area is the icons': a font's own glyphs there do
@@ -1304,9 +1552,23 @@ proc pick(base: FaceId; cp: int): (FaceId, int) =
       if hasArabicForms(id):
         let g = glyphIn(id, cp)
         if g != 0: return (id, g)
+  var k = 0
   for id in chainOf(base):
+    if k == sysAskAt[base]:
+      # (0.99.40: no face of the chain had it, those of the system's opened before neither)
+      let r = askSystem(base, cp)
+      if r[1] != 0: return r
     let g = glyphIn(id, cp)
-    if g != 0: return (id, g)
+    if g != 0:
+      if id in SysFaces:
+        let slot = sysSlot(id)
+        inc sysTick
+        sysUsed[slot] = sysTick
+        if not sysAsked.hasKey(int32(cp)):
+          sysAsked[int32(cp)] = int8(slot + 1)
+          inc sysLetters
+      return (id, g)
+    inc k
   (base, 0)
 
 proc isAscii(s: string): bool =

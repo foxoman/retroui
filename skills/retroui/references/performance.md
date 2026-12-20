@@ -1,9 +1,14 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.39 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.40 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.40
+
+- A `memo` under a pointer at rest is drawn as kept -- its control still lit, its tooltip kept --
+  and runs again when the pointer moves, a button goes down or it leaves. Nothing to change.
 
 ## New in 0.99.37
 

@@ -1,6 +1,6 @@
 # Build and package
 
-(Retro Nim UI 0.99.39 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.40 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
@@ -39,6 +39,8 @@ retrokit web tool.nim --wasi                                   # a WASI program 
 retrokit web app.nim --player && retrokit play build/player/app.wasm   # the Retro Player: the app in its window, sandboxed
 retrokit package new retro_maps                                # a Retro package to start from (docs/packages.md)
 nim c -d:release -d:retroFonts=ui app.nim                      # fewer fonts built in: a smaller program
+nim c -d:release -d:retroFonts=none -d:retroAppFontDastkhat app.nim   # its own font only; the rest the system's (setFontFallback([ffSystem]))
+retroapk app.nim --home                                         # a launcher: it answers Home
 ```
 
 For the stores (all made in Nim; `--help` on each; BUILDING.md "Shipping

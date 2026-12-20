@@ -51,7 +51,7 @@ what it is for instead of working it (Shift+F1, `startHelpMode`; Esc ends it).
 
 ## ellipsize, ellipsizeMiddle, ellipsizePath
 
-Words cut short to fit: `ellipsize` at their end, `ellipsizeMiddle` in their middle (names whose ends tell them apart), `ellipsizePath` a path as the guide has it -- its first folder and its name kept, "..." for the folders between. Show the whole as the tooltip.
+Words cut short to fit: `ellipsize` at their end, `ellipsizeMiddle` in their middle (names whose ends tell them apart), `ellipsizePath` a path as the guide has it -- its first folder and its name kept, "..." for the folders between. Show the whole as the tooltip. `elided(s, maxW)` is `ellipsize` kept for a text drawn every frame: nothing copied, nothing measured again. `wrappedLines(s, editTextWidth(w))` are the lines a multi-line text box `w` wide shows; `editHeight(s, w)` the height it needs to show them all.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -88,6 +88,45 @@ A path cut short to fit `maxW` pixels as the guide has it: its first folder and 
 its last parts as fit, "..." for the folders between ("/home/\u2026/2026/report.pdf",
 "C:\\\u2026\\Example"); the name itself cut in its middle when even that is too long. Show
 the whole path as its tooltip.
+
+```nim
+proc elided*(s: string; maxW: int; st = TextStyle()): lent string
+```
+
+(0.99.40, Kaff) `s` cut to `maxW` pixels with "..." (`ellipsize`), kept as text layouts are:
+one that fits given as it is, one cut short made once while it, the width and the font stay
+-- nothing copied, nothing measured again, drawn every frame.
+
+```nim
+proc elided*(s: string; st: TextStyle; maxW: int): lent string
+```
+
+(0.99.40) `elided` with the style first.
+
+```nim
+proc wrappedLines*(s: string; maxW: int; st = TextStyle(); most = 0): seq[string]
+```
+
+(0.99.40, Kaff) `s`'s lines as a multi-line text box wraps them (`edit`, `editAt(multi = true,
+wrap = true)`): each of its own lines, long ones broken after a space where there is one,
+else where the line is full -- at `maxW` pixels (`editTextWidth(w)` for a box `w` wide: then
+the very lines the box shows), in style `st`; `most` of them at most (0: all). Their height:
+`lines.len * FontH` in the UI's text; a box's: `editHeight`.
+
+```nim
+proc editTextWidth*(w: int): int
+```
+
+(0.99.40) The width a multi-line text box `w` pixels wide wraps its text at -- its scroll bar's
+room, its frame and its margins off: `wrappedLines(s, editTextWidth(w))` are its lines.
+
+```nim
+proc editHeight*(s: string; w: int; wrap = true): int
+```
+
+(0.99.40, Kaff) How tall a multi-line text box `w` pixels wide is to show all of `s` with no
+scrolling: its lines as it wraps them (`wrap`; else one a line of the text) and its frame. A
+note's box sized to its note. Kept while the text, the width and the font stay.
 
 ## button
 

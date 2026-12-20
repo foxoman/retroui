@@ -1,5 +1,147 @@
 # Changes
 
+## 0.99.40
+
+Ramsa TV 2.10.0's fonts -- an app that carries only its own font starts, and what its font has
+not comes from the system's fonts, found by the letter --; Kaff's list -- a launcher's calls, a
+smoke run's own data, a picture in a colour, text cut and wrapped as a box wraps it, swipes --;
+and what 0.99.39's CI and its list left: a memo drawn from what it kept while the pointer rests on
+it, a Smart Object's shared picture counted once, CI's tests' C kept between runs.
+
+**Faster, less memory**
+
+- A `memo` is drawn from what it kept while the pointer rests where it was when it was drawn,
+  nothing pressed: the control under it still lit, its tooltip still asked for, the pointer's shape
+  kept. Its code ran every frame the mouse lay on it -- ten allocations a frame in the benchmark's
+  memo scene on Windows, where the pointer rests over the window (the Performance job's one
+  failure). It runs again as the pointer moves, a button goes down or it leaves.
+- Retro Atelier: a Smart Object's picture shared by several -- copies, the Content Collector's --
+  counted once in what the app holds (`layerBytes(L, seen)`). The Accessibility Check makes one
+  buffer as big as the page for the whole check, not one for each text layer.
+- `htmlBlock`: a piece of words being joined is measured word by word (`textWidthF`, a width before
+  it is rounded), not made and measured whole again at each word.
+
+**Fonts: an app's own, the system's for the rest (Ramsa TV 2.10.0's list)**
+
+- `-d:retroFonts=none` starts: the first text size read no face (FreeSans's lines are known
+  without it), the app's font gives the lines, monospaced and serif text are drawn in it, and
+  before any is given nothing is drawn and nothing raised (`emptyTtf`, a font of no letters).
+- `setFontFallback([ffSystem])` -- or `[ffSystem, ffBuiltin]`, `[ffBuiltin, ffSystem]` (the
+  default) -- says where a letter the font has not is looked for: FreeFont only where the program
+  carries it (`carried(face)`), the system's fonts as below.
+- The system's fonts by letter: its own font first, then Android's fallback list
+  (font_fallback.xml, fonts.xml -- the families of the letter's script first, by their `lang`, a
+  cmap check), fontconfig's match on Linux, Core Text's cascade on macOS and iOS, Windows' font
+  linking (FontLink\SystemLink, then the fonts of the scripts it leaves out). Asked once a letter;
+  the file mapped, not copied, a collection's face found (a 20 MB .ttc read only when first
+  wanted); a family kept for the rest of its letters, eight at most, the one drawn from least
+  lately giving its place. Its bold is the system's own bold file (or a variable font's weight
+  700), else made bold. Chinese, which drew nothing, is drawn.
+- The memory facts say "letters drawn from the system's fonts: N, from <files>"; the frame report
+  names a system font's first use and its time, as the kit's faces since 0.99.36
+  (`systemLettersDrawn`, `systemFontsUsed`). The document engine (`textengine`) draws from them
+  too.
+- An app's own variable font from a define: `-d:retroAppFontVariable=path` (its weights 400 and
+  700), or `-d:retroAppFontDastkhat` -- Dastkhat as the UI's font from `retroui/dastkhat`'s own
+  data, one copy in the program (`retroui/dastkhatdata`).
+
+**A launcher's calls (Kaff's list)**
+
+- `retroapk --home`: the activity answers Home (MAIN, HOME, DEFAULT), its task cleared when
+  brought back, nothing kept to restore (`makeHome`); `--manifest` takes `stateNotNeeded`,
+  `clearTaskOnLaunch`, `excludeFromRecents` and `targetActivity`.
+- `retroui/system`: `installedApps()` -- every app with an icon, every profile's, the work
+  profile's too, as (label, package, activity, profile, work) -- in one call to Java (LauncherApps;
+  Kaff made five reflection calls an app, over a second for 300); `openApp`, `appDetails`,
+  `removeApp` (Android's own question); `packagesChanged()` true once after an app comes, changes
+  or goes (Android tells the app: asked each frame, nothing asked of Java); `appShortcuts(app)`,
+  `openShortcut(app, id)`; `newIntent()` and `homePressed()` -- Home pressed with the launcher in
+  front, true for the frame that sees it; `openNotifications()` pulls the panel down.
+  `retroui/sysmon`: `themedIcon(package)`, the adaptive icon's monochrome layer as a mask
+  (`bfAlpha8`, Android 13 on). `retroui/mediasession`: `notifiedPackages()`, the packages with a
+  notification -- a launcher's dots. retroapk adds what each needs when it sees it used
+  (the launchers' query, REQUEST_DELETE_PACKAGES, EXPAND_STATUS_BAR, the listener).
+- A smoke run (RETRO_SMOKE) has a data folder of its own beside the user's ("Kaff (smoke run)"),
+  made anew as it starts, and opens and removes no app: its taps ticked and deleted notes in the
+  user's own.
+- `drawBitmap(r, b, tint = c, alpha)`: an ARGB picture's colours times `c`, a mask in `c` in place
+  of its ink -- nothing changed, nothing made again; `drawBitmapFaded` fades a mask as it is (it
+  made an ARGB copy of each, four kept: forty icons fading, forty a frame).
+- `elided(s, maxW, st)`: `ellipsize` kept, nothing copied a frame. `wrappedLines(s, maxW, st,
+  most)` wraps as a multi-line text box does -- `editTextWidth(w)` its width for a box `w` wide --
+  and `editHeight(s, w)` is the height that shows all of it.
+- `focusEdit(id, caretAtEnd = true)`: the focus to a text box, nothing selected. Letters typed
+  while the focused box is drawn `inert` (a page sliding in) wait for it (`holdTyped`).
+- `scrollToRow(row, key)` for a `visibleRows` list; `swiped()` -- which way a press let go far and
+  straight went --; `interact(..., sideways = true)`: a press that goes across is the control's
+  (`hit.sideways`, `hit.dx`, `hit.swiped`), one that goes down the page's; `hit.held` a long press
+  (or a right click) on it.
+- `sheetCard(open, h, within = r)` and `sheetScrim(..., within = r)`: a sheet along a column's
+  foot, as wide as it -- a tablet's list beside its page.
+- On the emulator (CI, after a push): tests/android/launchercheck.nim -- the apps listed, an install
+  told, Home pressed as the home app, the panel pulled down, a notification's package, a work
+  profile's apps. Not checked anywhere yet: contacts, `setVulkanMailbox`, `showLastFrameAtStart`
+  with a launcher.
+
+**Fixed**
+
+- `dragNumbers`: each field's id is its number's place in the array, not the place of the copy
+  it is dragged in -- a build that moves that copy between frames (the nightly's sanitizers) took
+  a click on Y for a press on another field, and the arrows stepped nothing. The same for
+  `schemeEditor`'s Dark box (bound to the scheme itself now) and the Opacity slider and number of
+  the Color dialog and Atelier's color picker (bound to a field of the dialog's own state).
+- `stopLanguageServer` waits a second at most for its two readers to end, then frees their
+  channel: it was lost whenever they ended first (the nightly's sanitizers, test_lspclient).
+- Mermaid: a flowchart's edge across several ranks read its last rank from the node list it was
+  adding to -- a read of freed memory once the list grew (the nightly's sanitizers, test_v09938).
+  The ranks are read before the loop.
+- Photoshop: a .psb length of 2^62 or more is refused like any other too big; the layers' end, a
+  place plus that length, went past the largest number (libFuzzer, 82 bytes; kept as
+  tests/data/fuzz/psd-4.bin).
+
+**Android**
+
+- A press the app hands to a view under its picture (a web page, a video) is a finger's when it is
+  one finger too, as it was with two -- one finger's was of no known tool. The likely reason
+  Android 11's and 15's emulators typed nothing into a page's field after a tap (the audit's
+  WebView check, three releases running), while Android 16's did; the page notes the audit says
+  now (the press's pointer type, the focus, the keys) tell on the next run.
+
+**The checks**
+
+- test_drawalloc draws with one worker beside the drawing thread, and counts sixty frames up to
+  six times: each worker's own buffers grow the first time it draws a band -- once, not each
+  frame --, the likely reason the nightly's four-core machine found one allocation in each of its
+  three counts (flaky, passed alone).
+- The guide's pictures: `settle` runs as many frames whatever the machine's speed, so a spinner's or
+  an animation's phase is the same in every run -- a busy machine's fewer frames changed some thirty
+  pictures each time (tools/shots.nim). Those that show today's date, the disk's room or a folder
+  listed on another thread still may.
+- Android's device check: B6 has a band of its own where nothing is drawn -- the emulator's screen
+  had no room under the pages, and 0.99.39's B6 never looked. The WebView's typing check says what
+  the page saw: its presses (where, on what), its focus, its keys, its size.
+- Android's apps on the emulator (tests/android/apps.sh): Android 11's emulator ended under Retro
+  Atelier -- its host's Vulkan, as the device check and the audit had seen -- and the next read of
+  the log waited for it 90 minutes, the job cancelled. The apps there run by OpenGL ES as those
+  checks do; each read of the log has a minute; an emulator gone fails the apps left, at once.
+- CI's test job: 0.99.39's passed every test (382) and every app at rest -- Now Playing and
+  Dhakira too -- and ran out of its four hours before the steps after. Its C was built anew every
+  run: actions/cache kept ccache's only when the whole job passed, which none had for three
+  releases (0.2% hits). It is kept right after the tests now, whatever they said; every step's C
+  goes through ccache; the job has five and a half hours.
+- tools/warncheck.sh's kit files clean again: retroui/service's imports where they are used,
+  retroui/vulkan's pipeline thread only in a build with threads (the web's check builds every
+  module without them).
+- The web's threads on CI: every check passes (4 workers, a worker's frame and the page's,
+  parallelFor, a thread's WebGPU) -- 0.99.39's fix of a page waiting with every worker busy holds.
+
+**Docs**
+
+- The skill's references/looks.md is back: 0.99.37's release emptied it by mistake while SKILL.md
+  still pointed at it. It has what 0.99.37 to 0.99.40 changed in the looks. tools/skillnames.py
+  fails when a reference SKILL.md points at is missing or empty.
+- `memo`'s doc says when it runs and when it is drawn as kept with the pointer at rest.
+
 ## 0.99.39
 
 Jamra 0.8.7's findings on 0.99.38, every one; Mermaid's state, class and entity diagrams; a

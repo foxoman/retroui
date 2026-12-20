@@ -19,8 +19,9 @@ jobs:
     name: test (Nim ${{ matrix.nim }})
     runs-on: ubuntu-latest
     # (0.99.19: the same tests took 85 minutes on one runner, 130 on another -- with the steps after
-    # them, past three hours)
-    timeout-minutes: 240
+    # them, past three hours; 0.99.40: 169 on a slow one, built without ccache's C, and the job ran
+    # out of its four hours in the at-rest check)
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v5
       - uses: jiro4989/setup-nim-action@v2
@@ -35,11 +36,19 @@ jobs:
           nim-version: ${{ matrix.nim }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Libraries the GPU tests load (Mesa's EGL, its Vulkan on the CPU), ccache, clang and lld (test_apkclang -- an APK built without the NDK -- fails without them here)
-        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers vulkan-validationlayers ccache xvfb imagemagick clang lld
+        run: |
+          sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers vulkan-validationlayers ccache xvfb imagemagick clang lld
+          # (0.99.40: every step's C through ccache, the at-rest check's 29 apps too)
+          echo /usr/lib/ccache >> "$GITHUB_PATH"
+          echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1500M" >> "$GITHUB_ENV"
       - name: The C the last run built (ccache)
         # (four fifths of a test's build is the C compiler's; most of the
-        # C is the same from one push to the next)
-        uses: actions/cache@v4
+        # C is the same from one push to the next. 0.99.40: restored here,
+        # kept right after the tests -- actions/cache kept it only when the
+        # whole job passed, and none had for three releases: 0.2% hits)
+        id: ccache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
           key: ccache-tests-${{ matrix.nim }}-${{ github.sha }}
@@ -83,6 +92,12 @@ jobs:
           ccache -z > /dev/null
           sh tests/runall.sh
           ccache -s | head -6
+      - name: Keep the C built for the next run (ccache), whatever the tests said
+        if: always() && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-tests-${{ matrix.nim }}-${{ github.sha }}
       - name: Twenty-nine examples at rest allocate nothing and show no dialog (0.99.16, 0.99.19, 0.99.20, 0.99.21, 0.99.22, 0.99.23, 0.99.31) -- 120 frames each, counted by Nim's allocator
         run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh
       - name: Ramsa TV starts with no dialog open (0.99.23; its New Block dialog opened at every start in 0.99.20-22)

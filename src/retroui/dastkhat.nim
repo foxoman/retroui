@@ -15,13 +15,11 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import textengine
+import textengine, dastkhatdata
 
-const
-  DastkhatFamily* = "Dastkhat"
-    ## Its family's name.
-  dastkhatData = staticRead("fonts/dastkhat/Dastkhat-Variable.ttf.z")
+const DastkhatFamily* = "Dastkhat"
+  ## Its family's name.
 
 proc carryDastkhat*() =
   ## Offers Dastkhat in the font lists (again: nothing).
-  addFontData(DastkhatFamily, "Regular", dastkhatData, packed = true, weight = 400)
+  addFontData(DastkhatFamily, "Regular", dastkhatPacked, packed = true, weight = 400)

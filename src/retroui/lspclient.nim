@@ -308,14 +308,28 @@ else:
 
   proc stopLanguageServer*(ls: LanguageServer) =
     ## Asks it to end (shutdown, exit), then ends it if it does not.
-    if ls == nil or not ls.running: return
-    ls.request("shutdown", newJNull())
-    ls.notify("exit", newJNull())
-    ls.running = false
-    try:
-      ls.p.inputStream.close()
-      if ls.p.waitForExit(1000) == -1 or ls.p.running: ls.p.terminate()
-      discard ls.p.waitForExit(1000)
-    except CatchableError: discard
-    try: ls.p.kill()
-    except CatchableError: discard
+    if ls == nil: return
+    if ls.running:
+      ls.request("shutdown", newJNull())
+      ls.notify("exit", newJNull())
+      ls.running = false
+      try:
+        ls.p.inputStream.close()
+        if ls.p.waitForExit(1000) == -1 or ls.p.running: ls.p.terminate()
+        discard ls.p.waitForExit(1000)
+      except CatchableError: discard
+      try: ls.p.kill()
+      except CatchableError: discard
+    if ls.inbox == nil: return
+    # (its readers end as its pipes close; then their channel is freed -- the sanitizers' build
+    # found it lost. shortcut: a child of the server still holding a pipe keeps it, a few bytes,
+    # rather than wait on it)
+    for _ in 0 ..< 100:
+      if not ls.readers[0].running and not ls.readers[1].running: break
+      sleep(10)
+    if ls.readers[0].running or ls.readers[1].running: return
+    joinThreads(ls.readers)
+    while ls.inbox[].tryRecv().dataAvailable: discard
+    ls.inbox[].close()
+    deallocShared(ls.inbox)
+    ls.inbox = nil

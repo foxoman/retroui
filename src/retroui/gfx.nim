@@ -27,6 +27,8 @@ proc hashF*(x: float): Hash {.inline.} =
   hashWangYi1(cast[int64](x + 0.0))
 
 export typeset.textIsRtl, typeset.strongDir, typeset.setRtlInterface
+export typeset.FontFallback, typeset.setFontFallback, typeset.fontFallback, typeset.systemFontsUsed,
+       typeset.systemLettersDrawn
 
 export coords.Rect, coords.rect, coords.Point, coords.point, coords.contains
 export screen.Color, screen.color
@@ -87,7 +89,8 @@ type
     ufSystem = "System"        ## the system's own font (0.92, the default): Segoe UI on
                                ## Windows, San Francisco on macOS and iOS, the desktop's on
                                ## Linux, Roboto or the maker's on Android; where it can't be read
-                               ## (a web page) FreeSans. A letter it has not drawn from FreeSans
+                               ## (a web page) FreeSans. A letter it has not drawn from FreeSans,
+                               ## then the system's other fonts (`setFontFallback`, 0.99.40)
 
   BitmapFormat* = enum
     ## How a `Bitmap` keeps its pixels (0.99).
@@ -913,6 +916,11 @@ var fontGen = 0'u64
   ## (a new font from a file or of the system: its glyphs are not the
   ## glyphs kept for the face before, on the CPU or the GPU)
 
+typeset.facesChanged = proc () {.nimcall.} =
+  # (0.99.40: a family of the system's fonts gave its place to another, or the fallback changed)
+  forgetGlyphs()
+  inc fontGen
+
 proc familyOf(f: UiFont): FaceId {.inline.} =
   case f
   of ufSans: fSans
@@ -1029,7 +1037,9 @@ proc setUiFont*(f: UiFont) =
   ## Call it before `app` (or `startApp`) to choose an app's font, or at any
   ## time; `appearanceSettings` lets the user choose, `storeAppearance`
   ## keeps it. Monospaced text (code, hex) is FreeMono. The letters a font from a file or the
-  ## system's has not drawn -- Arabic in Roboto, say -- come from FreeSans.
+  ## system's has not drawn -- Arabic in Roboto, say -- come from FreeSans, then from the system's
+  ## fonts that have them (0.99.40: the order `setFontFallback` gives; `-d:retroFonts=none`, no
+  ## FreeFont at all: the app's font, the system's for the rest).
   if f == ufSystem and not systemFontIn and not systemFontOff and loadSystemFont != nil:
     # (read now: it takes the font from a file's faces, `ufFile` for a moment)
     systemFontIn = loadSystemFont()
@@ -1420,6 +1430,16 @@ proc textWidth*(s: string; st: TextStyle): int =
     return (sysTextWidth(s) + zoom - 1) div zoom
   let em = widthEm(s, f, if st.rtl: 1 else: -1)
   int(ceil(em * emOf(st, f) - 0.01))
+
+proc textWidthF*(s: string; st: TextStyle): float32 =
+  ## (0.99.40) `textWidth` before it is rounded up to a whole pixel: what the pieces of one line
+  ## add up to (`textWidth` of them joined is this sum rounded up the same way).
+  if s.len == 0: return 0
+  if hasPixIcons(s): return float32(iconTextWidth(s, st))
+  let f = faceOf(st)
+  if not plainAscii(s) and not hasGlyphs(s, f):
+    return float32((sysTextWidth(s) + zoom - 1) div zoom)
+  widthEm(s, f, if st.rtl: 1 else: -1) * emOf(st, f)
 
 var inkReachCache = initLru[(Hash, uint16, float32, float32, int), tuple[s: string; above, below: int]](4096)
   ## (0.99.16: keyed by the text's hash, the text kept beside -- looked up without it copied)
@@ -2626,6 +2646,10 @@ proc drawBitmap*(r: Rect; b: Bitmap) =
   mixLast(b.whole xor (cast[uint64](b) shl 1))
   mix(frameHash, b.stamp)
 
+const BitmapTinted = 1'u16
+  ## (a picture's command, 0.99.40: drawn in `color` -- an ARGB picture's colors times it, a mask's
+  ## in it -- with `mag` of it showing)
+
 proc drawBitmapCover*(r: Rect; b: Bitmap) =
   ## `b` filling `r` with its shape kept: as large as it must be to cover `r`, its middle in
   ## `r`'s, what passes `r` cut off -- a poster in a card, a backdrop (0.99).
@@ -2705,6 +2729,27 @@ proc drawBitmapPart*(b: Bitmap; src: Rect; cx, cy, w, h: float; angle = 0.0; alp
           (uint64(cast[uint32](float32(angle * 4096 + w * 7 + h * 13))) shl 40) xor uint64(alpha) xor
           (uint64(tint) shl 13) xor (uint64(sr.x * 31 + sr.y * 1021 + sr.w * 7 + sr.h * 3) shl 29) xor
           (uint64(ord(flipX) + 2 * ord(flipY)) shl 62))
+  mix(frameHash, b.stamp)
+
+proc drawBitmap*(r: Rect; b: Bitmap; tint: Color; alpha = 255) =
+  ## (0.99.40) `b` stretched into `r` in a colour: an ARGB picture's colours times `tint`'s (a
+  ## white icon drawn in `tint`; white: as it is), a mask's (`bfAlpha8`) in `tint` itself in place
+  ## of its `ink` -- the picture not changed, nothing made again --, `alpha` of it showing
+  ## (0..255). An icon in the theme's colour, a mask fading in: as cheap as `drawBitmap`.
+  if b == nil or alpha <= 0 or r.w <= 0 or r.h <= 0 or intersect(r, curClip).w == 0: return
+  if b.format in {bfEtc2, bfEtc2Alpha, bfRgb565} and b.pixelsReady:
+    # (a packed photo: its colours times the tint as the turned draw does them)
+    drawBitmapPart(b, rect(0, 0, b.w, b.h), float(r.x) + float(r.w) / 2, float(r.y) + float(r.h) / 2,
+                   float(r.w), float(r.h), alpha = min(alpha, 255),
+                   tint = 0xFF000000'u32 or (uint32(tint.r) shl 16) or (uint32(tint.g) shl 8) or uint32(tint.b))
+    return
+  if not b.pixelsReady and not gpuHolds(b): return
+  if b.stamp == 0: changed(b)
+  let col = (uint32(tint.r) shl 16) or (uint32(tint.g) shl 8) or uint32(tint.b)
+  frameBitmaps.add b
+  add Cmd(kind: ckBitmap, r: r, clip: curClip, a: int32(frameBitmaps.high), flags: BitmapTinted,
+          color: col, mag: int32(min(alpha, 255)))
+  mixLast(b.whole xor (cast[uint64](b) shl 1) xor (uint64(col) shl 24) xor uint64(min(alpha, 255)))
   mix(frameHash, b.stamp)
 
 proc drawBitmapMesh*(b: Bitmap; cols, rows: int; pos: openArray[(float, float)];
@@ -3080,6 +3125,14 @@ proc drawBitmapFaded*(r: Rect; b: Bitmap; alpha: int; radius = 0.0; squircle = f
   if b == nil or alpha <= 0 or r.w <= 0 or r.h <= 0: return
   if alpha >= 255 and radius <= 0:
     drawBitmap(r, b)
+    return
+  if b.format == bfAlpha8:
+    # (0.99.40, Kaff: a mask faded drawn as it is, in its ink -- not unpacked into a picture of
+    # colours, the last four of them kept: a launcher's forty icons fading made forty a frame)
+    if radius > 0: beginMask(r, radius, squircle)
+    drawBitmap(r, b, Color(r: uint8((b.ink shr 16) and 255), g: uint8((b.ink shr 8) and 255),
+                           b: uint8(b.ink and 255), a: 255), alpha)
+    if radius > 0: endMask()
     return
   if radius > 0: beginMask(r, radius, squircle)
   drawBitmapTurned(b, float(r.x) + float(r.w) / 2, float(r.y) + float(r.h) / 2, float(r.w), float(r.h),
@@ -3571,8 +3624,7 @@ proc glyphsMadeText(): string {.nimcall.} =
   result = $total & " ("
   for i in 0 ..< glyphsMadeKinds:
     let g = glyphsMadeNow[i]
-    let bold = g.face in {fSansBold, fSerifBold, fMonoBold, fUserBold, fSansBoldItalic, fSerifBoldItalic,
-                          fMonoBoldItalic, fUserBoldItalic}
+    let bold = isBold(g.face)
     if i > 0: result.add ", "
     result.add (if bold: "bold " else: "size ") & sizeWord(float(g.sq) / 4 / max(1.0, base)) & ", " &
                sizeWord(float(g.sq) / 4) & " px: " & $g.n
@@ -4448,6 +4500,26 @@ proc rasterBitmap(c: Cmd) =
   let cl = intersect(devClip(c.clip), rect(dx, dy, dw, dh))
   if cl.w <= 0 or cl.h <= 0 or not b.pixelsReady: return
   if b.format in {bfEtc2, bfEtc2Alpha}: return      # (unpacked when drawn: `drawBitmap`)
+  let tinted = (c.flags and BitmapTinted) != 0
+  if tinted and b.format == bfArgb32:
+    # (0.99.40: its colours times the tint, `mag` of it showing -- each screen pixel's nearest)
+    let fp = fbPtr()
+    let bp = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
+    let tr = (c.color shr 16) and 255
+    let tg = (c.color shr 8) and 255
+    let tb = c.color and 255
+    let al = uint32(c.mag)
+    for y in cl.y ..< cl.y + cl.h:
+      let src = ((y - dy) * b.h div dh) * b.w
+      let row = y * fbW
+      for x in cl.x ..< cl.x + cl.w:
+        let p = bp[src + (x - dx) * b.w div dw]
+        let a = (if b.opaque: 255'u32 else: p shr 24) * al div 255
+        if a == 0: continue
+        let q = (((p shr 16) and 255) * tr div 255 shl 16) or (((p shr 8) and 255) * tg div 255 shl 8) or
+                ((p and 255) * tb div 255)
+        fp[row + x] = if a == 255: 0xFF000000'u32 or q else: blend(fp[row + x], (a shl 24) or q, a)
+    return
   if b.format != bfArgb32:
     # (a packed picture, 0.99: each screen pixel's nearest, unpacked as it is drawn -- bfRgb565
     # copied, bfAlpha8 its ink mixed in by its alpha)
@@ -4455,7 +4527,8 @@ proc rasterBitmap(c: Cmd) =
     let pk = cast[ptr UncheckedArray[byte]](unsafeAddr b.packed[0])
     bitmapCols.setLen(cl.w)
     for i in 0 ..< cl.w: bitmapCols[i] = int32((cl.x + i - dx) * b.w div dw)
-    let ink = b.ink and 0xFFFFFF'u32
+    let ink = (if tinted: c.color else: b.ink) and 0xFFFFFF'u32
+    let al = if tinted: uint32(c.mag) else: 255'u32   # (0.99.40: a mask in a colour, faded)
     for y in cl.y ..< cl.y + cl.h:
       let src = ((y - dy) * b.h div dh) * b.w
       let row = y * fbW + cl.x
@@ -4465,7 +4538,7 @@ proc rasterBitmap(c: Cmd) =
           fp[row + i] = argbOf565(uint16(pk[k]) or uint16(pk[k + 1]) shl 8)
       else:
         for i in 0 ..< cl.w:
-          let a = uint32(pk[src + int(bitmapCols[i])])
+          let a = uint32(pk[src + int(bitmapCols[i])]) * al div 255
           if a == 255: fp[row + i] = 0xFF000000'u32 or ink
           elif a != 0: fp[row + i] = blend(fp[row + i], (a shl 24) or ink, a)
     return
@@ -5205,6 +5278,7 @@ proc coverOf(c: Cmd): Rect =
   of ckBitmap:
     let b = unsafeAddr frameBitmaps[c.a]
     if not b[].opaque or not b[].pixelsReady: return
+    if (c.flags and BitmapTinted) != 0 and c.mag < 255: return   # (0.99.40: faded)
     let s = pxScale
     intersect(devClip(c.clip), rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s))
   else: Rect()

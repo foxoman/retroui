@@ -936,7 +936,7 @@ and the user's UI size (`setUiScale`). 1 stays 1.
 
 ## Scrolling: scrollPanel, panel, pane
 
-The window's page scrolls by itself. `scrollPanel(height)` scrolls a part of it, in a frame; `panel` is a framed white page down to the bottom (a page beside a tree, as in File Manager); `pane` scrolls on the dialog's face. `withId` gives the rows drawn by a loop ids of their own. Rows you draw yourself cost on every frame, each one: `visibleRows` draws only those in view and keeps the others' room, so a list of thousands costs what fits on the screen. Scrolling areas inside one another pass a swipe on at their ends, as on Android: a list in a panel swiped down at its top moves the panel; the scroller a swipe began with keeps it (`panShare`, for a scroller of your own).
+The window's page scrolls by itself. `scrollPanel(height)` scrolls a part of it, in a frame; `panel` is a framed white page down to the bottom (a page beside a tree, as in File Manager); `pane` scrolls on the dialog's face. `withId` gives the rows drawn by a loop ids of their own. Rows you draw yourself cost on every frame, each one: `visibleRows` draws only those in view and keeps the others' room, so a list of thousands costs what fits on the screen -- `scrollToRow(n, key)` brings its row `n` to the top. Scrolling areas inside one another pass a swipe on at their ends, as on Android: a list in a panel swiped down at its top moves the panel; the scroller a swipe began with keeps it (`panShare`, for a scroller of your own).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -1056,6 +1056,15 @@ as Android's do -- the inner one is drawn, and asks, first:
 
 `scrollPan`, `scrollPanXY`, `takePan` and `takePanX` go by it; a
 scroller of your own calls it with its id and moves by what it gives.
+
+```nim
+proc scrollToRow*(row: int; key = ""; glide = false)
+```
+
+(0.99.40, Kaff) In the `panel` (or `pane`) a `visibleRows` list of `key` is in: scrolled so
+its row `row` comes to the top -- from the rows' heights as they were last drawn, those not
+drawn yet guessed --, at once from the next frame, or gliding there (`glide`). Call it inside
+that panel. Nothing before the list was drawn once.
 
 ## Tabs
 

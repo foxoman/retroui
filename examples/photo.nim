@@ -1136,7 +1136,7 @@ proc memLogTick() =
   try: stderr.writeLine s
   except IOError: discard
 
-proc conveyorBytes(): int64
+proc conveyorBytes(seen: var seq[pointer]): int64
   ## (in photo/vectortools: what the Content Collector's conveyor holds)
 proc conveyorKeep(most: int)
   ## (in photo/vectortools: the conveyor's oldest items taken off past `most`)
@@ -1147,18 +1147,19 @@ heldAccounted = proc (): int64 =
   ## Window) once, but each window's view: counted twice, a book in two windows hid 50 MB half way
   ## in, and the night's soak called the end's count growth (0.99.36)
   var seen: seq[Doc]
+  var pictures: seq[pointer]               # (0.99.40: a Smart Object's picture shared: once)
   for dw in docs:
     let d = dw.doc
     result += int64(d.w) * int64(d.h) * 4
     if d in seen: continue
     seen.add d
-    for L in d.layers: result += int64(layerBytes(L))
+    for L in d.layers: result += int64(layerBytes(L, pictures))
     result += int64(d.historyBytes.ram)
     result += int64(d.w) * int64(d.h) * 4
   result += int64(clip.px.len) * 4          # (what Copy keeps, to paste)
   # (0.99.38: what the Content Collector carries, as Copy does -- an hour of random clicks put
   # eight big layers on it, 190 MB, and the night's soak called it held)
-  result += conveyorBytes()
+  result += conveyorBytes(pictures)
 
 # (in photo/dialogs)
 proc startCameraRaw(raw: RawImage)

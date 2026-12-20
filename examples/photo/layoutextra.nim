@@ -401,6 +401,7 @@ proc checkDocument(d: Doc) =
   d.updateComposite()
   let comp = d.compPtr
   let fonts = fontFamilies()
+  var under0: seq[uint32]                   # (what lies under a text, as big as the page: once)
   for L in d.layers:
     if not L.visible: continue
     if L.isText:
@@ -422,9 +423,11 @@ proc checkDocument(d: Doc) =
         var under = 0xFFFFFFFF'u32
         let i = d.layers.find(L)
         if i > 0:
-          var buf = newSeq[uint32](d.w * d.h)
-          d.compositeInto(buf, rect(cx, cy, 1, 1), d.layers[0 ..< i])
-          under = buf[cy * d.w + cx]
+          # (0.99.40: one buffer for the whole check, made at its first text -- one as big as the
+          # page for each text layer before, 12 MB at a time over and over)
+          if under0.len != d.w * d.h: under0 = newSeq[uint32](d.w * d.h)
+          d.compositeInto(under0, rect(cx, cy, 1, 1), d.layers[0 ..< i])
+          under = under0[cy * d.w + cx]
         proc lum(p: uint32): float =
           proc ch(v: int): float =
             let c = v / 255

@@ -1613,7 +1613,7 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
       ui.keyUsed = true
       ui.focus = sid + Id(focusedAt)
 
-proc sheetCard*(open: bool; h: int; key = ""; aboveKeyboard = true): tuple[r: Rect; t: float] =
+proc sheetCard*(open: bool; h: int; key = ""; aboveKeyboard = true; within = Rect()): tuple[r: Rect; t: float] =
   ## (0.99.9) A sheet of your own, placed and moved as the kit's bottom sheet is: `h` logical
   ## pixels tall along the window's foot (the system's bar under it in it; in from the edges in
   ## the glass look, as wide as `beginBottomSheet`'s on a tablet), sliding up as `open` turns true
@@ -1622,14 +1622,20 @@ proc sheetCard*(open: bool; h: int; key = ""; aboveKeyboard = true): tuple[r: Re
   ## what is in it, on the dialogs' layer (`pushLayer(LayerDialog)`) when it is over the page.
   ## `key`: one of several. `aboveKeyboard` (0.99.15): moved up over the on-screen keyboard while
   ## it is up (`keyboardRect`). The page behind dimmed, a tap beside it, Esc and Back: `sheetScrim`.
+  ## `within` (0.99.40, Kaff): a column's place -- a tablet's list beside its page --: the sheet
+  ## along that column's foot and as wide as it (in from its edges in the glass look), not the
+  ## window's.
   let t = animated(if open: 1.0 else: 0.0, 240, key)
   let top0 = if ui.winY == 0: ui.captionH else: ui.winY
-  let room = rect(ui.winX, top0, ui.w, ui.h - top0)
+  let whole = rect(ui.winX, top0, ui.w, ui.h - top0)
+  let room = if within.w > 0 and within.h > 0: intersect(within, whole) else: whole
   let floatSheet = glassFx() and not glassSolid
-  let w = if floatSheet and sizeClass() == scCompact: room.w - 2 * dp(8)
+  let w = if room != whole: (if floatSheet: room.w - 2 * dp(8) else: room.w)
+          elif floatSheet and sizeClass() == scCompact: room.w - 2 * dp(8)
           elif sizeClass() == scCompact: room.w
           else: min(dp(560), room.w - 2 * dp(8))
-  let hh = min(h + (if floatSheet: 0 else: ui.safe.bottom), room.h - dp(24))
+  let atFoot = room.y + room.h >= whole.y + whole.h       # (the system's bar under it: its room in it)
+  let hh = min(h + (if floatSheet or not atFoot: 0 else: ui.safe.bottom), room.h - dp(24))
   let y = room.y + room.h - hh - (if floatSheet: dp(8) else: 0)
   let off = int(float(room.y + room.h - y) * (1 - t))
   var lift = 0
@@ -1648,14 +1654,14 @@ proc scrimLayerPopped(depth: int) {.nimcall.} =
 
 beginFrameHooks.add proc () {.nimcall.} = scrims.setLen(0)
 
-proc sheetScrim*(t: float; sheet: Rect; key = ""): bool =
+proc sheetScrim*(t: float; sheet: Rect; key = ""; within = Rect()): bool =
   ## (0.99.15) What a sheet of your own (`sheetCard`) has round it, as the kit's sheets have it:
   ## the page behind dimmed by `t` (its `t`: as far as it is open), and true -- close it -- for a
   ## tap beside `sheet` (taken: the page under it gets none), Esc, or the phone's Back (taken
   ## from the app's close). The sheet is the dialog on top while it shows: what is in it takes
   ## the input, the page under it none -- until the layer it was called on is popped (0.99.16:
-  ## what is drawn after is not in it). `key`: `sheetCard`'s. Call it before the sheet's face,
-  ## on the dialogs' layer:
+  ## what is drawn after is not in it). `key`: `sheetCard`'s; `within` (0.99.40): its column's,
+  ## that column dimmed alone. Call it before the sheet's face, on the dialogs' layer:
   ##
   ## .. code-block:: nim
   ##   let (r, t) = sheetCard(open, dp(320))
@@ -1673,7 +1679,8 @@ proc sheetScrim*(t: float; sheet: Rect; key = ""): bool =
   ui.curDialog = id
   ui.dialogTopNow = id
   let top0 = if ui.winY == 0: ui.captionH else: ui.winY
-  let room = rect(ui.winX, top0, ui.w, ui.h - top0)
+  let whole = rect(ui.winX, top0, ui.w, ui.h - top0)
+  let room = if within.w > 0 and within.h > 0: intersect(within, whole) else: whole
   let most = if glossLook(): 128.0 elif onDarkWindow(): 120.0 else: 80.0
   fill(room, withAlpha(black, int(most * clamp(t, 0.0, 1.0))))
   if t < 0.5 or not canInput(): return false        # (closing: nothing more asked of it)

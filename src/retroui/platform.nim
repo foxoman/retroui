@@ -2,12 +2,17 @@
 ## settings, opening links, and what kind of device this is.
 
 import std/[os, tables, strutils, math, algorithm]
+when (defined(macosx) or defined(ios)) and not defined(retroFake):
+  from std/unicode import Rune, toUTF8   # (Core Text's cascade: the letter as UTF-8)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when not (androidApp or defined(ios)):
   import std/osproc
 import uirelays/[services, input]
 import core, gfx
-from ttf import sfntOf, faceInfoData, faceInfo, FontBytes, fontFileBytes, fontFamily, parseFace, size
+from ttf import sfntOf, faceInfoData, faceInfo, FontBytes, fontFileBytes, fontFamily, parseFace, size,
+                glyphOf, Face, FaceInfo
+from typeset import SystemFontHit, systemFontFor
+when defined(windows): import uirelays/drivers/winimport
 import fontdirs
 
 export services.dataDir, services.openUrl, services.platformName,
@@ -153,11 +158,25 @@ const
   appFontBold = (when appFontBoldFile.len > 0: staticRead(appFontBoldFile) else: "")
   appFontItalic = (when appFontItalicFile.len > 0: staticRead(appFontItalicFile) else: "")
   appFontBoldItalic = (when appFontBoldItalicFile.len > 0: staticRead(appFontBoldItalicFile) else: "")
-  appFontKey* = "builtin:" & (when appFontPath.len > 0: appFontPath.splitFile.name else: "")
+  appFontVariablePath {.strdefine: "retroAppFontVariable".} = ""
+    ## (0.99.40) a variable font built into the app as its own (`-d:retroAppFontVariable=path`):
+    ## its regular and bold its weights 400 and 700 (`setUiFontVariable`) -- one file
+  appFontVariable = (when appFontVariablePath.len > 0: staticRead(appFontVariablePath) else: "")
+  appFontKey* = "builtin:" & (when appFontPath.len > 0: appFontPath.splitFile.name
+                              elif appFontVariablePath.len > 0: appFontVariablePath.splitFile.name
+                              elif defined(retroAppFontDastkhat): "Dastkhat"
+                              else: "")
     ## what `uiFontPath` says while the app's own font is the UI's
 
-proc hasAppFont*(): bool = appFontRegular.len > 0
-  ## The app was built with a font of its own (`-d:retroAppFont`).
+when defined(retroAppFontDastkhat):
+  # (0.99.40: Dastkhat as the app's own font, `-d:retroAppFontDastkhat` -- the program's one copy
+  # of it, `retroui/dastkhat`'s too)
+  import dastkhatdata, unpacking
+
+proc hasAppFont*(): bool =
+  ## The app was built with a font of its own (`-d:retroAppFont`; 0.99.40: a variable one,
+  ## `-d:retroAppFontVariable=path`, or Dastkhat, `-d:retroAppFontDastkhat`).
+  appFontRegular.len > 0 or appFontVariable.len > 0 or defined(retroAppFontDastkhat)
 
 proc loadUiFontFile*(path: string) =
   ## The font in `path` (a .ttf, or the first face of a .ttc; its bold,
@@ -165,7 +184,9 @@ proc loadUiFontFile*(path: string) =
   ## (`ufFile`); `appFontKey`: the app's own font, built in. Raises
   ## `IOError` or `FontError`.
   if path == appFontKey and hasAppFont():
-    setUiFontFile(appFontRegular, appFontBold, appFontItalic, appFontBoldItalic)
+    when appFontVariable.len > 0: setUiFontVariable(appFontVariable, 400.0, 700.0)
+    elif defined(retroAppFontDastkhat): setUiFontVariable(unpackBytes(dastkhatPacked), 400.0, 700.0)
+    else: setUiFontFile(appFontRegular, appFontBold, appFontItalic, appFontBoldItalic)
   else:
     proc styleFile(bold, italic: bool): FontBytes =
       let p = styleBeside(path, bold, italic)
@@ -326,6 +347,309 @@ proc systemFontFiles*(): SystemFontFiles =
                androidFontFiles(["/system/etc/font_fallback.xml", "/system/etc/fonts.xml"],
                                 @["/system/fonts", "/product/fonts", "/system/product/fonts"])
              else: found
+
+# ---- the system's fonts for the letters the others have not (0.99.40) -------------------------------
+
+proc hasLetter(path: string; index, cp: int): bool =
+  ## (face `index` of the font file `path` has letter `cp`: the file mapped, its cmap read)
+  try:
+    let f = parseFace(fontFileBytes(path), index)
+    f != nil and f.glyphOf(cp) != 0
+  except CatchableError: false
+
+proc familyFaces(path, family: string; cp: int): tuple[index, bold: int] =
+  ## (in a collection: the face of `family` -- any, when "" -- upright and nearest 400 that has
+  ## `cp`, and its bold's, -1 none; a single font: 0 and -1)
+  result = (-1, -1)
+  let infos = try: faceInfo(path) except CatchableError: @[]
+  if infos.len <= 1:
+    return ((if hasLetter(path, 0, cp): 0 else: -1), -1)
+  var best = high(int)
+  var bestBold = high(int)
+  for f in infos:
+    if f.italic or (family.len > 0 and cmpIgnoreCase(f.family, family) != 0): continue
+    if f.weight >= 600:
+      if abs(f.weight - 700) < bestBold and hasLetter(path, f.index, cp):
+        bestBold = abs(f.weight - 700)
+        result.bold = f.index
+    elif abs(f.weight - 400) < best and hasLetter(path, f.index, cp):
+      best = abs(f.weight - 400)
+      result.index = f.index
+  if result.index < 0 and family.len > 0: return familyFaces(path, "", cp)
+
+proc hitIn(path, family: string; cp: int; boldPath = ""): SystemFontHit =
+  ## (the font file `path` as the system's font for `cp`: its face that has it, its bold beside it
+  ## or in it; `regular` "" when it has it not)
+  if path.len == 0 or not fileExists(path): return
+  let (i, b) = familyFaces(path, family, cp)
+  if i < 0: return
+  result = (path, i, "", 0, false)
+  if b >= 0: (result.bold, result.boldIndex) = (path, b)
+  elif boldPath.len > 0 and boldPath != path and fileExists(boldPath):
+    let (bi, _) = familyFaces(boldPath, family, cp)
+    if bi >= 0: (result.bold, result.boldIndex) = (boldPath, bi)
+
+proc scriptOf(cp: int): string =
+  ## (the script letter `cp` is of, as ISO 15924 names it -- what a font list's `lang` says;
+  ## "" for one this table does not know)
+  const blocks = [(0x0530, 0x058F, "Armn"), (0x0590, 0x05FF, "Hebr"), (0x0600, 0x06FF, "Arab"),
+    (0x0700, 0x074F, "Syrc"), (0x0750, 0x077F, "Arab"), (0x0780, 0x07BF, "Thaa"), (0x0900, 0x097F, "Deva"),
+    (0x0980, 0x09FF, "Beng"), (0x0A00, 0x0A7F, "Guru"), (0x0A80, 0x0AFF, "Gujr"), (0x0B00, 0x0B7F, "Orya"),
+    (0x0B80, 0x0BFF, "Taml"), (0x0C00, 0x0C7F, "Telu"), (0x0C80, 0x0CFF, "Knda"), (0x0D00, 0x0D7F, "Mlym"),
+    (0x0D80, 0x0DFF, "Sinh"), (0x0E00, 0x0E7F, "Thai"), (0x0E80, 0x0EFF, "Laoo"), (0x0F00, 0x0FFF, "Tibt"),
+    (0x1000, 0x109F, "Mymr"), (0x10A0, 0x10FF, "Geor"), (0x1100, 0x11FF, "Hang"), (0x1200, 0x139F, "Ethi"),
+    (0x13A0, 0x13FF, "Cher"), (0x1780, 0x17FF, "Khmr"), (0x1800, 0x18AF, "Mong"), (0x2E80, 0x2FDF, "Hani"),
+    (0x3000, 0x303F, "Hani"), (0x3040, 0x309F, "Hira"), (0x30A0, 0x30FF, "Kana"), (0x3100, 0x312F, "Bopo"),
+    (0x3130, 0x318F, "Hang"), (0x31F0, 0x31FF, "Kana"), (0x3400, 0x4DBF, "Hani"), (0x4E00, 0x9FFF, "Hani"),
+    (0xA000, 0xA4CF, "Yiii"), (0xAC00, 0xD7AF, "Hang"), (0xF900, 0xFAFF, "Hani"), (0xFB1D, 0xFB4F, "Hebr"),
+    (0xFB50, 0xFDFF, "Arab"), (0xFE70, 0xFEFF, "Arab"), (0xFF00, 0xFFEF, "Hani"), (0x1F300, 0x1FAFF, "Zsye"),
+    (0x20000, 0x3134F, "Hani")]
+  for (lo, hi, sc) in blocks:
+    if cp in lo .. hi: return sc
+  ""
+
+type AndroidFamily* = tuple[lang, variant: string;
+                           fonts: seq[tuple[file: string; index, weight: int; italic: bool]]]
+
+proc androidFamiliesIn*(xml: string): seq[AndroidFamily] =
+  ## (0.99.40) The fallback families of Android's font list `xml` (fonts.xml, font_fallback.xml),
+  ## in its order: those without a name, each with its `lang` ("zh-Hans", "und-Arab"), its
+  ## `variant` and its fonts -- file, face in a collection, weight, italic.
+  var at = 0
+  while true:
+    let fam = xml.find("<family", at)
+    if fam < 0: break
+    if fam + 7 < xml.len and xml[fam + 7] notin {' ', '>', '\t', '\n', '\r'}:
+      at = fam + 7                         # (<familyset>, the list's own tag)
+      continue
+    let close = xml.find('>', fam)
+    let stop = xml.find("</family>", fam)
+    if close < 0 or stop < 0: break
+    at = stop + 9
+    let head = xml[fam .. close]
+    proc attrOf(tag, name: string): string =
+      let k = tag.find(" " & name & "=\"")
+      if k < 0: return ""
+      let e = tag.find('"', k + name.len + 3)
+      if e < 0: "" else: tag[k + name.len + 3 ..< e]
+    if attrOf(head, "name").len > 0 or head.endsWith("/>"): continue
+    var f: AndroidFamily = (attrOf(head, "lang"), attrOf(head, "variant"), @[])
+    var p = close + 1
+    while true:
+      let t = xml.find("<font", p)
+      if t < 0 or t > stop: break
+      let te = xml.find('>', t)
+      if te < 0 or te > stop: break
+      let tag = xml[t .. te]
+      var name = ""
+      var i = te + 1
+      while i < stop and xml[i] notin {'<', '\n'} and name.len < 256:
+        name.add xml[i]
+        inc i
+      name = name.strip
+      p = te + 1
+      # (a file's name only: never a way out of the fonts' folder)
+      if name.len == 0 or '/' in name or '\\' in name or ".." in name: continue
+      let w = try: parseInt(attrOf(tag, "weight")) except ValueError: 400
+      let ix = try: parseInt(attrOf(tag, "index")) except ValueError: 0
+      f.fonts.add (name, ix, w, attrOf(tag, "style") == "italic")
+    if f.fonts.len > 0: result.add f
+
+const androidFontDirs = ["/system/fonts", "/product/fonts", "/system/product/fonts"]
+
+var androidFams: seq[AndroidFamily]
+var androidFamsRead = false
+
+proc androidFallbackFor*(fams: seq[AndroidFamily]; cp: int; dirs: openArray[string]): SystemFontHit =
+  ## (0.99.40) The first family of Android's list `fams` (`androidFamiliesIn`) whose font in
+  ## `dirs` has letter `cp` -- those of its script first, by their `lang`, the UI's "compact"
+  ## before the "elegant" --: its regular and its bold (`findSystemFontFor`).
+  let sc = scriptOf(cp)
+  proc fits(f: AndroidFamily): bool =
+    if sc.len == 0: return false
+    for l in f.lang.split({',', ' '}):
+      if l.endsWith("-" & sc): return true
+      if sc == "Hani" and (l.startsWith("zh") or l == "ja" or l == "ko"): return true
+      if sc in ["Hira", "Kana"] and l == "ja": return true
+      if sc == "Hang" and l == "ko": return true
+    false
+  var order: seq[int]
+  for pass in 0 .. 2:
+    for i, f in fams:
+      let mine = fits(f)
+      if (pass == 0 and mine and f.variant != "elegant") or (pass == 1 and mine and f.variant == "elegant") or
+         (pass == 2 and not mine): order.add i
+  let dirs = @dirs
+  proc path(n: string): string =
+    for d in dirs:
+      if fileExists(d / n): return d / n
+    ""
+  for i in order:
+    var reg, bold = -1
+    for k, x in fams[i].fonts:
+      if x.italic: continue
+      if reg < 0 or abs(x.weight - 400) < abs(fams[i].fonts[reg].weight - 400): reg = k
+      if x.weight >= 600 and (bold < 0 or abs(x.weight - 700) < abs(fams[i].fonts[bold].weight - 700)): bold = k
+    if reg < 0: continue
+    let r = fams[i].fonts[reg]
+    let rp = path(r.file)
+    if rp.len == 0 or not hasLetter(rp, r.index, cp): continue
+    result = (rp, r.index, "", 0, false)
+    if bold >= 0 and bold != reg:
+      let b = fams[i].fonts[bold]
+      let bp = path(b.file)
+      if bp.len > 0 and (bp != rp or b.index != r.index): (result.bold, result.boldIndex) = (bp, b.index)
+    return
+
+when not (androidApp or defined(ios)):
+  proc runQuiet(cmd: string): string =
+    try:
+      let (o, code) = execCmdEx(cmd, options = {poUsePath, poStdErrToStdOut})
+      if code == 0: o.strip else: ""
+    except CatchableError: ""
+
+when (defined(macosx) or defined(ios)) and not defined(retroFake):
+  {.passL: "-framework CoreText -framework CoreFoundation".}
+  type CFRange {.importc: "CFRange", header: "<CoreFoundation/CoreFoundation.h>".} = object
+    location, length: int
+  # (here, not in a proc: an importc'd variable in a proc is a local of that name -- 0.99.37)
+  var ctUrlKey {.importc: "kCTFontURLAttribute", header: "<CoreText/CoreText.h>".}: pointer
+  proc CFStringCreateWithBytes(a: pointer; bytes: cstring; n: int; enc: uint32; ext: uint8): pointer {.
+    importc, header: "<CoreFoundation/CoreFoundation.h>".}
+  proc CFStringGetCString(s: pointer; buf: cstring; n: int; enc: uint32): uint8 {.
+    importc, header: "<CoreFoundation/CoreFoundation.h>".}
+  proc CFURLGetFileSystemRepresentation(u: pointer; resolve: uint8; buf: cstring; n: int): uint8 {.
+    importc, header: "<CoreFoundation/CoreFoundation.h>".}
+  proc CFRelease(x: pointer) {.importc, header: "<CoreFoundation/CoreFoundation.h>".}
+  proc CTFontCreateUIFontForLanguage(kind: uint32; size: float; lang: pointer): pointer {.
+    importc, header: "<CoreText/CoreText.h>".}
+  proc CTFontCreateForString(cur: pointer; s: pointer; r: CFRange): pointer {.
+    importc, header: "<CoreText/CoreText.h>".}
+  proc CTFontCopyAttribute(f: pointer; key: pointer): pointer {.importc, header: "<CoreText/CoreText.h>".}
+  proc CTFontCopyFamilyName(f: pointer): pointer {.importc, header: "<CoreText/CoreText.h>".}
+
+  proc cascadeHit(cp: int): SystemFontHit =
+    ## (Core Text's cascade from the system's UI font: the font it draws `cp` in, its file)
+    var u = ""
+    u.add toUTF8(Rune(cp))
+    let str = CFStringCreateWithBytes(nil, cstring(u), u.len, 0x08000100'u32, 0)
+    if str == nil: return
+    let ui = CTFontCreateUIFontForLanguage(2, 12.0, nil)       # (kCTFontUIFontSystem)
+    if ui == nil:
+      CFRelease(str)
+      return
+    let f = CTFontCreateForString(ui, str, CFRange(location: 0, length: (if cp > 0xFFFF: 2 else: 1)))
+    if f != nil:
+      var buf = newString(1024)
+      var family = newString(256)
+      let url = CTFontCopyAttribute(f, ctUrlKey)
+      let fam = CTFontCopyFamilyName(f)
+      let famOk = fam != nil and CFStringGetCString(fam, cstring(family), family.len, 0x08000100'u32) != 0
+      if url != nil and CFURLGetFileSystemRepresentation(url, 1, cstring(buf), buf.len) != 0:
+        buf.setLen(buf.cstring.len)
+        family.setLen(if famOk: family.cstring.len else: 0)
+        result = hitIn(buf, family, cp)
+      if url != nil: CFRelease(url)
+      if fam != nil: CFRelease(fam)
+      CFRelease(f)
+    CFRelease(ui)
+    CFRelease(str)
+
+when defined(windows):
+  proc RegGetValueW(key: uint; subKey, value: WideCString; flags: uint32; kind: pointer;
+                    data: pointer; size: ptr uint32): int32 {.stdcall, winapi: "advapi32", importc.}
+
+  proc linkedFonts(base: string): seq[tuple[file, face: string]] =
+    ## (Windows' font linking for `base` -- HKLM's FontLink\SystemLink: "MSYH.TTC,Microsoft YaHei
+    ## UI"... --, then the fonts of the scripts it leaves to Uniscribe)
+    let sub = newWideCString("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\FontLink\\SystemLink")
+    let val = newWideCString(base)
+    var size = 0'u32
+    if RegGetValueW(0x80000002'u, sub, val, 0x20, nil, nil, addr size) == 0 and size > 2:
+      var buf = newSeq[uint16](int(size) div 2 + 1)
+      if RegGetValueW(0x80000002'u, sub, val, 0x20, nil, addr buf[0], addr size) == 0:
+        var i = 0
+        while i < buf.len and buf[i] != 0:
+          var j = i
+          while j < buf.len and buf[j] != 0: inc j
+          var w = newWideCString(j - i)
+          copyMem(addr w[0], addr buf[i], (j - i) * 2)
+          let parts = ($w).split(',')
+          if parts.len >= 2: result.add (parts[0].strip, parts[1].strip)
+          elif parts.len == 1: result.add (parts[0].strip, "")
+          i = j + 1
+    for f in ["Nirmala.ttc", "Nirmala.ttf", "LeelawUI.ttf", "ebrima.ttf", "gadugi.ttf", "himalaya.ttf",
+              "mmrtext.ttf", "seguisym.ttf", "seguihis.ttf", "seguiemj.ttf", "msyh.ttc", "malgun.ttf",
+              "YuGothR.ttc", "msjh.ttc", "simsun.ttc"]:
+      result.add (f, "")
+
+  proc linkHit(cp: int): SystemFontHit =
+    let dir = getEnv("WINDIR", "C:\\Windows") / "Fonts"
+    let base = if fileExists(dir / "segoeui.ttf"): "Segoe UI" else: "Tahoma"
+    for (file, face) in linkedFonts(base):
+      let p = dir / file
+      if not fileExists(p): continue
+      # (its bold beside it, as Windows names them: msyh.ttc, msyhbd.ttc; meiryo.ttc, meiryob.ttc)
+      let (stem, ext) = (p.splitFile.dir / p.splitFile.name, p.splitFile.ext)
+      var boldP = ""
+      for b in [stem & "bd" & ext, stem & "b" & ext, stem & "B" & ext]:
+        if fileExists(b) and b != p:
+          boldP = b
+          break
+      let h = hitIn(p, face, cp, boldP)
+      if h.regular.len > 0: return h
+
+var mainSys: SystemFontFiles
+var mainSysRead = false
+
+proc findSystemFontFor*(cp: int): SystemFontHit =
+  ## (0.99.40) The system's font that has letter `cp`: its own (`systemFontFiles`) when it has it,
+  ## else -- Android: its fallback list (font_fallback.xml, fonts.xml), the families of the
+  ## letter's script first; Linux and the BSDs: fontconfig's match for the letter (Android's
+  ## list in Termux); macOS and iOS: Core Text's cascade; Windows: its font linking. `regular`
+  ## "" when none has it, or the program reads no system font (`setSystemFont(false)`).
+  if systemFontOff: return
+  when defined(emscripten) or defined(js) or defined(wasm): return
+  else:
+    if not mainSysRead:
+      mainSysRead = true
+      mainSys = systemFontFiles()
+    if mainSys.regular.len > 0:
+      let m = hitIn(mainSys.regular, "", cp, mainSys.bold)
+      if m.regular.len > 0:
+        return (m.regular, m.index, m.bold, m.boldIndex, mainSys.variable)
+    when defined(windows):
+      result = linkHit(cp)
+    elif (defined(macosx) or defined(ios)) and not defined(retroFake):
+      result = cascadeHit(cp)
+    else:
+      let androidList = when androidApp: true
+                        else: findExe("fc-match").len == 0 and fileExists("/system/etc/fonts.xml")
+      if androidList:
+        if not androidFamsRead:
+          androidFamsRead = true
+          for x in ["/system/etc/font_fallback.xml", "/system/etc/fonts.xml"]:
+            if fileExists(x):
+              androidFams = androidFamiliesIn(try: readFile(x) except IOError: "")
+              if androidFams.len > 0: break
+        result = androidFallbackFor(androidFams, cp, androidFontDirs)
+      else:
+        when not androidApp:
+          if findExe("fc-match").len == 0: return
+          let hex = toHex(cp).strip(trailing = false, chars = {'0'}).toLowerAscii
+          proc fc(extra: string): tuple[path: string; index: int] =
+            let o = runQuiet("fc-match -f '%{file}|%{index}' " & quoteShell("sans-serif:charset=" & hex & extra))
+            let bar = o.rfind('|')
+            if bar <= 0: return ("", 0)
+            (o[0 ..< bar], (try: parseInt(o[bar + 1 .. ^1]) except ValueError: 0))
+          let r = fc("")
+          if r.path.len > 0 and hasLetter(r.path, r.index, cp):
+            result = (r.path, r.index, "", 0, false)
+            let b = fc(":weight=bold")
+            if b.path.len > 0 and (b.path != r.path or b.index != r.index) and hasLetter(b.path, b.index, cp):
+              (result.bold, result.boldIndex) = (b.path, b.index)
+
+systemFontFor = findSystemFontFor
 
 type InstalledFont* = tuple[family, path: string]
   ## A font family installed on the system (`installedFonts`): its name, its regular's file.

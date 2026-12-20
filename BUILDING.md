@@ -349,7 +349,14 @@ faces -- FreeSans's Arabic RetroSans's --, 1.4 MB, packed with LZMA by
 `tools/packlzma.py`), `sans` (FreeSans's four, 0.72 MB), `ui` (FreeSans and
 its bold, 0.42 MB) or `none`: the faces left out are read from
 `fonts/` beside the program (the `.ttf.z` files of `src/retroui/fonts`) or
-`$RETRO_FONTS`, else drawn with FreeSans in the same style. An app's text is in the system's font as it runs (0.92: read from
+`$RETRO_FONTS`, else drawn with FreeSans in the same style. (0.99.40) With
+`none` and no files beside it, the program starts on no face, draws in the
+font the app gives (`setUiFontVariable`, `-d:retroAppFont`,
+`-d:retroAppFontVariable=path`, `-d:retroAppFontDastkhat`) or the system's,
+and what that font has not from the system's fonts, found by the letter
+(`setFontFallback([ffSystem])`; the default, `[ffBuiltin, ffSystem]`, draws
+what FreeFont has not -- Chinese, Japanese, Korean, the scripts of India --
+from them too). An app's text is in the system's font as it runs (0.92: read from
 the system, nothing carried); `-d:retroNoSystemFont` keeps it in the built-in
 ones -- the tests, the tools and the guide's pictures build so, to look the
 same on every machine.
@@ -736,7 +743,10 @@ Retro Podcast have one; an app that calls `homeWidgetPicture` (0.99.34) gets its
 drawn by the kit. `--links:myapp,https://foxoman.net/app` makes those
 links open the app -- a scheme of its own, or a web address's start -- (the
 link comes as `takeLink()`, `retroui/device`), and `--pip` lets it go on in a
-small window over the others (`pictureInPicture()`). `--overlay` lets it
+small window over the others (`pictureInPicture()`). `--home` (0.99.40) makes
+it a launcher: it answers Home, `retroui/system`'s `homePressed()` says when
+Home comes with it in front, `installedApps()` lists every app with an icon
+(tests/android/launchercheck.nim checks them on the emulator). `--overlay` lets it
 float its window over the other apps (`retroui/floating`'s
 `setFloatingWindow`; added by itself when the code floats), `--float-only`
 makes an app that is only a floating window (its activity see-through,
@@ -1033,6 +1043,9 @@ Device Platform, on Google Cloud); the job moves there before then.
   systems workflow does it on Android 11, 15 and 16). A debuggable
   APK's library is not stripped, so a native crash's frames are named
   (with the NDK's `llvm-addr2line`), and Nim's stack traces are on.
+  (0.99.40) On Android 11's emulator the apps draw by OpenGL ES (its host's
+  Vulkan ends the emulator now and then); an emulator gone fails the apps
+  left at once, and each read of its log has a minute.
 
 ---
 
@@ -1587,7 +1600,7 @@ The API's checks (0.99.20; the docs step of CI runs the first two):
 
 ```sh
 python3 tools/exportdocs.py      # every exported routine has a ## doc comment under its signature
-python3 tools/skillnames.py      # every call the skill's code shows is one the kit exports
+python3 tools/skillnames.py      # every call the skill's code shows is one the kit exports (and SKILL.md's references there, 0.99.40)
 python3 tools/apicheck.py check  # what the last release exported is still there; no name spelled two ways
 python3 tools/apihtml.py site/api   # the API reference: a page a module and an index (pages.yml)
 ```

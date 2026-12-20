@@ -291,7 +291,9 @@ var vdFromCache, vdCompiled: int         ## (0.99.29: the pipelines made, found 
 var   # (0.99.37: a pass's pipelines made on a thread of their own -- `vdSoonStart`)
   vdSoonJob: seq[ref VdPipeBuild]        # (the batch the thread makes: not touched here while it runs)
   vdSoonFinished: Atomic[bool]
-  vdSoonThread: Thread[void]
+when compileOption("threads"):
+  var vdSoonThread: Thread[void]
+var
   vdSoonRunning = false                  # (a batch given to the thread, not taken back yet)
   vdSoonAsked: set[VdProg]               # (asked while one ran: the next batch)
   vdSoonMade: int                        # (pipelines made on the thread this run)
@@ -779,7 +781,7 @@ proc vdSoonWork() {.thread.} =
 proc vdSoonTake(wait = false) =
   ## (`wait`: waited for)
   if not vdSoonRunning or (not wait and not vdSoonFinished.load): return
-  joinThread(vdSoonThread)
+  when compileOption("threads"): joinThread(vdSoonThread)
   vdSoonRunning = false
   for x in vdSoonJob:
     if x.made == 0: continue
@@ -796,7 +798,8 @@ proc vdSoonTake(wait = false) =
 addExitProc(proc () =
   # (the program ended -- an exception, `quit` -- with the thread still making: it ends first, the device
   # not let go of under it)
-  if vdSoonRunning: joinThread(vdSoonThread))
+  when compileOption("threads"):
+    if vdSoonRunning: joinThread(vdSoonThread))
 
 proc vulkanPassPipesApart*(): int = vdSoonMade
   ## (0.99.37) The passes' pipelines made on their own thread this run -- a pass asked for before they
@@ -820,7 +823,10 @@ proc vdSoonStart() =
   vdSoonFinished.store(false)
   vdSoonRunning = true
   gpuPassesComing = true
-  createThread(vdSoonThread, vdSoonWork)
+  # (0.99.40: a build without threads -- the web's warnings check builds every module so -- makes
+  # them here)
+  when compileOption("threads"): createThread(vdSoonThread, vdSoonWork)
+  else: vdSoonWork()
 
 proc vdWarm(): bool {.nimcall.} =
   ## (0.99.7) One more pass's pipeline made while nothing moves -- made at its first use, it stopped a

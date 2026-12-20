@@ -2029,8 +2029,12 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
     let (u1, v1) = t.tileUv(1, 1)
     quad(dx + float32(t.x) * kx, dy + float32(t.y) * ky, dx + float32(t.x + t.w) * kx,
          dy + float32(t.y + t.h) * ky, u0, v0, u1, v1,
-         (if b.format == bfAlpha8: (b.ink and 0xFFFFFF'u32) xor 0xFFFFFF'u32 else: 0'u32),   # (its ink)
-         255, (if rounded: ModeBitmapRound else: ModeBitmap), cl, tex = t.tex, linear = linear,
+         # (its ink; 0.99.40: a tint -- a mask in it, an ARGB picture's colours times it -- and
+         # how much of it shows)
+         (if (c.flags and 1) != 0: (c.color and 0xFFFFFF'u32) xor 0xFFFFFF'u32
+          elif b.format == bfAlpha8: (b.ink and 0xFFFFFF'u32) xor 0xFFFFFF'u32 else: 0'u32),
+         (if (c.flags and 1) != 0: uint8(clamp(c.mag, 0, 255)) else: 255'u8),
+         (if rounded: ModeBitmapRound else: ModeBitmap), cl, tex = t.tex, linear = linear,
          p1 = uint8(ord(roundClip.sq)), p2 = uint8(r16 shr 8), p3 = uint8(r16 and 255),
          shape = (if rounded: [float32(rc.x) + float32(rc.w) / 2, float32(rc.y) + float32(rc.h) / 2,
                                float32(rc.w) / 2, float32(rc.h) / 2] else: [0'f32, 0, 0, 0]))

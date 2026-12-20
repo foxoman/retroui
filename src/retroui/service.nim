@@ -27,13 +27,13 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[atomics, os]
+import std/atomics
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import native, core, bgcheck
-import uirelays/services   # (`minimizeApp`)
+when androidApp: import uirelays/services   # (`minimizeApp`)
 const threaded = compileOption("threads") and not defined(wasm)
 when threaded:
-  import std/typedthreads
+  import std/[typedthreads, os]   # (`sleep`, on the service's thread)
 
 type ServiceTick* = proc () {.nimcall, gcsafe.}
   ## What runs every so often while the service does (on a thread of its own, no window needed).

@@ -3361,6 +3361,16 @@ proc ellipsizeKept*(s: string; maxW: int; st = TextStyle()): ptr string =
   e.cut = ellipsize(s, maxW, st)
   addr e.cut
 
+proc elided*(s: string; maxW: int; st = TextStyle()): lent string =
+  ## (0.99.40, Kaff) `s` cut to `maxW` pixels with "..." (`ellipsize`), kept as text layouts are:
+  ## one that fits given as it is, one cut short made once while it, the width and the font stay
+  ## -- nothing copied, nothing measured again, drawn every frame.
+  if textWidth(s, st) <= maxW: return s
+  ellipsizeKept(s, maxW, st)[]
+
+proc elided*(s: string; st: TextStyle; maxW: int): lent string = elided(s, maxW, st)
+  ## (0.99.40) `elided` with the style first.
+
 proc textEllipsized*(x, y: int; s: string; maxW: int; c: Color; st: TextStyle) =
   ## (0.99.5) `s` drawn as `text` draws it, cut short with "..." to fit `maxW` pixels
   ## (`ellipsize`); a text that fits drawn as it is, not copied: a row's title drawn every frame
@@ -4399,9 +4409,13 @@ var wrapCache = initLru[Id, tuple[text: string; w: int; look: Hash; lines: seq[V
   ## only the lines of the text it touched are wrapped again; the 64 boxes
   ## used most recently)
 
-proc wrapInto(s: string; w: int; first, last: int; res: var seq[VLine]) =
+proc wrapInto(s: string; w: int; first, last: int; res: var seq[VLine]; styled = false;
+              st = TextStyle()) =
   ## The lines as shown (`visualLines`) of the text's lines from the one
   ## starting at byte `first` to the one holding byte `last`, added to `res`.
+  ## (`styled`, 0.99.40: measured in style `st`, `wrappedLines`'s)
+  template textWidth(x: string): int =
+    (if styled: gfx.textWidth(x, st) else: gfx.textWidth(x))
   # (each character measured once: its width alone is what wrapping adds up)
   var asciiW: array[128, int32]           # width + 1; 0: not measured yet
   var otherW: Table[int, int32]
@@ -4457,6 +4471,42 @@ proc wrapLook(): Hash =
   ## (what the characters' widths depend on: the font, its size, the scale)
   !$(hashF(textSize()) !& ord(uiFont()) !& pxScale !& ord(hdText()) !& FontH !&
      textWidth("Wide words wrap: 0123456789, mm ii"))
+
+proc wrappedLines*(s: string; maxW: int; st = TextStyle(); most = 0): seq[string] =
+  ## (0.99.40, Kaff) `s`'s lines as a multi-line text box wraps them (`edit`, `editAt(multi = true,
+  ## wrap = true)`): each of its own lines, long ones broken after a space where there is one,
+  ## else where the line is full -- at `maxW` pixels (`editTextWidth(w)` for a box `w` wide: then
+  ## the very lines the box shows), in style `st`; `most` of them at most (0: all). Their height:
+  ## `lines.len * FontH` in the UI's text; a box's: `editHeight`.
+  var v: seq[VLine]
+  wrapInto(s, max(1, maxW), 0, s.len, v, true, st)
+  for l in v:
+    if most > 0 and result.len >= most: break
+    result.add s[l.a ..< l.b]
+
+proc editTextWidth*(w: int): int = max(FontH, w - SbW - 8)
+  ## (0.99.40) The width a multi-line text box `w` pixels wide wraps its text at -- its scroll bar's
+  ## room, its frame and its margins off: `wrappedLines(s, editTextWidth(w))` are its lines.
+
+var editHeights = initLru[(Hash, int, Hash), tuple[s: string; h: int]](64)
+
+proc editHeight*(s: string; w: int; wrap = true): int =
+  ## (0.99.40, Kaff) How tall a multi-line text box `w` pixels wide is to show all of `s` with no
+  ## scrolling: its lines as it wraps them (`wrap`; else one a line of the text) and its frame. A
+  ## note's box sized to its note. Kept while the text, the width and the font stay.
+  let key = (hash(s), w * 2 + ord(wrap), wrapLook())
+  let kept = editHeights.lookup(key)
+  if kept != nil and kept.s == s: return kept.h
+  var n = 1
+  if wrap:
+    var v: seq[VLine]
+    wrapInto(s, editTextWidth(w), 0, s.len, v)
+    n = max(1, v.len)
+  else: n = s.count('\n') + 1
+  let e = editHeights.slot(key)
+  e.s = s
+  e.h = n * FontH + 4
+  e.h
 
 proc samePrefix(a, b: string): int =
   ## How many bytes `a` and `b` start with alike.
@@ -4762,6 +4812,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     ui.textFocusWanted = false
     ui.focus = id
   let focusBefore = ui.focus
+  # (0.99.40, Kaff: focused, drawn inert -- a page sliding in --: what is typed waits for it)
+  if ui.focus == id and enabled and ui.inertDepth > 0: focusedInert = true
   beginKeepSides(area)           # (the text as it reads, the mouse with it)
   # (a finger's selection: a handle at each end, on the line's foot, dragged to move that end
   # -- before the box's own press, which would put the caret there)
@@ -5207,6 +5259,17 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       accessText(k, c, a, b)
   swap(state(id), st)
   changed
+
+proc focusEdit*(id: Id; caretAtEnd = true) =
+  ## (0.99.40, Kaff) Gives the text box `id` the focus, its caret at the end of its text (or its
+  ## start), nothing selected: typing anywhere goes on in it -- a launcher's search. (The focus
+  ## Tab gives a one-line box selects all of it, which the next letter replaced.) Its id: the
+  ## box's `ui.lastId` from a frame before.
+  ui.focus = id
+  let st = addr state(id)
+  st.aux = 1                    # (focused already: not "just focused", nothing selected)
+  st.caret = if caretAtEnd: high(int32) else: 0
+  st.anchor = st.caret
 
 proc edit*(s: var string; w = 0; password = false;
            enabled = true; readOnly = false; invalid = false;
@@ -7600,6 +7663,8 @@ template panel*(height: int; body: untyped) =
 type RowsMemo {.acyclic.} = ref object
   pitch: int              ## same height: a row's height and the gap after it, as drawn
   heights: seq[int32]     ## varying: each row's, when it was last drawn (0: not yet)
+  rel: int                ## (0.99.40) where the list starts in its panel's content (`scrollToRow`)
+  est: int                ## ... a row's height guessed, for those not drawn yet
 
 var rowsMemo: Table[Id, RowsMemo]
 
@@ -7636,6 +7701,8 @@ iterator visibleRows*(n: int; rowH = -1; key = ""; varying = false): int =
     # the rows in view are measured anew, the others as they were)
     let clip = clipRect()
     let top0 = layoutY()
+    m.rel = if panelStack.len > 0: top0 - panelStack[^1].top else: top0
+    m.est = est
     var changed = false
     if not varying:
       let p = if m.pitch > 0: m.pitch else: est
@@ -7676,6 +7743,22 @@ iterator visibleRows*(n: int; rowH = -1; key = ""; varying = false): int =
       skipDown(rest)
     # (a guess that was wrong: once more, where the rows really are)
     if changed: ui.redraw = true
+
+proc scrollToRow*(row: int; key = ""; glide = false) =
+  ## (0.99.40, Kaff) In the `panel` (or `pane`) a `visibleRows` list of `key` is in: scrolled so
+  ## its row `row` comes to the top -- from the rows' heights as they were last drawn, those not
+  ## drawn yet guessed --, at once from the next frame, or gliding there (`glide`). Call it inside
+  ## that panel. Nothing before the list was drawn once.
+  if panelStack.len == 0: return
+  let m = rowsMemo.getOrDefault(makeId(fnv(key, static(fnv("visible-rows")))))
+  if m == nil: return
+  var y = m.rel
+  if m.heights.len > 0:
+    for i in 0 ..< clamp(row, 0, m.heights.len):
+      y += (if m.heights[i] > 0: int(m.heights[i]) else: m.est)
+  else: y += max(0, row) * (if m.pitch > 0: m.pitch else: m.est)
+  if glide: revealInPanel(rect(0, panelStack[^1].top + y, 1, 1))
+  else: panelScrollTo(y)
 
 template pane*(height: int; body: untyped) =
   ## An area `height` pixels high on the dialog's face (no frame) whose

@@ -29,9 +29,16 @@ public final class RetroSessions {
   /** The listener Android asks for (only the system binds to it). */
   public static class Watch extends NotificationListenerService {
     static volatile Watch live;
-    @Override public void onListenerConnected() { live = this; }
+    @Override public void onListenerConnected() { live = this; RetroActivity.posted(); }
     public void onListenerDisconnected() { live = null; }
     @Override public void onDestroy() { live = null; super.onDestroy(); }
+    // (0.99.40: the native side woken to ask "notified" -- a launcher's dots -- when they change)
+    @Override public void onNotificationPosted(android.service.notification.StatusBarNotification n) {
+      RetroActivity.posted();
+    }
+    @Override public void onNotificationRemoved(android.service.notification.StatusBarNotification n) {
+      RetroActivity.posted();
+    }
   }
 
   static final char SEP = '\u0001';     // (between a session's fields)
@@ -49,10 +56,35 @@ public final class RetroSessions {
       return "1";
     }
     if (what.equals("list")) return list(a);
+    if (what.equals("notified")) return notified();
     if (what.equals("press")) return press(a, args) ? "1" : "0";
     if (what.equals("open")) return open(a, args[0]) ? "1" : "0";
     if (what.equals("volume")) return volume(a, args[0], Integer.parseInt(args[1])) ? "1" : "0";
     return null;
+  }
+
+  /** (0.99.40) The packages with a notification now -- a launcher's dots: not a group's summary,
+   *  not one its channel keeps off the icons; null with no notification access. */
+  static String notified() {
+    Watch w = Watch.live;
+    if (w == null) return null;
+    try {
+      java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<String>();
+      NotificationListenerService.RankingMap rm = w.getCurrentRanking();
+      NotificationListenerService.Ranking r = new NotificationListenerService.Ranking();
+      for (android.service.notification.StatusBarNotification n : w.getActiveNotifications()) {
+        if ((n.getNotification().flags & android.app.Notification.FLAG_GROUP_SUMMARY) != 0) continue;
+        if (android.os.Build.VERSION.SDK_INT >= 26 && rm != null && rm.getRanking(n.getKey(), r) &&
+            !r.canShowBadge()) continue;
+        seen.add(n.getPackageName());
+      }
+      StringBuilder b = new StringBuilder();
+      for (String p : seen) {
+        if (b.length() > 0) b.append(SEP);
+        b.append(p);
+      }
+      return b.toString();
+    } catch (Throwable t) { return ""; }
   }
 
   static MediaController find(Context c, String pkg) {

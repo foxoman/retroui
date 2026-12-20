@@ -32,7 +32,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.39"
+const RetroVersion* = "0.99.40"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -85,6 +85,10 @@ type
       ## ... and their pale ones, behind text: a cell, a strip (alpha 0:
       ## `window` a fifth of the way to each)
 
+  SwipeDir* = enum
+    ## (0.99.40) Which way a press went, let go far and straight (`swiped`, `Hit.swiped`).
+    sdNone, sdLeft, sdRight, sdUp, sdDown
+
   Hit* = object
     ## What happened to a widget this frame (`interact`).
     hover*: bool           ## the pointer is over it (also a finger's, see `showsHover`)
@@ -95,6 +99,12 @@ type
                            ## (0.99.9: a dial turned, a knob dragged past its track)
     x*, y*: int            ## where the pointer is (while `dragging`: as it moves, outside it too)
     startX*, startY*: int  ## where the press that is `dragging` began
+    held*: bool            ## (0.99.40) held: a long press on it -- a finger still half a second, or
+                           ## a right click -- this frame: its menu, its drag wanted
+    sideways*: bool        ## (0.99.40, `interact(..., sideways = true)`) dragged across now: the
+                           ## press went more across than down, the page did not take it
+    dx*: int               ## ... how far across since the press (to the left: below 0)
+    swiped*: SwipeDir      ## ... let go this frame far across (sdLeft, sdRight): a row swiped away
 
   WState* = object
     ## Per-widget memory kept between frames (caret, scroll, ...).
@@ -3603,8 +3613,12 @@ var underOn = false
   ## (a system view was laid under the app's drawing, 0.99: see-through, and where the controls
   ## are kept -- a press on one is the app's, not the view's)
 
+var sideNow: tuple[id: Id; x, y, mode: int]
+  ## (the press that `interact(..., sideways = true)` follows: its control, where it began, and
+  ## whether it went across (1) or down (2) -- 0 not yet)
+
 proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false;
-               whole = false; drags = false): Hit =
+               whole = false; drags = false; sideways = false): Hit =
   ## Mouse and focus handling shared by every clickable widget. `backdrop`: it lies under other
   ## controls and takes the presses they leave (a feed's row): a finger's press beside a small
   ## control on it is still the small control's (0.97). A press goes to the control drawn last
@@ -3613,6 +3627,9 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
   ## `drags` (0.99.31): the control is dragged by what pressed it -- a knob, a strip, a canvas.
   ## A finger that moves past a few pixels otherwise pans the page under it and the control's
   ## `dragging` goes false: with `drags` it keeps the finger, as a slider does, while it is held.
+  ## `sideways` (0.99.40): a press on it that goes more across than down is its own -- `sideways`,
+  ## `dx` while it is held, `swiped` when it is let go a third of an inch or more across -- and
+  ## one that goes down moves the page: a row swiped away in a list that scrolls.
   ui.lastId = id
   ui.lastRect = r
   if accessOn: accessAtInteract = accessTree.len
@@ -3676,6 +3693,56 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
   if result.dragging:
     result.startX = ui.pressX
     result.startY = ui.pressY
+  # (0.99.40, Kaff: a long press on it, without the app's own point-in-rect)
+  result.held = over and ui.rpressed and canInput()
+  if sideways:
+    if ui.pressed and ui.active == id: sideNow = (id, ui.mx, ui.my, 0)
+    if sideNow.id == id:
+      let dx = ui.mx - sideNow.x
+      let dy = ui.my - sideNow.y
+      if ui.mouseDown:
+        if sideNow.mode == 0 and max(abs(dx), abs(dy)) > dp(8):
+          sideNow.mode = if abs(dx) > abs(dy): 1 else: 2
+        if sideNow.mode == 1:
+          ui.dragsActive = true          # (across: the control's, not the page's)
+          result.sideways = true
+          result.dx = dx
+      else:
+        if sideNow.mode == 1:
+          result.dx = dx
+          if abs(dx) >= dp(48): result.swiped = if dx < 0: sdLeft else: sdRight
+        if sideNow.mode != 0: result.clicked = false   # (moved: no tap)
+        sideNow.id = 0
+
+proc swiped*(r = Rect(); far = 0): SwipeDir =
+  ## (0.99.40) The press let go this frame went far and straight -- `far` pixels or more (a third
+  ## of an inch, `dp(48)`, when 0), twice as far one way as the other, in under 600 ms --: which
+  ## way; `sdNone` for any other. `r`: only a press that began in it. A page swiped to the next,
+  ## a sheet down, without the app keeping where the press began.
+  if not ui.released: return sdNone
+  let p = ui.panFrom
+  if r.w > 0 and not r.contains(p): return sdNone
+  let dx = ui.mx - p.x
+  let dy = ui.my - p.y
+  let d = if far > 0: far else: dp(48)
+  if ui.now - ui.pressAt > 600: return sdNone
+  if abs(dx) >= d and abs(dx) >= 2 * abs(dy): (if dx < 0: sdLeft else: sdRight)
+  elif abs(dy) >= d and abs(dy) >= 2 * abs(dx): (if dy < 0: sdUp else: sdDown)
+  else: sdNone
+
+var typedHeld: string       # (typed into a focused box drawn inert: given again next frame)
+var typedHeldFrame = -1
+var focusedInert*: bool
+  ## (0.99.40) The text box with the focus was drawn in the `inert` block now open (`editAt` says
+  ## so): what was typed this frame is kept for it (`holdTyped`) as the block ends.
+
+proc holdTyped*() =
+  ## (0.99.40) This frame's typed text kept for the next: a text box with the focus drawn inert --
+  ## a page sliding in (`inert`), the search box focused already -- takes it then, not lost.
+  ## `editAt` does it; a box of the app's own calls it.
+  if ui.typed.len > 0 and typedHeldFrame != ui.frameNo:
+    typedHeldFrame = ui.frameNo
+    typedHeld.add ui.typed
 
 # ---- drag and drop ------------------------------------------------------------
 
@@ -4699,6 +4766,10 @@ proc endInert*(s: var InertState) =
   ui.altTapped = s.altTapped
   ui.keyUsed = s.keyUsed
   swap(ui.typed, s.typed)
+  if focusedInert and ui.inertDepth == 0:
+    # (0.99.40, Kaff: the focused box was in it -- a page sliding in --: its letters wait for it)
+    focusedInert = false
+    holdTyped()
   ui.byBackNow = s.byBackNow
   ui.dialogTopNow = s.dialogTopNow
   ui.popupRectNow = s.popupRectNow
@@ -6756,8 +6827,13 @@ proc noteFrame(presented: bool) =
     if profOn:
       for (id, us) in typeset.facesMadeNow:
         if us >= 1000:
-          profAddSpan("text: the font " & typeset.fontName(id) & (if typeset.isBold(id): " Bold" else: "") &
-                      (if typeset.isItalic(id): " Italic" else: "") & " unpacked and read, first used", us / 1000)
+          if typeset.isSystemFallback(id):
+            # (0.99.40: a letter no other font had, its font found among the system's and mapped)
+            profAddSpan("text: the system's font " & typeset.fontName(id) &
+                        " found for a letter, mapped and read, first used", us / 1000)
+          else:
+            profAddSpan("text: the font " & typeset.fontName(id) & (if typeset.isBold(id): " Bold" else: "") &
+                        (if typeset.isItalic(id): " Italic" else: "") & " unpacked and read, first used", us / 1000)
     typeset.facesMadeNow.setLen(0)
   if profOn:
     # (0.99.7: what went on while it was drawn -- the report counts frames apart by it)
@@ -6973,7 +7049,9 @@ proc openLink*(url: string): bool {.discardable.} =
 # was caught or logged, 2 when it was busy while untouched. A line is
 # written to stderr and added to $RETRO_SMOKE_OUT (also when a click closed
 # the app before its time). Run it in a home of its
-# own: the clicks can delete what they reach (tests/smoke/run.sh does so).
+# own: the clicks can delete what they reach (tests/smoke/run.sh does so);
+# (0.99.40) the app's data folder (`dataDir`) is one of its own beside the
+# user's -- "Kaff (smoke run)" --, made anew as the run starts.
 # RETRO_SMOKE_SEED=n drives it another way (other clicks, other keys);
 # RETRO_SMOKE_STAY=1 keeps it running when a click asks it to end, until
 # its time is up (tools/soak.sh: an hour, its memory watched). It opens no
@@ -7008,6 +7086,18 @@ if smoke.secs > 0:
   # app ends: a soak's hour left gigabytes of them. None is started.)
   systemRelays.openUrl = proc (url: string): bool {.nimcall.} = false
   systemRelays.openFile = proc (path: string; share: bool): bool {.nimcall.} = false
+  # (0.99.40, Kaff: a data folder of its own, made anew at the run's start -- the clicks ticked and
+  # deleted the notes in the user's own, and the app's settings with them)
+  var smokeDataReal: proc (app: string): string {.nimcall.}
+  var smokeDataMade: seq[string]
+  smokeDataReal = systemRelays.dataDir
+  systemRelays.dataDir = proc (app: string): string {.nimcall.} =
+    let real = smokeDataReal(app)
+    result = real.parentDir / (real.extractFilename & " (smoke run)")
+    if result notin smokeDataMade:
+      smokeDataMade.add result
+      try: removeDir(result) except OSError: discard
+    try: createDir(result) except OSError: discard
   ## (a long run -- tools/soak.sh: a click on Exit or the close box does
   ## not end it before its time)
 
@@ -7256,6 +7346,10 @@ proc frameReset() =
   ui.mnemonic = '\0'
   ui.altTapped = false
   ui.typed.setLen(0)
+  if typedHeld.len > 0:
+    # (0.99.40: what a box drawn inert last frame did not take, first)
+    ui.typed.add typedHeld
+    typedHeld.setLen(0)
   dropFiles.setLen(0)
   globalHits.setLen(0)
   ui.closeCancelled = false
@@ -8683,6 +8777,10 @@ type
     targets: seq[tuple[r: Rect; small: bool]]
     nodes: seq[FrameNode]  # (its part of the frame tree: containers' parents counted from its first)
     over: bool             # (the pointer was over it: it runs again as it leaves)
+    mx, my: int            # (0.99.40: where the pointer was as it was drawn -- while it rests
+    hot: Id                # there it is drawn from what it kept, the control under it lit, its
+    tip: string            # tip and the pointer's shape as they were)
+    cursor: CursorKind
     focus: Id              # (the control in it that had the focus as it was drawn, 0 none)
     cues: bool             # (... its ring shown)
     frame: int
@@ -8748,7 +8846,12 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
        e.at.y == cell.y and e.at.w == cell.w and not accessOn and not ui.measuring and
        not ui.focusWanted and ui.key == KeyNone and ui.typed.len == 0 and not ui.drag.active:
       let inside = over and ui.my < cell.y + e.at.h
-      if inside or e.over: break tryIt
+      # (0.99.40: the pointer resting where it was as it was drawn, nothing pressed: drawn from
+      # what it kept -- its code ran every frame the mouse lay on it, ten allocations a frame in
+      # the benchmark on Windows, where the pointer rests over the window)
+      let resting = inside and e.over and ui.mx == e.mx and ui.my == e.my and not ui.mouseDown and
+                    not ui.pressed and not ui.released and not ui.rmouseDown
+      if (inside or e.over) and not resting: break tryIt
       # (the focus in it: drawn from what it kept only with the same control focused, as it was)
       if ui.focus != e.focus and ((ui.focus != 0 and ui.focus in e.ids) or e.focus != 0): break tryIt
       if e.focus != 0 and e.cues != ui.focusCues: break tryIt
@@ -8783,7 +8886,13 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
       ui.lastId = 0
       ui.lastRect = e.at
       memos[key].frame = ui.frameNo
-      memos[key].over = false
+      if resting:
+        if e.hot != 0: ui.hot = e.hot
+        if e.tip.len > 0:
+          ui.tip.setLen(0)
+          ui.tip.add e.tip
+        if e.cursor != curArrow: ui.cursor = e.cursor
+      else: memos[key].over = false
       inc memoReplays
       return true
   inc memoRuns
@@ -8818,9 +8927,10 @@ proc memoEnd*() =
   if memoStack.len > 0: memoSlotsNow.add e.slots
   e.keys = memoKeys[o.keys0 ..< memoKeys.len]
   e.ids = memoIds[o.keys0 ..< memoIds.len]
-  # (drawn with the focus, a press or the pointer on one of its controls: not kept -- drawn so
-  # again later, it would show them there after they went)
-  if (ui.active != 0 and ui.active in e.ids) or (ui.hot != 0 and ui.hot in e.ids):
+  # (drawn with a press on one of its controls: not kept -- drawn so again later, it would show it
+  # there after it went; with the pointer on one, kept for the frames it rests there alone, 0.99.40)
+  if (ui.active != 0 and ui.active in e.ids) or
+     (ui.hot != 0 and ui.hot in e.ids and (ui.mouseDown or ui.rmouseDown)):
     e.rec.ok = false
   if ui.focus != 0 and ui.focus in e.ids:
     e.focus = ui.focus
@@ -8836,6 +8946,13 @@ proc memoEnd*() =
     n.ms = 0
     n.label = ""
   e.over = ui.mx >= e.at.x and ui.mx < e.at.x + e.at.w and ui.my >= e.at.y and ui.my < e.at.y + h
+  if e.over:
+    # (0.99.40: what the pointer at rest over it made of the frame, given again as it is replayed)
+    (e.mx, e.my) = (ui.mx, ui.my)
+    e.hot = if ui.hot in e.ids: ui.hot else: 0
+    e.tip = ui.tip
+    e.cursor = ui.cursor
+  elif ui.hot != 0 and ui.hot in e.ids: e.rec.ok = false   # (lit, the pointer elsewhere: not kept)
   if memoRecording == 0:
     memoKeys.setLen(0)
     memoIds.setLen(0)
@@ -8853,9 +8970,11 @@ template memo*(key: string; inputs: typed; body: untyped) =
   ## A part of the window whose code runs again only when `inputs` changed (React's memo,
   ## Compose's skipping; 0.97): while they are the same, what it drew last is drawn again as it
   ## was -- its code is not run -- so an animation elsewhere in the window, a caret blinking, a
-  ## video playing re-run their own parts, not this one. It runs as usual when the pointer is
-  ## over it, a key is pressed, it has the focus, a screen reader reads the window, its place,
-  ## its width, the colors or the look changed, or it asked for a frame itself (an animation).
+  ## video playing re-run their own parts, not this one. It runs as usual when the pointer moves
+  ## over it, a button is down, a key is pressed, it has the focus, a screen reader reads the
+  ## window, its place, its width, the colors or the look changed, or it asked for a frame itself
+  ## (an animation). (0.99.40) While the pointer rests where it was when it ran, nothing pressed,
+  ## it is drawn as kept: the control under it still lit, its tooltip and the pointer's shape kept.
   ## (0.99.3) A part with a system view in it -- a video, a web page, a package's view
   ## (`viewNode`) -- is not kept: the view is shown by its code, which runs every frame.
   ## `inputs`: everything it shows (a tuple of them, an object) -- what it reads that is not in

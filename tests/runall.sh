@@ -34,6 +34,7 @@ if [ "${1:-}" = "--one" ]; then
   flags=""
   case $job in
     test_fontsoption-ui) src=test_fontsoption; flags="-d:retroFonts=ui" ;;
+    test_fontfallback-none) src=test_fontfallback; flags="-d:retroFonts=none" ;;
     test_noalloc) flags="-d:nimAllocStats -d:nimOrcStats" ;;
   esac
   log="$OUT/$job.log"
@@ -72,7 +73,7 @@ fi
 if [ $# -gt 0 ]; then
   tests="$*"
 else
-  tests="$(tr '\n' ' ' < retroui.nimble | sed -n 's/.*task test,[^[]*\[\([^]]*\)\].*/\1/p' | tr -d '",') test_fontsoption-ui"
+  tests="$(tr '\n' ' ' < retroui.nimble | sed -n 's/.*task test,[^[]*\[\([^]]*\)\].*/\1/p' | tr -d '",') test_fontsoption-ui test_fontfallback-none"
   # (every test in the list: one left out was never run by CI -- 0.89's to 0.94's were not, until
   # 0.95; test_uia is Windows' own, run there)
   left=""

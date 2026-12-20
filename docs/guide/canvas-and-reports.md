@@ -102,6 +102,15 @@ from a copy made at that size (`smallCopyBudget`). (0.99.22) An ETC2 picture goe
 as it is; drawn by the processor, it is unpacked while it is drawn (the last four kept).
 
 ```nim
+proc drawBitmap*(r: Rect; b: Bitmap; tint: Color; alpha = 255)
+```
+
+(0.99.40) `b` stretched into `r` in a colour: an ARGB picture's colours times `tint`'s (a
+white icon drawn in `tint`; white: as it is), a mask's (`bfAlpha8`) in `tint` itself in place
+of its `ink` -- the picture not changed, nothing made again --, `alpha` of it showing
+(0..255). An icon in the theme's colour, a mask fading in: as cheap as `drawBitmap`.
+
+```nim
 proc drawBitmap*(r: Rect; b: Bitmap; radius: float; squircle = false)
 ```
 

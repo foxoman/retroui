@@ -1518,6 +1518,15 @@ proc layerBytes*(L: Layer): int =
   if L.mask != nil and L.mask != L: result += layerBytes(L.mask)
   if L.smart != nil: result += L.smart.src.len * 4
 
+proc layerBytes*(L: Layer; seen: var seq[pointer]): int =
+  ## (0.99.40) `layerBytes`, a Smart Object's picture counted once among the layers asked with
+  ## the same `seen`: one shared by several -- copies, the Content Collector's -- is held once.
+  result = layerBytes(L)
+  if L.smart != nil and L.smart.src.data != nil:
+    let p = cast[pointer](L.smart.src.data)
+    if p in seen: result -= L.smart.src.len * 4
+    else: seen.add p
+
 proc bytesText*(n: int): string =
   ## A size in bytes as people read it: "820 KB", "12.4 MB", "1.2 GB".
   if n < 1024: $n & " B"

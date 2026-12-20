@@ -92,9 +92,9 @@ proc collect(d: Doc; layers: seq[Layer]) =
   conveyorAt = conveyor.high
   status = tr("Content Collector: on the conveyor -- ") & item.name & " (" & $conveyor.len & ")"
 
-proc conveyorBytes(): int64 =
+proc conveyorBytes(seen: var seq[pointer]): int64 =
   for it in conveyor:
-    for L in it.layers: result += int64(layerBytes(L))
+    for L in it.layers: result += int64(layerBytes(L, seen))
 
 proc conveyorKeep(most: int) =
   while conveyor.len > most: conveyor.delete(0)

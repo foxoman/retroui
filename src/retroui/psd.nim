@@ -227,7 +227,7 @@ proc u64(r: var Reader): int =
   var hi = uint64(r.bits32)
   var lo = uint64(r.bits32)
   if r.le: swap(hi, lo)
-  if hi > 0x7FFF_FFFF'u64: fail("a length too big")
+  if hi > 0x3FFF_FFFF'u64: fail("a length too big")   # (as u32: two added never overflow)
   when sizeof(int) < 8:
     if hi != 0 or lo > 0x3FFF_FFFF'u64: fail("a length too big")
     int(lo)

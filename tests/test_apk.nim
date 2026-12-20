@@ -448,6 +448,15 @@ block permissionsFromCode:
   for (p, why) in permissionsOfCode([dir]): names.add p.replace("android.permission.", "")
   doAssert "SYSTEM_ALERT_WINDOW" in names, "a floating window: " & $names
   doAssert "BIND_NOTIFICATION_LISTENER_SERVICE" in names, "the sessions' listener: " & $names
+  # (0.99.40, a launcher's: the apps seen, one removed, the notification panel)
+  writeFile(dir / "@pretroui@ssystem.nim.c",
+            "void installedApps_u7__OOZsrcZretrouiZsystem(void) {}\n" &
+            "void removeApp_u8__OOZsrcZretrouiZsystem(void) {}\n" &
+            "void openNotifications_u9__OOZsrcZretrouiZsystem(void) {}\n")
+  names.setLen(0)
+  for (p, why) in permissionsOfCode([dir]): names.add p.replace("android.permission.", "")
+  doAssert "QUERY_LAUNCHERS" in names and "REQUEST_DELETE_PACKAGES" in names and
+           "EXPAND_STATUS_BAR" in names, "a launcher's: " & $names
   removeDir(dir)
 echo "apk: permissions from the code ok"
 
@@ -725,3 +734,25 @@ block:
   doAssert same == @[dir / "java"] and v2 == "1.0" and f2.len == 0
   removeDir(dir)
   echo "apk: --variant (its Java folder, version and flag) ok"
+
+block home:
+  # (0.99.40, Kaff) --home: the activity answers Home beside its icon; a launcher's attributes are
+  # ones manifest.txt may use
+  var a = XNode(name: "activity")
+  makeHome(a)
+  doAssert a.kids.len == 1 and a.kids[0].name == "intent-filter"
+  var cats: seq[string]
+  for k in a.kids[0].kids: cats.add k.attrs[0].str
+  doAssert cats == @["android.intent.action.MAIN", "android.intent.category.HOME",
+                     "android.intent.category.DEFAULT"], $cats
+  var names: seq[string]
+  for at in a.attrs: names.add at.name
+  doAssert names == @["clearTaskOnLaunch", "stateNotNeeded"], $names
+  let e = parseManifestEntries("activity-alias android:name=org.me.Home " &
+    "android:targetActivity=org.retro.RetroActivity android:stateNotNeeded=true " &
+    "android:clearTaskOnLaunch=true android:excludeFromRecents=true android:exported=true")
+  doAssert e.len == 1 and e[0].attrs.len == 6
+  doAssert e[0].attrs[1].resId == 0x01010202'u32 and e[0].attrs[1].str == "org.retro.RetroActivity"
+  doAssert e[0].attrs[2].resId == 0x01010016'u32 and e[0].attrs[2].kind == TBool
+  doAssert e[0].attrs[3].resId == 0x01010015'u32 and e[0].attrs[4].resId == 0x01010017'u32
+  echo "apk: --home and a launcher's manifest attributes ok"
