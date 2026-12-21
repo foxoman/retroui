@@ -287,6 +287,10 @@ nimble files                # or: nim c -r -d:release examples/filemanager.nim
 nimble apk                  # an Android APK
 ```
 
+(0.99.43) Under `tools/soak.sh` (`RETRO_MEMLOG=1`) it writes what it holds every 30 seconds -- the
+whole, the viewer's part, the picture or file shown, the folder and the kit's parts of 4 MB or
+more --: the nightly's soak said Retro Files grew without saying where.
+
 ## Retro Atelier
 
 5.23: the **Arrow tool** (with the Shape tools, after the Line tool) and Window > **Arrows**: drag
@@ -768,7 +772,8 @@ saves it, through the window.
 Under `tools/soak.sh` (`RETRO_MEMLOG=1`) it writes what it holds every 30 seconds -- each open
 image, its layers and undo steps, the last commands -- and tells the soak what it holds on
 purpose: each document once, however many windows show it (the kit's 0.99.36: a book in two
-windows was counted twice, and the soak took the end's count for growth).
+windows was counted twice, and the soak took the end's count for growth). (0.99.43) And what
+is held beside them -- the kit's parts of 4 MB or more.
 
 ```sh
 nimble photo                # or: nim c -r -d:release examples/photo.nim [picture...]

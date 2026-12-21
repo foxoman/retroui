@@ -25,6 +25,8 @@ public class RetroAccess {
     int id, parent, role, states, x, y, w, h, pos, count, caret;
     double lo, hi, now, step;
     String name, value, help;
+    String[] actions = new String[0];   // (0.99.43) its own actions, by name
+    String testId = "";                 // (0.99.43) what tests find it by
   }
 
   // (roles and states as the native side numbers them: uirelays/access.nim)
@@ -37,7 +39,10 @@ public class RetroAccess {
   static final int S_FOCUSABLE = 1, S_FOCUSED = 2, S_DISABLED = 4, S_CHECKED = 8,
       S_SELECTED = 32, S_EXPANDABLE = 64, S_EXPANDED = 128, S_READONLY = 256,
       S_PRESSED = 1024, S_MULTILINE = 2048, S_PROTECTED = 4096;
-  static final int A_PRESS = 0, A_FOCUS = 1, A_SET = 2, A_UP = 3, A_DOWN = 4;
+  static final int A_PRESS = 0, A_FOCUS = 1, A_SET = 2, A_UP = 3, A_DOWN = 4, A_CUSTOM = 10;
+  /** (0.99.43) a node's own actions: these ids and the next ones (none of Android's standard
+   *  actions is so high) */
+  static final int CUSTOM_BASE = 0x7f0f0000;
 
   static volatile Node[] nodes = new Node[0];
   static volatile int focus = -1;
@@ -99,6 +104,10 @@ public class RetroAccess {
       n.name = f[15];
       n.value = f[16];
       n.help = f[17];
+      if (f.length > 19) {
+        if (f[18].length() > 0) n.actions = f[18].split("\u001d", -1);
+        n.testId = f[19];
+      }
       out.add(n);
     }
     return out.toArray(new Node[0]);
@@ -252,6 +261,13 @@ public class RetroAccess {
       info.setClickable(clickable);
       if (clickable) info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
       if ((n.states & S_FOCUSABLE) != 0) info.addAction(AccessibilityNodeInfo.ACTION_FOCUS);
+      // (0.99.43) its own actions -- a row's Archive and Delete, Move up and down --, and what tests
+      // find it by (UI Automator's By.res)
+      if (Build.VERSION.SDK_INT >= 21)
+        for (int k = 0; k < n.actions.length; k++)
+          info.addAction(new AccessibilityNodeInfo.AccessibilityAction(CUSTOM_BASE + k, n.actions[k]));
+      if (Build.VERSION.SDK_INT >= 18 && n.testId.length() > 0)
+        info.setViewIdResourceName(host.getContext().getPackageName() + ":id/" + n.testId);
       info.setAccessibilityFocused(vid == accessFocus);
       info.addAction(vid == accessFocus ? AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS
                                         : AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS);
@@ -270,10 +286,15 @@ public class RetroAccess {
     @Override
     public boolean performAction(int vid, int action, Bundle args) {
       if (vid == View.NO_ID) return host.performAccessibilityAction(action, args);
-      if (indexOf(vid) < 0) return false;
+      int at = indexOf(vid);
+      if (at < 0) return false;
       int ask = -1;
       String text = null;
-      switch (action) {
+      double num = 0;
+      if (action >= CUSTOM_BASE && action < CUSTOM_BASE + nodes[at].actions.length) {
+        ask = A_CUSTOM;
+        num = action - CUSTOM_BASE;
+      } else switch (action) {
         case AccessibilityNodeInfo.ACTION_CLICK: ask = A_PRESS; break;
         case AccessibilityNodeInfo.ACTION_FOCUS: ask = A_FOCUS; break;
         case AccessibilityNodeInfo.ACTION_SCROLL_FORWARD: ask = A_UP; break;
@@ -294,7 +315,7 @@ public class RetroAccess {
           }
       }
       if (ask < 0) return false;
-      try { RetroActivity.nativeAccess(ask, vid, text, 0); } catch (Throwable t) { return false; }
+      try { RetroActivity.nativeAccess(ask, vid, text, num); } catch (Throwable t) { return false; }
       return true;
     }
 

@@ -28,6 +28,7 @@
 ##   when each frame was there (Vulkan's display timing, EGL's frame timestamps); whether Vulkan's
 ##   device was made as the app started; the memory as the map and Android itself count it (its
 ##   graphics the GPU's), and which part of it grows.
+## - (0.99.43, W1) a page read with no window (`webRead`) on a thread of its own: its script's value.
 ## - (0.99.27) RETRO_DEVICECHECK_ONLY=ab: the posters' list dragged by the script (adb's input swipe)
 ##   with 0.99.26's switches each way in turn -- frames paced to the display's beat or not, the
 ##   scroll's lead from the system's times of the finger's places or 0.97's --, each way's input to
@@ -51,12 +52,23 @@
 ##   retroapk tests/android/devicecheck.nim --debuggable --abi:x86_64 -o:build/devicecheck.apk
 ##   sh tests/android/devicecheck.sh
 
-import std/[os, strutils, exitprocs]
+import std/[os, strutils, exitprocs, atomics, typedthreads]
 import retroui
-import retroui/[htmlview, media, feed, gpuframes, vulkan, etc2, frameprof, memwatch]
+import retroui/[htmlview, media, feed, gpuframes, vulkan, etc2, frameprof, memwatch, webread]
 import retroui/uirelays/services
 from retroui/gfx import scrollMoves, scrollMoveWhy, flatMiss, gpuPathsCovered, gpuPathsKept, gpuBatchesJoined,
                         gpuCut, timedRedraws
+
+var
+  readDone: Atomic[bool]             # (0.99.43: `webRead` on a thread of its own, W1)
+  readGot: WebRead
+  readThread: Thread[void]
+
+proc readPage() {.thread.} =
+  {.cast(gcsafe).}:
+    readGot = webRead("data:text/html,<p id=x>4<b>2</b></p>", "document.getElementById('x').textContent",
+                      ready = "document.getElementById('x') != null", timeoutSec = 20)
+  readDone.store(true)
 
 type Phase = enum phKeys = "keys", phUnder = "under", phVideo = "video", phAccess = "access",
                   phPosters = "posters", phEtc2 = "etc2", phAb = "ab", phFirst = "first",
@@ -71,6 +83,7 @@ var
   typed = ""
   editId: Id
   keySent = -1                       # (ui.now the key went: -1 not yet)
+  keyAskedAgain = false              # (0.99.43: the keyboard asked for once more)
   clip = ""
   clipTried = false
   toggles = 0
@@ -227,6 +240,7 @@ removeFile(outDir / "expect.txt")
 for p in Phase: removeFile(outDir / ("ack-" & $p))
 
 app "devicecheck", 720, 1280:
+  if ui.frameNo == 3: createThread(readThread, readPage)
   if ui.frameNo <= 2:
     let only = getEnv("RETRO_DEVICECHECK_ONLY")
     enter(if only == "posters" or getEnv("RETRO_TEST_LOOP") == "2": phPosters
@@ -240,11 +254,17 @@ app "devicecheck", 720, 1280:
     label "Type here:"
     edit typed
     editId = ui.lastId
-    if ui.focus != editId: ui.focus = editId
+    # (0.99.43: Android 16's emulator, its keyboard's service still starting after the boot, had not
+    # connected in 15 s -- the field let go of and focused again at 10 s, the keyboard asked for
+    # anew; 30 s in all)
+    if keySent < 0 and since > 10000 and not keyAskedAgain:
+      keyAskedAgain = true
+      ui.focus = 0
+    elif ui.focus != editId: ui.focus = editId
     if keySent < 0 and since > 1000:
       if systemCall("input.sendKey", "15") == "1": keySent = ui.now     # (KEYCODE_8)
-      elif since > 15000:
-        say "FAIL B1: no keyboard connected to the app in 15 s"
+      elif since > 30000:
+        say "FAIL B1: no keyboard connected to the app in 30 s"
         ui.focus = 0
         enter(phUnder)
     # (0.99.38: as soon as it came, five seconds at most -- Android 11's slow emulator took more than
@@ -466,8 +486,14 @@ app "devicecheck", 720, 1280:
   of phFirst:
     # (0.99.27) the first frame's time, the GPU's own frames come by a second and a half later
     label "The first frame"
-    if since < 1500: wakeIn(100)
+    if since < 1500 or (not readDone.load and since < 25000): wakeIn(100)
     else:
+      # (0.99.43, W1) the page read with no window
+      if readDone.load and readGot.ok and readGot.text == "42":
+        say "PASS W1: a page read with no window gave its script's value (42)"
+      else:
+        say "FAIL W1: a page read with no window: " &
+            (if not readDone.load: "no answer in 25 s" else: readGot.value & readGot.error)
       say "INFO first frame: " & $firstFrameMs() & " ms (RETRO_GPU_EARLY=" &
           getEnv("RETRO_GPU_EARLY", "1") & ", " & gpuDescription() & ")" &
           (if vulkanEarlyMs() > 0: "; Vulkan's device made early in " & f1(vulkanEarlyMs()) & " ms"

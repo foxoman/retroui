@@ -90,6 +90,7 @@ type
     EnterDone       ## ... Done
     EnterSearch     ## ... Search
     EnterGo         ## ... Go
+    EnterSend       ## ... Send (a message's)
 
   Event* = object
     kind*: EventKind

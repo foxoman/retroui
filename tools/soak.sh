@@ -18,8 +18,9 @@
 # budgets follow the device's memory, and filled up to a big machine's
 # they would look like growth for a long while. RETRO_MEMLOG=1: an app that
 # keeps a log of what holds its memory writes it in APP-run.txt (Retro
-# Atelier: each open image, its undo steps, the last commands; the Control
-# Gallery: the tabs shown, the memory's parts).
+# Atelier: each open image, its undo steps, the last commands, what is held
+# beside them; the Control Gallery: the tabs shown, the memory's parts; Retro
+# Files, 0.99.43: what the viewer holds and shows, the folder, the parts).
 #
 #   sh tools/soak.sh                          60 minutes, the apps below
 #   sh tools/soak.sh 10 filemanager mail      10 minutes, these

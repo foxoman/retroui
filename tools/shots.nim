@@ -918,7 +918,7 @@ do:
 opts(looks = phoneLooks, both = true)
 
 example("styled", "Control styles: ControlStyle, styled",
-        "A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle` (a `menuButton` and a `splitButton` too), `segmentStyle`, `switchStyle`, `sliderStyle` and `fieldStyle` (text boxes, combo boxes, search boxes, date fields: `selected` the ring while it has the keys); for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk`, `styledKnob` and `styledField` draw a face of your own control in a style.",
+        "A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle` (a `menuButton` and a `splitButton` too), `segmentStyle`, `switchStyle`, `sliderStyle` and `fieldStyle` (text boxes, combo boxes, search boxes, date fields: `selected` the ring while it has the keys) -- and every other kind's (`styleAll`); for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk`, `styledKnob` and `styledField` draw a face of your own control in a style.",
         380, 130, ["ControlStyle", "Paint", "paint", "styled", "buttonStyle", "segmentStyle", "switchStyle",
                    "sliderStyle", "fieldStyle", "styleOn", "styledFace", "styledInk", "styledKnob",
                    "styledField", "fillPaint", "styleRadius"], std3):
@@ -940,6 +940,32 @@ do:
       row:
         toggle("Shuffle", styledOn)
         slider(styledLevel, 0, 100, w = dp(150))
+
+example("styleall", "styleAll: every control the app's way",
+        "Every kind of control drawn one way of the app's own from a few colors (0.99.43): `styleAll(accent, face, line, ink, muted, radius)` sets the styles of buttons, segments, switches, sliders and fields and those of check boxes and radio buttons (`checkStyle`), tool buttons (`toolStyle`), links (`linkStyle`), chips and tags (`chipStyle`), cards, stat tiles and table groups (`cardStyle`), tabs (`tabStyle`), a list's or a grid's chosen row and framed scroll areas (`listStyle`, `fieldStyle`), menus (`menuStyle`), progress bars and meters (`progressStyle`), message bubbles (`bubbleStyle`), sheets (`sheetStyle`), tooltips (`tipStyle`) and scroll bars (`scrollStyle`). Called at the frame's start after `schemePair`, the colors it is not given follow the scheme, light or dark; change any style after it. `styleNone` gives them all back to the look.",
+        380, 200, ["styleAll", "styleNone", "checkStyle", "toolStyle", "linkStyle", "chipStyle", "cardStyle",
+                   "tabStyle", "listStyle", "menuStyle", "progressStyle", "bubbleStyle", "sheetStyle",
+                   "tipStyle", "scrollStyle"], std3):
+  var saOn = true
+  var saPick = 1
+  var saTab = 0
+do:
+  let night = lumaOfColor(ui.theme.window) < 128
+  styleAll(accent = (if night: color(182, 148, 255) else: color(102, 53, 174)),
+           face = (if night: color(27, 23, 37) else: color(255, 255, 255)))
+  try:
+    row:
+      discard button("Refresh", isDefault = true, enabled = shotEnabled)
+      discard button("Export", enabled = shotEnabled)
+      discard checkbox("Breakfast", saOn, enabled = shotEnabled)
+    segmented(["Night", "Week", "Month"], saPick, enabled = shotEnabled)
+    row:
+      discard chips(["Base", "Comp set", "All"], [true, false, false])
+      link("Live rates")
+    progress(0.62)
+    discard tabStrip(["Rates", "Hotels", "Notes"], saTab, closable = false, addButton = false)
+    aim()
+  finally: styleNone()
 
 example("control", "control: a control of your own",
         "For a control you draw yourself: `control(id, r, role, label)` gives what happened to it this frame -- the pointer over it, held, clicked or tapped, the keyboard's focus (Tab and Shift+Tab reach it in the order controls are drawn), Space or Enter as a click while it has it -- and a screen reader reads it as `role` named `label` (its `value`, `checked`, `chosen`) and can press it. Draw it by what it says; `focusDots` round it shows the focus.",
@@ -3364,6 +3390,17 @@ do:
           legendTitle = "Sales")
   aimAt(0.24, 0.5)
 
+example("regionmap", "regionShapes: a country's regions",
+        "A country's regions in place of the world (0.99.43): `MapState(shapes: regionShapes(\"OM\"))` -- its governorates, states or provinces from Natural Earth (public domain), built in only for the countries the app names, a few KB each. The same values (names or ISO 3166-2 codes), markers and zoom as the world's; `chosen` draws the ones the app has chosen, several at once -- a click gives the region, `toggleChosen` chooses it. With the focus the arrows go from region to region, Enter or Space chooses, Esc lets go; a screen reader reads each by name and value. `showPart(m, wpGcc, alone = true)` shows a part of the world -- the Gulf, the Middle East, Europe (`partCountries`) --, the rest faint; `mapShapes` reads such shapes from bytes of the app's own.",
+        600, 320, ["regionShapes", "mapShapes", "toggleChosen", "showPart", "partCountries"], @[ssNormal, ssDark]):
+  var omanMap = MapState(shapes: regionShapes("OM"))
+  var omanChosen = @["OM-MA"]
+do:
+  let ev = mapView(omanMap, height = 300, chosen = omanChosen,
+                   values = [("Muscat", 120.0), ("Dhofar", 40.0), ("Al Batinah North", 80.0)],
+                   legendTitle = "Guests")
+  if ev.clicked and ev.code.len > 0: toggleChosen(omanChosen, ev.code)
+
 var
   modelScene = Scene3()
   modelCam = camera3()
@@ -3453,7 +3490,7 @@ gets a button that opens it in the browser.
 """)
 
 example("htmlview", "htmlView, htmlBlock",
-        "HTML: headings, paragraphs, bold, colors, tables, lists, pictures and links (reported when clicked). `htmlBlock` is the same without its own scroll bar, as a part of a page.",
+        "HTML: headings, paragraphs, bold, colors, tables, lists, pictures and links (reported when clicked). `htmlBlock` is the same without its own scroll bar, as a part of a page. Text is chosen with the mouse -- dragged over, a word by a double click, Ctrl+C and Ctrl+A -- and with a finger: held on a word, then the handles at its ends dragged; a right click or a long press has Copy, Select all and Share (0.99.43). `htmlBlock(..., selectable = true)` does the same, one block's selection at a time in a page.",
         420, 230, ["htmlView", "htmlBlock", "htmlToMarkdown"], focus4):
   htmlView("<h3>Sales <u>report</u></h3><p>Up <b>12%</b>, costs " &
            "<span style=\"color:#c00\">down</span>, <mark>new store</mark> open.</p>" &

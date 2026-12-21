@@ -199,13 +199,14 @@ block panAndZoom:
   run()
   doAssert world.lon < lon0, "dragged right: the view goes west"
   doAssert not clickEv.clicked, "a drag is not a click"
-  # keys, with the focus: + zooms, arrows move, Home shows it all
+  # keys, with the focus: + zooms, Ctrl and the arrows move (0.99.43: the arrows alone go from
+  # country to country), Home shows it all
   let z = world.zoom
   key(KeyEqual)
   run()
   doAssert world.zoom > z * 1.5
   let lon1 = world.lon
-  key(KeyRight)
+  key(KeyRight, {CtrlPressed})
   run()
   doAssert world.lon > lon1
   key(KeyHome)

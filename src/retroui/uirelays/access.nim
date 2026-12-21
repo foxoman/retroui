@@ -80,7 +80,8 @@ type
     aaCollapse,
     aaShowMenu,        ## its context menu
     aaScrollIntoView,
-    aaSetCaret         ## the caret of its text at `num` (characters)
+    aaSetCaret,        ## the caret of its text at `num` (characters)
+    aaCustom           ## one of its own `actions`: the `num`th (0 the first)
 
   AccessNode* = object
     ## One control (or part of the window) as screen readers see it.
@@ -99,6 +100,10 @@ type
     key*: string               ## its keyboard shortcut ("Alt+F", "Ctrl+S")
     letter*: char              ## the letter underlined in its label, lower case ('\0': none):
                                ## Alt and it press it, in a menu the letter alone
+    actions*: seq[string]      ## what else it does, by name ("Archive", "Delete", "Move up"): offered
+                               ## by the screen reader beside pressing it (`aaCustom`)
+    testId*: string            ## what tests find it by -- UI Automator's resource id, XCUITest's and
+                               ## AppKit's identifier, AT-SPI's AccessibleId, UIA's AutomationId
 
   AccessRequest* = object
     ## What a screen reader asked, for the next frame to do.

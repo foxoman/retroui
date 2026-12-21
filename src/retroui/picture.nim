@@ -19,7 +19,10 @@
 ##   the least recently drawn let go first; all of it when the device runs short of memory.
 ## - A web address is downloaded once into the kit's cache folder (`retroui/assetfetch`); a server
 ##   that does not answer is given up on after `pictureFetchTimeoutSec` (8 s), its place shows it
-##   failed (0.99.7).
+##   failed (0.99.7) -- tried once more first, `pictureTryAgainMs` after, when it stalled or was
+##   cut off (0.99.43).
+## - (0.99.43) The looks of a picture's place while it comes and when it could not be had are the
+##   app's with `pictureLoadingLook` and `pictureFailedLook`.
 ## - (0.99.7) A photo is packed to two bytes a pixel on the worker that decoded it, not on the
 ##   thread that draws; at most `picturesPerFrame` new ones are taken in a frame (six in one frame
 ##   cost a tablet 25 ms), the rest in the next.
@@ -50,6 +53,7 @@ type
     failed: bool
     keep: bool           # (0.99.16: asked for once -- in a memo's code, `keep = true` --: kept asked for)
     error: string        # (0.99.16: why it failed)
+    againAt: int         # (0.99.43: a stalled download tried again then -- `ui.now`; 0 none)
 
 const
   PictureGroup = 970_101     ## (the workers' group of these decodes)
@@ -83,6 +87,21 @@ var
     ## (0.99.7) How long a picture's download may take before it is given up on (a poster server
     ## that does not answer held every place for a minute).
   arrived: seq[tuple[key: PicKey; b: Bitmap]]   # (decoded, waiting to be taken in: `picturesPerFrame`)
+
+var
+  pictureTryAgainMs* = 2000
+    ## (0.99.43) A picture whose download stalled or was cut off -- timed out, refused, the
+    ## server's 5xx -- is tried once more this long after (0: not again); one that is not there
+    ## (404) or not a picture is not.
+  pictureLoadingLook*: proc (r: Rect; radius: float) {.nimcall.}
+    ## (0.99.43) The place of a picture not come yet, drawn by the app -- its own colour, a
+    ## blurred thumbnail, a logo -- in place of the shimmer (nil); `radius` its corners (-1: none,
+    ## a round picture's half its side).
+  pictureFailedLook*: proc (r: Rect; src, why: string) {.nimcall.}
+    ## (0.99.43) The place of a picture that could not be had, drawn by the app -- a poster's title
+    ## on its colour, an initial for a face -- in place of the kit's picture sign (nil); `why` as
+    ## `pictureError` says it.
+  retried: HashSet[string]   # (0.99.43: the addresses tried again once)
 
 var compactPictures* = true
   ## Opaque photos kept in two bytes a pixel (`bfRgb565`, 0.99.1): half the memory, colors
@@ -234,11 +253,21 @@ proc hook() =
   fetchHook(FetchGroup, proc (r: FetchResult) =
     if r.path.len > 0: urls[r.url] = r.path
     var failedKeys: seq[PicKey]
+    # (0.99.43: one that stalled or was cut off tried once more, a moment later)
+    let why = if r.error.len > 0: r.error else: "the download failed"
+    let kind = failKind(why, r.url)
+    let again = r.path.len == 0 and pictureTryAgainMs > 0 and r.url notin retried and
+                (kind.startsWith("timed out") or kind.startsWith("refused") or kind.startsWith("HTTP 5") or
+                 "cut off" in why or "reset" in why or kind.startsWith("the download failed"))
+    if again: retried.incl r.url
     for k, w in wants.mpairs:
       if k.src == r.url and w.fetching:
         w.fetching = false
-        if r.path.len > 0: w.file = r.path else: failedKeys.add k
-    for k in failedKeys: failWith(k, if r.error.len > 0: r.error else: "the download failed")
+        if r.path.len > 0: w.file = r.path
+        elif again: w.againAt = ui.now + pictureTryAgainMs
+        else: failedKeys.add k
+    for k in failedKeys: failWith(k, why)
+    if again: wakeIn(pictureTryAgainMs)
     ui.redraw = true)
 
 proc ask(k: PicKey; file: string; priority: int) =
@@ -282,6 +311,12 @@ proc want(which: string; k: PicKey; near, seen: bool; keep = false) =
   if keep: w.keep = true
   wants[k] = w
   if w.failed or w.ticket != 0 or w.fetching: return
+  if w.againAt > 0:
+    # (0.99.43: its download stalled: asked again once its moment comes)
+    if ui.now < w.againAt:
+      wakeIn(w.againAt - ui.now)
+      return
+    wants[k].againAt = 0
   let web = which.startsWith("http://") or which.startsWith("https://")
   var file = if web: urls.getOrDefault(which) else: which
   if web and file.len == 0:
@@ -374,10 +409,12 @@ proc drawAt(r: Rect; which: string; k: PicKey; fit: PictureFit; round: bool): bo
     if o != nil: showPic(o[], r, fit, round)
     else:
       let failed = wants.getOrDefault(k).failed
-      if failed:
+      if failed and pictureFailedLook != nil: pictureFailedLook(r, which, errors.getOrDefault(which))
+      elif failed:
         fill(r, mixColor(th.window, th.text, if darkScheme(): 0.12 else: 0.07))
         let g = nfImage
         text(r.x + (r.w - textWidth(g)) div 2, r.y + (r.h - FontH) div 2, g, secondaryText())
+      elif pictureLoadingLook != nil: pictureLoadingLook(r, radius)
       else: shimmer(r, radius)
   want(which, k, near, seen.w > 0)
 

@@ -675,8 +675,32 @@ class RetroWeb {
     this.pages = new Map();
     this.clip = "";
     this.wheelAcc = [0, 0];
-    this.wantText = false;
+    this.wantText = 0;           // (0.99.43: the keyboard the app wants: 0 none, its kind | Enter's << 4)
+    this.touchSeen = false;      // (0.99.43: a finger came down on the canvas)
     this.stopped = false;
+  }
+  touchy() {
+    // (a touch screen: a finger's drag scrolls, a long press is a right click, the keyboard comes up for a
+    // text box -- as on a phone. 0.99.43: or a finger came down -- a tablet's browser asking for desktop
+    // sites says it has no touch points and a fine pointer: no scroll, no keyboard there)
+    return this.touchSeen || (navigator.maxTouchPoints || 0) > 0 ||
+           (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
+  }
+  keysFor(code, force) {
+    // (0.99.43) The keyboard of a touch screen: up while a text box of the app has the keys -- its
+    // kind, its Enter key --, down when none has; the hidden box focused anew for it to show (inside
+    // the tap's activation, as Chromium wants). Before, the box was focused at each press, which a
+    // finger's press may not do: no keyboard came. A desktop's box keeps the keys as it was.
+    if (code === this.wantText && !force) return;
+    this.wantText = code;
+    const t = this.input;
+    if (!t || !this.touchy()) return;
+    const kinds = ["none", "text", "numeric", "decimal", "tel", "email", "url", "text"];
+    const enters = ["", "next", "done", "search", "go", "send"];
+    t.inputMode = kinds[code & 15] || "text";
+    t.enterKeyHint = enters[(code >> 4) & 15] || "";
+    if (document.activeElement === t) t.blur();
+    t.focus({ preventScroll: true });
   }
   dpr() { return (typeof devicePixelRatio === "number" && devicePixelRatio > 0) ? devicePixelRatio : 1; }
   push(e) {
@@ -943,6 +967,19 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
       const button = kind === EV.move ? 0 : [0, 1, 2, 3, 4][e.button] || 0;
       if (kind === EV.down) {
         c.setPointerCapture(e.pointerId);
+        if (e.pointerType === "touch" && !this.touchSeen) {
+          // (0.99.43: the first finger on a page that said it had no touch screen: the app told before
+          // the press -- its drags scroll from this one on, its text boxes bring up the keyboard)
+          const was = this.touchy();
+          this.touchSeen = true;
+          if (!was) {
+            this.push({ kind: EV.resize });
+            this.keysFor(this.wantText, true);
+          }
+        }
+        // (what a hardware keyboard types goes to the hidden box: a touch screen shows no keyboard of
+        // its own for it while no text box has the keys -- inputmode none)
+        if (e.pointerType === "touch" && this.wantText === 0) t.inputMode = "none";
         t.focus({ preventScroll: true });
         this.resumeAudio();
       }
@@ -2280,9 +2317,7 @@ registerProcessor("retro-sound", RetroSound);`;
         dv.setInt32(out + 4, self.h, true);
         dv.setInt32(out + 8, self.scale, true);
         // (a touch screen: a finger's drag scrolls, a long press is a right click -- as on a phone)
-        const touch = (navigator.maxTouchPoints || 0) > 0 ||
-                      (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
-        dv.setInt32(out + 12, touch ? 1 : 0, true);
+        dv.setInt32(out + 12, self.touchy() ? 1 : 0, true);
       },
       rw_present: (px, stride, x, y, w, h, fullW, fullH) => {
         if (self.presenter) {
@@ -2350,7 +2385,7 @@ registerProcessor("retro-sound", RetroSound);`;
         rt.u8().set(b.subarray(0, Math.min(b.length, cap)), p);
         return b.length;
       },
-      rw_want_text: (on) => { self.wantText = !!on; },
+      rw_want_text: (code) => self.keysFor(code, false),
       rw_clip_put: (p, n) => {
         self.clip = text(p, n);
         if (navigator.clipboard && navigator.clipboard.writeText)

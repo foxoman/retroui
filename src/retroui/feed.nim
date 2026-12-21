@@ -24,7 +24,7 @@
 ## - No rows yet: placeholders shimmering while `loading`, `empty`'s words when there are none,
 ##   `error`'s with Try again (`retry`) when the fetch failed -- at the end too, past the rows.
 ## - A row is pressed and tapped as a whole where its own controls do not take the press: shaded
-##   under the finger, `tapped` its index.
+##   under the finger, `tapped` its index; held (a long press, a right click), `held`.
 ## - Not boxed in a frame: a feed is the page itself (`height` -1: down to the window's foot).
 ## - (0.99.34) Held at its end -- a chat, a log -- with `follow`: it starts at its last row and
 ##   stays there as rows come in at the end (gliding to them), while it was there; scrolled up, it
@@ -59,6 +59,8 @@ type
     more*: bool          ## (out) its end is within a screen: fetch more (once until rows come)
     retry*: bool         ## (out) Try again was pressed, this frame
     tapped*: int         ## (out) the row tapped this frame, -1 none
+    held*: int           ## (out, 0.99.43) the row held this frame -- a finger still on it half a
+                         ## second, a right click --, -1 none: its menu (Jamra's Copy and Share)
     first*, last*: int   ## (out) the rows in view
     follow*: bool        ## (in, 0.99.34) held at its end while it is there: a chat, a log
     atEnd*: bool         ## (out, 0.99.34) its end in view
@@ -177,6 +179,7 @@ iterator feed*(count: int; f: var Feed; key = ""; height = -1; rowH = 96): int =
   ## --, in a page that scrolls (`height` -1: down to the window's foot; `key` tells several apart).
   ## `rowH`: a row's height until it is drawn (design pixels). `f`: the feed's state.
   f.tapped = -1
+  f.held = -1
   f.refresh = false
   f.more = false
   f.retry = false
@@ -260,6 +263,7 @@ iterator feed*(count: int; f: var Feed; key = ""; height = -1; rowH = 96): int =
           fill(rr, withAlpha(th.text, if lumaOfColor(th.window) < 128: 28 else: 18))
           reorderSpans([(mark, a), (a, cmdMark())], [1, 0])
         if hit.clicked: f.tapped = i
+        if hit.held: f.held = i
       inc i
     if f.first < 0: f.first = max(0, f.last)
     var rest = 0

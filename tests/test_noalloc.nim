@@ -236,6 +236,7 @@ view = proc () =
     # (0.99.42: Rate Monitor's -- a date field wrote its date afresh and copied its memory each
     # frame, a menu button and a split button made their menu's key; the app's own field style, a
     # card with a line of its own, a choice with "&" in its words)
+    styleAll(color(102, 53, 174), face = color(255, 255, 255))   # (0.99.43: each frame, nothing made)
     datePicker(day26)
     discard menuButton("More", ["Today", "-", "Clear"])
     discard splitButton("Send", ["Later", "Now"])
@@ -247,6 +248,10 @@ view = proc () =
     label "In a card"
     discard endSurfaceCard()
     discard segmented(["Hotels & resorts", "Cafés", "Parks"], tab)
+    discard checkbox("Breakfast", on2)
+    discard chips(["Base", "All"], [true, false])
+    progress(0.4)
+    styleNone()
   of 23:
     # (0.99.17: a phone's rows, cards and bars with the app's words, cut to fit -- copied each frame
     # through ellipsize when they fit)

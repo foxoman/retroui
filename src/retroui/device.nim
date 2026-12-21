@@ -174,6 +174,26 @@ elif defined(linux) and not androidApp:
       result = true
     discard xFlush(d)
 
+proc sharedFolder*(group = ""): string =
+  ## (0.99.43) A folder the app shares with its widgets and its extensions -- a home widget's
+  ## picture, a share extension's inbox, settings both read. iOS and macOS: the app group
+  ## `group`'s container ("group.org.me.app" -- the app and its extensions signed with it:
+  ## `retroios --app-group`), "" when the app is not in that group. Android: the app's own data
+  ## folder's "shared" (its widgets and share targets run in the app). Elsewhere the same under
+  ## the app's data folder. Made when it is not there.
+  when defined(ios) or defined(macosx):
+    if group.len == 0: return ""
+    let fm = objcSend(ObjcId, objcClass("NSFileManager"), "defaultManager")
+    if fm == nil: return ""
+    let url = objcSend(ObjcId, fm, "containerURLForSecurityApplicationGroupIdentifier:", nsString(group))
+    if url == nil: return ""
+    result = toNim(objcSend(ObjcId, url, "path"))
+  else:
+    discard group
+    result = dataDir("") / "shared"
+  if result.len > 0:
+    try: createDir(result) except OSError: discard
+
 proc bringForward*() =
   ## The app's window in front of the others, made whole if it was minimized, and given the
   ## keyboard: what a second copy started does to the first (`singleInstance`), what a link

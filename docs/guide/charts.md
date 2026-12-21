@@ -407,7 +407,8 @@ Puts `n` in the scene (under its `parent`); its index.
 proc link*(caption: string; enabled = true): bool {.discardable.}
 ```
 
-Underlined clickable text; true when clicked (or Enter/Space).
+Underlined clickable text; true when clicked (or Enter/Space). In `linkStyle` (0.99.43): its
+`ink`, `selectedInk` under the pointer, its `text`.
 
 ```nim
 proc settle*(g: var ForceGraph; most = 600)

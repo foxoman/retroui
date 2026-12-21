@@ -558,6 +558,19 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `cocoa_backend.m`, `uikit_backend.m`, `tools/android/RetroAccess.java`.
   A new control adds itself (`accessNode` after its `interact`; parts --
   items, tabs -- with `accessSubId`) and takes a press from `accessPress`.
+  (0.99.43) A node's own actions (`AccessNode.actions`, `aaCustom`: `accessActions` after a
+  control) and its test id (`testId`) go to every driver -- Android's custom actions and resource
+  id, iOS's and macOS's custom actions and identifier, AT-SPI's Action interface and
+  AccessibleId, UIA's AutomationId (no custom actions there).
+- Control styles (0.99.42, 0.99.43): `ControlStyle` and its `*Style` vars in `widgets.nim` before
+  the first control; a control that draws itself asks its kind's style first (`styleOn`,
+  `styledFace`, `styledInk`, `styledKnob`, `styledField`, `fillPaint`); `styleAll` sets them all
+  from a few colors, `styleNone` clears them -- a new style goes in both and in the guide's entry.
+- Maps (0.99.43): the world's shapes in `worlddata.nim` (tools/genworld.py), a country's regions
+  in `src/retroui/regions/<alpha-2>.bin` (tools/genregions.py: Natural Earth's admin-1 through
+  mapshaper), read by `regionShapes` with `staticRead` -- only what an app names is linked.
+  `mapview.nim` draws whichever its `MapState.shapes` holds through `cur` (`useShapes`,
+  `withShapes`); the public lookups (`countryIndex`...) see the world's.
 - The kit's own glue (0.99.9): Java one module needs, in the APK of the apps that import it alone
   -- `src/retroui/android/alarm` (`retroui/notifyat`'s receiver: `RetroAlarm.java`, its
   `classes.dex`, `manifest.txt`), marked by `retroGlue(android = ...)` in the module as a package's
@@ -1952,6 +1965,43 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.43 taught** (keep to it):
+  - A look an app built by hand is the kit's to give: Rate Monitor's own button, segment and field
+    styles became a `ControlStyle` for every kind of control and `styleAll` from a few colors; a
+    control that draws itself reads its kind's style first (`styleOn`), the look's way after.
+  - A frame's time is the frame's: `ui.now` is the frame before's until `frameSetup` sets it, so
+    a wake asked before that (`fadeThemeStart`) was already past and let go of. Ask for a frame
+    after the frame's time is set; a due wake is the frame's own, so the frame's asks are not
+    lost behind it. A fade at rest is checked with real clicks (a script's frames never rest).
+  - A scheme set in a frame repaints what the frame began with (its ground) and the frames after
+    whole: the app's `invalidate()` for two frames was the kit's to do.
+  - An id from a variable's place on the stack is unstable by nature: the kit knows where the
+    frame's stack begins in every build and gives such a widget its place among the others, as a
+    label's -- four hundred of Retro Atelier's places fixed at the root, none by hand. Its test
+    moves the copy each frame (a deeper call) and fails without the fix.
+  - An idea studied that would cost more than it gives is said so and left (the icon font cut:
+    the kit's tables reach every icon), with what was measured.
+  - A map's shapes are data the kit makes once (tools/genregions.py, mapshaper keeping shared
+    borders, a country across the date line on one side of it), read at compile time only for the
+    countries an app names (`regionShapes("OM")`): a static string, nothing linked for the rest.
+  - What blocks a thread (a page read with no window) says which thread may ask: a job's, a
+    background check's, never the frames'.
+  - A promise in the changelog is checked the way the user will rely on it: 0.99.42 said a
+    scripted run reads pages, checked only by `webAvailable()`; the page was the kit's own where
+    no X server was, and its `webRun` never answered. Its check now reads a page and ends.
+  - A bug on a device not here is tried in a browser made to say what that device says: a tablet
+    asking for desktop sites says it has no touch screen (no touch points, a fine pointer) -- a
+    finger driven by the DevTools protocol in a page of that kind showed no scroll and no keyboard
+    (tests/web/touch.js). What the page learns from the input itself (a finger came down) is
+    surer than what it is told at its start.
+  - A finding an app works around (Jamra's read-only box to choose text, its own long press on a
+    row, its own re-ask of the system's look on resume) is the kit's to do: the workaround's
+    code is what the kit's call replaces, in the skill's CHANGES.
+  - An allocation at rest that only CI sees is the runner's, tried here the runner's way: a
+    screen reader's service on (AT-SPI's registry) made 0.99.41 fail as well. The trace says
+    where (a malloc tracer, a build with symbols): `=` from a label written in the code takes the
+    literal's place, so a node's string is written with `add` into its own room; a tree sent
+    again is written over the last one, not copied.
 - **What 0.99.42 taught** (keep to it):
   - A bug a person reports is tried as they do it: Retro Navigator driven on the desktop
     (`RETRO_DRIVE`, `retrokit drive`) -- click the Location box, type, Enter -- showed the address

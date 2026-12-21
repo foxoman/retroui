@@ -27,6 +27,7 @@ var
   session, bus: DBusConn
   registered = false
   nodes: seq[AccessNode]
+  oldNodes: seq[AccessNode]   # (0.99.43: the tree sent before -- its strings' room taken again)
   focusAt = -1
   desktop: tuple[bus, path: string] = ("", "/org/a11y/atspi/null")
   appId = 0'i32
@@ -166,10 +167,21 @@ proc actionName(i: int): string =
   of arComboBox: "press"
   else: ""
 
+proc actionCount(i: int): int =
+  ## (its one action, then its own: `actions`)
+  if i < 0: 0 else: ord(actionName(i).len > 0) + nodes[i].actions.len
+
+proc actionAt(i, k: int): string =
+  ## (the name of its `k`th action: its own one first)
+  if i < 0 or k < 0: return ""
+  let own = actionName(i)
+  let k = if own.len > 0: k - 1 else: k
+  if k < 0: own elif k < nodes[i].actions.len: nodes[i].actions[k] else: ""
+
 proc interfacesOf(i: int): seq[string] =
   result = @[IfAccessible, IfComponent]
   if i == AppNode: result = @[IfAccessible, IfApplication]; return
-  if actionName(i).len > 0: result.add IfAction
+  if actionCount(i) > 0: result.add IfAction
   if hasText(i): result.add IfText
   if i >= 0 and nodes[i].role in {arTextField, arTextArea, arPasswordField} and
      asReadOnly notin nodes[i].states: result.add IfEditable
@@ -259,7 +271,9 @@ proc getProperty(w: var DBusWriter; i: int; iface, name: string): bool =
       w.refTo(parentOf(i))
     of "ChildCount": w.variantInt(int32(kids(i).len))
     of "Locale": w.variantStr(getEnv("LANG", "C").split('.')[0])
-    of "AccessibleId": w.variantStr(if i >= 0: $nodes[i].id else: "")
+    of "AccessibleId":
+      # (0.99.43: what tests find it by, when the app named it -- else its number)
+      w.variantStr(if i < 0: "" elif nodes[i].testId.len > 0: nodes[i].testId else: $nodes[i].id)
     else: result = false
   of IfApplication:
     case name
@@ -283,7 +297,7 @@ proc getProperty(w: var DBusWriter; i: int; iface, name: string): bool =
     of "CaretOffset": w.variantInt(int32(if i >= 0: nodes[i].caret else: 0))
     else: result = false
   of IfAction:
-    if name == "NActions": w.variantInt(int32(if actionName(i).len > 0: 1 else: 0))
+    if name == "NActions": w.variantInt(int32(actionCount(i)))
     else: result = false
   else: result = false
 
@@ -457,16 +471,15 @@ proc handle(m: DBusMsg) =
     answer("b")
   of IfAction & ".GetActions":
     let a = w.beginArray(8)
-    let n = actionName(i)
-    if n.len > 0:
+    for k in 0 ..< actionCount(i):
       w.struct()
-      w.str(n)
+      w.str(actionAt(i, k))
       w.str("")
-      w.str(if i >= 0: nodes[i].key else: "")
+      w.str(if k == 0 and actionName(i).len > 0: nodes[i].key else: "")
     w.endArray(a)
     answer("a(sss)")
   of IfAction & ".GetName", IfAction & ".GetLocalizedName":
-    w.str(actionName(i))
+    w.str(actionAt(i, int(r.i32())))
     answer("s")
   of IfAction & ".GetDescription":
     w.str("")
@@ -475,8 +488,12 @@ proc handle(m: DBusMsg) =
     w.str(if i >= 0: nodes[i].key else: "")
     answer("s")
   of IfAction & ".DoAction":
-    ask(aaPress, i)
-    w.boolean(i >= 0)
+    # (0.99.43: its own one, or one of its `actions`)
+    let k = int(r.i32())
+    let own = ord(i >= 0 and actionName(i).len > 0)
+    if k < own: ask(aaPress, i)
+    elif k < actionCount(i): ask(aaCustom, i, num = float(k - own))
+    w.boolean(i >= 0 and k < actionCount(i))
     answer("b")
   of IfText & ".GetText":
     let a = int(r.i32())
@@ -599,9 +616,13 @@ proc textChanged(i: int; old, now: string) =
 
 proc atspiUpdate*(now: openArray[AccessNode]; focus: int) =
   ## The tree after a frame that changed it: what changed told as events.
-  var old = move nodes
+  # (0.99.43: the tree kept in the room of the one before it -- each node's strings written over,
+  # none made: a meter that moves each frame sent the tree each frame, all of it copied anew)
+  swap(oldNodes, nodes)
+  template old: untyped = oldNodes
   let oldFocus = if focusAt >= 0 and focusAt < old.len: old[focusAt].id else: 0'u32
-  nodes = @now
+  nodes.setLen(now.len)
+  for i in 0 ..< now.len: nodes[i] = now[i]
   focusAt = focus
   if not registered: return
   if not activated and nodes.len > 0:
@@ -609,18 +630,20 @@ proc atspiUpdate*(now: openArray[AccessNode]; focus: int) =
     activated = true
     event(0, "org.a11y.atspi.Event.Window", "Activate", "", 0, 0, text = nodes[0].name)
   # (children gone and come, under the parents that stay)
-  for k, n in old:
+  for k in 0 ..< old.len:
+    template n: untyped = old[k]
     if k > 0 and nodes.indexOfId(n.id) < 0:
       let p = if n.parent >= 0 and n.parent < old.len: nodes.indexOfId(old[n.parent].id) else: -1
       if p >= 0: event(p, EvObject, "ChildrenChanged", "remove", 0, 0)
-  for k, n in nodes:
+  for k in 0 ..< nodes.len:
+    template n: untyped = nodes[k]
     let was = old.indexOfId(n.id)
     if was < 0:
       if k > 0 and n.parent >= 0:
         event(int(n.parent), EvObject, "ChildrenChanged", "add",
               kids(int(n.parent)).find(k), 0, isRef = k)
       continue
-    let o = old[was]
+    template o: untyped = old[was]
     if o.name != n.name:
       event(k, EvObject, "PropertyChange", "accessible-name", 0, 0, text = n.name)
     for (st, name) in [(asChecked, "checked"), (asSelected, "selected"), (asExpanded, "expanded"),

@@ -25,3 +25,7 @@ THIS SOFTWARE.
 Country names and ISO 3166 codes were matched with pycountry (LGPL, used
 only to generate the table; not part of retro). The city positions are
 approximate public facts.
+
+(0.99.43) The regions of each country (src/retroui/regions/*.bin, made by tools/genregions.py)
+come from Natural Earth's Admin 1 - States, Provinces, 1:10m (public domain, as above), simplified
+with mapshaper (MPL 2.0, used only to generate them; not part of retro).

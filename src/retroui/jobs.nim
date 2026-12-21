@@ -409,6 +409,28 @@ proc httpDownload*(url, dest: string; ctl: JobCtl; headers: openArray[(string, s
   if result == "estopped": result = "stopped"
   if result.len == 0 and ctl.head != nil: ctl.progress(1.0)
 
+proc httpUpload*(url, path: string; ctl: JobCtl; meth = "PUT"; headers: openArray[(string, string)] = [];
+                 timeoutSec = 60): HttpResponse {.gcsafe.} =
+  ## (0.99.43) Inside a `job`: the file `path` sent to `url` as a `meth` request's body (`http`'s
+  ## `httpUpload`), telling `ctl` how far it is and stopped when the job is cancelled (`error`
+  ## "stopped").
+  let c = ctl
+  httpUpload(meth, url, path, headers, timeoutSec, proc (sent, total: int64): bool {.gcsafe.} =
+    if c.head != nil:
+      if c.cancelled: return false
+      if total > 0: c.progress(float(sent) / float(total) * 0.999)
+    true)
+
+proc upload*(url, path: string; meth = "PUT"; headers: openArray[(string, string)] = [];
+             timeoutSec = 60; onDone: proc () {.closure.} = nil): Job[HttpResponse] =
+  ## (0.99.43) A file sent as a job (`httpUpload`): a photo, a backup, a recording to a server's
+  ## upload address, on a worker thread. Its `progress` says how far it is, `cancel` stops it;
+  ## its `value` the server's answer (`status`, `body` -- a 2xx: taken).
+  let hs = @headers
+  job(proc (c: JobCtl): HttpResponse {.gcsafe.} =
+    result = httpUpload(url, path, c, meth, hs, timeoutSec)
+    if result.status > 0 and c.head != nil: c.progress(1.0), onDone)
+
 proc download*(url, dest: string; headers: openArray[(string, string)] = [];
                timeoutSec = 120; onDone: proc () {.closure.} = nil; resume = false;
                size = -1'i64): Job[string] =

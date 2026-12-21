@@ -34,6 +34,10 @@ Options:
   --links:SCHEMES    the app opens links of these schemes of its own (comma
                      separated: myapp opens myapp://song/12); the link is
                      retroui/device's takeLink()
+  --app-group:ID     the app is in the app group ID (group.org.me.app), its
+                     folder shared with its extensions and widgets: retroui/
+                     device's sharedFolder(ID) (0.99.43; a device build's
+                     profile must have the group)
   --cleartext        the app may use plain http:// addresses (App Transport
                      Security's NSAllowsArbitraryLoads: a browser, a podcast
                      player)
@@ -140,6 +144,15 @@ $8  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></ar
 """ % [xmlEscape(name), xmlEscape(id), xmlEscape(exe), xmlEscape(version),
        xmlEscape(code), xmlEscape(minIos), platform, modes]
 
+proc groupEntitlements(groups: seq[string]): string =
+  ## (0.99.43: the app's app groups, as codesign takes them)
+  result = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.application-groups</key><array>
+"""
+  for g in groups: result.add "<string>" & xmlEscape(g) & "</string>\n"
+  result.add "</array></dict></plist>\n"
+
 proc main() =
   var
     src, name, id, outDir, iconPath, sdk, identity, profile, device = ""
@@ -148,6 +161,7 @@ proc main() =
     minIos = "14.0"
     simulator, runIt, makeIpa, cleartext = false
     links: seq[string]
+    appGroups: seq[string]   ## (--app-group, 0.99.43)
     nimFlags: seq[string]
   for kind, key, val in getopt(commandLineParams()):
     case kind
@@ -173,6 +187,7 @@ proc main() =
         for t in val.split(','):
           if t.strip.len > 0: links.add t.strip
       of "cleartext": cleartext = true
+      of "appgroup", "app-group": appGroups.add val
       of "verbose", "v": verbose = true
       of "help", "h": echo Usage; quit 0
       else: die "unknown option --" & key & " (see --help)"
@@ -261,11 +276,23 @@ proc main() =
         discard run("/usr/libexec/PlistBuddy -x -c 'Print :Entitlements' " &
                     quoteShell(plist) & " > " & quoteShell(ent),
                     "reading the entitlements")
+        # (0.99.43: an app group the profile does not have -- the app would get no shared folder)
+        let had = try: readFile(ent) except IOError: ""
+        for g in appGroups:
+          if g notin had: echo "Note: the profile has no app group ", g, " -- add it to the app's id and make the profile again."
+      elif appGroups.len > 0:
+        ent = work / "entitlements.plist"
+        writeFile(ent, groupEntitlements(appGroups))
       discard run(quoteShellCommand(@["codesign", "--force", "--sign", identity] &
                   (if ent.len > 0: @["--entitlements", ent] else: @[]) &
                   @[outDir]), "codesign")
     else:
-      discard run(quoteShellCommand(["codesign", "--force", "--sign", "-", outDir]),
+      # (ad hoc -- the simulator --: the app groups as entitlements of its own)
+      var ent: seq[string]
+      if appGroups.len > 0:
+        writeFile(work / "entitlements.plist", groupEntitlements(appGroups))
+        ent = @["--entitlements", work / "entitlements.plist"]
+      discard run(quoteShellCommand(@["codesign", "--force", "--sign", "-"] & ent & @[outDir]),
                   "codesign")
       if not simulator:
         echo "Note: signed ad hoc; a device needs --sign and --profile."

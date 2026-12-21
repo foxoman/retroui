@@ -428,6 +428,7 @@ static int touchMeta(UIEvent *event) {
     case 2: return UIReturnKeyDone;
     case 3: return UIReturnKeySearch;
     case 4: return UIReturnKeyGo;
+    case 5: return UIReturnKeySend;
     default: return UIReturnKeyDefault;
   }
 }
@@ -1238,6 +1239,7 @@ typedef struct {
   double lo, hi, now, step;
   int caret, selA, selB, pos, count, level;
   const char *name, *value, *help, *key;
+  const char *actions, *testId;   /* (its own actions, a line each; what tests find it by) */
 } UrAccessNode;
 
 enum { UAX_FOCUSED = 1 << 1, UAX_DISABLED = 1 << 2, UAX_CHECKED = 1 << 3, UAX_SELECTED = 1 << 5,
@@ -1358,6 +1360,21 @@ void uirelays_access_update(const UrAccessNode *nodes, int n, int focus) {
         e.accessibilityValue = (a->states & (UAX_CHECKED | UAX_PRESSED)) ? @"1" : @"0";
       else e.accessibilityValue = nil;
       e.accessibilityHint = a->help && a->help[0] ? [NSString stringWithUTF8String:a->help] : nil;
+      /* (0.99.43) what tests find it by (XCUITest's identifier), and its own actions -- VoiceOver's
+         Actions rotor, swiped up or down through --, each the program's aaCustom */
+      e.accessibilityIdentifier = a->testId && a->testId[0] ? [NSString stringWithUTF8String:a->testId] : nil;
+      NSMutableArray *acts = nil;
+      if (a->actions && a->actions[0]) {
+        if (@available(iOS 13.0, *)) {
+          acts = [NSMutableArray new];
+          NSArray *names = [[NSString stringWithUTF8String:a->actions] componentsSeparatedByString:@"\n"];
+          unsigned int nid = a->nodeId;
+          for (NSUInteger k = 0; k < names.count; k++)
+            [acts addObject:[[UIAccessibilityCustomAction alloc] initWithName:names[k]
+                actionHandler:^BOOL(UIAccessibilityCustomAction *c) { uaxAsk(10, nid, nil, (double)k); return YES; }]];
+        }
+      }
+      e.accessibilityCustomActions = acts;
       next[key] = e;
       [els addObject:e];
       if (i == focus) focused = e;

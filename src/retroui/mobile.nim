@@ -1147,6 +1147,10 @@ proc swipeActions*(r: Rect; key: string; trailing: openArray[string]; leading: o
   ui.lastId = id
   ui.lastRect = r
   if trailing.len > 0 or leading.len > 0:
+    # (0.99.43: a screen reader offers them as the row's own actions -- no swipe needed)
+    let k = accessActions(leading, trailing)
+    if k >= leading.len: result.action = k - leading.len
+    elif k >= 0: result.lead = k
     contextMenu:
       for i, a in leading:
         if menuItem(a): result.lead = i
@@ -1213,7 +1217,7 @@ type
 var
   drawerAt: DrawerEdge                                 # (the edge of the drawer begun now)
   sheetSeen: Table[Id, int]                            # (the frame each was drawn last: one just opened slides in)
-  sheets: seq[tuple[id: Id; was: Id; r: Rect]]         # (those being drawn, one in another)
+  sheets: seq[tuple[id: Id; was: Id; r: Rect; round: float]]   # (those being drawn, one in another)
   sheetRect: Rect                                      # (where the one begun last is: its caller draws its face)
 
 proc sheetGlass(): Color =
@@ -1332,6 +1336,24 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
       arrowUp = false
     x = clamp(anchor.x + anchor.w div 2 - w div 2, room.x + dp(6), max(room.x + dp(6), room.x + room.w - w - dp(6)))
     ax = clamp(anchor.x + anchor.w div 2, x + dp(18), x + w - dp(18))
+  # (0.99.43: Android's Back gesture on its way -- the sheet Back closes follows it, toward where
+  # it goes: down, or back to its edge)
+  if escCloses and kind != skPopover:
+    let bg = backGesture()
+    if bg.on:
+      let p = bg.progress
+      case kind
+      of skSide: x += (if ui.rtl: 1 else: -1) * int(float(w) * p * 0.35)
+      of skDrawer:
+        case drawerAt
+        of deLeft: x -= int(float(w) * p * 0.35)
+        of deRight: x += int(float(w) * p * 0.35)
+        of deTop: y -= int(float(h) * p * 0.35)
+        of deBottom: y += int(float(h) * p * 0.35)
+      of skBottom: y += int(float(h) * p * 0.35)
+      else:
+        y += int(float(dp(64)) * p)
+        x += (if bg.fromRight: -1 else: 1) * int(float(dp(24)) * p)
   let r = rect(x, y, w, h)
   if kind != skPopover:
     # (what is behind it, dimmed: Gloss as iOS 6 dimmed it, by half)
@@ -1443,8 +1465,12 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
     text(r.x + (r.w - textWidth(t[], true)) div 2, r.y + handleH + dp(6) + topIn, t[], th.text, true)
   if accessOn: accessBegin(arDialog, title, r, id, {asModal})
   state(id) = st
-  sheets.add (id, was, r)
+  # (0.99.43: a form's sheet with round corners keeps what is in it inside them -- its bar's face
+  # was square over the sheet's rounded top)
+  let round = if kind == skForm and rad > 0 and drawFace and edge == 0 and glassLook(): rad else: 0.0
+  sheets.add (id, was, r, round)
   pushClip(inset(r, edge))
+  if round > 0: beginMask(fr, round)
   nodeBegin(nkSheet, id, r, title)
   if kind == skSide and modernGlass():
     # (in the card, below its rounded top)
@@ -1469,6 +1495,9 @@ proc endSheet() =
   let s = sheets.pop()
   let used = popFrame()
   nodeEnd()
+  if s.round > 0:
+    endMask()
+    roundFrame(s.r, s.round, 1, glassHair())     # (its edge over its bar)
   popClip()
   if accessOn: accessEnd()
   var st = state(s.id)
@@ -1694,6 +1723,15 @@ proc sheetFace*(r: Rect) =
   ## (0.99.9) The face the kit's bottom sheet has in the look now, drawn at `r` (`sheetCard`): the
   ## glass look's rounded card with its soft shadow -- frosted where it floats --, 3.1's frame.
   let floatSheet = glassFx() and not glassSolid
+  if sheetStyle.styleOn:
+    # (the app's `sheetStyle`, 0.99.43: its face, its top corners, its line, a shadow over the page)
+    let ss = sheetStyle
+    let rad = min(styleRadius(ss, r), float(dp(40)))
+    let fr = rect(r.x, r.y, r.w, r.h + int(rad))
+    softShadow(fr, rad, if ss.shadow > 0: dp(ss.shadow) else: 6)
+    fillPaint(fr, rad, ss.face)
+    if ss.border.a != 0: roundFrame(fr, rad, max(1.0, dpf(if ss.borderWidth > 0: ss.borderWidth else: 1.0)), ss.border)
+    return
   let rad = if floatSheet: float(dp(28)) elif glassLook(): float(dp(14)) else: 0.0
   let fr = if not floatSheet: rect(r.x, r.y, r.w, r.h + int(rad)) else: r
   if glassLook():
@@ -2186,6 +2224,11 @@ proc tableRowH(two: bool): int =
              else: max(dp(if glassFx(): 34 else: 30), FontH + dp(14))
   if two: max(base + dp(10), 2 * FontH + dp(14)) else: base
 
+proc groupRadius(): float =
+  ## (a group's corners: the cards' style's -- 20 at most -- while it is on, else the look's)
+  if mobileStyle.group.a == 0 and cardStyle.styleOn: min(dpf(cardStyle.radius), float(dp(20)))
+  else: tableRadius()
+
 proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false) =
   ## Starts a group of table rows (see `tableGroup`). `editing`: its rows in edit mode, as a
   ## list's Edit button puts them -- a red minus before each (`TableHit.deleted` once its Delete
@@ -2220,8 +2263,10 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
   let st = state(id)
   let cell = place(0, max(1, st.aux), fill = true)
   # its face: Gloss's white, a gray line round it; Glass's a rounded card; 3.1's a sunk field
-  let rad = tableRadius()
-  if mobileStyle.group.a != 0:
+  # (0.99.43: `cardStyle` on, a card of it -- as the app's cards)
+  let rad = groupRadius()
+  if mobileStyle.group.a == 0 and cardStyle.styleOn: fillPaint(cell, rad, cardStyle.face)
+  elif mobileStyle.group.a != 0:
     if glassLook() and not glossLook(): glassPlate(cell, rad, mobileStyle.group)
     else: roundRect(cell, rad, mobileStyle.group)
   elif glossLook(): roundRect(cell, rad, if onDarkWindow(): th.field else: color(247, 247, 247))   # (an off-white, as then)
@@ -2246,8 +2291,10 @@ proc endTableGroup*() =
     ui.redraw = true
   state(g.id) = st
   let r = g.r
-  let rad = tableRadius()
-  if glossLook():
+  let rad = groupRadius()
+  if mobileStyle.group.a == 0 and cardStyle.styleOn:
+    if cardStyle.border.a != 0: roundFrame(r, rad, 1, cardStyle.border)
+  elif glossLook():
     # (iOS 6's: a faint dark line round it, a shadow inside along its top, a light line under it)
     roundFrame(r, rad, 1, if onDarkWindow(): black else: withAlpha(black, 46))
     if not onDarkWindow():
@@ -2628,6 +2675,16 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
     if accessory == taInfo: accessNode(arButton, "More about " & title, id = id + 1, r = ir)
   ui.lastId = id
   ui.lastRect = r
+  if editing and enabled:
+    # (0.99.43: a screen reader offers Delete, and Move up and Move down where the rows are moved
+    # -- no grip dragged)
+    let k = if reorder: accessActions(["Delete", "Move up", "Move down"]) else: accessActions(["Delete"])
+    let n = if tableGroups.len > 0: max(1, tableGroups[^1].rowsBefore) else: 1
+    case k
+    of 0: result.deleted = true
+    of 1: (if rowIx > 0: tableMoves = (ui.frameNo, gid, rowIx, rowIx - 1))
+    of 2: (if rowIx < n - 1: tableMoves = (ui.frameNo, gid, rowIx, rowIx + 1))
+    else: discard
 
 proc swipeEdited(title, detail, glyph, key: string; hit: var SwipeHit): bool =
   if tableGroups.len == 0 or not tableGroups[^1].editing: return false
@@ -3806,7 +3863,16 @@ proc messageBubble*(text: string; kind = bkTheirs; time = ""; maxW = 0) =
   let b = if mine: rect(cell.x + cell.w - tail - bw, cell.y, bw, bh) else: rect(cell.x + tail, cell.y, bw, bh)
   let dark = onDarkWindow()
   var ink = th.text
-  if gloss:
+  if bubbleStyle.styleOn:
+    # (the app's `bubbleStyle`, 0.99.43: the other side's `face`, yours `selected`, their inks,
+    # its corners and line; no tail)
+    let bs = bubbleStyle
+    let p = if mine: (if bs.selected.color.a != 0: bs.selected else: paint(accentColor())) else: bs.face
+    let rad = min(styleRadius(bs, b), float(bh) / 2)
+    fillPaint(b, rad, p)
+    if bs.border.a != 0: roundFrame(b, rad, max(1.0, dpf(if bs.borderWidth > 0: bs.borderWidth else: 1.0)), bs.border)
+    ink = styledInk(bs, chosen = mine)
+  elif gloss:
     let base = case kind
                of bkTheirs: (if dark: color(84, 86, 92) else: color(221, 221, 221))
                of bkMine: glossTint(color(152, 199, 255))
@@ -3867,10 +3933,17 @@ proc typingBubble*(what = ""; kind = bkTheirs) =
   let b = if mine: rect(cell.x + cell.w - dp(7) - bw, cell.y + dp(2), bw, bh)
           else: rect(cell.x + dp(7), cell.y + dp(2), bw, bh)
   let dark = onDarkWindow()
-  let base = if glassLook(): mixColor(th.window, th.text, if dark: 0.18 else: 0.1) else: th.field
-  if not glassLook(): roundRect(inset(b, -1), float(bh) / 2 + 1, th.frame)
-  roundRect(b, float(bh) / 2, base)
-  let ink = if glassLook(): mixColor(th.text, base, 0.45) else: th.gray
+  let bs = bubbleStyle
+  let base = if bs.styleOn: (if mine and bs.selected.color.a != 0: bs.selected.color else: bs.face.color)
+             elif glassLook(): mixColor(th.window, th.text, if dark: 0.18 else: 0.1) else: th.field
+  if bs.styleOn:
+    roundRect(b, min(styleRadius(bs, b), float(bh) / 2), base)
+    if bs.border.a != 0: roundFrame(b, min(styleRadius(bs, b), float(bh) / 2), 1, bs.border)
+  else:
+    if not glassLook(): roundRect(inset(b, -1), float(bh) / 2 + 1, th.frame)
+    roundRect(b, float(bh) / 2, base)
+  let ink = if bs.styleOn: mixColor(styledInk(bs, chosen = mine), base, 0.35)
+            elif glassLook(): mixColor(th.text, base, 0.45) else: th.gray
   let phase = if smoothScrolling: float(ui.now mod 1200) / 1200.0 else: 1.0
   for i in 0 .. 2:
     let p = phase - float(i) * 0.16

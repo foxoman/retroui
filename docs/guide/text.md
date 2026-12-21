@@ -103,7 +103,8 @@ reach out of the line (vowelled Arabic: `inkReach`).
 proc link*(caption: string; enabled = true): bool {.discardable.}
 ```
 
-Underlined clickable text; true when clicked (or Enter/Space).
+Underlined clickable text; true when clicked (or Enter/Space). In `linkStyle` (0.99.43): its
+`ink`, `selectedInk` under the pointer, its `text`.
 
 ```nim
 proc badge*(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255))

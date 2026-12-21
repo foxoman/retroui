@@ -127,6 +127,12 @@ jobs:
         run: |
           nim c -d:release --hints:off -o:build/livecheck tests/live/livecheck.nim
           xvfb-run -a -s "-screen 0 1280x800x24" env RETRO_LIVE_OUT=live RETRO_LIVE_VIDEO_NEED=1 build/livecheck
+      - name: "A page read in a scripted run with no window and no X server (0.99.43: an Xvfb of its own)"
+        if: always()
+        run: |
+          nim c -d:release --hints:off -o:build/scriptweb tests/live/scriptweb.nim
+          env -u DISPLAY RETRO_SYSTEM_DARK=0 RETRO_SNAPSHOT=build/scriptweb.png RETRO_SCRIPT="wait:40;quit" \
+            timeout 120 build/scriptweb
       - name: Live check, the GPU renderer drawing (Mesa's llvmpipe, asked for)
         if: always()
         run: |

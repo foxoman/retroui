@@ -1,7 +1,7 @@
 ## Screen readers on Linux, end to end: the app on a real X server, AT-SPI's
 ## bus and registry, and a client on another thread doing what Orca does --
 ## the app's objects walked (roles, names), a button pressed, text put in a
-## box, the focus moved and its event heard. Needs an X server ($DISPLAY),
+## box, the focus moved and its event heard; a button's own actions and its test id (0.99.43). Needs an X server ($DISPLAY),
 ## dbus-daemon and AT-SPI (at-spi2-core); skipped without them.
 
 import std/[os, osproc, strutils]
@@ -41,12 +41,16 @@ const
 type Found = object
   roles: seq[string]
   greetPressed, textPut, focusHeard: bool
+  actions: seq[string]         # (0.99.43: the button's actions, its own first, and its AccessibleId)
+  testIdSeen: string
+  customAsked: bool
   error: string
 
 var
   appName: Channel[string]
   report: Channel[Found]
   name = "World"
+  cleared = false
   greeted = ""
   frames = 0
 
@@ -102,6 +106,26 @@ proc client() {.thread.} =
     rd = bus.callWait(dest, greet, "org.a11y.atspi.Action", "DoAction", "i", w2.buf).reader()
     f.greetPressed = rd.boolean()
     sleep(400)
+    # (0.99.43) its actions -- its own, then the app's -- and what tests find it by; the second asked
+    rd = bus.callWait(dest, greet, "org.a11y.atspi.Action", "GetActions").reader()
+    let na = int(rd.u32())
+    rd.align(8)
+    let stopAt = rd.pos + na
+    while rd.pos < stopAt and not rd.bad:
+      rd.align(8)
+      f.actions.add rd.str()
+      discard rd.str()
+      discard rd.str()
+    var wi: DBusWriter
+    wi.str(IfAcc)
+    wi.str("AccessibleId")
+    var ri = bus.callWait(dest, greet, "org.freedesktop.DBus.Properties", "Get", "ss", wi.buf).reader()
+    f.testIdSeen = ri.variant().text
+    var w3: DBusWriter
+    w3.i32(2)
+    rd = bus.callWait(dest, greet, "org.a11y.atspi.Action", "DoAction", "i", w3.buf).reader()
+    f.customAsked = rd.boolean()
+    sleep(400)
     # the focus moved: its event is heard
     discard bus.receive()
     discard bus.callWait(dest, entry, "org.a11y.atspi.Component", "GrabFocus")
@@ -129,6 +153,8 @@ app "Hello", 320, 120:
     label "&Name:"
     edit name
   if button("&Greet"): greeted = "Hello, " & name & "!"
+  testId("greet")
+  if accessActions(["Greet in Arabic", "Clear"]) == 1: cleared = true
   label greeted
   if frames == 10:
     let n = atspiBusName()
@@ -154,4 +180,7 @@ doAssert "push button Greet" in found.roles, $found.roles
 doAssert found.textPut and name == "Sultan", name
 doAssert found.greetPressed and greeted == "Hello, Sultan!", greeted
 doAssert found.focusHeard, "the focus event"
+doAssert found.actions == @["click", "Greet in Arabic", "Clear"], $found.actions
+doAssert found.testIdSeen == "greet", found.testIdSeen
+doAssert found.customAsked and cleared, "the button's own second action"
 echo "test_atspi: ok (", found.roles.join(", "), ")"

@@ -53,7 +53,8 @@ export notify.notify, notify.notifyAvailable, notify.clearNotification, notify.s
        notify.badgeCount
 export native.vibrate, native.deviceName, native.osVersion, native.batteryLevel,
        native.systemDarkMode, native.beepSystem, native.userName, native.keepScreenOn,
-       native.openSettings, native.systemPrefs, native.SystemPrefs
+       native.openSettings, native.systemPrefs, native.SystemPrefs, native.askSystemLookAgain,
+       native.systemLookPending
 export services.openUrl, services.openFile, services.shareFile, services.platformName,
        services.places, services.minimizeApp, services.dataDir, services.systemCall
 
@@ -752,7 +753,7 @@ when not defined(wasm) and not androidApp and not defined(ios) and not defined(m
     termuxPlace.answer
 
 
-from core import touchFeel
+from core import touchFeel, shareTextHook
 touchFeel = proc (kind: int) {.nimcall, gcsafe.} =
   ## (the kit's own taps felt -- a pull to refresh let go, a fast-scroll thumb taken, a long
   ## press)
@@ -761,6 +762,10 @@ touchFeel = proc (kind: int) {.nimcall, gcsafe.} =
                    of 5: hSelection
                    of 1: hHeavy
                    else: hTap)
+
+shareTextHook = proc (text: string): bool {.nimcall.} =
+  ## (0.99.43: the kit's own menus' Share -- a page's selection's)
+  share(text = text)
 
 proc location*(precise = false): Place =
   ## Where the device is: asked the first time (the user is asked to allow

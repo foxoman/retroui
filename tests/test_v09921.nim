@@ -49,10 +49,15 @@ block:
 
 block:
   settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
-  let before = getAllocStats()
   var on = false
-  for i in 0 ..< 20: on = online() or on
-  let made = $(getAllocStats() - before)
+  var made = ""
+  for attempt in 0 ..< 3:
+    # (the count is the whole program's: another thread's one allocation in the meantime -- the
+    # nightly's, once in three runs -- is not online()'s, which would show each time; 0.99.43)
+    let before = getAllocStats()
+    for i in 0 ..< 20: on = online() or on
+    made = $(getAllocStats() - before)
+    if made.startsWith("(allocCount: 0,"): break
   when defined(linux):
     check made.startsWith("(allocCount: 0,"), "online() read /proc/net/route 20 times: " & made
   else:

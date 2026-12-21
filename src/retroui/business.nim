@@ -1446,7 +1446,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     # (`cellRange`: the cells chosen shown, not the row)
     let selected = if marked != nil: marked[][ri] else: ri == sel and not cellRange
     if selected:
-      if glass and enabled: selectFill(rect(area.x, y, max(rowW, area.w), rowH))
+      if (glass or listStyle.styleOn) and enabled: selectFill(rect(area.x, y, max(rowW, area.w), rowH))
       else: fill(rect(area.x, y, rowW, rowH), if enabled: th.select else: th.gray)
     elif enabled and not editing and hovered(rect(area.x, y, area.w, rowH)):
       if glass: roundRect(rect(area.x + dp(3), y, max(rowW, area.w) - dp(6), rowH),
@@ -3474,9 +3474,12 @@ template form*(labelWidth: int; body: untyped) =
   formMax = savedMax
 
 proc link*(caption: string; enabled = true): bool {.discardable.} =
-  ## Underlined clickable text; true when clicked (or Enter/Space).
-  let tw = textWidth(caption)
-  let r = place(tw + 2, FontH + 2)
+  ## Underlined clickable text; true when clicked (or Enter/Space). In `linkStyle` (0.99.43): its
+  ## `ink`, `selectedInk` under the pointer, its `text`.
+  let ls = linkStyle.styleOn
+  let st = linkStyle.text
+  let tw = if ls: textWidth(caption, st) else: textWidth(caption)
+  let r = place(tw + 2, (if ls: lineHeight(st) else: FontH) + 2)
   let id = idOf(caption)
   var hit = interact(id, r, enabled = enabled)
   if enabled:
@@ -3484,9 +3487,16 @@ proc link*(caption: string; enabled = true): bool {.discardable.} =
     spaceKey(id, hit)
     if hit.focused: ui.takesEnter = true   # (as a button: before a default button too)
     if hit.focused and keyHit(KeyEnter): hit.clicked = true
-  let c = if enabled: th.link else: th.gray
-  text(r.x + 1, r.y + 1, caption, c)
-  hline(r.x + 1, r.y + FontAscent + 2, tw, c)
+  let c = if not enabled: th.gray
+          elif ls and hit.hover and linkStyle.selectedInk.a != 0: linkStyle.selectedInk
+          elif ls and linkStyle.ink.a != 0: linkStyle.ink
+          else: th.link
+  if ls:
+    text(r.x + 1, r.y + 1, caption, c, st)
+    hline(r.x + 1, r.y + 1 + lineHeight(st) - max(1, dp(2)), tw, c)
+  else:
+    text(r.x + 1, r.y + 1, caption, c)
+    hline(r.x + 1, r.y + FontAscent + 2, tw, c)
   if hit.focused: focusDots(r)
   if accessOn:
     accessNode(arLink, caption, id = id, r = r, states = (if enabled: {} else: {asDisabled}))

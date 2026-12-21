@@ -1,5 +1,166 @@
 # Changes
 
+## 0.99.43
+
+Every kind of control drawn the app's way from a few colors (`styleAll`), as Rate Monitor drew
+its own; a scheme's fade that runs to its end with the app at rest, the page under a sheet with
+it; DartNative's ideas -- Enter as Send, the app's own notification channels, a file uploaded
+with its progress, a control's own actions for a screen reader, test ids, Android's predictive
+Back, the kit's state back after Android ended the app, a network picture tried again; a
+country's regions as a map, chosen, by the keys and a screen reader, and the parts of the world;
+a page read with no window on Android; a widget bound to a copy made in the frame keeps its id
+in every build.
+
+**A style for every kind of control**
+
+- `styleAll(accent, face, line, ink, muted, radius, bold)`: every kind of control drawn one way of
+  the app's own from a few colors -- what Rate Monitor set by hand, one style at a time. Called at
+  each frame's start after `schemePair`, what it is not given follows the scheme of the moment,
+  light or dark; it makes nothing (no memory). `styleNone()` gives them all back to the look.
+- New styles beside `buttonStyle`, `segmentStyle`, `switchStyle`, `sliderStyle` and
+  `fieldStyle`, each a `ControlStyle` (and `styled(...)` for a block): `checkStyle` (check boxes,
+  radio buttons), `toolStyle` (tool buttons, switched on in `selected`), `linkStyle`,
+  `chipStyle` (chips and tags), `cardStyle` (cards, stat tiles, table groups), `tabStyle`,
+  `listStyle` (a list's or a grid's chosen row), `menuStyle`, `progressStyle` (progress bars and
+  meters), `bubbleStyle` (message bubbles), `sheetStyle`, `tipStyle` (tooltips) and
+  `scrollStyle` (scroll bars, the thin bars of the newer looks too). A list box and a framed
+  scroll area take `fieldStyle`'s face.
+- A form's sheet with round corners keeps what is in it inside them: its bar was square over its
+  rounded top.
+- A tool button out of a tool bar with no `toolStyle` follows the app's `buttonStyle`: an icon
+  button beside styled buttons is one of them (Rate Monitor drew its own, a control and a
+  `roundFrame`, the look's round one beside its buttons). In a tool bar, the bar's way, or
+  `toolStyle`.
+
+**Rate Monitor's 22 to 24: a scheme changed at rest**
+
+- A scheme's fade (`schemePair`, `fadeToTheme`) runs to its end with the app at rest: its next
+  frame was asked 16 ms after the frame before -- already past, let go of as the frame began --,
+  and the window stood in the fade's first colors until the next input. A frame asked for by
+  `wakeIn` that is due is this frame's, so a `wakeIn` in it is not lost behind it.
+- A scheme set in a frame -- a choice made further down, in a sheet -- has the window's ground in
+  its color at once, and the two frames after it drawn whole: the page under an open sheet kept
+  the old colors. An app needs neither `invalidate()` nor a `wakeIn` of its own.
+
+**Rate Monitor's 25: pages in a scripted run**
+
+- A run with no window of its own and no X server -- RETRO_SNAPSHOT's, a script's in a sandbox --
+  starts an Xvfb of its own for WebKitGTK where one is installed (`-displayfd`, `-terminate`: it
+  ends with the program, killed or not): its pages are the system's engine's, a `webRun`
+  answered during a script's `wait:`. 0.99.42's pages there were the kit's own, and a `webRun`
+  was never answered.
+- A `webRun` on a page the kit draws itself is answered at once with an error that says why
+  (no X server and no Xvfb, the system's engine not asked for or not installed): it was dropped,
+  and the app waited for good.
+- A run with WebKitGTK's pages ends when it is done: WebKit's own end of its thread could wait for
+  good on a run loop already gone, and the kit waited for that thread (a scripted run hung at its
+  `quit`). tests/live/scriptweb.nim in the systems workflow.
+
+**DartNative's ideas**
+
+- `textKeyboard(kbText, keSend)`: a phone's keyboard says Send (Android's send action, iOS's Send
+  key; uirelays' `EnterSend`); the assistant's box asks for it.
+- Android's notification channels of the app's own: `notifyChannel(id, name, importance,
+  sound, badge, about)`, `notify(..., channel = id)`, `notifyChannels()`,
+  `removeNotifyChannel(id)`; `notificationsShown()` the tags on the screen now.
+- `httpUpload(meth, url, path, headers, timeoutSec, onSent)`: a file sent as a request's body as
+  it is read -- never whole in memory --, its progress heard and a stop answered (libcurl,
+  WinHTTP; Android's, iOS's and a page's HTTP send it whole); `upload(url, path)` as a job, its
+  `progress` and `cancel`; a 307 or 308 sends it again, credentials not to another host.
+- A control's own actions for a screen reader: `accessActions(["Archive", "Delete"])` after it --
+  TalkBack's actions, VoiceOver's Actions rotor on iOS and macOS, Orca's --, the one asked
+  returned. A row's swipe actions are offered so (`swipeActions`, `swipeRow`), an edited row's
+  Delete, Move up and Move down (`tableMoved`) too. uirelays: `AccessNode.actions`, `aaCustom`.
+- `testId("send")` after a control: what tests find it by -- UI Automator's resource id,
+  XCUITest's and AppKit's identifier, AT-SPI's AccessibleId, UIA's AutomationId, `findNode` and
+  RETRO_SCRIPT's `click:`.
+- Android 14 and later: `backGesture()` -- the Back gesture on its way, how far, from which edge;
+  the kit's sheets, drawers and side menus follow it.
+- `keepKitState()`: the kit's own state -- every scroll, the caret and what was half typed, the
+  tabs, the focus -- back as it was when the system ended the app in the background; an app the
+  user ended starts as new.
+- Network pictures: one whose download stalled or was cut off is tried once more
+  (`pictureTryAgainMs`); `pictureLoadingLook` and `pictureFailedLook` draw a picture's place the
+  app's way while it comes and when it could not be had.
+- `sharedFolder(group)`: the folder the app shares with its widgets and extensions -- iOS's and
+  macOS's app group (`retroios --app-group`), Android's app folder.
+- Studied and left: an icon font cut to the app's icons (the kit's own tables -- screen readers'
+  names, the line icons -- reach every icon: 4 KB of 57 saved); iOS's share extension running the
+  app's code (an extension's own program and target: not built here).
+
+**Maps: a country's regions, chosen, by the keys**
+
+- `MapState(shapes: regionShapes("OM"))`: a country's first-level regions -- governorates,
+  states, provinces -- from Natural Earth's admin-1 (public domain, tools/genregions.py), built
+  in only for the countries an app names (a few KB each), with the world's values (names or
+  ISO 3166-2 codes), markers and zoom; `mapShapes` reads such shapes of the app's own.
+- `mapView(..., chosen = codes)`: the countries or regions the app has chosen, drawn so, several
+  at once; `toggleChosen(chosen, ev.code)` after a click.
+- With the focus the arrows go from country or region to the nearest that way, Enter or Space
+  chooses, Esc lets go; Ctrl and the arrows move the view (the arrows alone did). A screen reader
+  reads each in view, by name and value, chosen or not, and chooses it.
+- `showPart(m, wpGcc, alone = true)`: the Gulf, the Middle East, Europe, Africa, Asia, the
+  Americas, Oceania (`partCountries`), the rest faint (`MapState.only`).
+
+**Jamra 0.8.14's findings**
+
+- `htmlBlock(..., selectable = true)`: its text chosen as `htmlView`'s -- dragged over with the
+  mouse, a word by a double click, Ctrl+C, Ctrl+A -- and by a finger: held on a word, then the
+  handles at its ends dragged, as a text box's; a right click or a long press has Copy, Select
+  all and Share (Share on a touch screen, with `retroui/system` imported: `shareTextHook`). One selection at a time in a page: choosing in another
+  block, or a press elsewhere, lets it go. `key` tells apart blocks of the same length and height.
+  Only the block with a selection keeps anything: a page of a thousand replies keeps one.
+  `htmlView` is chosen by a finger the same way now.
+- `Feed.held`: the row held this frame -- a finger still on it half a second, a right click --,
+  as `tapped` (its menu: Copy, Share).
+- The system's light or dark asked anew as the app comes back to the front -- from the background,
+  its window focused again (`backHooks`, `askSystemLookAgain`) --: the answer was kept 5 seconds
+  and an app at rest drew no frame to ask again in, so an app back from the background stayed in
+  the old look until it was touched. Android's activity wakes the frames as the night mode
+  changes (`onConfigurationChanged`); GNOME's answer, asked in the background, is taken in a frame
+  asked for it (`systemLookPending`).
+
+**The web on a tablet**
+
+- An app built for the web takes a finger on a tablet whose browser says it has no touch screen
+  -- no touch points, a fine pointer, as one asking for desktop sites does (a MatePad's) --: its
+  first finger tells the app, before that press, so its drags scroll and its long presses are
+  right clicks from then on. Before, a finger's drag there chose text and scrolled nothing.
+- The keyboard of a touch screen comes up while a text box has the keys and goes when none has --
+  the page's hidden box focused anew for it, its `inputmode` and `enterkeyhint` the box's
+  (`textKeyboard`: digits, a phone number, a web address, Send...). It was focused at each press,
+  which a finger's press may not do in Chromium: no keyboard came on a phone or a tablet. A
+  hardware keyboard's keys still reach the app with no text box focused. tests/web/touch.js
+  drives it with a finger in Chromium.
+
+**A page read with no window**
+
+- `retroui/webread`'s `webRead(url, script, ready, timeoutSec, desktop)`: on Android a web view
+  made with the app's Context -- in a background check too, with no activity --, the page loaded,
+  `script`'s value given back once `ready` is true (Rate Monitor's 20: a site read while the app
+  is closed). Elsewhere it says it is not there yet.
+
+**Widgets bound to a copy, in every build**
+
+- A widget bound to a variable made in the frame -- `var n = int(x); intEdit(n)`, a copy
+  somewhere else each frame (another call path) -- takes its id from its place among the others
+  of its scope, as a label does, in every build: its press and release are one click. Retro
+  Atelier's four hundred such places work so; a debug build still says where.
+
+**CI**
+
+- A tree for screen readers made with nothing at rest again, wherever a screen reader's service is
+  on (0.99.42's CI: Dial's Stopwatch and World pages "allocated" -- the runner's had come on): a
+  tooltip's words written into its node's own room (`=` from a label written in the code took the
+  literal's place, and the next frame made the room again); the widget's node takes the place
+  its tooltip made, not another of the last frame's; AT-SPI writes the tree over the one before
+  it, none copied anew (a meter that moves each frame sent it each frame).
+- The device check asks the keyboard again at 10 s, 30 s in all (Android 16's emulator, its
+  keyboard's service still starting, had not connected in 15); W1 reads a page with no window.
+- test_v09921's allocation count measured three times at most (another thread's one).
+- Retro Files and Retro Atelier say, under RETRO_MEMLOG=1, what they hold every 30 s -- the
+  nightly's soak to find what grew.
+
 ## 0.99.42
 
 An address typed into Retro Navigator on a tablet opens its page; a widget bound to a copy made in

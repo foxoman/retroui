@@ -195,6 +195,20 @@ of your own, files, settings and CSV.
 - `addNumber(s, v, decimals, thousands)` and `addDate(s, d)` (`retroui/business`): `formatNumber`'s
   and a date's text added in place -- a grid's cells with `cell(row, col, into)`, a status line.
 - `accessName` is a template: its argument is made only while a screen reader is on.
+- (0.99.43) After a control: `accessActions(["Archive", "Delete"])` -- what else it does, offered by
+  the screen reader; the one asked is returned (-1 none). `testId("send")` -- what UI tests find it
+  by, whatever its label's language.
+- (0.99.43) Maps: `MapState(shapes: regionShapes("OM"))` -- a country's regions in place of the
+  world, the same values, markers, zoom; `mapView(m, chosen = codes)` with `toggleChosen` after a
+  click; the arrows go from region to region (Ctrl and the arrows move the view); `showPart(m,
+  wpGcc, alone = true)` for a part of the world.
+- (0.99.43) Text a user copies from a page of replies: `htmlBlock(html, selectable = true)` --
+  dragged over with the mouse, a word by a double click, Ctrl+C; a finger held on a word, then
+  its handles; Copy, Select all and Share in its menu. One block's selection at a time. Don't
+  open the text in a read-only `editArea` to let it be chosen. `htmlView` does the same by a finger
+  now.
+- (0.99.43) A feed's row held -- a long press, a right click --: `f.held` (as `f.tapped`): its
+  menu. Don't read `ui.rpressed` and the row's rect yourself.
 - A picture that comes outside a `memo` runs the page's code to be drawn; in one it is drawn into
   its place.
 
@@ -524,6 +538,10 @@ a page use the camera; `webPrint(key)` prints it. `webStartScript(key, js)`
 puts a script in every page of the view before the page's own (set it
 before the view's first draw; to change it, set it and `webClose(key)`);
 `webClearData()` clears the engine's cookies, storage and cache.
+(0.99.43) A page the kit draws itself (no system engine: `weKit`, or none here) answers a
+`webRun` at once with `r.error` saying why -- check `r.error`, don't wait for a value. A
+scripted run with no window (RETRO_SNAPSHOT) on Linux reads pages too, with an Xvfb of its own
+where there is no X server.
 `webBlockList(hosts, patterns, spared)` keeps the engine from fetching an ad
 blocker's list (`WebEvent.kept` counts it on WebView2 and Android);
 `webScrollBars(key)` (before the first draw) makes the page's scroll bars the

@@ -270,7 +270,7 @@ proc uiaBuildVtables() =
     of 30008: ret.setBool(asFocused in n.states)
     of 30009: ret.setBool(asFocusable in n.states)
     of 30010: ret.setBool(asDisabled notin n.states)
-    of 30011: ret.setStr($n.id)
+    of 30011: ret.setStr(if n.testId.len > 0: n.testId else: $n.id)   # (AutomationId; 0.99.43: the app's)
     of 30013: (if n.help.len > 0: ret.setStr(n.help))
     of 30016: ret.setBool(true)
     of 30017: ret.setBool(n.role notin {arPane, arSeparator})

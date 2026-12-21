@@ -513,6 +513,20 @@ proc pill*(text: string; c = Color(); glyph = "") =
     pillText.add glyph
     pillText.add ' '
   pillText.add text
+  if chipStyle.styleOn:
+    # (the app's `chipStyle`, 0.99.43: its face -- or `c` when one is given --, line, corners, words)
+    let cs = chipStyle
+    let w = textWidth(pillText, cs.text) + dp(14)
+    let h = lineHeight(cs.text) + dp(6)
+    let r = place(w, max(h, FontH))
+    let pr = rect(r.x, r.y + (r.h - h) div 2, w, h)
+    ui.lastId = 0
+    ui.lastRect = pr
+    let ink = if c.a != 0: contrastInk(c, color(255, 255, 255), color(0, 0, 0)) else: styledInk(cs)
+    if c.a != 0: fillPaint(pr, styleRadius(cs, pr), paint(c))
+    else: styledFace(cs, pr)
+    text(pr.x + dp(7), pr.y + dp(3), pillText, ink, cs.text)
+    return
   let round = glassLook()
   let w = textWidth(pillText, st) + dp(if round: 18 else: 12)
   let h = lineHeight(st) + dp(if round: 6 else: 2)

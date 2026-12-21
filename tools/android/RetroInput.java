@@ -48,6 +48,7 @@ public class RetroInput extends View {
       case 2: action = EditorInfo.IME_ACTION_DONE; break;
       case 3: action = EditorInfo.IME_ACTION_SEARCH; break;
       case 4: action = EditorInfo.IME_ACTION_GO; break;
+      case 5: action = EditorInfo.IME_ACTION_SEND; break;   // (0.99.43)
       default: action = EditorInfo.IME_ACTION_NONE;
     }
     out.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI | action;

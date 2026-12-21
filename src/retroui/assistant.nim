@@ -162,6 +162,7 @@ proc assistantPanel*(c: AiChat; height = -1;
   var enter = false
   template box() =
     accessNameOr("Ask the assistant")
+    textKeyboard(kbText, keSend)      # (0.99.43: a phone's keyboard says Send)
     discard edit(c.draft)
     let id = ui.lastId
     if ui.focus == id and id != 0: ui.takesEnter = true   # (Enter sends: #9)

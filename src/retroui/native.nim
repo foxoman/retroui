@@ -769,6 +769,21 @@ proc pretendSystemDark*(dark: bool; on = true) =
   ## way to $RETRO_SYSTEM_DARK.
   darkSaid = if not on: "" elif dark: "1" else: "0"
 
+when androidApp:
+  var darkPosted = -1   # (Java's word count when the night mode was last asked)
+
+proc askSystemLookAgain*() =
+  ## (0.99.43) The system's light or dark asked anew at the next `systemDarkMode`, not kept its 5
+  ## seconds: the kit calls it as the app comes back to the front (`backHooks`) -- an app at rest
+  ## draws no frame to ask it in, and one back from the background stayed in the old look until
+  ## touched (Jamra).
+  if darkCache.at >= 0: darkCache.at = min(darkCache.at, epochTime() - 10)
+
+proc systemLookPending*(): bool =
+  ## (0.99.43) The system's light or dark is being asked in the background (GNOME's, a program
+  ## started): its answer is taken in a frame to come -- the kit asks for one while it is.
+  when declared(darkAsk): darkAsk != nil else: false
+
 proc systemDarkMode*(): bool =
   ## The user chose a dark look for the system (Android's dark theme, iOS
   ## and macOS Dark appearance, Windows' dark app mode, a dark GTK theme or
@@ -789,7 +804,16 @@ proc systemDarkMode*(): bool =
       let forced = getEnv("RETRO_SYSTEM_DARK")
       if forced.len > 0: return forced notin ["0", "false", "no", "off"]
     let now = epochTime()
-    if now - darkCache.at < 5: return darkCache.v
+    var kept = now - darkCache.at < 5
+    when androidApp:
+      # (0.99.43: the activity told of a configuration changed -- the night mode among them,
+      # `onConfigurationChanged` -- and woke the frames: asked now)
+      if systemRelays.javaPosted != nil:
+        let g = systemRelays.javaPosted()
+        if g != darkPosted:
+          darkPosted = g
+          kept = false
+    if kept: return darkCache.v
     var dark = false
     try:
       when defined(ios):

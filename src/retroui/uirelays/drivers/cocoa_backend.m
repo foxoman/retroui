@@ -2691,6 +2691,7 @@ typedef struct {
   double lo, hi, now, step;
   int caret, selA, selB, pos, count, level;
   const char *name, *value, *help, *key;
+  const char *actions, *testId;   /* (its own actions, a line each; what tests find it by) */
 } NEAccessNode;
 
 /* (the program's: what a screen reader asked; that one listens. The Nim
@@ -2726,7 +2727,7 @@ static void axWake(void) {
 @property unsigned int nodeId;
 @property int axRole;
 @property unsigned int axStates;
-@property (copy) NSString *axName, *axValue, *axHelp;
+@property (copy) NSString *axName, *axValue, *axHelp, *axActions, *axTestId;
 @property double lo, hi, now, step;
 @property NSRect local;
 @property (strong) NSMutableArray *kids;
@@ -2796,6 +2797,26 @@ static NSString *axString(const char *s) {
   }
 }
 - (NSString *)accessibilityHelp { return self.axHelp.length > 0 ? self.axHelp : nil; }
+- (NSString *)accessibilityIdentifier { return self.axTestId.length > 0 ? self.axTestId : nil; }
+- (NSArray *)accessibilityCustomActions {
+  /* (its own actions, as VoiceOver's Actions rotor offers them: each the program's aaCustom) */
+  if (self.axActions.length == 0) return nil;
+  NSMutableArray *out = [NSMutableArray new];
+  if (@available(macOS 10.13, *)) {
+    NSArray *names = [self.axActions componentsSeparatedByString:@"\n"];
+    unsigned int nid = self.nodeId;
+    for (NSUInteger k = 0; k < names.count; k++) {
+      NSAccessibilityCustomAction *a =
+        [[NSAccessibilityCustomAction alloc] initWithName:names[k] handler:^BOOL {
+          cocoa_accessRequest(10, nid, NULL, (double)k);
+          axWake();
+          return YES;
+        }];
+      [out addObject:a];
+    }
+  }
+  return out;
+}
 - (id)accessibilityValue {
   switch (self.axRole) {
     case AXR_FIELD: case AXR_AREA: case AXR_COMBO: return self.axValue;
@@ -2905,6 +2926,8 @@ void cocoa_accessUpdate(const NEAccessNode *nodes, int n, int focus) {
       e.axName = axString(a->name);
       e.axValue = axString(a->value);
       e.axHelp = axString(a->help);
+      e.axActions = axString(a->actions);
+      e.axTestId = axString(a->testId);
       e.lo = a->lo;
       e.hi = a->hi;
       e.now = a->now;

@@ -695,8 +695,22 @@ var aQuiet = false   # (the quiet channel made: progress, silent)
 when androidApp:
   var aRefused: Atomic[bool]   # (0.99.14: the last notification posted off the frame was refused)
 
+proc androidChannel(nm: JObject; id, name: string; importance: int; sound, badge: bool;
+                    about: string): bool =
+  ## (0.99.43) The app's channel `id` made -- or its name and words changed (Android keeps what the
+  ## user set: its importance and sound are the user's once made)
+  let ch = javaNew("android.app.NotificationChannel", id, name, importance)
+  if ch.isNil: return false
+  discard javaCall(ch, "setShowBadge", badge)
+  if about.len > 0: discard javaCall(ch, "setDescription", about)
+  if not sound: discard javaCall(ch, "setSound", jnull, jnull)
+  discard javaCall(nm, "createNotificationChannel", ch)
+  result = javaError().len == 0
+  javaRelease(ch)
+
 proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArray[string] = [];
-                   progress = -1.0; ongoing = false; silent = false; inPlace = false): bool =
+                   progress = -1.0; ongoing = false; silent = false; inPlace = false;
+                   own = ""): bool =
   let nm = javaActivityObj("getSystemService", "notification")
   if nm.isNil: return false
   if not androidAllowed(nm):
@@ -720,7 +734,7 @@ proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArra
       discard javaCall(nm, "createNotificationChannel", ch)
       aQuiet = javaError().len == 0
       javaRelease(ch)
-  let channel = if quiet: ChannelId & ".quiet" else: ChannelId
+  let channel = if own.len > 0: own elif quiet: ChannelId & ".quiet" else: ChannelId
   let b = if modern: javaNew("android.app.Notification$Builder", jactivity(), channel)
           else: javaNew("android.app.Notification$Builder", jactivity())
   if b.isNil:
@@ -773,6 +787,32 @@ proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArra
       discard javaCall(nm, "notify", jnull, aNext, n)
     result = javaError().len == 0
   javaRelease(n, pi, launch, pm, large, info, b, nm)
+
+proc androidChannels(): seq[string] =
+  ## (0.99.43) the ids of the app's channels
+  let nm = javaActivityObj("getSystemService", "notification")
+  if nm.isNil or androidSdk() < 26: return
+  let list = javaCallObj(nm, "getNotificationChannels")
+  let n = try: parseInt(javaCall(list, "size")) except ValueError: 0
+  for i in 0 ..< n:
+    let ch = javaCallObj(list, "get", i)
+    let id = javaCall(ch, "getId")
+    if id.len > 0: result.add id
+    javaRelease(ch)
+  javaRelease(list, nm)
+
+proc androidShown(): seq[string] =
+  ## (0.99.43) the tags of the app's notifications shown now
+  let nm = javaActivityObj("getSystemService", "notification")
+  if nm.isNil: return
+  let arr = javaCallObj(nm, "getActiveNotifications")
+  let n = try: parseInt(javaStatic("java.lang.reflect.Array", "getLength", arr)) except ValueError: 0
+  for i in 0 ..< n:
+    let sbn = javaStaticObj("java.lang.reflect.Array", "get", arr, i)
+    let tag = javaCall(sbn, "getTag")
+    if tag.len > 0 and tag != "null": result.add tag
+    javaRelease(sbn)
+  javaRelease(arr, nm)
 
 proc androidClear(tag: string) =
   let nm = javaActivityObj("getSystemService", "notification")
@@ -899,7 +939,7 @@ proc notifyAvailable*(): bool =
 
 proc notify*(title, body: string; app = ""; icon = ""; tag = "";
              actions: openArray[string] = []; progress = -1.0; ongoing = false;
-             silent = false; inPlace = false): bool {.discardable.} =
+             silent = false; inPlace = false; channel = ""): bool {.discardable.} =
   ## A notification of the system (the bubble or banner outside the window):
   ## `title` ("New mail"), `body` (who and what), `app` (the app's name,
   ## where the system shows one), `icon` (a picture file: PNG on Android
@@ -928,6 +968,10 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
   ## `inPlace` (0.99.4, Android): its buttons leave the app where it is -- a download's Pause and
   ## Cancel in the background --: what was pressed comes to `notificationActions` while the app
   ## runs (it is woken for it), the notification stays (the app changes or takes it away).
+  ##
+  ## `channel` (0.99.43, Android 8 and later): one of the app's own channels (`notifyChannel`) --
+  ## "Messages", "Reminders" --, each the user can silence or keep in Android's settings; "" the
+  ## kit's (one that sounds, one quiet for `silent` and `progress`). Elsewhere left out.
   let t = cleanText(title, MaxTitle)
   let b = cleanText(body, MaxBody)
   if t.len == 0 and b.len == 0: return false
@@ -948,7 +992,8 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
         let acts = @actions
         offFrame("system: notify", proc () {.gcsafe.} =
           {.cast(gcsafe).}:
-            let ok = try: androidNotify(t, b, icon, tag, badge, acts, progress, ongoing, silent, inPlace)
+            let ok = try: androidNotify(t, b, icon, tag, badge, acts, progress, ongoing, silent, inPlace,
+                                        channel)
                      except CatchableError: false
             aRefused.store(not ok))
         return not aRefused.load
@@ -1021,6 +1066,59 @@ proc clearNotification*(tag = "") =
         for t in all: discard progressOutside(t, -1)
     when declared(actClose): actClose(tag)
     if started: submit(Job(kind: jkClose, tag: tag))
+
+type NotifyImportance* = enum
+  ## (0.99.43) How much a channel's notifications ask for (`notifyChannel`): `niLow` no sound and
+  ## not on the status bar's left, `niDefault` a sound, `niHigh` a sound and a banner over the
+  ## screen (a message, a call).
+  niLow, niDefault, niHigh
+
+proc notifyChannel*(id, name: string; importance = niDefault; sound = true; badge = true;
+                    about = ""): bool {.discardable.} =
+  ## (0.99.43) A channel of the app's own (Android 8 and later): `notify(..., channel = id)` posts
+  ## on it, and the user sees it by `name` in the app's notification settings -- "Messages",
+  ## "Reminders", "Downloads" --, `about` under it, and may silence it alone. `importance`, `sound`
+  ## (none: quiet even at `niDefault`) and `badge` (the count on the app's icon) are its start: once
+  ## made, Android keeps the user's (calling again changes the name and `about` only). Call it
+  ## before posting, at each start. False where there are no channels (other systems, Android 7).
+  when androidApp:
+    if javaAvailable() and androidSdk() >= 26:
+      let nm = javaActivityObj("getSystemService", "notification")
+      if nm.isNil: return false
+      let imp = case importance
+                of niLow: 2       # IMPORTANCE_LOW
+                of niDefault: 3   # IMPORTANCE_DEFAULT
+                of niHigh: 4      # IMPORTANCE_HIGH
+      result = try: androidChannel(nm, id, cleanText(name, 40), imp, sound, badge, cleanText(about, 300))
+               except CatchableError: false
+      javaRelease(nm)
+  else: discard (id, name, importance, sound, badge, about)
+
+proc notifyChannels*(): seq[string] =
+  ## (0.99.43) The ids of the app's channels (Android 8 and later; the kit's own among them once
+  ## it posted: "mail", "mail.quiet"); none elsewhere.
+  when androidApp:
+    if javaAvailable():
+      result = try: androidChannels() except CatchableError: @[]
+
+proc removeNotifyChannel*(id: string) =
+  ## (0.99.43) The app's channel `id` taken away (Android 8 and later), its notifications with it --
+  ## a feature the app no longer has.
+  when androidApp:
+    if javaAvailable() and androidSdk() >= 26:
+      let nm = javaActivityObj("getSystemService", "notification")
+      if nm.isNil: return
+      discard javaCall(nm, "deleteNotificationChannel", id)
+      javaRelease(nm)
+  else: discard id
+
+proc notificationsShown*(): seq[string] =
+  ## (0.99.43) The tags of the app's notifications on the screen now (Android 6 and later; none
+  ## elsewhere). What the user took away is not among them: the app knows which it may update
+  ## and which to post anew.
+  when androidApp:
+    if javaAvailable():
+      result = try: androidShown() except CatchableError: @[]
 
 proc setBadge*(count: int) =
   ## The unread count on the app's icon where the system has one: the

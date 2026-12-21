@@ -196,6 +196,7 @@ proc followPair() =
   ## (the pair's scheme now: the system's light or dark, or the app's choice -- one cross-fade)
   if not pairOf.on or envSet("RETRO_THEME"): return
   let want = if pairOf.follow: systemDarkMode() else: pairOf.dark
+  if pairOf.follow and systemLookPending(): wakeIn(100)   # (0.99.43: an answer on its way)
   let t = if want: pairOf.darkT else: pairOf.light
   if ui.theme != t:
     fadeToTheme(t)
@@ -261,6 +262,11 @@ proc homeWidgetPicture*(key: string; w, h: int; draw: proc () {.closure.}): bool
     discard (key, w, h, draw)
     false
 
+# (0.99.43: back in front -- from the background, the window focused again --: the system's light or
+# dark asked anew in the frame that brings, not the answer kept from before; Jamra's look stayed
+# the old one until touched after 5 seconds)
+backHooks.add askSystemLookAgain
+
 beginFrameHooks.add proc () {.nimcall.} =
   ## (the frames' thread known; the pictures asked from others drawn here)
   when compileOption("threads"):
@@ -283,6 +289,7 @@ proc followSystemColors*() =
   if not systemColors or themeIndex() < 0 or envSet("RETRO_THEME"): return
   # (a scheme as dark as the system stays -- Gloss Onyx in a dark system; else the look's own)
   let dark = systemDarkMode()
+  if systemLookPending(): wakeIn(100)           # (0.99.43: its answer on its way: taken in a frame)
   if themeIsDark(ui.theme) == dark: return
   let (l, d) = lookSchemes(uiLook)
   fadeToTheme(if dark: d else: l)               # (the system went light or dark: a cross-fade)

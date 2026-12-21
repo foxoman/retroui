@@ -90,6 +90,11 @@ waits for another thread -- runs elsewhere and comes back in a later frame.
 
 - `retroui/feeds`: `parseFeed(xml)` (RSS, Atom), `parseOpml`, `toOpml`.
 
+- **A file up (0.99.43):** `upload(url, path, "PUT", headers)` -- a job: `progress`, `cancel()`,
+  `value.status`; `httpUpload(meth, url, path, onSent = ...)` inside a job of your own.
+- **A page whose scripts make it, read with no window (0.99.43, Android):** `import
+  retroui/webread` -- `webRead(url, script, ready = "...")` in a job or a background check (it
+  waits: never in the frame).
 - **Network:** `import retroui/http` -- `httpRequest("GET", url)` from any
   thread (status, headers, body; `error` when no answer came). `import
   retroui/netconn` -- a connection with the system's TLS: `netOpen(host,

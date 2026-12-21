@@ -2,13 +2,13 @@ import std/strutils
 
 # Package
 
-version       = "0.99.42"
+version       = "0.99.43"
 author        = "Sultan Al Isaiee (@foxoman) <sultan@foxoman.net>"
 description   = "Retro Nim UI (retroui): a small, fast, dependency-free Windows 3.1 style UI toolkit for business and desktop apps on Windows, macOS, Linux, Android and iOS"
 license       = "MIT"
 srcDir        = "src"
 skipDirs      = @["examples", "tests", "tools", "docs"]
-installExt    = @["nim", "nims", "c", "m", "h", "md", "ttf", "z", "txt", "dex", "java", "sh"]   # drivers' C and Objective-C, fonts; Android glue (0.99.9)
+installExt    = @["nim", "nims", "c", "m", "h", "md", "ttf", "z", "txt", "dex", "java", "sh", "bin"]   # drivers' C and Objective-C, fonts; Android glue (0.99.9); a country's regions (0.99.43)
 bin           = @["retroapk", "retroios", "retrokit"]   # Android, iOS, new apps / doctor
 
 # Dependencies

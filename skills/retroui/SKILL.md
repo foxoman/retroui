@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.42, the 1.0 candidate: the names it uses are the ones 1.0 keeps
+This skill is for 0.99.43, the 1.0 candidate: the names it uses are the ones 1.0 keeps
 (`tools/skillnames.py` checks each against the kit). This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
@@ -43,7 +43,9 @@ code under its control, `var` lines at the top -- and never write a file it hold
    **Never bind a control to a copy made in the frame** (`var n = int(x); intEdit(n)`): its place
    is its id, not the same each frame -- bind it to what it edits, or to `keptCopy(x, int(x))`
    (`let n = addr keptCopy(x, int(x)); if intEdit(n[]): x = int8(n[])`). A debug build says
-   where one is, once, on stderr (0.99.42; `localIds()` counts them).
+   where one is, once, on stderr (0.99.42; `localIds()` counts them); since 0.99.43 such a
+   copy's id is its place among the others in every build, so it works -- but its state (a
+   caret, a drag) follows what it edits only when bound to it.
 3. **The frame never waits.** Files, the network, anything slow: `job`, `fetch`, `query`,
    `runWhenStill` (references/async.md). The kit's own calls into the system already run off
    the frame.

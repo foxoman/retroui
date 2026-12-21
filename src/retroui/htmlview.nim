@@ -808,6 +808,7 @@ type
     anchor: SelPos             ## where the mouse went down
     dragging, moved: bool
     word: bool                 ## a double click chose a word
+    touch: bool                ## a finger made it: its handles shown (0.99.43)
     pressX, pressY: int
     zoom: float                ## the zoom the page is laid out at (0: none yet)
     w: int                     ## ... its width
@@ -1025,6 +1026,126 @@ proc drawMarker(d: DItem; r: Rect; fg: Color) =
   of lsSquare: fill(r, fg)
   else: disc(float(r.x) + s / 2, float(r.y) + s / 2, s / 2, fg)
 
+proc wordOf(p: ref LayoutPage; at: SelPos): (SelPos, SelPos) =
+  ## (the word at a text position: its start and its end)
+  let t = p.items[at.item].text
+  var a = clamp(at.off, 0, t.len)
+  var b = a
+  while a > 0 and t[a - 1] != ' ': dec a
+  while b < t.len and t[b] != ' ': inc b
+  ((at.item, a), (at.item, b))
+
+proc selectAllOf(p: ref LayoutPage; v: var ViewState) =
+  ## (all the page's text chosen: Ctrl+A, Select all)
+  var first, last = -1
+  for i, d in p.items:
+    if d.kind in {dkText, dkMarker}:
+      if first < 0: first = i
+      last = i
+  if first >= 0:
+    v.a = (first, 0)
+    v.b = (last, p.items[last].text.len)
+
+proc hasSel(v: ViewState): bool = v.a.item >= 0 and v.b.item >= 0 and v.a != v.b
+
+proc selectedText(p: ref LayoutPage; v: ViewState): string =
+  if v.hasSel:
+    let (a, b) = v.ordered
+    result = textBetween(p, a, b)
+
+proc selFoot(p: ref LayoutPage; at: SelPos; ox, oy: int): Point =
+  ## (where a selection's end stands on the screen: the foot of its line)
+  let d = addr p.items[at.item]
+  let o = clamp(at.off, 0, d.text.len)
+  let w = if o >= d.text.len: int(d.w) else: textWidth(d.text[0 ..< o], d.ts)
+  point((if d.ts.rtl: int(d.x + d.w) - w else: int(d.x) + w) + ox, int(d.y + d.h) + oy)
+
+var blockSel: Id
+  ## (0.99.43: the selectable `htmlBlock` whose selection shows -- one at a time in a page)
+
+var htmlGrip: tuple[id: Id; fixed: SelPos; dy: int]
+  ## (a finger dragging an end of a page's selection by its handle: the view, the end that stays,
+  ## how far above the finger the line's middle is)
+
+proc gripsOf(p: ref LayoutPage; v: ViewState; ox, oy: int): array[2, tuple[at: Point; r: Rect; lh: int]] =
+  ## (a finger's selection's handles: a dot above its start, below its end -- as a text box's)
+  let (a, b) = v.ordered
+  let gripR = dp(5)
+  let t = dp(40)
+  for e, at in [a, b]:
+    let q = selFoot(p, at, ox, oy)
+    let lh = int(p.items[at.item].h)
+    let dotY = if e == 0: q.y - lh - gripR else: q.y + gripR
+    result[e] = (q, rect(q.x - t div 2, dotY - t div 2, t, t), lh)
+
+proc gripSeen(g: tuple[at: Point; r: Rect; lh: int]; area: Rect): bool =
+  ## (a handle whose end is in sight: scrolled away, it is not there)
+  let c = intersect(area, clipRect())
+  g.at.x >= c.x - 1 and g.at.x <= c.x + c.w + 1 and g.at.y >= c.y and g.at.y - g.lh <= c.y + c.h
+
+proc touchSelectPress(id: Id; p: ref LayoutPage; v: var ViewState; area: Rect; ox, oy: int): bool =
+  ## (0.99.43, before the view takes the press: a handle of a finger's selection pressed or
+  ## dragged -- that end moves, the other stays, the page under it does not scroll. True while
+  ## a handle is held)
+  if v.hasSel and v.touch and canInput():
+    let g = gripsOf(p, v, ox, oy)
+    let (a, b) = v.ordered
+    for e in 0 .. 1:
+      if gripSeen(g[e], area) and takePressIn(g[e].r):
+        htmlGrip = (id, (if e == 0: b else: a), ui.my - (g[e].at.y - g[e].lh div 2))
+        ui.active = id + 13
+  if htmlGrip.id == id and ui.active == id + 13:
+    ui.dragsActive = true
+    if ui.mouseDown:
+      let at = hitText(p, ui.mx - ox, ui.my - htmlGrip.dy - oy)
+      if at.item >= 0 and at != v.b:
+        v.a = htmlGrip.fixed
+        v.b = at
+        ui.redraw = true
+      return true
+    ui.active = 0
+    htmlGrip.id = 0
+
+proc touchSelectDraw(p: ref LayoutPage; v: var ViewState; area: Rect; ox, oy: int) =
+  ## (0.99.43, after the page is drawn, as it reads: a finger held on a word chooses it, as
+  ## phones do; the handles drawn)
+  if canInput() and ui.rpressed and finger() and longPressed() and mouseIn(area):
+    let at = hitText(p, ui.mx - ox, ui.my - oy)
+    if at.item >= 0:
+      (v.a, v.b) = wordOf(p, at)
+      v.anchor = v.a
+      v.touch = true
+      ui.redraw = true
+  if v.hasSel and v.touch and ui.touch:
+    let g = gripsOf(p, v, ox, oy)
+    pushLayer(min(layer() + 1, LayerTip))       # (the dots reach out of the page)
+    let gripR = dp(5)
+    let bw = max(2, dp(2))
+    for e in 0 .. 1:
+      if not gripSeen(g[e], area): continue
+      hitOnTop(0, g[e].r)
+      let q = g[e].at
+      fill(rect(q.x - bw div 2, q.y - g[e].lh, bw, g[e].lh), th.select)
+      let cy = if e == 0: q.y - g[e].lh - gripR + 1 else: q.y + gripR - 1
+      disc(float(q.x), float(cy), float(gripR), th.select)
+    popLayer()
+
+proc selectionMenu(id: Id; p: ref LayoutPage; v: var ViewState; area: Rect) =
+  ## (0.99.43: the menu of a right click or a long press -- Copy, Select all, Share)
+  # (its name made only when a menu is open: a frame takes no memory)
+  template menuKey: string = "html-menu:" & $uint32(id)
+  if canInput() and ui.rpressed and mouseIn(area): openPopupMenu(menuKey, ui.mx, ui.my)
+  if ui.popup != 0 and beginPopupMenuFor(menuKey):
+    let some = v.hasSel
+    if menuItem("&Copy", "Ctrl+C", enabled = some): putClipboardText(selectedText(p, v))
+    if menuItem("Select &all", "Ctrl+A"):
+      selectAllOf(p, v)
+      v.touch = finger()
+    # (Share on a touch screen, where the app has `retroui/system`'s: `shareTextHook`)
+    if ui.touch and shareTextHook != nil and menuItem("&Share", enabled = some):
+      discard shareTextHook(selectedText(p, v))
+    endMenu()
+
 proc drawPage(p: ref LayoutPage; ox, oy: int; clip: Rect; v: ptr ViewState; canClick: bool;
               hoverLink: var int; overText: var bool) =
   ## The page with its top left at `ox`, `oy`; only what is in `clip`.
@@ -1200,22 +1321,11 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
     of KeyEnd: scrollTo(id, y, maxY, maxY); ui.keyUsed = true
     of KeyC:
       if ctrl:
-        let t = if v.a.item >= 0 and v.b.item >= 0 and v.a != v.b:
-                  let (a, b) = v.ordered
-                  textBetween(page, a, b)
-                else: allText(page)
-        putClipboardText(t)
+        putClipboardText(if v.hasSel: selectedText(page, v) else: allText(page))
         ui.keyUsed = true
     of KeyA:
       if ctrl:
-        var first, last = -1
-        for i, d in page.items:
-          if d.kind in {dkText, dkMarker}:
-            if first < 0: first = i
-            last = i
-        if first >= 0:
-          v.a = (first, 0)
-          v.b = (last, page.items[last].text.len)
+        selectAllOf(page, v)
         ui.keyUsed = true
     else: discard
   # the mouse: a click (a link), a drag (a selection) -- on the page as it
@@ -1224,10 +1334,15 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
   let oyOf = proc (y: int): int = inner.y + pad - y
   beginKeepSides(inner)
   let overContent = canInput() and mouseIn(inner)
+  discard touchSelectPress(id, page, v, inner, ox, oyOf(y))
+  if finger() and hit.clicked and v.touch:
+    v.a = noSel()                               # (a tap lets a finger's selection go)
+    v.b = noSel()
   if overContent and ui.pressed and not finger() and ui.active == id:
     v.dragging = true
     v.moved = false
     v.word = false
+    v.touch = false
     v.pressX = ui.mx
     v.pressY = ui.my
     v.anchor = hitText(page, ui.mx - ox, ui.my - oyOf(y))
@@ -1237,13 +1352,7 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
       v.moved = true
     elif ui.clicks >= 2 and v.anchor.item >= 0:
       # a word
-      let t = page.items[v.anchor.item].text
-      var a = clamp(v.anchor.off, 0, t.len)
-      var b = a
-      while a > 0 and t[a - 1] != ' ': dec a
-      while b < t.len and t[b] != ' ': inc b
-      v.a = (v.anchor.item, a)
-      v.b = (v.anchor.item, b)
+      (v.a, v.b) = wordOf(page, v.anchor)
       v.anchor = v.a
       v.moved = true
       v.word = true
@@ -1285,6 +1394,10 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
   drawPage(page, ox, oyOf(y), inner, addr v, overContent, hoverLink, overText)
   endKeepSides()
   popClip()
+  beginKeepSides(inner)
+  touchSelectDraw(page, v, inner, ox, oyOf(y))
+  endKeepSides()
+  selectionMenu(id, page, v, inner)
   if hit.focused: dots(inset(r, 1), th.text)
   if hoverLink >= 0 and hoverLink < page.links.len:
     result.hover = page.links[hoverLink]
@@ -1317,28 +1430,110 @@ proc htmlView*(html: string; zoom: var float; baseDir = ""; height = -1; key = "
   htmlView(html, baseDir, height, key, images, padding, addr zoom)
 
 proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil;
-                zoom = 1.0): HtmlEvent {.discardable.} =
+                zoom = 1.0; selectable = false; key = ""): HtmlEvent {.discardable.} =
   ## HTML flowing in the layout at its natural height (in a page that
   ## scrolls, a card, a dialog). Pictures as in `htmlView`; `zoom` as
   ## there (1.0 normal, 0.5 .. 3.0), set by the app.
+  ##
+  ## (0.99.43) `selectable`: its text is chosen as `htmlView`'s -- dragged over with the mouse,
+  ## a word by a double click, Ctrl+C and Ctrl+A --, and by a finger: held on a word, then the
+  ## handles at its ends dragged; a right click or a long press has Copy, Select all and Share
+  ## (on a touch screen, with `retroui/system` imported).
+  ## One selection at a time in a page: choosing in another block lets this one's go. `key`
+  ## tells apart blocks whose HTML is as long and as tall (the same reply twice).
   let width = if w > 0: w else: available()
   let page = pageOf(html, max(20, width), baseDir, images, layoutZoom(zoom))
   let r = place(width, page.height)
-  let id = makeId(fnv(html.len, fnv(width, fnv(page.height, static(fnv("htmlblock"))))))
-  let hit = interact(id, r, focusable = false)
+  let id = if key.len > 0: makeId(fnv(key, static(fnv("htmlblock"))))
+           else: makeId(fnv(html.len, fnv(width, fnv(page.height, static(fnv("htmlblock"))))))
   let clip = intersect(r, clipRect())
+  # (a selection kept for the block that has it alone: a page of a thousand replies keeps one)
+  var v = ViewState(page: page.serial, a: noSel(), b: noSel(), anchor: noSel())
+  if selectable and blockSel == id:
+    let was = views.getOrDefault(id)
+    if was.page == page.serial: v = was
+    beginKeepSides(r)
+    discard touchSelectPress(id, page, v, clip, r.x, r.y)
+    endKeepSides()
+  let hit = interact(id, r, focusable = false)
+  if selectable:
+    beginKeepSides(r)
+    if canInput() and mouseIn(clip):
+      if ui.pressed and not finger() and ui.active == id:
+        # (the mouse: a word by a double click, a drag over the text; the focus left where it
+        # was goes, so Ctrl+C copies this)
+        if blockSel != 0 and blockSel != id: views.del blockSel
+        blockSel = id
+        ui.focus = 0
+        v.dragging = true
+        v.moved = false
+        v.word = false
+        v.touch = false
+        v.pressX = ui.mx
+        v.pressY = ui.my
+        v.anchor = hitText(page, ui.mx - r.x, ui.my - r.y)
+        if ShiftPressed in ui.mods and v.a.item >= 0:
+          v.b = v.anchor
+          v.anchor = v.a
+          v.moved = true
+        elif ui.clicks >= 2 and v.anchor.item >= 0:
+          (v.a, v.b) = wordOf(page, v.anchor)
+          v.anchor = v.a
+          v.moved = true
+          v.word = true
+          markDouble(id)
+        else:
+          v.a = noSel()
+          v.b = noSel()
+    elif canInput() and ui.pressed and blockSel == id and ui.popup == 0 and
+         ui.active != id + 13:
+      blockSel = 0                              # (a press somewhere else lets it go)
+      v.a = noSel()
+      v.b = noSel()
+    if v.dragging and (ui.mouseDown or ui.released) and not finger():
+      let far = abs(ui.mx - v.pressX) > 3 or abs(ui.my - v.pressY) > 3
+      if far: v.moved = true
+      if v.moved and v.anchor.item >= 0 and (far or not v.word):
+        v.a = v.anchor
+        v.b = hitText(page, clamp(ui.mx, r.x, r.x + r.w) - r.x, clamp(ui.my, r.y, r.y + r.h) - r.y)
+    if finger() and hit.clicked and v.touch:
+      v.a = noSel()                             # (a tap lets a finger's selection go)
+      v.b = noSel()
+      v.touch = false
+    if blockSel == id and canInput() and CtrlPressed in ui.mods and ui.focus == 0 and
+       not ui.keyUsed:
+      if ui.key == KeyC and v.hasSel:
+        putClipboardText(selectedText(page, v))
+        ui.keyUsed = true
+      elif ui.key == KeyA:
+        selectAllOf(page, v)
+        ui.keyUsed = true
+    endKeepSides()
   if page.bg != 0: fill(r, colorOf(page.bg, th.field, forBg))
   var hoverLink = -1
   var overText = false
   pushClip(clip)
   beginKeepSides(r)        # (0.99.38: the page lays out its own sides, as `htmlView`'s -- not mirrored)
-  drawPage(page, r.x, r.y, clip, nil, canInput() and mouseIn(clip), hoverLink, overText)
+  drawPage(page, r.x, r.y, clip, (if selectable: addr v else: nil), canInput() and mouseIn(clip),
+           hoverLink, overText)
   endKeepSides()
   popClip()
+  if selectable:
+    beginKeepSides(r)
+    touchSelectDraw(page, v, clip, r.x, r.y)
+    endKeepSides()
+    selectionMenu(id, page, v, clip)
+    if v.hasSel and blockSel != id:
+      # (a long press's word, Select all from its menu: this block's selection now)
+      if blockSel != 0: views.del blockSel
+      blockSel = id
+    if overText and hoverLink < 0 and canHover(): ui.cursor = curIbeam
+    if ui.released or not ui.mouseDown: v.dragging = false
+    if blockSel == id: views[id] = v
   if hoverLink >= 0 and hoverLink < page.links.len:
     result.hover = page.links[hoverLink]
     ui.cursor = curHand
-    if hit.clicked: result.link = page.links[hoverLink]
+    if hit.clicked and not v.moved: result.link = page.links[hoverLink]
   result.wantedImages = page.wanted
   if accessOn:
     accessNode(arTextArea, value = docOf(html, hash(html)).plainText(), id = id, r = r,
@@ -1591,6 +1786,14 @@ registerWebEngine("system", WebEngineProcs(
 
 template engOf(w: WebState): WebEngineProcs = webEngines[w.eng].e
 
+
+proc webEngineMissing(): string =
+  ## (0.99.43: why a page is the kit's own -- said with a `webRun` it cannot answer)
+  when defined(linux) and not androidApp:
+    if getEnv("DISPLAY").len == 0:
+      "WebKitGTK needs an X server: no DISPLAY, and no Xvfb to start one"
+    else: "the system's engine not asked for (engine = weSystem), or WebKitGTK 4.1 not installed"
+  else: "the system's engine not asked for (engine = weSystem), or not there"
 
 proc warmWebEngine*() =
   ## (0.99.35) The system's web engine started now -- its thread, its process --, nothing waited
@@ -3172,7 +3375,18 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
         discard webRun(key, muteScript(w.muted == 1))
     ui.lastRect = r
     return
-  # the kit shows it itself (it runs no scripts)
+  # the kit shows it itself (it runs no scripts): a `webRun` waiting is answered now, an error that
+  # says so (0.99.43: Rate Monitor's 25 waited for an answer that never came -- a run with no X
+  # server, WebKitGTK's page the kit's own)
+  for js in w.pending:
+    const mark = "post('\\u0001"
+    let a = js.find(mark)
+    if a >= 0:
+      let b = js.find("\\u0001", a + mark.len)
+      let id = if b > a: (try: parseInt(js[a + mark.len ..< b]) except ValueError: 0) else: 0
+      if id > 0:
+        wev.results.add WebResult(id: id, error: "no script runs here: the page is drawn by the " &
+          "kit's own engine (" & webEngineMissing() & ")")
   w.pending.setLen(0)
   wev.progress = 100
   template cur: untyped = w.cur      # (not a copy of it each frame)

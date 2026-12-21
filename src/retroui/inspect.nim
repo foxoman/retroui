@@ -426,7 +426,7 @@ proc findNode*(tree: openArray[AccessNode]; name: string; roles: set[AccessRole]
                nth = 0): int =
   ## The control called `name` (its name as a screen reader reads it, any
   ## case; failing that, one whose name has it in it), of one of `roles`
-  ## (empty: any), the `nth` of them; -1 when there is none. An empty
+  ## (empty: any), the `nth` of them -- or (0.99.43) whose `testId` it is --; -1 when there is none. An empty
   ## `name`: any name (the third text box: `findNode(t, "", {arTextField},
   ## 2)`). For tests and the driver: `findNode(accessLast, "OK", {arButton})`.
   let want = name.toLowerAscii
@@ -435,7 +435,8 @@ proc findNode*(tree: openArray[AccessNode]; name: string; roles: set[AccessRole]
     for i, n in tree:
       if roles.len > 0 and n.role notin roles: continue
       let have = n.name.toLowerAscii
-      if (pass == 0 and (want.len == 0 or have == want)) or
+      # (0.99.43: or its `testId`, exactly)
+      if (pass == 0 and (want.len == 0 or have == want or (n.testId.len > 0 and n.testId == name))) or
          (pass == 1 and want.len > 0 and want in have):
         if k == nth: return i
         inc k

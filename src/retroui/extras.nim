@@ -1074,7 +1074,7 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
   beginRow([], h)
   for i, s in items:
     let on = i < selected.len and selected[i]
-    let tw = textWidth(s)
+    let tw = if chipStyle.styleOn: textWidth(s, chipStyle.text) else: textWidth(s)
     # (its cross: wider for a finger, as wide as a fingertip with the room round it)
     let xw = if not closable: 0 elif fingers(): textWidth(nfTimes) + dp(14) else: textWidth(nfTimes) + dp(6)
     let r = place(tw + dp(20) + xw, h)
@@ -1085,7 +1085,11 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
       ui.focus = gid
       st.caret = i
     var fg: Color
-    if glossLook():
+    if chipStyle.styleOn:
+      # (the app's `chipStyle`, 0.99.43)
+      styledFace(chipStyle, r, hit.down, enabled and hit.showsHover, chosen = on)
+      fg = styledInk(chipStyle, chosen = on, enabled = enabled)
+    elif glossLook():
       # (iOS 6's tokens: pale blue lit along its top, black words; on: deep blue, white words)
       var stops = if on: [glossTint(color(78, 143, 255)), glossTint(color(64, 117, 255)), glossTint(color(50, 92, 255))]
                   else: [glossTint(color(221, 231, 248)), glossTint(color(205, 219, 245)), glossTint(color(189, 207, 241))]
@@ -1123,7 +1127,8 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
       roundRect(r, h / 2, if on: th.select else: th.shadow)
       roundRect(inset(r, 1), (h - 2) / 2, bg)
       fg = if on: th.selectText elif enabled: th.text else: th.gray
-    text(r.x + dp(10), r.y + (h - FontH) div 2, s, fg)
+    if chipStyle.styleOn: text(r.x + dp(10), r.y + (h - lineHeight(chipStyle.text)) div 2, s, fg, chipStyle.text)
+    else: text(r.x + dp(10), r.y + (h - FontH) div 2, s, fg)
     if ui.focus == gid and i == st.caret and not ui.touch:
       if glassLook() and not glossLook(): focusDots(r)
       else: focusDots(rect(r.x + dp(7), r.y + (h - FontH) div 2 - 1, tw + 6, FontH + 2))
@@ -3289,6 +3294,17 @@ proc drawMeter*(r: Rect; frac: float; color = Color(); id: Id = 0) =
   let target = if frac != frac: 0.0 else: clamp(frac, 0.0, 1.0)
   let shown = if id != 0: animatedAt(id, target, liveMs(500)) else: target
   let c = if color.a != 0: color else: accentColor()
+  if progressStyle.styleOn:
+    # (0.99.43: the progress bars' style -- its face the track, its selected the part done)
+    let ps = progressStyle
+    let rad = styleRadius(ps, r)
+    fillPaint(r, rad, ps.face)
+    if shown > 0.002:
+      let fr = rect(r.x, r.y, max(if rad > 0: r.h else: 1, int(float(r.w) * shown)), r.h)
+      if color.a == 0 and ps.selected.color.a != 0: fillPaint(fr, rad, ps.selected)
+      else: roundRect(fr, rad, c)
+    if ps.border.a != 0: (if rad > 0: roundFrame(r, rad, 1, ps.border) else: box(r, ps.border))
+    return
   if not glassLook():
     # (3.1: a sunk box, the part done in the highlight's blocks' color)
     fill(r, ui.theme.field)

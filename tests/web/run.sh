@@ -12,7 +12,8 @@
 # (?gpu=1), its frame the CPU's -- and on WebGPU first (tests/web/webgpu.js, 0.99.6), the kit's
 # pictures drawn by it (test_golden in a page, tests/web/webgputest.js); tests/web/chatcheck.nim: XMPP over a
 # WebSocket (tests/web/xmppws.py, Python's websockets); the kit's site (tools/site.sh,
-# tests/web/site.js): a page's link, the browser's Back, a phone's tab bar.
+# tests/web/site.js): a page's link, the browser's Back, a phone's tab bar; tests/web/touchcheck.nim
+# (tests/web/touch.js, 0.99.43): a finger on a page whose browser says it has no touch screen.
 #
 #   sh tests/web/run.sh
 #
@@ -66,6 +67,16 @@ sleep 1
 echo "== threads"
 drive tests/web/threads.js "http://127.0.0.1:$PORT/" threads || failed=$((failed + 1))
 drive tests/web/threads.js "http://127.0.0.1:$PORT/?threads=0" one || failed=$((failed + 1))
+kill $server 2> /dev/null
+# (0.99.43) a tablet's browser that says it has no touch screen (tests/web/touchcheck), driven by a
+# finger: its drag scrolls, a text box brings up the keyboard
+"$OUT/retroweb" tests/web/touchcheck.nim --no-threads --out:"$OUT/touchcheck" --path:src \
+  > "$OUT/touchcheck.log" 2>&1 || { echo "FAIL touchcheck's build"; tail "$OUT/touchcheck.log"; exit 1; }
+( cd "$OUT/touchcheck" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
+server=$!
+sleep 1
+echo "== a finger on a page that says it has no touch screen"
+drive tests/web/touch.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
 kill $server 2> /dev/null
 # a big app's needs (tests/web/bigcheck): big files left in the browser's storage, working offline,
 # WebGPU's numbers for a thread

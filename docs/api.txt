@@ -161,6 +161,7 @@ module retroui/appicon
 
 module retroui/appstate
   proc forgetState(name: string)
+  proc keepKitState(name = "retroui.kit")
   proc keepStateWith(name: string; make: proc (): string {.closure.})
   proc restoreState(name: string; default: T): T
   proc statePath(name: string): string
@@ -964,6 +965,7 @@ module retroui/core
   iterator controlPlaces(): Rect
   iterator widgetStates(): (Id, WState)
   macro joinText(parts: varargs[untyped]): untyped
+  proc accessActions(names: openArray[string]; more: openArray[string] = []): int
   proc accessBegin(role: AccessRole; name = ""; r: Rect = ui.lastRect; id: Id = 0; states: set[AccessState] = {}; takesLabel = false): int
   proc accessDropLast()
   proc accessEnd()
@@ -991,6 +993,7 @@ module retroui/core
   proc appearedAt(id: Id; r: Rect): bool
   proc askScrollTop()
   proc available(): int
+  proc backGesture(): tuple[on: bool, progress: float, fromRight: bool]
   proc backPressed(): bool
   proc barSpring(tail: int)
   proc barTail(): int
@@ -1280,6 +1283,7 @@ module retroui/core
   proc takePanX(r: Rect; id = Id(0)): int
   proc takePressIn(r: Rect): bool
   proc tapIn(r: Rect): bool
+  proc testId(name: string)
   proc testMode(): bool
   proc textKeyboard(kind: KeyboardKind; enter = keReturn)
   proc textScale(): int
@@ -1362,7 +1366,7 @@ module retroui/core
   type IconStyle enum: isAuto isPixel isLine
   type Id
   type InertState
-  type KeyboardEnter enum: keReturn keNext keDone keSearch keGo
+  type KeyboardEnter enum: keReturn keNext keDone keSearch keGo keSend
   type KeyboardKind enum: kbText kbNumber kbDecimal kbPhone kbEmail kbUrl kbPassword
   type LayoutMark
   type MemoSlot
@@ -1393,6 +1397,7 @@ module retroui/core
   var appNavBars
   var arrowFocus
   var autoFocus
+  var backHooks
   var beginFrameHooks
   var busyPicture
   var captionAlign
@@ -1448,12 +1453,14 @@ module retroui/core
   var restTrimMs
   var ringDrawn
   var scrollFeel
+  var shareTextHook
   var smoothScrolling
   var sourcePlaces
   var sourcePlacesOn
   var stopAppHooks
   var systemColors
   var themeFade
+  var tipFace
   var touchFeel
   var trustedSchemes
   var tvSafe
@@ -1656,6 +1663,7 @@ module retroui/device
   proc registerLinks(schemes: openArray[string]; app = ""): bool
   proc setAutoPip(on: bool; aspectW = 16; aspectH = 9)
   proc shaken(): bool
+  proc sharedFolder(group = ""): string
   proc singleInstance(id = ""): bool
   proc startMotion(): bool
   proc stopMotion()
@@ -2040,7 +2048,7 @@ module retroui/feed
   proc scrollBy(f: var Feed; px: int)
   proc scrollTo(f: var Feed; row: int)
   proc toEnd(f: var Feed)
-  type Feed fields: refreshing loading error empty refresh more retry tapped first last follow atEnd newBelow older
+  type Feed fields: refreshing loading error empty refresh more retry tapped held first last follow atEnd newBelow older
 
 module retroui/feeds
   proc clockText(seconds: int): string
@@ -2725,6 +2733,7 @@ module retroui/gfx
   proc screenWaitMs(): float
   proc setGpuApis(apis: openArray[GpuApi])
   proc setGpuMode(m: GpuMode)
+  proc setGround(clear: Color)
   proc setHdText(on: bool)
   proc setLayer(n: int)
   proc setLineIcons(on: bool; ink = Color(r: 0, g: 0, b: 0, a: 255))
@@ -3322,7 +3331,7 @@ module retroui/htmlview
   proc closed(c: WebCall): bool
   proc fail(c: WebCall; message: string)
   proc finish(c: WebCall)
-  proc htmlBlock(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil; zoom = 1.0): HtmlEvent
+  proc htmlBlock(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil; zoom = 1.0; selectable = false; key = ""): HtmlEvent
   proc htmlImagesChanged()
   proc htmlPageInfo(html: string; width: int; baseDir = ""; images: HtmlImageSource = nil; zoom = 1.0): HtmlPageInfo
   proc htmlTitle(html: string): string
@@ -3400,11 +3409,13 @@ module retroui/http
   proc formEncode(fields: openArray[(string, string)]): string
   proc header(r: HttpResponse; name: string): string
   proc httpRequest(meth: string; url: string; headers: openArray[(string, string)] = []; body = ""; timeoutSec = 60; followRedirects = true; onChunk: ChunkProc = nil): HttpResponse
+  proc httpUpload(meth: string; url: string; path: string; headers: openArray[(string, string)] = []; timeoutSec = 60; onSent: SentProc = nil; followRedirects = true): HttpResponse
   proc ok(r: HttpResponse): bool
   proc urlDecode(s: string): string
   proc urlEncode(s: string): string
   type ChunkProc
   type HttpResponse fields: status headers body error
+  type SentProc
 
 module retroui/hyphenate
   const hyphenLanguages
@@ -3735,6 +3746,7 @@ module retroui/jobs
   proc failed(j: Job[T]): bool
   proc fetch(url: string; meth = "GET"; headers: openArray[(string, string)] = []; body = ""; timeoutSec = 60; onDone: proc () {.closure.} = nil): Job[HttpResponse]
   proc httpDownload(url: string; dest: string; ctl: JobCtl; headers: openArray[(string, string)] = []; resume = true; size = -1'i64; timeoutSec = 0): string
+  proc httpUpload(url: string; path: string; ctl: JobCtl; meth = "PUT"; headers: openArray[(string, string)] = []; timeoutSec = 60): HttpResponse
   proc job(work: proc (): T {.closure, gcsafe.}; onDone: proc () {.closure.} = nil; key = ""; debounce = 0): Job[T]
   proc job(work: proc (c: JobCtl): T {.closure, gcsafe.}; onDone: proc () {.closure.} = nil; key = ""; debounce = 0): Job[T]
   proc jobsRunning(): int
@@ -3744,6 +3756,7 @@ module retroui/jobs
   proc running(j: Job[T]): bool
   proc state(j: Job[T]): JobState
   proc take(j: Job[T]): T
+  proc upload(url: string; path: string; meth = "PUT"; headers: openArray[(string, string)] = []; timeoutSec = 60; onDone: proc () {.closure.} = nil): Job[HttpResponse]
   proc value(j: Job[T]): lent T
   type Job
   type JobCtl
@@ -4035,14 +4048,21 @@ module retroui/mapview
   proc latLonOf(code: string): tuple[lat, lon: float]
   proc mapLatLonAt(m: MapState; x: int; y: int): tuple[lat, lon: float]
   proc mapPoint(m: MapState; lat: float; lon: float): tuple[x, y: int]
-  proc mapView(m: var MapState; height = -1; values: openArray[(string, float)] = []; markers: openArray[MapMarker] = []; routes: openArray[MapRoute] = []; legend = true; legendTitle = ""; countryLabels = true; markerLabels = true; valueText: proc (v: float): string = nil; key = ""): MapEvent
+  proc mapShapes(data: string; country = ""): MapShapes
+  proc mapView(m: var MapState; height = -1; values: openArray[(string, float)] = []; markers: openArray[MapMarker] = []; routes: openArray[MapRoute] = []; legend = true; legendTitle = ""; countryLabels = true; markerLabels = true; valueText: proc (v: float): string = nil; key = ""; chosen: openArray[string] = []): MapEvent
+  proc partCountries(p: WorldPart): seq[string]
   proc resetView(m: var MapState)
+  proc showPart(m: var MapState; p: WorldPart; alone = false)
+  proc toggleChosen(chosen: var seq[string]; code: string)
   proc zoomTo(m: var MapState; lat: float; lon: float; zoom: float)
+  template regionShapes(country: static string): MapShapes
   type MapEvent fields: clicked country code code2 name marker lat lon moved
   type MapMarker fields: lat lon label size color info
   type MapProjection enum: mpMercator mpEquirect
   type MapRoute fields: fromLat fromLon toLat toLon color width
-  type MapState fields: zoom lat lon projection showAntarctica lowColor highColor
+  type MapShapes fields: country
+  type MapState fields: zoom lat lon projection showAntarctica lowColor highColor shapes only
+  type WorldPart enum: wpGcc wpMiddleEast wpEurope wpAfrica wpAsia wpNorthAmerica wpSouthAmerica wpOceania
 
 module retroui/markdown
   proc cssColor(s: string): Color
@@ -4528,6 +4548,7 @@ module retroui/native
   const jnull
   proc `==`(a: JObject; b: JObject): bool
   proc androidVersion(): tuple[release: string, sdk: int]
+  proc askSystemLookAgain()
   proc batteryLevel(): int
   proc beepSystem()
   proc contentSizeScale(category: string): float
@@ -4565,6 +4586,7 @@ module retroui/native
   proc setPageLink(link: string; step = true)
   proc showAndroidToast(text: string; long = false): bool
   proc systemDarkMode(): bool
+  proc systemLookPending(): bool
   proc systemPrefs(): SystemPrefs
   proc termuxApi(command: string; args: openArray[string] = []; input = ""; timeoutMs = 5000): string
   proc toJArg(a: JArg): JArg
@@ -4980,10 +5002,15 @@ module retroui/notify
   proc badgeCount(): int
   proc clearNotification(tag = "")
   proc notificationActions(): seq[tuple[tag, action: string]]
-  proc notify(title: string; body: string; app = ""; icon = ""; tag = ""; actions: openArray[string] = []; progress = -1.0; ongoing = false; silent = false; inPlace = false): bool
+  proc notificationsShown(): seq[string]
+  proc notify(title: string; body: string; app = ""; icon = ""; tag = ""; actions: openArray[string] = []; progress = -1.0; ongoing = false; silent = false; inPlace = false; channel = ""): bool
   proc notifyAvailable(): bool
+  proc notifyChannel(id: string; name: string; importance = niDefault; sound = true; badge = true; about = ""): bool
+  proc notifyChannels(): seq[string]
   proc notifyWait(timeoutMs = 3000): bool
+  proc removeNotifyChannel(id: string)
   proc setBadge(count: int)
+  type NotifyImportance enum: niLow niDefault niHigh
 
 module retroui/notifyat
   proc askExactAllowed()
@@ -7028,7 +7055,10 @@ module retroui/picture
   type PictureFit enum: pfCover pfContain pfTop
   var compactPictures
   var pictureBudget
+  var pictureFailedLook
   var pictureFetchTimeoutSec
+  var pictureLoadingLook
+  var pictureTryAgainMs
   var picturesPerFrame
 
 module retroui/pixelicons
@@ -8853,8 +8883,8 @@ module retroui/uirelays/access
   proc childrenOf(nodes: openArray[AccessNode]; i: int): seq[int]
   proc indexOfId(nodes: openArray[AccessNode]; id: uint32): int
   proc roleName(r: AccessRole): string
-  type AccessAction enum: aaPress aaFocus aaSetValue aaIncrement aaDecrement aaExpand aaCollapse aaShowMenu aaScrollIntoView aaSetCaret
-  type AccessNode fields: id parent role name value help states x y w h lo hi now step caret selA selB pos count level key letter
+  type AccessAction enum: aaPress aaFocus aaSetValue aaIncrement aaDecrement aaExpand aaCollapse aaShowMenu aaScrollIntoView aaSetCaret aaCustom
+  type AccessNode fields: id parent role name value help states x y w h lo hi now step caret selA selB pos count level key letter actions testId
   type AccessRelays fields: start update announce
   type AccessRequest fields: action id text num
   type AccessRole enum: arWindow arPane arGroup arLabel arButton arToggleButton arCheckBox arRadioButton arTextField arTextArea arPasswordField arComboBox arList arListItem arSlider arSpinButton arProgressBar arScrollBar arMenuBar arMenu arMenuItem arToolBar arStatusBar arTabList arTab arTree arTreeItem arTable arRow arCell arColumnHeader arDialog arLink arImage arHeading arSeparator arToolTip arAlert
@@ -9143,7 +9173,7 @@ module retroui/uirelays/input
   type EventKind enum: NoEvent KeyDownEvent KeyUpEvent TextInputEvent MouseDownEvent MouseUpEvent MouseMoveEvent MouseWheelEvent WindowResizeEvent WindowMetricsEvent WindowCloseEvent WindowFocusGainedEvent WindowFocusLostEvent QuitEvent AppPauseEvent AppResumeEvent GestureEvent FileDropEvent TextEditingEvent WindowHiddenEvent WindowShownEvent GlobalKeyEvent
   type GesturePhase enum: gsBegin gsChange gsEnd
   type GlobalKeyRelays fields: register unregister
-  type InputFlag enum: WantTextInput WantNumbers WantDecimal WantPhone WantEmail WantUrl WantSecret EnterNext EnterDone EnterSearch EnterGo
+  type InputFlag enum: WantTextInput WantNumbers WantDecimal WantPhone WantEmail WantUrl WantSecret EnterNext EnterDone EnterSearch EnterGo EnterSend
   type InputRelays fields: pollEvent waitEvent interruptWaitEvent getTicks sleep shutdown
   type KeyCode enum: KeyNone KeyA KeyB KeyC KeyD KeyE KeyF KeyG KeyH KeyI KeyJ KeyK KeyL KeyM KeyN KeyO KeyP KeyQ KeyR KeyS KeyT KeyU KeyV KeyW KeyX KeyY KeyZ Key0 Key1 Key2 Key3 Key4 Key5 Key6 Key7 Key8 Key9 KeyF1 KeyF2 KeyF3 KeyF4 KeyF5 KeyF6 KeyF7 KeyF8 KeyF9 KeyF10 KeyF11 KeyF12 KeyEnter KeySpace KeyEsc KeyTab KeyBackspace KeyDelete KeyInsert KeyLeft KeyRight KeyUp KeyDown KeyPageUp KeyPageDown KeyHome KeyEnd KeyCapslock KeyComma KeyPeriod KeySlash KeyMinus KeyEqual KeyPlus KeyLeftBracket KeyRightBracket KeySemicolon KeyQuote KeyBackslash KeyBackquote KeyMenu
   type Modifier enum: ShiftPressed CtrlPressed AltPressed GuiPressed
@@ -9631,6 +9661,11 @@ module retroui/webp
   proc webpInfo(data: string): tuple[w, h: int, frames: int, alpha, lossless, animated: bool]
   type WebpError
 
+module retroui/webread
+  proc text(r: WebRead): string
+  proc webRead(url: string; script = "document.documentElement.outerHTML"; ready = ""; timeoutSec = 30; desktop = false): WebRead
+  type WebRead fields: ok value error
+
 module retroui/widgets
   const CaretBlinkFor
   const InvalidRed
@@ -9891,6 +9926,8 @@ module retroui/widgets
   proc statusbar(parts: varargs[string])
   proc streamingText(t: string; key = ""; w = 0; color = Color(); back = Color())
   proc stretched(): bool
+  proc styleAll(accent: Color; face = Color(); line = Color(); ink = Color(); muted = Color(); radius = 9.0; bold = true)
+  proc styleNone()
   proc styleOn(s: ControlStyle): bool
   proc styleRadius(s: ControlStyle; r: Rect): float
   proc styledFace(s: ControlStyle; r: Rect; down = false; hot = false; chosen = false)
@@ -9974,7 +10011,11 @@ module retroui/widgets
   type TabLook enum: tlDocument tlPalette
   type TabStripEvent fields: selected closed added dropOn menu tornOff moved
   var boldMenus
+  var bubbleStyle
   var buttonStyle
+  var cardStyle
+  var checkStyle
+  var chipStyle
   var dialogPages
   var fieldStyle
   var glassBand
@@ -9983,17 +10024,26 @@ module retroui/widgets
   var glassRecipeDark
   var glassRecipeLight
   var groupLook
+  var linkStyle
+  var listStyle
   var materialDepth
   var menuBarElsewhere
+  var menuStyle
   var menuWalk
   var menuWalkRun
   var menuWalked
   var menubarHooks
   var mobileStyle
+  var progressStyle
+  var scrollStyle
   var segmentStyle
+  var sheetStyle
   var sliderStyle
   var switchStyle
   var tabLook
+  var tabStyle
+  var tipStyle
+  var toolStyle
   var toolbarLook
 
 module retroui/worlddata

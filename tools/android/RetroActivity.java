@@ -190,6 +190,20 @@ public class RetroActivity extends NativeActivity {
    *  its own (once it is in its window). The system calls it instead of sending the Back key to
    *  an app made for Android 16, on Android 16 on; before, and for an app made for an older
    *  Android, the key comes as it always did and this is never called. */
+  /** (0.99.43) Android 14 on: the Back gesture as it goes, for the app's window -- "1" while the
+   *  finger is on its way, how far (0..1) and from which edge (0 the left, 1 the right) --: a page
+   *  or a sheet follows it (`backGesture`). */
+  static volatile int backOn;
+  static volatile float backFar;
+  static volatile int backEdge;
+
+  static void backEvent(Object e) {
+    try {
+      backFar = (Float) e.getClass().getMethod("getProgress").invoke(e);
+      backEdge = (Integer) e.getClass().getMethod("getSwipeEdge").invoke(e);
+    } catch (Throwable t) { }
+  }
+
   static void onBack(Object owner, final Runnable run) {
     if (Build.VERSION.SDK_INT < 33 || owner == null) return;
     try {
@@ -198,11 +212,29 @@ public class RetroActivity extends NativeActivity {
           : View.class.getMethod("findOnBackInvokedDispatcher").invoke(owner);
       if (d == null) return;
       Class<?> cb = Class.forName("android.window.OnBackInvokedCallback");
+      // (0.99.43: the app's own window on Android 14 on -- the animation's callback, the gesture's
+      // progress heard as it goes)
+      final boolean anim = Build.VERSION.SDK_INT >= 34 && owner instanceof android.app.Activity;
+      Class<?> as = anim ? Class.forName("android.window.OnBackAnimationCallback") : cb;
       Object callback = java.lang.reflect.Proxy.newProxyInstance(RetroActivity.class.getClassLoader(),
-          new Class<?>[] {cb}, new java.lang.reflect.InvocationHandler() {
+          new Class<?>[] {as}, new java.lang.reflect.InvocationHandler() {
             public Object invoke(Object self, Method m, Object[] a) {
               String n = m.getName();
+              if (n.equals("onBackStarted") || n.equals("onBackProgressed")) {
+                if (a != null && a.length == 1 && a[0] != null) backEvent(a[0]);
+                backOn = 1;
+                try { nativeWake(); } catch (UnsatisfiedLinkError e) { }
+                return null;
+              }
+              if (n.equals("onBackCancelled")) {
+                backOn = 0;
+                backFar = 0;
+                try { nativeWake(); } catch (UnsatisfiedLinkError e) { }
+                return null;
+              }
               if (n.equals("onBackInvoked")) {
+                backOn = 0;
+                backFar = 0;
                 run.run();
                 return null;
               }
@@ -402,10 +434,19 @@ public class RetroActivity extends NativeActivity {
     RetroDevice.pipChanged(in);
   }
 
+  private int nightSeen = -1;
+
   @Override
   public void onConfigurationChanged(android.content.res.Configuration c) {
     super.onConfigurationChanged(c);
     underBars(!inMultiWindow());                 // (into split screen or a small window, or out)
+    // (0.99.43: the night mode among what changed -- the native side woken to ask, an app at rest
+    // drew no frame to see it in)
+    int night = c.uiMode & 0x30;
+    if (night != nightSeen) {
+      nightSeen = night;
+      posted();
+    }
   }
 
   @Override
@@ -1025,6 +1066,7 @@ public class RetroActivity extends NativeActivity {
   }
 
   private String call(String name, String arg) throws Exception {
+    if (name.equals("backNow")) return backOn + "\t" + backFar + "\t" + backEdge;   // (0.99.43)
     String[] a = arg.split("\t", -1);
     ContentResolver cr = getContentResolver();
     // the other parts (media, printing...): "part.what" goes to the static

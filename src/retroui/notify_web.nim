@@ -23,7 +23,7 @@ proc notifyAvailable*(): bool =
 
 proc notify*(title, body: string; app = ""; icon = ""; tag = "";
              actions: openArray[string] = []; progress = -1.0; ongoing = false;
-             silent = false; inPlace = false): bool {.discardable.} =
+             silent = false; inPlace = false; channel = ""): bool {.discardable.} =
   ## A notification of the browser (it asks the user the first time; its
   ## `actions` left out: a page's notifications have no buttons without a
   ## service worker; `progress` and `ongoing` too -- a page's have no bar; `silent` kept).
@@ -32,6 +32,23 @@ proc notify*(title, body: string; app = ""; icon = ""; tag = "";
              ",\"body\":" & jsonText(body[0 ..< min(body.len, 600)]) &
              ",\"tag\":" & jsonText(tag) & (if silent or progress >= 0: ",\"silent\":true" else: "") &
              "}") == "1"
+
+type NotifyImportance* = enum
+  ## (0.99.43) How much a channel's notifications ask for (`notifyChannel`; Android's).
+  niLow, niDefault, niHigh
+
+proc notifyChannel*(id, name: string; importance = niDefault; sound = true; badge = true;
+                    about = ""): bool {.discardable.} = false
+  ## (0.99.43) A channel of the app's own: Android's (a page has none).
+
+proc notifyChannels*(): seq[string] = discard
+  ## (0.99.43) The app's channels: Android's (a page has none).
+
+proc removeNotifyChannel*(id: string) = discard
+  ## (0.99.43) Android's (a page has none).
+
+proc notificationsShown*(): seq[string] = discard
+  ## (0.99.43) The tags of the app's notifications shown now: Android's (a page's unknown).
 
 proc notificationActions*(): seq[tuple[tag, action: string]] =
   ## (none in a web page: `notify`'s actions are left out)

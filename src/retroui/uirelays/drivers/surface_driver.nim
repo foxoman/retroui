@@ -104,7 +104,7 @@ proc next(e: var Event; timeoutMs: int; flags: set[InputFlag]): bool =
     let kind = if WantNumbers in flags: 1 elif WantDecimal in flags: 2 elif WantPhone in flags: 3
                elif WantEmail in flags: 4 elif WantUrl in flags: 5 elif WantSecret in flags: 6 else: 0
     let enter = if EnterNext in flags: 1 elif EnterDone in flags: 2 elif EnterSearch in flags: 3
-                elif EnterGo in flags: 4 else: 0
+                elif EnterGo in flags: 4 elif EnterSend in flags: 5 else: 0
     urKeyboardKind(cint(kind), cint(enter))
   urKeyboard(cint(WantTextInput in flags))
   var r: UrEvent

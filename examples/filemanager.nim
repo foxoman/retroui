@@ -981,6 +981,26 @@ heldAccounted = proc (): int64 =
       for c in row: result += int64(c.len) + 16
   if viewer in {vkModel, vkPdf, vkFont, vkApk}: result += viewInfo.size
 
+var memLogAt = 0'i64
+let memLogOn = getEnv("RETRO_MEMLOG") == "1"
+
+proc memLogTick() =
+  ## RETRO_MEMLOG=1 (tools/soak.sh, 0.99.43): every 30 seconds a line on stderr -- what is held,
+  ## what the viewer holds on purpose and what it shows, the kit's own parts past 4 MB -- so a
+  ## night's soak that calls the end's count growth says what held it.
+  if not memLogOn or ui.now < memLogAt: return
+  memLogAt = ui.now + 30_000
+  let acc = if heldAccounted != nil: heldAccounted() else: 0'i64
+  var s = "memlog: " & $(heapHeld() shr 20) & " MB held, " & $(acc shr 20) & " MB of it the viewer's; " &
+          "viewer " & $viewer
+  if viewer != vkNone: s.add " " & viewInfo.path & " (" & $(viewInfo.size shr 20) & " MB)"
+  s.add "; folder " & folder.dir
+  memoryPartsSample()
+  for (what, bytes) in memoryPartsLast():
+    if bytes >= 4 shl 20: s.add ", " & what & " " & $(bytes shr 20) & " MB"
+  try: stderr.writeLine s
+  except IOError: discard
+
 proc saveViewer() =
   try:
     vWriteFile(viewInfo.path, viewText)          # (another app's document too)
@@ -3488,6 +3508,7 @@ proc filesFrame*() =
     toast(tr("Something went wrong -- kept in the fault log: Help > Report a Problem"),
           title = ui.lastFault)
     ui.lastFault = ""
+  memLogTick()
   # the phone's Back: out of the viewer, then back through the folders;
   # Exit and the close box end the app
   if backPressed():

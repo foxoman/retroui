@@ -66,7 +66,18 @@ type ChunkProc* = proc (data: string; total: int64): bool {.gcsafe.}
   ## (0.99) An answer's body as it comes, a piece at a time (`httpRequest`'s `onChunk`): `total`
   ## its whole size when the server said it, else -1; false stops the request there.
 
+type SentProc* = proc (sent, total: int64): bool {.gcsafe.}
+  ## (0.99.43) How much of a file was sent (`httpUpload`); false stops the request there.
+
+type UploadFrom = object
+  ## (0.99.43: `httpUpload`'s file, read as it is sent)
+  f: File
+  size, sent: int64
+  onSent: SentProc
+  stopped: bool
+
 var
+  upFrom {.threadvar.}: ptr UploadFrom  # (this thread's request sends this file as its body)
   chunkTo {.threadvar.}: ChunkProc     # (this thread's request is giving its body to it)
   chunkSent {.threadvar.}: bool        # (... and it went there as it came)
   chunkStop {.threadvar.}: bool        # (... and it said stop)
@@ -215,6 +226,8 @@ when defined(windows):
                            stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpReadData(h: HInternet; buf: pointer; toRead: uint32; read: ptr uint32): int32 {.
                        stdcall, winapi: "winhttp.dll", importc.}
+  proc WinHttpWriteData(h: HInternet; buf: pointer; toWrite: uint32; written: ptr uint32): int32 {.
+                        stdcall, winapi: "winhttp.dll", importc.}
   proc WinHttpCloseHandle(h: HInternet): int32 {.stdcall, winapi: "winhttp.dll", importc.}
   proc GetLastError(): uint32 {.stdcall, winapi: "kernel32.dll", importc.}
   proc GetModuleHandleW(name: WideCString): pointer {.stdcall, winapi: "kernel32.dll", importc.}
@@ -337,10 +350,29 @@ when defined(windows):
       let how = addHeader or (if cmpIgnoreCase(k, "User-Agent") == 0: replaceHeader else: 0'u32)
       if WinHttpAddRequestHeaders(req, line, uint32.high, how) == 0:
         return failed("the header " & k & " was refused (" & winError(GetLastError()) & ")")
-    let data = if body.len > 0: cast[pointer](unsafeAddr body[0]) else: nil
-    if WinHttpSendRequest(req, nil, 0, data, uint32(body.len), uint32(body.len), 0) == 0 or
-        WinHttpReceiveResponse(req, nil) == 0:
-      return failed(winError(GetLastError()))
+    let up = upFrom
+    if up != nil:
+      # (0.99.43: a file sent a piece at a time, as it is read -- its progress told, a stop heard)
+      if up.size > int64(uint32.high): return failed("a file of 4 GB or more: too big for WinHTTP")
+      if WinHttpSendRequest(req, nil, 0, nil, 0, uint32(up.size), 0) == 0:
+        return failed(winError(GetLastError()))
+      var piece = newString(65536)
+      while up.sent < up.size:
+        let n = up.f.readBuffer(addr piece[0], int(min(int64(piece.len), up.size - up.sent)))
+        if n <= 0: return failed("the file could not be read")
+        var put = 0'u32
+        if WinHttpWriteData(req, addr piece[0], uint32(n), addr put) == 0:
+          return failed(winError(GetLastError()))
+        up.sent += int64(n)
+        if up.onSent != nil and not up.onSent(up.sent, up.size):
+          up.stopped = true
+          return failed("stopped")
+      if WinHttpReceiveResponse(req, nil) == 0: return failed(winError(GetLastError()))
+    else:
+      let data = if body.len > 0: cast[pointer](unsafeAddr body[0]) else: nil
+      if WinHttpSendRequest(req, nil, 0, data, uint32(body.len), uint32(body.len), 0) == 0 or
+          WinHttpReceiveResponse(req, nil) == 0:
+        return failed(winError(GetLastError()))
     var status = 0'u32
     var size = 4'u32
     if WinHttpQueryHeaders(req, queryStatus, nil, addr status, addr size, nil) == 0:
@@ -780,6 +812,10 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
     optNoSignal = 99.cint
     optAcceptEncoding = 10102.cint
     optWriteFunction = 20011.cint
+    optReadFunction = 20012.cint
+    optReadData = 10009.cint
+    optUpload = 46.cint
+    optInFileSizeLarge = 30115.cint
     optHeaderFunction = 20079.cint
     optPostFieldSizeLarge = 30120.cint
     infoResponseCode = 0x200002.cint
@@ -865,6 +901,21 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
       copyMem(addr r[].body[at], p, len)
     csize_t(len)
 
+  proc onRead(p: ptr char; size, n: csize_t; user: pointer): csize_t {.cdecl, gcsafe.} =
+    ## (0.99.43: `httpUpload`'s file read as curl sends it; its progress told, a stop heard)
+    let up = cast[ptr UploadFrom](user)
+    let want = int(min(int64(size * n), up.size - up.sent))
+    if want <= 0: return 0
+    let got = up.f.readBuffer(p, want)
+    if got <= 0: return 0x10000000          # CURL_READFUNC_ABORT
+    up.sent += int64(got)
+    if up.onSent != nil:
+      {.cast(gcsafe).}:
+        if not up.onSent(up.sent, up.size):
+          up.stopped = true
+          return 0x10000000
+    csize_t(got)
+
   proc onHeader(p: ptr char; size, n: csize_t; user: pointer): csize_t {.cdecl, gcsafe.} =
     let r = cast[ptr HttpResponse](user)
     let len = int(size * n)
@@ -899,7 +950,14 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
     discard c(h, optHeaderFunction, cast[pointer](WriteCallback(onHeader)))
     discard c(h, optHeaderData, addr result)
     let empty: cstring = ""
-    if meth == "GET" and body.len == 0:
+    let up = upFrom
+    if up != nil:
+      discard c(h, optUpload, clong(1))
+      discard c(h, optReadFunction, cast[pointer](WriteCallback(onRead)))
+      discard c(h, optReadData, up)
+      discard c(h, optInFileSizeLarge, up.size)
+      if meth != "PUT": discard c(h, optCustomRequest, cstring(meth))
+    elif meth == "GET" and body.len == 0:
       discard c(h, optHttpGet, clong(1))
     elif meth == "HEAD":
       discard c(h, optNoBody, clong(1))
@@ -1133,6 +1191,60 @@ proc httpRequest*(meth, url: string; headers: openArray[(string, string)] = [];
     let all = move result.body
     if not onChunk(all, int64(all.len)): result.error = "stopped"
   result.body = ""
+
+proc httpUpload*(meth, url, path: string; headers: openArray[(string, string)] = [];
+                 timeoutSec = 60; onSent: SentProc = nil; followRedirects = true): HttpResponse {.gcsafe.} =
+  ## (0.99.43) The file `path` sent as a `meth` request's body ("PUT", "POST": a photo to a
+  ## server's address of its own, a backup to a store's upload address) -- read as it goes, never
+  ## whole in memory -- with `headers` (its Content-Type, an Authorization), and the answer back as
+  ## `httpRequest`'s. `onSent` hears how much went, of how much, as it goes; false from it stops
+  ## the request (`error` "stopped"). libcurl (Linux, the BSDs, macOS, Termux) and WinHTTP send it
+  ## so; Android's, iOS's and a web page's HTTP send it whole -- `onSent` told at its start and its
+  ## end. A form's file (multipart) is the app's body: `httpRequest`. Any thread may call it.
+  result = HttpResponse()         # (a value at once: see tools/writecheck.py)
+  var u = UploadFrom(onSent: onSent)
+  if not open(u.f, path): return failed("cannot read " & path)
+  defer: u.f.close()
+  u.size = getFileSize(u.f)
+  if onSent != nil and not onSent(0, u.size): return failed("stopped")
+  var streamed = false
+  when defined(windows): streamed = true
+  elif not defined(ios) and not defined(wasm):
+    when androidApp: discard
+    else:
+      {.cast(gcsafe).}:
+        streamed = getEnv("RETRO_HTTP_CURL_COMMAND").len == 0 and loadCurl()
+  if streamed:
+    upFrom = addr u
+    try:
+      # (a redirect that keeps the method -- 307, 308 --: the file sent again from its start;
+      # Authorization and cookies not sent on to another host)
+      var at = url
+      var hs = @headers
+      result = plainRequest(meth, at, hs, "", timeoutSec, false)
+      var hops = 0
+      while followRedirects and result.status in [307, 308] and hops < maxRedirects and not u.stopped:
+        let loc = result.header("location")
+        let next = if loc.len == 0: "" else: (try: $combine(parseUri(at), parseUri(loc)) except UriParseError: "")
+        if next.len == 0: break
+        if not sameHost(at, next):
+          var kept: seq[(string, string)]
+          for (k, v) in hs:
+            if cmpIgnoreCase(k, "Authorization") != 0 and cmpIgnoreCase(k, "Cookie") != 0: kept.add (k, v)
+          hs = kept
+        u.f.setFilePos(0)
+        u.sent = 0
+        inc hops
+        at = next
+        result = plainRequest(meth, at, hs, "", timeoutSec, false)
+    finally: upFrom = nil
+    if u.stopped: result = failed("stopped")
+  else:
+    var body = newString(int(u.size))
+    if u.size > 0 and u.f.readBuffer(addr body[0], int(u.size)) != int(u.size):
+      return failed("cannot read " & path)
+    result = plainRequest(meth, url, headers, body, timeoutSec, followRedirects)
+    if result.status > 0 and onSent != nil: discard onSent(u.size, u.size)
 
 when defined(windows):
   proc winDownload*(url, part: string; headers: openArray[(string, string)] = [];

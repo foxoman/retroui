@@ -357,7 +357,7 @@ True when one changed.
 
 ## Control styles: ControlStyle, styled
 
-A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle` (a `menuButton` and a `splitButton` too), `segmentStyle`, `switchStyle`, `sliderStyle` and `fieldStyle` (text boxes, combo boxes, search boxes, date fields: `selected` the ring while it has the keys); for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk`, `styledKnob` and `styledField` draw a face of your own control in a style.
+A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle` (a `menuButton` and a `splitButton` too), `segmentStyle`, `switchStyle`, `sliderStyle` and `fieldStyle` (text boxes, combo boxes, search boxes, date fields: `selected` the ring while it has the keys) -- and every other kind's (`styleAll`); for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk`, `styledKnob` and `styledField` draw a face of your own control in a style.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -449,6 +449,79 @@ proc styleRadius*(s: ControlStyle; r: Rect): float
 ```
 
 The corners a control drawn in `s` has at `r`.
+
+## styleAll: every control the app's way
+
+Every kind of control drawn one way of the app's own from a few colors (0.99.43): `styleAll(accent, face, line, ink, muted, radius)` sets the styles of buttons, segments, switches, sliders and fields and those of check boxes and radio buttons (`checkStyle`), tool buttons (`toolStyle`), links (`linkStyle`), chips and tags (`chipStyle`), cards, stat tiles and table groups (`cardStyle`), tabs (`tabStyle`), a list's or a grid's chosen row and framed scroll areas (`listStyle`, `fieldStyle`), menus (`menuStyle`), progress bars and meters (`progressStyle`), message bubbles (`bubbleStyle`), sheets (`sheetStyle`), tooltips (`tipStyle`) and scroll bars (`scrollStyle`). Called at the frame's start after `schemePair`, the colors it is not given follow the scheme, light or dark; change any style after it. `styleNone` gives them all back to the look.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![styleAll: every control the app's way, normal](../controls/styleall-normal.png) | ![styleAll: every control the app's way, touch screen](../controls/styleall-touch-screen.png) | ![styleAll: every control the app's way, dark scheme](../controls/styleall-dark-scheme.png) |
+
+```nim
+var saOn = true
+var saPick = 1
+var saTab = 0
+
+let night = lumaOfColor(ui.theme.window) < 128
+styleAll(accent = (
+  if night:
+    color(182, 148, 255)
+  else:
+    color(102, 53, 174)
+  ), face = (
+  if night:
+    color(27, 23, 37)
+  else:
+    color(255, 255, 255)
+  ))
+try:
+  row:
+    discard button("Refresh", isDefault = true)
+    discard button("Export")
+    discard checkbox("Breakfast", saOn)
+  segmented(["Night", "Week", "Month"], saPick)
+  row:
+    discard chips(["Base", "Comp set", "All"], [true, false, false])
+    link("Live rates")
+  progress(0.62)
+  discard tabStrip(["Rates", "Hotels", "Notes"], saTab, closable = false,
+                   addButton = false)
+finally:
+  styleNone()
+```
+
+**API**
+
+```nim
+proc styleAll*(accent: Color; face = Color(); line = Color(); ink = Color(); muted = Color();
+               radius = 9.0; bold = true)
+```
+
+(0.99.43) Every kind of control drawn one way of the app's own, from a few colors -- what Rate
+Monitor set by hand, one style at a time: `accent` what is chosen, on or the default, `face`
+the controls', fields' and cards' face (none: the scheme's field), `line` their lines (none:
+a little of the words in the face), `ink` their words (none: the scheme's text), `muted`
+quieter words -- a segment not chosen, a chip's (none: between the words and the face),
+`radius` their corners, design pixels (999: capsules; cards and sheets rounder), `bold` a
+button's, a tab's and a segment's words. It sets `buttonStyle` (the default button in the
+accent), `segmentStyle`, `switchStyle`, `sliderStyle`, `fieldStyle`, `checkStyle`,
+`toolStyle`, `linkStyle`, `chipStyle`, `cardStyle`, `tabStyle`, `listStyle`, `menuStyle`,
+`progressStyle`, `bubbleStyle`, `sheetStyle`, `tipStyle` and `scrollStyle`; table groups follow
+`cardStyle`, meters `progressStyle`. Change any after it. Called at
+each frame's start, after `schemePair`, what it leaves unset follows the scheme of the
+moment, light or dark; it makes nothing (no memory). `styleNone` gives them back to the look.
+
+```nim
+schemePair(light, dark, useDark = night)
+styleAll(accent = color(102, 53, 174), face = if night: color(27, 23, 37) else: white, radius = 9)
+```
+
+```nim
+proc styleNone*()
+```
+
+(0.99.43) Every kind of control back to the look's way (`styleAll` undone).
 
 ## control: a control of your own
 

@@ -3,6 +3,51 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.43 (a style for every control, regions as maps, DartNative's ideas)
+
+- An app's own look for every kind of control from a few colors, at each frame's start after
+  `schemePair`: `styleAll(accent = color(102, 53, 174), face = if night: color(27, 23, 37) else:
+  color(255, 255, 255), radius = 9)`; change one kind after it (`chipStyle.radius = 4`), or
+  `styleNone()`. One kind alone: `checkStyle`, `toolStyle`, `linkStyle`, `chipStyle`,
+  `cardStyle`, `tabStyle`, `listStyle`, `menuStyle`, `progressStyle`, `bubbleStyle`,
+  `sheetStyle`, `tipStyle`, `scrollStyle` (`ControlStyle`s, as `buttonStyle`).
+- A scheme changed at rest needs nothing of the app: drop `if themeFading(): wakeIn(16)` and the
+  `invalidate()` calls kept after a fade or a choice in a sheet.
+- A message's box on a phone: `textKeyboard(kbText, keSend)` before its `edit`.
+- Android's notifications in channels of the app's own: `notifyChannel("messages", "Messages",
+  niHigh)` at each start, then `notify(title, body, channel = "messages")`.
+- A file to a server with its progress: `let up = upload(url, path, "PUT", {"Authorization":
+  tok})` -- a job: `up.progress`, `up.cancel()`, `up.value.status`.
+- A control's own actions for a screen reader, after it: `case accessActions(["Archive",
+  "Delete"]) of 0: archive() of 1: delete() else: discard`. Swipe rows and edited rows have
+  theirs already. A control tests find: `testId("send")` after it.
+- Android's Back gesture on its way: `backGesture()` (`on`, `progress`, `fromRight`) for a page of
+  your own that follows it; the kit's sheets follow it by themselves.
+- Back where the user was after Android ended the app: `keepKitState()` once before `app`, and
+  `keepState`/`restoreState` for the app's own values.
+- A picture's place your way: `pictureLoadingLook = proc (r: Rect; radius: float) = ...` and
+  `pictureFailedLook = proc (r: Rect; src, why: string) = ...`.
+- A country's regions as a map: `var m = MapState(shapes: regionShapes("OM"))`, then `mapView(m,
+  values = [("Muscat", 120.0)], chosen = picked)` and `if ev.clicked: toggleChosen(picked,
+  ev.code)`; a part of the world: `showPart(world, wpGcc, alone = true)`. The arrows go from
+  region to region now -- Ctrl and the arrows move the view.
+- An icon button beside styled buttons: `toolButton(nfRefresh, "Refresh")` takes `buttonStyle`
+  out of a tool bar (or `toolStyle`) -- drop a hand-drawn one (a control and `roundFrame`).
+- Text chosen in a page of replies: `htmlBlock(html, selectable = true)` (the mouse, a finger
+  held on a word, its handles, Copy / Select all / Share) -- drop an "editArea(readOnly)" view
+  kept only to choose text. A feed's row held: `f.held`, as `f.tapped`.
+- The system's look changed while the app was away or at rest is followed as it comes back:
+  drop a re-ask of `systemDarkMode()` on resume and 5 seconds after it.
+- A scripted run with no window (RETRO_SNAPSHOT) reads pages on Linux with no X server (an Xvfb
+  of its own) and ends; a `webRun` the page cannot run answers with `r.error` -- read it instead
+  of waiting.
+- On the web, a text box's keyboard on phones and tablets is the kit's (its kind from
+  `textKeyboard`): drop a page script of your own that focuses an input for it; a tablet asking
+  for desktop sites scrolls by a finger.
+- A page read while the app is closed (Android): `import retroui/webread` and, in the background
+  check or a job, `let r = webRead(url, "document.querySelector('.rate').textContent", ready =
+  "document.querySelector('.rate') != null")` -- `r.ok`, `r.text`, `r.error`.
+
 ## 0.99.42 (an address typed opens its page; widgets bound to a copy)
 
 - Never bind a control to a copy made in the frame (`var n = int(x); intEdit(n)`): bind it to what

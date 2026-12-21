@@ -54,7 +54,16 @@ paper, an embossed bar. `examples/skinned.nim` is a skinned button and a stitche
   keys; `menuButton` and `splitButton` take `buttonStyle`, 0.99.42)
   draws every button your way; `styled(buttonStyle, pill): button("Play")` only a block's. A
   style whose `face` has no color is off (the look draws). Prefer this to drawing a button by
-  hand: keys, focus and screen readers stay the kit's.
+  hand: keys, focus and screen readers stay the kit's. (0.99.43) Every kind at once from a few
+  colors: `styleAll(accent, face, line, ink, muted, radius, bold)` at each frame's start after
+  `schemePair` (light and dark follow the scheme; `styleNone()` undoes it); one kind alone:
+  `checkStyle`, `toolStyle`, `linkStyle`, `chipStyle`, `cardStyle` (cards, stat tiles, table
+  groups), `tabStyle`, `listStyle`, `menuStyle`, `progressStyle` (bars and meters),
+  `bubbleStyle`, `sheetStyle`, `tipStyle`, `scrollStyle`. A `toolButton` out of a tool bar takes
+  `buttonStyle` when no `toolStyle` is set: don't draw an icon button of your own for it.
+- (0.99.43) The system's light or dark is asked anew as the app comes back to the front and, on
+  Android, as the night mode changes: `schemePair` and `systemColors` follow it with the app at
+  rest. Don't ask `systemDarkMode()` again on resume or on a timer.
   Frames only while something moves; at the end at once with less movement.
 
 - `retroui/fontfolders`: `useFontFolders(app)` at the start,

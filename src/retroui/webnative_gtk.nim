@@ -7,7 +7,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[locks, dynlib, os, tables, exitprocs]
+import std/[locks, dynlib, os, osproc, streams, tables, exitprocs]
 from std/unicode import runes, toUTF8
 from std/posix import exitnow
 import uirelays/drivers/x11_driver
@@ -1277,10 +1277,48 @@ proc gtkStarted(): bool =
 
 webNativeTells = true                # (0.99.33: every change of a page told -- `shared`)
 
+var
+  displayKnown, displayOn: bool  # (an X server for WebKitGTK: asked once -- getEnv each frame, a copy)
+  ownX: Process                  # (0.99.43: the run's own Xvfb)
+
+proc ownXServer(): bool =
+  ## (0.99.43) A run with no screen and no X server -- RETRO_SNAPSHOT's, a script's in a
+  ## sandbox -- has an Xvfb of its own for its pages where one is installed: WebKitGTK draws
+  ## through X. Rate Monitor's 25: such a run's pages were the kit's own, its `webRun`s never
+  ## answered. Xvfb's -terminate ends it with the program's last connection, killed or not.
+  let exe = findExe("Xvfb")
+  if exe.len == 0: return false
+  # (-displayfd: it takes a free display itself and says its number when it takes connections --
+  # a number chosen here and its socket waited for was too slow under load, and left servers)
+  var n = ""
+  try:
+    ownX = startProcess(exe, args = ["-displayfd", "1", "-screen", "0", "1280x800x24", "-nolisten",
+                                     "tcp", "-terminate"], options = {poStdErrToStdOut})
+    var line = ""
+    while n.len == 0 and ownX.outputStream.readLine(line):
+      let t = line.strip
+      if t.len > 0 and t.allCharsInSet(Digits): n = t
+  except OSError, IOError:
+    discard
+  if n.len == 0:
+    if ownX != nil:
+      if ownX.running: ownX.terminate()
+      ownX.close()
+      ownX = nil
+    return false
+  putEnv("DISPLAY", ":" & n)
+  addExitProc(proc () =
+    if ownX != nil and ownX.running: ownX.terminate())
+  true
+
 proc webNativeFrames*(): bool =
   ## (0.99.19) Whether pages can be drawn in the app's frame (`webNativeFrame`): WebKitGTK in
-  ## off-screen windows -- an X server is all it needs, not the X11 driver's window.
-  getEnv("DISPLAY").len > 0 and gtkStarted() and framesLoaded()
+  ## off-screen windows -- an X server is all it needs, not the X11 driver's window. (0.99.43) A
+  ## run with no window of its own and no X server starts an Xvfb of its own (`ownXServer`).
+  if not displayKnown:
+    displayKnown = true
+    displayOn = getEnv("DISPLAY").len > 0 or (headlessFrames and ownXServer())
+  displayOn and gtkStarted() and framesLoaded()
 
 proc webNativeAvailable*(): bool =
   ## Whether the system has a browser engine the kit can show pages in
@@ -1376,9 +1414,10 @@ proc webNativeShutdown*() =
     if s != 2: break
     sleep(5)
     waited += 5
-  var s: int
-  withLock gtkLock: s = gtkState
-  if s == 3: joinThread(gtkThread)
+  # (0.99.43: its loop ended, its pages let go -- what the app's end frees is no longer used --, the
+  # thread not waited for: WebKit's own end of the thread it lives on waited, at times for good, on
+  # a run loop already gone -- a scripted run with pages hung at its end. The program's end,
+  # `skipWebKitTeardown`, takes it with the rest)
 
 proc webNativeClearData*() =
   ## Clears what WebKit keeps of the pages: cookies, its caches, the sites'

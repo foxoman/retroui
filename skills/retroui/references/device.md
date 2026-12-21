@@ -165,6 +165,13 @@ expanded), `upright()`, `keyboardRect()` -- SKILL.md's third recipe.
   document each came from when it may be written back to:
   `adoptSystemFile(file, origin)` writes the copy's changes back).
 
+- (0.99.43) Android: channels of the app's own -- `notifyChannel("messages", "Messages", niHigh)`
+  at each start, `notify(..., channel = "messages")`; `notificationsShown()` the tags on screen.
+  `backGesture()` -- the Back gesture on its way (Android 14+). `keepKitState()` once at the start
+  -- scrolls, typing and the focus back after Android ended the app. `sharedFolder(group)` -- the
+  folder shared with widgets and extensions (iOS's app group: `retroios --app-group:ID`).
+  `textKeyboard(kbText, keSend)` -- the keyboard's Enter says Send.
+
 - Android extras (`retroui/system`): `notify(..., actions = ["Mark as
   read"])` puts buttons on a notification and `notificationActions()`
   (each frame) gives the presses as (tag, action) -- on Linux and the BSDs

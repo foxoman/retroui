@@ -397,7 +397,7 @@ second -- tests/runall.sh takes it too: the nightly's sanitizers in four parts, 
 three, its flaky rounds in two; 0.99.42: CI's tests in three at once, and the systems workflow's
 32-bit run), `sh tests/pshost/run.sh` (the .8bf plug-in host:
 a plug-in of the kit's own built with MinGW and run under Wine --
-`apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium),
+`apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium; 0.99.43: a finger on a page whose browser says it has no touch screen, tests/web/touch.js), tests/live/scriptweb.nim (0.99.43: a page read in a scripted run with no window and no X server -- `env -u DISPLAY RETRO_SNAPSHOT=s.png RETRO_SCRIPT="wait:40;quit"`),
 `sh tests/wayland/run.sh` (sway), `sh tests/term/kittycheck.sh` (the terminal driver in a real kitty on Xvfb, 0.99.35: `apt install kitty imagemagick python3-pil`), `sh tests/kiosk/run.sh`, `sh tests/gtk4/run.sh` (GTK 4 on
 Xvfb, the CPU and the GPU),
 `sh tests/store/linux.sh`, `sh tests/web/node.sh` (the headless tests as
@@ -1130,7 +1130,9 @@ an upload to App Store Connect is not yet among the verified steps below.)
 `retroios --help`: `--name`, `--id`, `--version`, `--code`, `--icon`
 (1024x1024 PNG), `--min-ios` (default 14.0), `--simulator`, `--sign`,
 `--profile`, `--device`, `--run`, `--ipa`, `--links:myapp` (the schemes of
-the links that open the app: `takeLink()`), `--nim:FLAG`, `-o:Dir.app`, `--verbose`.
+the links that open the app: `takeLink()`), `--app-group:ID` (0.99.43: the app in an app group,
+its folder shared with its extensions and widgets -- `sharedFolder(ID)`; a device build's profile
+must have the group, a simulator's build signs it in), `--nim:FLAG`, `-o:Dir.app`, `--verbose`.
 The app's Info.plist says why it asks for Face ID and the motion sensors
 (`askUnlock`, `motion` in `retroui/device`); purchases are StoreKit's, set
 up in App Store Connect. An app that calls `scheduleBackgroundCheck`
@@ -1509,6 +1511,9 @@ build/retroapk tests/android/devicecheck.nim --debuggable --abi:arm64-v8a -o:bui
 sh tests/android/devicecheck.sh build/devicecheck.apk live/tablet
 ```
 
+(0.99.43) It reads a page with no window (`webRead`, W1) on a thread of its own as it starts, and
+asks the keyboard again at 10 s when none has connected (B1: 30 s in all).
+
 (0.99.23) It ends with what only a real GPU shows: an ETC2 picture drawn as its blocks where the
 GPU reads them -- Vulkan's `textureCompressionETC2` on a phone not seen before -- against the
 pixels the kit's decoder gives ("PASS ETC2: ... the GPU as its blocks"), and whether the
@@ -1816,7 +1821,7 @@ starts.
 | `RETRO_BENCH_REST=MS` | how long tools/bench.nim's window rests before a scene (5000) |
 | `RETRO_KNOBS=1` | (0.99.37) the knobs of `retroui/knobs` in a release build too: F11 shows their panel, their values kept in the app's knobs.txt (`setKnobs`; on in a debug build) |
 | `RETRO_STRICT=1` | each frame over 8 ms, each file read or download started in a frame, said on the standard error with where it was (0.97; `strictOn`) |
-| `RETRO_IDCHECK=all`, `=0` | (0.99.42, a debug build) a widget bound to a copy made in the frame: each place said, or none (else the first five whole, then one line; `setIdCheck`, `localIds`) |
+| `RETRO_IDCHECK=all`, `=0` | (0.99.42, a debug build) a widget bound to a copy made in the frame: each place said, or none (else the first five whole, then one line; `setIdCheck`, `localIds`). (0.99.43) Such a widget's id is its place among the others in every build: the words say where it is bound to a copy, not that it fails |
 | `RETRO_BENCH_PROFILE=1` | tools/bench.nim's numbers with the frame profiler's: each span's average and longest time, each counter's average (`python3 tools/bench.py --profile`) |
 | `RETRO_THREADS=N` | the worker threads (else one a processor, at most 16); the language models' and the picture models' own threads too |
 | `RETRO_MODELS=DIR` | where the models of `retroui/modelstore` are kept (else "Retro Models" in the system's place for an app's data, shared by the kit's apps; `modelsDir`) |

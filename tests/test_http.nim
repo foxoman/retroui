@@ -1,7 +1,7 @@
 ## Tests of retroui/http against a small HTTP server of their own (threads
 ## on std/net): the methods, headers both ways, a binary body of 1 MB,
 ## errors, redirects followed and not, a timeout, and requests from many
-## threads at once. On Linux it runs twice: with libcurl, and with the
+## threads at once; a file uploaded as it is read (0.99.43). On Linux it runs twice: with libcurl, and with the
 ## curl command (as where libcurl is missing).
 ##
 ## For WinHTTP the test runs under Wine against the server on the Linux
@@ -177,6 +177,33 @@ proc checks(base, mode: string) =
     let z = httpRequest("PUT", base & "/echo", body = "\0\1\2\0\xff")
     doAssert z.body == "\0\1\2\0\xff"
     echo "  ", mode, ": 1 MB both ways in ", formatFloat(epochTime() - t0, ffDecimal, 2), " s"
+
+  block upload:
+    # (0.99.43: a file sent as it is read -- its progress, a stop, a 307 that sends it again)
+    let path = getTempDir() / ("retro-upload-" & mode.replace(' ', '-') & ".bin")
+    let big = bodyOf(1 shl 20)
+    writeFile(path, big)
+    defer: removeFile(path)
+    var told = 0
+    var last, whole = -1'i64
+    let r = httpUpload("POST", base & "/echo", path, {"Content-Type": "application/octet-stream"},
+                       onSent = proc (sent, total: int64): bool =
+                         inc told
+                         doAssert sent >= last
+                         (last, whole) = (sent, total)
+                         true)
+    doAssert r.status == 200 and r.header("x-method") == "POST" and r.body == big, mode & ": " & r.error
+    doAssert last == big.len and whole == big.len and told >= 2, mode & ": " & $told & " " & $last
+    if mode != "curl command": doAssert told > 4, mode & ": told " & $told   # (as it went)
+    let before = httpUpload("PUT", base & "/echo", path, onSent = proc (sent, total: int64): bool = false)
+    doAssert before.status == 0 and before.error == "stopped", mode & ": " & before.error
+    if mode != "curl command":       # (on its way: where it is sent a piece at a time)
+      let stopped = httpUpload("PUT", base & "/echo", path,
+                               onSent = proc (sent, total: int64): bool = sent == 0)
+      doAssert stopped.status == 0 and stopped.error == "stopped", mode & ": " & stopped.error
+    let moved = httpUpload("PUT", base & "/redirect/307?to=/echo", path)
+    doAssert moved.status == 200 and moved.header("x-method") == "PUT" and moved.body == big, $moved.status
+    doAssert httpUpload("PUT", base & "/echo", path & ".none").error.startsWith("cannot read")
 
   block errors:
     let n = httpRequest("GET", base & "/status/404")

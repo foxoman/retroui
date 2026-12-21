@@ -36,7 +36,7 @@ proc mapView*(m: var MapState; height = -1;
               legend = true; legendTitle = "";
               countryLabels = true; markerLabels = true;
               valueText: proc (v: float): string = nil;
-              key = ""): MapEvent {.discardable.}
+              key = ""; chosen: openArray[string] = []): MapEvent {.discardable.}
 ```
 
 The world map, `height` pixels high (-1: the room left), as wide as
@@ -46,6 +46,14 @@ alpha-3 codes, or names) from `lowColor` to `highColor`, with a legend;
 a double click, + / - (with the focus) or its buttons zoom; arrows
 move it and Home shows the whole world. The country and marker under
 the mouse are named; `clicked` reports a click or a tap.
+
+(0.99.43) A country's regions in place of the world: `MapState.shapes` (`regionShapes`), the
+same values (their names or ISO 3166-2 codes: "Dhofar", "OM-ZU"), markers and zoom.
+`chosen`: the countries or regions the app has chosen, drawn so -- several at once; a click
+gives `clicked` and `code`, and the app chooses (`toggleChosen`). With the focus the arrows
+go from country to country -- the nearest that way --, Enter or Space is a click on it, Esc
+lets it go; Ctrl and the arrows move the view. A screen reader reads each in view, by name and
+value, and can choose it. `MapState.only`: the countries shown (`showPart`), the rest faint.
 
 ```nim
 proc cityMarker*(name: string; label = "\0"; size = 0.0; color = Color();
@@ -72,7 +80,7 @@ Centers the view on a place at a zoom (1: the whole world).
 proc resetView*(m: var MapState)
 ```
 
-The whole world.
+The whole world -- or all of the country whose regions it shows (0.99.43).
 
 ```nim
 proc countryName*(code: string): string
@@ -92,6 +100,70 @@ proc latLonOf*(code: string): tuple[lat, lon: float]
 
 A point well inside the country (for its label or a marker); (0, 0)
 when there is no such country.
+
+## regionShapes: a country's regions
+
+A country's regions in place of the world (0.99.43): `MapState(shapes: regionShapes("OM"))` -- its governorates, states or provinces from Natural Earth (public domain), built in only for the countries the app names, a few KB each. The same values (names or ISO 3166-2 codes), markers and zoom as the world's; `chosen` draws the ones the app has chosen, several at once -- a click gives the region, `toggleChosen` chooses it. With the focus the arrows go from region to region, Enter or Space chooses, Esc lets go; a screen reader reads each by name and value. `showPart(m, wpGcc, alone = true)` shows a part of the world -- the Gulf, the Middle East, Europe (`partCountries`) --, the rest faint; `mapShapes` reads such shapes from bytes of the app's own.
+
+| Normal | Dark scheme |
+|---|---|
+| ![regionShapes: a country's regions, normal](../controls/regionmap-normal.png) | ![regionShapes: a country's regions, dark scheme](../controls/regionmap-dark-scheme.png) |
+
+```nim
+var omanMap = MapState(shapes: regionShapes("OM"))
+var omanChosen = @["OM-MA"]
+
+let ev = mapView(omanMap, height = 300, chosen = omanChosen, values = [
+    ("Muscat", 120.0), ("Dhofar", 40.0), ("Al Batinah North", 80.0)],
+                 legendTitle = "Guests")
+if ev.clicked and ev.code.len > 0:
+  toggleChosen(omanChosen, ev.code)
+```
+
+**API**
+
+```nim
+template regionShapes*(country: static string): MapShapes
+```
+
+(0.99.43) The first-level regions of `country` (ISO alpha-2: "OM", "US", "SA") -- its
+governorates, states, provinces -- from Natural Earth's admin-1 (public domain), for a
+`mapView` (`MapState.shapes`): coloured by a value, chosen, named, zoomed as the world is.
+Built into the app only for the countries it names (a few KB each; the United States' 8).
+
+```nim
+var oman = MapState(shapes: regionShapes("OM"))
+mapView(oman, values = [("Muscat", 120.0), ("Dhofar", 40.0)])
+```
+
+```nim
+proc mapShapes*(data: string; country = ""): MapShapes
+```
+
+(0.99.43) Shapes of regions from the bytes tools/genregions.py writes -- what `regionShapes`
+gives; for a file of the app's own of that form.
+
+```nim
+proc toggleChosen*(chosen: var seq[string]; code: string)
+```
+
+(0.99.43) `code` chosen if it was not, else not: what a click on a region of a map whose
+regions are chosen does (`mapView`'s `chosen`).
+
+```nim
+proc showPart*(m: var MapState; p: WorldPart; alone = false)
+```
+
+(0.99.43) The view on a part of the world -- the Gulf, the Middle East, Europe --; `alone`:
+only its countries shown, the rest faint (`only`). `m.only = @[]` and `resetView` the world
+again.
+
+```nim
+proc partCountries*(p: WorldPart): seq[string]
+```
+
+(0.99.43) The countries of a part of the world (ISO alpha-2) -- Russia left out of Europe and
+Asia, which it would stretch to the other side of the world.
 
 ## tileMap
 

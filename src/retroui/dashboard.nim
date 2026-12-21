@@ -186,6 +186,18 @@ proc cardFace*(r: Rect; radius = -1.0; tint = Color(); elevation = 0; pressed = 
   ## line round it of that color, `borderWidth` design pixels wide (0.99.42), in place of the
   ## look's.
   if r.w <= 0 or r.h <= 0: return
+  if cardStyle.styleOn:
+    # (the app's `cardStyle`, 0.99.43: its face -- `tint` over it --, corners, shadow and line)
+    let cs = cardStyle
+    let rad = if radius >= 0: radius else: styleRadius(cs, r)
+    let sh = if cs.shadow > 0: dp(cs.shadow) elif elevation > 0: dp(2 + 2 * elevation) else: 0
+    if sh > 0 and not pressed: softShadow(r, rad, sh)
+    fillPaint(r, rad, if tint.a != 0: paint(tint) else: cs.face)
+    let bc = if border.a != 0: border else: cs.border
+    let bw = if border.a != 0: borderWidth elif cs.borderWidth > 0: cs.borderWidth else: 1.0
+    if bc.a != 0: roundFrame(r, rad, max(1.0, dpf(max(0.0, bw))), bc)
+    if pressed: roundRect(r, rad, withAlpha(ui.theme.text, if onDarkNow(): 26 else: 16))
+    return
   let rad = if radius >= 0: radius else: tableRadius()
   let dark = onDarkNow()
   if not glassLook():
@@ -225,7 +237,8 @@ proc beginSurfaceCard*(title = ""; pad = -1; corner = -1.0; tint = Color(); onTa
   ## line round it, `borderWidth` design pixels wide (0.99.42).
   let id = idOfLabel("surfacecard:", title, key)
   let p = if pad >= 0: dp(pad) else: cardPad()
-  let titleH = if title.len > 0: lineHeight(style(bold = true)) + dp(8) else: 0
+  let titleSt = if cardStyle.styleOn and cardStyle.text != TextStyle(): cardStyle.text else: style(bold = true)
+  let titleH = if title.len > 0: lineHeight(titleSt) + dp(8) else: 0
   let cell = beginCell(0, fill = true)
   let h = 2 * p + titleH + max(0, state(id).aux)
   let r = rect(cell.x, cell.y, cell.w, h)
@@ -234,8 +247,10 @@ proc beginSurfaceCard*(title = ""; pad = -1; corner = -1.0; tint = Color(); onTa
   cardFace(r, if corner >= 0: float(dp(int(corner))) else: -1.0, tint, elevation,
            pressed = hit.down, border = border, borderWidth = borderWidth)
   if onTap and hit.focused: focusDots(inset(r, 3))
-  let tr = rect(r.x + p, r.y + p, r.w - 2 * p, lineHeight(style(bold = true)))
-  if title.len > 0: drawLabel(tr.x, tr.y, title, ui.theme.text, style(bold = true))
+  let tr = rect(r.x + p, r.y + p, r.w - 2 * p, lineHeight(titleSt))
+  if title.len > 0:
+    drawLabel(tr.x, tr.y, title, if cardStyle.styleOn and cardStyle.ink.a != 0: cardStyle.ink else: ui.theme.text,
+              titleSt)
   let access = accessOn
   if access: accessBegin(if onTap: arButton else: arGroup, title, r, id)
   cards.add CardOpen(id: id, cell: cell, r: r, title: tr, hit: hit, pad: p, access: access)
@@ -447,11 +462,11 @@ proc statTile*(label, value: string; frac = NaN; color = Color(); glyph = ""; ke
   let id = makeId(fnv(key, fnv(label, static(fnv("stattile:")))))
   let small = style(size = smallText(0.8))
   let big = style(bold = true, size = 1.15)
-  let p = if glassLook(): dp(14) else: dp(8)
+  let p = if glassLook() or cardStyle.styleOn: dp(14) else: dp(8)
   let meterH = if frac == frac: dp(6) + dp(12) else: 0
   let h = p + lineHeight(small) + dp(6) + lineHeight(big) + meterH + p
   let r = place(0, h, fill = true)
-  cardFace(r, if glassLook(): min(tableRadius(), float(dp(20))) else: 0.0)
+  cardFace(r, if cardStyle.styleOn: -1.0 elif glassLook(): min(tableRadius(), float(dp(20))) else: 0.0)
   var x = r.x + p
   if glyph.len > 0:
     text(x, r.y + p, glyph, if color.a != 0: color else: accentColor(), small)

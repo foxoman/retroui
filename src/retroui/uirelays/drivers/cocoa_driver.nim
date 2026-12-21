@@ -514,12 +514,17 @@ type
     lo, hi, now, step: float64
     caret, selA, selB, pos, count, level: cint
     name, value, help, key: cstring
+    actions, testId: cstring   # (0.99.43: its own actions, a line each; what tests find it by)
 
 proc cAccessUpdate(nodes: ptr NEAccessNode; n, focus: cint) {.importc: "cocoa_accessUpdate", cdecl.}
 
 proc cocoaAccessUpdate(nodes: openArray[AccessNode]; focus: int) =
   var arr = newSeq[NEAccessNode](nodes.len)
+  var acts = newSeq[string](nodes.len)      # (kept alive through the call)
   for i, n in nodes:
+    for k, a in n.actions:
+      if k > 0: acts[i].add '\n'
+      acts[i].add a
     arr[i] = NEAccessNode(nodeId: n.id, parent: n.parent.cint, role: ord(n.role).cint,
                           states: uint32(cast[uint16](n.states)),
                           x: n.x.cint, y: n.y.cint, w: n.w.cint, h: n.h.cint,
@@ -527,7 +532,8 @@ proc cocoaAccessUpdate(nodes: openArray[AccessNode]; focus: int) =
                           caret: n.caret.cint, selA: n.selA.cint, selB: n.selB.cint,
                           pos: n.pos.cint, count: n.count.cint, level: n.level.cint,
                           name: cstring(n.name), value: cstring(n.value),
-                          help: cstring(n.help), key: cstring(n.key))
+                          help: cstring(n.help), key: cstring(n.key),
+                          actions: cstring(acts[i]), testId: cstring(n.testId))
   cAccessUpdate(if arr.len > 0: addr arr[0] else: nil, arr.len.cint, focus.cint)
 
 proc cocoa_accessRequest(action: cint; nodeId: uint32; text: cstring; num: float64) {.exportc, cdecl.} =

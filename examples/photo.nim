@@ -1132,6 +1132,13 @@ proc memLogTick() =
     let (all, ram) = d.historyBytes
     s.add "; " & d.name & " " & $d.w & "x" & $d.h & " " & $d.layers.len & " layers, undo " & $(ram shr 20) &
           "/" & $(all shr 20) & " MB, " & $d.undoSteps.len & " steps"
+  # (0.99.43: what is held beside the images -- the count a soak calls growth -- and the kit's own
+  # parts past 4 MB: the night's soak found 49 MB held with no image open, and said no more)
+  let acc = if heldAccounted != nil: heldAccounted() else: 0'i64
+  s.add "; beside them " & $(max(0'i64, heapHeld() - acc) shr 20) & " MB"
+  memoryPartsSample()
+  for (what, bytes) in memoryPartsLast():
+    if bytes >= 4 shl 20: s.add ", " & what & " " & $(bytes shr 20) & " MB"
   s.add "; last: " & lastRuns.join(", ")
   try: stderr.writeLine s
   except IOError: discard

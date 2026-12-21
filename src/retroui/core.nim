@@ -32,7 +32,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.42"
+const RetroVersion* = "0.99.43"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -671,7 +671,8 @@ type
     kbText, kbNumber, kbDecimal, kbPhone, kbEmail, kbUrl, kbPassword
   KeyboardEnter* = enum
     ## What the on-screen keyboard's Enter key says (`textKeyboard`).
-    keReturn, keNext, keDone, keSearch, keGo
+    keReturn, keNext, keDone, keSearch, keGo,
+    keSend   ## (0.99.43) a message's box: Send -- Android's send action, iOS's Send key
 
 type
   NodeKind* = enum
@@ -1337,11 +1338,12 @@ const idCheck = not defined(release) and not defined(danger) and not defined(js)
                 not defined(vcc) and not defined(retroNoIdCheck)
   ## (0.99.42) A debug build looks at where each bound widget's variable is.
 
-when idCheck:
-  var
-    frameStackTop {.threadvar.}: uint   # (the frame's code's stack begins under it)
-    localIdSites: HashSet[Hash]
-    localIdCount = 0
+const stackIds = not defined(js) and not defined(vcc) and not defined(wasm)
+  ## (0.99.43) Where the frame's stack begins is known -- a widget bound to a variable made in the
+  ## frame given an id by its place among the others, in every build.
+
+when stackIds:
+  var frameStackTop {.threadvar.}: uint   # (the frame's code's stack begins under it)
 
   template stackTopHere(): uint =
     ## (the frame of the proc it is written in -- beginFrame's: what the caller calls after it
@@ -1349,6 +1351,11 @@ when idCheck:
     var p {.noinit.}: pointer
     {.emit: [p, " = __builtin_frame_address(0);"].}
     cast[uint](p)
+
+when idCheck:
+  var
+    localIdSites: HashSet[Hash]
+    localIdCount = 0
 
   proc localId(extra: string) {.noinline.} =
     inc localIdCount
@@ -1373,10 +1380,10 @@ when idCheck:
           "frame -- RETRO_IDCHECK=all says each, RETRO_IDCHECK=0 none"
       return
     let trace = getStackTrace()
-    stderr.writeLine "retroui (a debug build): a widget's id from a variable made in this frame" &
+    stderr.writeLine "retroui (a debug build): a widget bound to a variable made in this frame" &
       (if extra.len > 0: " (" & extra & ")" else: "") &
-      " -- its place is not the same each frame (another call path, a sanitizer's build): bind " &
-      "the widget to what it edits, or a field kept from frame to frame. Where:\n" & trace
+      " -- its id is its place among the others of its scope (0.99.43), not the variable's: bind " &
+      "the widget to what it edits, or a field kept from frame to frame (`keptCopy`). Where:\n" & trace
 
 proc localIds*(): int =
   ## (0.99.42) How many widgets this run took their ids from a variable made in the frame -- a
@@ -1410,19 +1417,22 @@ static int retroInFakeStack(void *p) { (void)p; return 0; }
   proc retroInFakeStack(p: pointer): cint {.importc, nodecl.}
 
 proc idOf*[T](v: var T; extra = ""): Id =
-  ## Id of a widget bound to a variable: its address. (0.99.42) A debug build says where a
-  ## variable made in the frame -- a copy on the stack of a proc the frame calls -- gave one:
-  ## its address is not the same from frame to frame (`localIds`). In a build under
-  ## AddressSanitizer (`-d:retroSanitized`) such a variable -- its own frame somewhere else each
-  ## call -- is known by its place among the others of its id scope, as a label is.
+  ## Id of a widget bound to a variable: its address. (0.99.43) A variable made in the frame -- a
+  ## copy on the stack of a proc the frame calls (`var n = int(x); intEdit(n)`) -- whose address is
+  ## not the same from frame to frame (another call path, a loop's copies all in one place) gives
+  ## an id by its place among the others of its id scope, as a label does: its clicks, drags and
+  ## typing follow it. A debug build still says where (`localIds`): bound to what it edits, its
+  ## state follows that. In a build under AddressSanitizer (`-d:retroSanitized`) the same.
   when defined(retroSanitized) and not defined(js):
     if retroInFakeStack(addr v) != 0: return makeId(fnv(extra, 0x5AFE_57AC'u32))
   let a = uint64(cast[uint](addr v))
-  when idCheck:
+  when stackIds:
     if frameStackTop != 0:
       var here = 0
       let h = cast[uint](addr here)
-      if cast[uint](addr v) > h and cast[uint](addr v) < frameStackTop: localId(extra)
+      if cast[uint](addr v) > h and cast[uint](addr v) < frameStackTop:
+        when idCheck: localId(extra)
+        return makeId(fnv(extra, 0x5AFE_57AC'u32))
   makeId(fnv(extra, mixId(uint32(a and 0xFFFFFFFF'u64), uint32(a shr 32))))
 
 proc keptCopy*[T, O](owner: var O; value: T; extra = ""): var T =
@@ -1601,7 +1611,7 @@ proc sideways*(): bool = ui.w > ui.h
 proc textKeyboard*(kind: KeyboardKind; enter = keReturn) =
   ## The keyboard the text box drawn next asks for on a phone or a tablet: digits, a phone
   ## number's, an email's, a web address's, a password's -- and what its Enter key says (Next
-  ## comes as Tab: the next box; Done, Search, Go as Enter). The number boxes ask for digits
+  ## comes as Tab: the next box; Done, Search, Go and Send as Enter). The number boxes ask for digits
   ## by themselves, a password box for a password's, a search box's Enter says Search.
   ui.nextKeyboard = (kind, enter, true)
 
@@ -1629,6 +1639,7 @@ proc keyboardFlags(): set[InputFlag] =
   of keDone: result.incl EnterDone
   of keSearch: result.incl EnterSearch
   of keGo: result.incl EnterGo
+  of keSend: result.incl EnterSend
 
 proc canHover*(): bool = ui.hovering or not ui.touch
   ## A mouse is over the window (hover effects make sense); false on a
@@ -2598,6 +2609,16 @@ var pauseHooks*: seq[proc () {.nimcall.}]
   ## Called as the app goes to the background (a phone's Home, another app over it): what must be
   ## kept is written now -- the system may end it there without a word (`keepState`).
 
+var shareTextHook*: proc (text: string): bool {.nimcall.}
+  ## (0.99.43) `retroui/system`'s `share`, for the kit's own menus (Share for a page's selection):
+  ## set when the app imports it. (A hook, not an import: Retro Mail's Windows build looked
+  ## Windows' share up by name through it -- test_winimports.)
+
+var backHooks*: seq[proc () {.nimcall.}]
+  ## (0.99.43) Called as the app comes back to the front -- from the background, or its window
+  ## given the focus again: what the system may have changed meanwhile asked anew (its light or
+  ## dark look, Jamra's).
+
 var holdFrameHooks*: seq[proc (): bool {.nimcall.}]
   ## (the kit's modules: true while nothing the app draws can be seen -- the screen off, the
   ## floating window hidden --: no frames by the clock then, only for input; 0.87)
@@ -3173,6 +3194,7 @@ var
   accessPressed*: Id               ## the widget a screen reader pressed this frame
   accessSet*: tuple[id: Id; text: string; num: float; on: bool]
     ## a value asked for: the widget `id` takes it (`accessValueFor`)
+  accessCustom: tuple[id: Id; k: int; on: bool]   # (0.99.43: one of a control's own actions asked for)
   accessForced = getEnv("RETRO_ACCESS") == "1"
     ## (`setAccessTree`)
   accessStarted = false
@@ -3358,6 +3380,8 @@ proc freshNode(): AccessNode =
     result.value = move o.value
     result.help = move o.help
     result.key = move o.key
+    result.testId = move o.testId
+    result.testId.setLen(0)
     result.name.setLen(0)
     result.value.setLen(0)
     result.help.setLen(0)
@@ -3391,17 +3415,39 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
   ## A control without a `name` takes the label drawn just before it.
   if not accessOn: return -1
   # (0.99.16: a node of the last frame's taken again, its strings' room with it -- a tree made
-  # every frame while a screen reader listens allocates nothing for its names)
-  var n = freshNode()
+  # every frame while a screen reader listens allocates nothing for its names. 0.99.43: the node a
+  # `tooltip` made for this widget is the one taken -- its place and its strings --, not another
+  # of the last frame's: one more taken than the tree kept, one was made anew each frame -- Dial's
+  # Stopwatch allocated at rest wherever a screen reader's service is on)
+  let tipAt = if id != 0 and accessTipAt >= 0 and accessTipAt < accessTree.len and
+                 accessTree[accessTipAt].id == uint32(id): accessTipAt else: -1
+  var n: AccessNode
+  if tipAt >= 0:
+    template t: untyped = accessTree[tipAt]
+    n.name = move t.name
+    n.value = move t.value
+    n.key = move t.key
+    n.testId = move t.testId
+    n.name.setLen(0)
+    n.value.setLen(0)
+    n.key.setLen(0)
+    n.testId.setLen(0)
+    n.help = move t.help                         # (the tip's words: its help, unless it has its own)
+    if help.len > 0:
+      n.help.setLen(0)
+      n.help.add help
+    n.parent = t.parent
+  else:
+    n = freshNode()
+    n.help.add help
   n.id = uint32(id)
   n.role = role
   n.states = states
   n.value.add value
-  n.help.add help
   if '&' in name:
     let c = mnemonicOf(name)                     # (the letter underlined)
     if c in {'a'..'z', '0'..'9'}: n.letter = c
-  n.parent = if accessOpen.len > 0: accessOpen[^1] else: 0'i32
+  if tipAt < 0: n.parent = if accessOpen.len > 0: accessOpen[^1] else: 0'i32
   if accessNameNext.len > 0: n.name.add accessNameNext
   elif name.len > 0: plainNameInto(n.name, name)
   elif role notin {arLabel, arGroup, arPane, arWindow, arMenuBar, arToolBar,
@@ -3445,12 +3491,7 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
   n.h = d.h
   # (the widget's own node after a `tooltip` named it already: in that node's place, the tip
   # kept as its help -- not a second node of the same id)
-  var at = accessTree.len
-  if accessTipAt >= 0 and accessTipAt < accessTree.len and n.id != 0 and
-     accessTree[accessTipAt].id == n.id:
-    at = accessTipAt
-    if n.help.len == 0: n.help = accessTree[at].help
-    n.parent = accessTree[at].parent
+  let at = if tipAt >= 0: tipAt else: accessTree.len
   accessTipAt = -1
   if id != 0 and id == ui.focus and role notin {arGroup, arPane, arWindow}:
     n.states.incl asFocused
@@ -3510,7 +3551,10 @@ proc accessTip*(text: string) =
   let id = uint32(ui.lastId)
   for i in countdown(accessTree.high, max(accessAtInteract, 0)):
     if accessTree[i].id == id:
-      if accessTree[i].help.len == 0: accessTree[i].help = text
+      # (0.99.43: written into its own room -- `=` from a label written in the code took the
+      # literal's place, so the next frame's node made its room again: Dial's Stopwatch allocated
+      # at rest wherever a screen reader's service is on)
+      if accessTree[i].help.len == 0: accessTree[i].help.add text
       return
   if accessTree.len != accessAtInteract: return     # (drawn since: the tip is not that widget's)
   var name = text.split('\n', 1)[0].strip
@@ -3594,6 +3638,53 @@ proc accessEnd*(r: Rect) =
     accessTree[i].h = d.h
   accessOpen.setLen(accessOpen.len - 1)
 
+proc lastNodeAt(): int =
+  ## (the node of the control drawn just before -- `ui.lastId`'s --, -1 none)
+  if ui.lastId == 0: return -1
+  for i in countdown(accessTree.high, max(0, accessTree.len - 12)):
+    if accessTree[i].id == uint32(ui.lastId): return i
+  -1
+
+proc accessActions*(names: openArray[string]; more: openArray[string] = []): int =
+  ## (0.99.43) After a control: what else it does, by name -- a row's Archive and Delete, Move up
+  ## and Move down --, offered by the screen reader beside pressing it (TalkBack's actions menu,
+  ## VoiceOver's Actions rotor on iOS and macOS, Orca's), the actions a swipe or a drag shows
+  ## reachable without them. The one asked for this frame (its index: `names`' first, then
+  ## `more`'s) is returned; -1 meanwhile. (Windows' UIA has no such list.) Makes nothing while no
+  ## screen reader listens.
+  ##
+  ## .. code-block:: nim
+  ##   if tableRow(mail.subject).clicked: open(mail)
+  ##   case accessActions(["Archive", "Delete"])
+  ##   of 0: archive(mail)
+  ##   of 1: delete(mail)
+  ##   else: discard
+  result = -1
+  if accessCustom.on and ui.lastId != 0 and accessCustom.id == ui.lastId:
+    accessCustom.on = false
+    if accessCustom.k in 0 ..< names.len + more.len: result = accessCustom.k
+  if not accessOn: return
+  let at = lastNodeAt()
+  if at < 0: return
+  accessTree[at].actions.setLen(0)
+  for s in names: accessTree[at].actions.add s
+  for s in more: accessTree[at].actions.add s
+
+proc testId*(name: string) =
+  ## (0.99.43) After a control: what tests find it by -- UI Automator's resource id (Android),
+  ## XCUITest's and AppKit's identifier, AT-SPI's AccessibleId, UIA's AutomationId, the kit's own
+  ## scripts (`RETRO_SCRIPT`'s `click:NAME`, `findNode`) --, the same whatever language its label
+  ## is in. Makes nothing while no screen reader or test reads the tree.
+  ##
+  ## .. code-block:: nim
+  ##   if button(tr"Send"): send()
+  ##   testId("send")
+  if not accessOn: return
+  let at = lastNodeAt()
+  if at >= 0:
+    accessTree[at].testId.setLen(0)
+    accessTree[at].testId.add name
+
 proc accessValueFor*(id: Id): bool =
   ## A screen reader asked widget `id` to take a value (`accessSet`): true
   ## once, for the widget to take it.
@@ -3645,6 +3736,12 @@ proc accessFrameStart() =
       accessSee = id
       ui.redraw = true
     of aaSetCaret: discard
+    of aaCustom:
+      if accessCustom.on:
+        later.add q
+        continue
+      accessCustom = (id, int(q.num), true)
+      ui.redraw = true
   accessRequests = later
   if later.len > 0: ui.redraw = true
   accessPressed = 0
@@ -5867,6 +5964,8 @@ proc applyEvent(e: Event): bool =
   of WindowFocusGainedEvent, WindowFocusLostEvent:
     ui.active31 = e.kind == WindowFocusGainedEvent
     ui.keysHeld = {}                 # (let go of elsewhere: no word of it comes here)
+    if e.kind == WindowFocusGainedEvent:
+      for hook in backHooks: hook()
   of MouseWheelEvent:
     if e.hasMods: ui.mods = e.mods
     ui.wheel += e.y
@@ -5918,6 +6017,7 @@ proc applyEvent(e: Event): bool =
     ui.paused = false
     ui.force = true
     when androidApp: retroHangPaused(0)
+    for hook in backHooks: hook()
   of WindowHiddenEvent:
     ui.hidden = true
     ui.keysHeld = {}
@@ -7611,6 +7711,9 @@ proc motionNow(): int =
       if v > 0 and hz > 0 and v <= result and result - v <= 1500 div hz and v >= ui.now:
         result = v
 
+var frameGround: Color      # (0.99.43: the window color the frame began with -- its ground)
+var themeSettle: int        # (0.99.43: frames still drawn whole after a scheme changed)
+
 proc frameSetup(main: bool) =
   ## (the frame started, its input in: what the input means, the layout
   ## begun; `main`: the program's own window, else one besides it)
@@ -7641,6 +7744,9 @@ proc frameSetup(main: bool) =
     setUpSpan = profBegin("frame: set up")   # (after the frame's start: a span is inside its frame)
     gpuEarlyTick()                           # (0.99.26: the early GPU thread's guard)
   ui.now = motionNow()
+  # (0.99.43: a frame asked for by now is this one: let go of, so a `wakeIn` in it is not lost
+  # behind it -- the soonest asked is kept, and a passed one was let go of as the next frame began)
+  if main and ui.wakeAt > 0 and ui.wakeAt <= ui.now: ui.wakeAt = 0
   if main and (touchedNow == int.low or ui.pressed or ui.mouseDown or ui.mouseMoved or
                ui.key != KeyNone or ui.wheel != 0 or ui.wheelX != 0):
     touchedNow = ui.now
@@ -7901,6 +8007,7 @@ proc frameSetup(main: bool) =
     ui.dragDropping = true
   let tb = profBegin("frame: set up: the drawing begun")
   beginDraw(ui.w, ui.h, ui.theme.window)
+  frameGround = ui.theme.window
   profEnd("frame: set up: the drawing begun", tb)
   if glossPinstripes and glossLook(): pinstripes(ui.w, ui.h)
   ui.frames.setLen(0)
@@ -7976,17 +8083,32 @@ proc fadeThemeStart() =
   if ui.theme != fadeTheme.to:
     fadeTheme.on = false
     return
-  let x = clamp((ui.now - fadeTheme.start) / max(1, themeFade), 0.0, 1.0)
+  # (0.99.43: this frame's time -- `ui.now` is still the frame before's until `frameSetup` --; the
+  # fade's next frame asked once it is set: asked here, 16 ms after the frame before, it was
+  # already past and let go of, and an app at rest stood in the fade's first colors)
+  let now = motionNow()
+  let x = clamp((now - fadeTheme.start) / max(1, themeFade), 0.0, 1.0)
   if x >= 1:
     fadeTheme.on = false
+    themeSettle = 2
     return
   fadeTheme.mixed = mixTheme(fadeTheme.frm, fadeTheme.to, x * x * (3 - 2 * x))
   ui.theme = fadeTheme.mixed
-  wakeIn(16)
 
 proc fadeThemeEnd() =
   ## (a frame ends: the app's scheme back -- unless the app set another in it)
+  # (0.99.43: a scheme set in the frame -- `schemePair` after a choice made further down, in a sheet
+  # --: the ground under the page in its window color, not the one the frame began with, and the
+  # frames after it drawn whole -- the page under an open sheet kept the old colors where tiles
+  # were compared --, the first at once: no frame came at rest)
+  if ui.theme.window != frameGround:
+    setGround(ui.theme.window)
+    themeSettle = 2
   if fadeTheme.on and ui.theme == fadeTheme.mixed: ui.theme = fadeTheme.to
+  if themeSettle > 0:
+    dec themeSettle
+    ui.force = true
+    if themeSettle > 0: ui.redraw = true
 
 var strictFrameAt, strictAppEnd: MonoTime   # (RETRO_STRICT: `busy`'s `strictOn`, `strictIo`)
 
@@ -7995,7 +8117,7 @@ const TimedAppEvery = 250
 
 proc beginFrame*(): bool =
   ## Wait for input (or a timer) and start a frame. False once the app ends.
-  when idCheck: frameStackTop = stackTopHere()
+  when stackIds: frameStackTop = stackTopHere()
   if not ui.running and smokeStay and smoke.secs > 0 and smoke.phase < 3:
     ui.running = true                   # (a long smoke run: ended by its time only)
   if not ui.running:
@@ -8101,6 +8223,7 @@ proc beginFrame*(): bool =
   # (0.99.25: the frame's setting up named -- the page's layout; begun in frameSetup)
   fadeThemeStart()
   frameSetup(true)
+  if fadeTheme.on: wakeIn(16)
   if startMark.len > 0: startMarkFrame()
   if smoke.secs > 0: smokeFrame()
   profEnd("frame: set up", setUpSpan)
@@ -8161,6 +8284,24 @@ proc setTitle*(title: string) =
 proc closeRequested*(): bool = ui.closeAsked
   ## The user asked to close the window this frame; call `cancelClose` to
   ## keep the app running (to ask "Save changes?", say).
+
+var backSeen: tuple[frame: int; on: bool; far: float; right: bool]   # (0.99.43: asked once a frame)
+
+proc backGesture*(): tuple[on: bool; progress: float; fromRight: bool] =
+  ## (0.99.43) Android 14 and later: the Back gesture on its way -- `on` while the finger moves in
+  ## from the screen's edge, `progress` how far (0..1, the system's own curve), `fromRight` from
+  ## the right edge --: the page or the sheet Back would close follows it (the kit's sheets,
+  ## drawers and side menus do), showing where Back goes; let go, Back comes as ever
+  ## (`backPressed`), cancelled it is off again. Elsewhere never on.
+  when androidApp:
+    if backSeen.frame != ui.frameNo:
+      backSeen.frame = ui.frameNo
+      let s = systemCall("backNow", "").split('\t')
+      backSeen.on = s.len >= 3 and s[0] == "1"
+      backSeen.far = if backSeen.on: (try: clamp(parseFloat(s[1]), 0.0, 1.0) except ValueError: 0.0) else: 0.0
+      backSeen.right = s.len >= 3 and s[2] == "1"
+    (backSeen.on, backSeen.far, backSeen.right)
+  else: (false, 0.0, false)
 
 proc backPressed*(): bool = ui.closeAsked and ui.byBackNow
   ## The close request of this frame is the phone's Back button (not a
@@ -8287,6 +8428,10 @@ proc finishHelp() =
 
 var shownTip: string      # (the tooltip the last frame showed: `tipShown`)
 
+var tipFace*: proc (r: Rect): Color {.nimcall.}
+  ## (0.99.43) A tooltip's face drawn the app's way: its ink, or no color to leave it to the look
+  ## (`retroui/widgets` sets it: `tipStyle`).
+
 proc drawTip() =
   # (none under the mouse: the tip of the control the keys brought the focus to, under it --
   # a person on the keyboard reads it too, 0.94)
@@ -8358,6 +8503,11 @@ proc drawTip() =
   x = clamp(x, 0, max(0, ui.w - w))
   y = clamp(y, 0, max(0, ui.h - tipH))
   let r = rect(x, y, w, tipH)
+  let styledInk = if tipFace != nil: tipFace(r) else: Color()
+  if styledInk.a != 0:
+    for i, (l, b) in lines: text(x + padX, y + padY + i * FontH, l, styledInk, b)
+    popLayer()
+    return
   if glassLook():
     # (the newer looks: rounded as their surfaces are, a soft shadow under it, a hairline -- 0.94)
     let dark = (int(ui.theme.window.r) * 77 + int(ui.theme.window.g) * 151 + int(ui.theme.window.b) * 28) shr 8 < 128

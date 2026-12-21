@@ -1419,6 +1419,148 @@ proc softShadow*(r: Rect; radius: float; depth = 4) =
   # surface: a frosted one does not blur its own shadow)
   elevation(r, radius, if depth >= 3: elFloat else: elCard)
 
+# ---- control styles: a kind of control drawn your way ------------------------------------------
+
+type
+  Paint* = object
+    ## A fill: one color (`to` with no alpha), or shaded from `color` at its top to `to` at its
+    ## foot.
+    color*, to*: Color
+
+  ControlStyle* = object
+    ## How a kind of control is drawn in place of the look's way -- app-wide in `buttonStyle`,
+    ## `segmentStyle`, `switchStyle`, `sliderStyle`, or for the controls of a block with
+    ## `styled`. A style whose `face` has no alpha is off: the look draws the control. What is
+    ## left unset takes a sensible value from what is set.
+    face*: Paint           ## its face; a segmented choice's, a switch's, a slider's track
+    hover*: Paint          ## under the pointer (none: the face a little lighter)
+    pressed*: Paint        ## held down (none: the face a little darker)
+    selected*: Paint       ## what is chosen or on: the default button, the chosen segment, a
+                           ## switch that is on, a slider's filled part (none: the accent)
+    knob*: Paint           ## a switch's and a slider's knob (none: white)
+    ink*: Color            ## its label (none: the look's)
+    selectedInk*: Color    ## ... on what is chosen (none: the accent's ink)
+    border*: Color         ## a line round it (none: no line)
+    borderWidth*: float    ## ... its width, design pixels (0: 1)
+    radius*: float         ## its corners, design pixels (0: square; 999: a capsule)
+    shadow*: int           ## a soft shadow under it, design pixels deep (0: none)
+    text*: TextStyle       ## its label's style (bold, a size...); the default: the look's
+
+var
+  buttonStyle*: ControlStyle     ## push buttons (`button`, `buttonAt`), app-wide: see `ControlStyle`
+  segmentStyle*: ControlStyle    ## `segmented` choices, app-wide
+  switchStyle*: ControlStyle     ## `toggle`'s switches, app-wide
+  sliderStyle*: ControlStyle     ## `slider`s, app-wide
+  fieldStyle*: ControlStyle
+    ## (0.99.42) text fields -- `edit`, `combo`, `searchBox`, `datePicker` -- app-wide: `face` the
+    ## field's fill, `hover` under the pointer, `border` and `borderWidth` its line, `radius`, a
+    ## `shadow`, `selected` the ring while it has the keys (none: the highlight); its text stays
+    ## the scheme's `fieldText`. A `menuButton` and a `splitButton` take `buttonStyle`.
+  checkStyle*: ControlStyle
+    ## (0.99.43) check boxes and radio buttons: `face` the box off, `selected` on, `selectedInk`
+    ## the tick or the dot (none: the accent's ink), `border` its line (none: a faint one of the
+    ## label's color), `radius` a box's corners (a radio button is round), `ink` and `text` the
+    ## label
+  toolStyle*: ControlStyle
+    ## (0.99.43) tool buttons (`toolButton`): `face` at rest -- `withAlpha(c, 1)`: none until the
+    ## pointer is over it --, `hover`, `pressed`, `selected` one switched on (`down`), `ink` its
+    ## glyph or words, `selectedInk` a `checked` one's, `radius`, `border`
+  linkStyle*: ControlStyle
+    ## (0.99.43) links (`link`): `ink` (none: the accent), `selectedInk` under the pointer,
+    ## `text`; nothing is drawn behind it -- any `face` turns the style on
+  chipStyle*: ControlStyle
+    ## (0.99.43) chips (`chips`) and tags (`pill`): `face`, `selected` a chosen chip, `ink`,
+    ## `selectedInk`, `border`, `radius`, `text`
+  cardStyle*: ControlStyle
+    ## (0.99.43) cards -- `surfaceCard`, `cardFace`, `statTile`, `floatCard`: `face`, `border`,
+    ## `borderWidth`, `radius`, `shadow`; `ink` and `text` a card's title
+  tabStyle*: ControlStyle
+    ## (0.99.43) tabs (`tabStrip`): `face` the strip behind them, `selected` the chosen tab,
+    ## `ink`, `selectedInk`, `hover`, `radius`, `border`, `text`
+  listStyle*: ControlStyle
+    ## (0.99.43) the chosen row of a list, a table, a tree (`selectFill`): `selected` its fill
+    ## (none: the scheme's highlight), `radius`, `border`; the words on it stay the scheme's
+    ## `selectText`, as the fill's color is the scheme's `select` unless `selected` says
+  menuStyle*: ControlStyle
+    ## (0.99.43) menus that drop down or pop up, a combo box's list: `face`, `border`, `radius`,
+    ## `shadow`, `selected` the lit item
+  progressStyle*: ControlStyle
+    ## (0.99.43) progress bars (`progress`): `face` the track, `selected` what is done, `border`,
+    ## `radius`, `ink` and `text` its words
+  bubbleStyle*: ControlStyle
+    ## (0.99.43) message bubbles (`messageBubble`, `typingBubble`): `face` the other side's,
+    ## `selected` yours, `ink`, `selectedInk`, `radius`, `text`
+  sheetStyle*: ControlStyle
+    ## (0.99.43) sheets (`sheetCard`, a rising `floatCard`): `face`, `border`, `radius`
+  tipStyle*: ControlStyle
+    ## (0.99.43) tooltips: `face`, `ink`, `border`, `radius`, `shadow`, `text`
+  scrollStyle*: ControlStyle
+    ## (0.99.43) scroll bars: `face` the track (alpha 1: none), `knob` the thumb (`hover` while
+    ## the pointer is on it or it is dragged), `ink` the arrows, `radius` the thumb's corners
+    ## (999: round); the thin bars of the newer looks (`overlayBars`) in `knob` too
+
+proc paint*(c: Color): Paint = Paint(color: c)
+  ## A fill of one color.
+
+proc paint*(top, foot: Color): Paint = Paint(color: top, to: foot)
+  ## A fill shaded from `top` to `foot`.
+
+template styled*(which: var ControlStyle; st: ControlStyle; body: untyped) =
+  ## The controls of `body` of that kind drawn in `st`: `styled(buttonStyle, pill): button("OK")`.
+  let savedStyle = which
+  which = st
+  try:
+    body
+  finally:
+    which = savedStyle
+
+proc styleOn*(s: ControlStyle): bool {.inline.} = s.face.color.a != 0
+  ## The style is on: it draws its controls (its face has a color).
+
+proc fillPaint*(r: Rect; radius: float; p: Paint) =
+  ## `r` filled with `p`, its corners rounded `radius`.
+  if p.color.a == 0: return
+  if p.to.a == 0: roundRect(r, radius, p.color)
+  else: roundRectShaded(r, radius, p.color, p.to)
+
+proc styleRadius*(s: ControlStyle; r: Rect): float =
+  ## The corners a control drawn in `s` has at `r`.
+  min(float(min(r.w, r.h)) / 2, if s.radius >= 999: 1e9 else: dpf(s.radius))
+
+proc shaded(p: Paint; k: float): Paint =
+  ## (a paint lighter (k > 0) or darker (k < 0))
+  let c = if k > 0: color(255, 255, 255) else: color(0, 0, 0)
+  Paint(color: mixColor(p.color, c, abs(k)),
+        to: if p.to.a == 0: p.to else: mixColor(p.to, c, abs(k)))
+
+proc styledFace*(s: ControlStyle; r: Rect; down = false; hot = false; chosen = false) =
+  ## A control's face drawn in style `s`: its shadow, its fill as it is now -- held, under the
+  ## pointer, chosen -- and the line round it.
+  let rad = styleRadius(s, r)
+  if s.shadow > 0 and not down: softShadow(r, rad, dp(s.shadow))
+  let p = if chosen: (if s.selected.color.a != 0: s.selected else: paint(accentColor()))
+          elif down: (if s.pressed.color.a != 0: s.pressed else: shaded(s.face, -0.14))
+          elif hot: (if s.hover.color.a != 0: s.hover else: shaded(s.face, 0.08))
+          else: s.face
+  fillPaint(r, rad, if chosen and down: shaded(p, -0.12) else: p)
+  if s.border.a != 0:
+    roundFrame(r, rad, max(1.0, dpf(if s.borderWidth > 0: s.borderWidth else: 1.0)), s.border)
+
+proc styledInk*(s: ControlStyle; chosen = false; enabled = true): Color =
+  ## The label's color of a control drawn in style `s`.
+  if not enabled: th.gray
+  elif chosen: (if s.selectedInk.a != 0: s.selectedInk else: accentInk())
+  elif s.ink.a != 0: s.ink
+  else: th.text
+
+proc styledKnob*(s: ControlStyle; cx, cy, rad: float; down = false) =
+  ## A switch's or a slider's round knob in style `s`: a soft shadow, its paint.
+  disc(cx, cy + 1, rad + 0.5, withAlpha(color(0, 0, 0), 50))
+  let p = if s.knob.color.a != 0: s.knob else: paint(color(255, 255, 255))
+  let p2 = if down: shaded(p, -0.08) else: p
+  if p2.to.a == 0: disc(cx, cy, rad, p2.color)
+  else: discShaded(cx, cy, rad, p2.color, p2.to)
+
 proc glassPlate*(r: Rect; radius: float; back = th.field; lift = 3) =
   ## Glass: a card standing over the window -- a group of rows, a floating tab bar, a pill of a
   ## button: a soft shadow round it (`lift` pixels wide), faintly blue on a light window; `back`
@@ -2218,7 +2360,20 @@ proc pillRadius*(inMenu = false): float =
 proc selectFill*(r: Rect; glow = false) =
   ## The highlight behind a chosen row -- a menu's item, a list's, an open menu's title: the
   ## scheme's highlight color (Glass: a rounded pill of it, a little in from the row's ends;
-  ## `glow`, a menu's lit item, a soft glow of it round it, 0.93).
+  ## `glow`, a menu's lit item, a soft glow of it round it, 0.93). The app's own (0.99.43): a
+  ## menu's lit item in `menuStyle.selected`, a row in `listStyle` -- its `selected` fill (or
+  ## the highlight's color), corners and line, a little in from the row's ends when rounded.
+  let st = if glow and menuStyle.selected.color.a != 0: menuStyle
+           elif listStyle.styleOn or listStyle.selected.color.a != 0: listStyle
+           else: ControlStyle()
+  if st.selected.color.a != 0 or st.styleOn:
+    let inset = if st.radius > 0: dp(3) else: 0
+    let p = rect(r.x + inset, r.y + (if inset > 0: 1 else: 0), r.w - 2 * inset, r.h - (if inset > 0: 2 else: 0))
+    if p.w <= 0 or p.h <= 0: return
+    let rad = styleRadius(st, p)
+    fillPaint(p, rad, if st.selected.color.a != 0: st.selected else: paint(th.select))
+    if st.border.a != 0: roundFrame(p, rad, max(1.0, dpf(if st.borderWidth > 0: st.borderWidth else: 1.0)), st.border)
+    return
   if glossLook():
     # (the blue of a chosen row, lighter at its top)
     if onDark(): roundRectShaded(r, 0, mixColor(th.select, white, 0.28), mixColor(th.select, black, 0.12))
@@ -2701,6 +2856,36 @@ proc tickLines(b: Rect; amt: float; ink: Color) =
   if c > 0:
     thickLine(x0 + w * 0.41, y0 + w * 0.72, x0 + w * (0.41 + 0.37 * c), y0 + w * (0.72 - 0.42 * c), t, ink)
 
+proc styledCheck(b: Rect; on, down, enabled, hot, mixed, round: bool; mark: float) =
+  ## (a check box's square or a radio button's circle in `checkStyle`, 0.99.43: the face off, the
+  ## `selected` one growing in from its middle as it comes on, its tick, dash or dot)
+  let s = checkStyle
+  let rad = if round: float(b.w) / 2 else: styleRadius(s, b)
+  let amt = if mark < 0 or mixed or not enabled: (if on or mixed: 1.0 else: 0.0) else: clamp(mark, 0.0, 1.0)
+  let off = if down: (if s.pressed.color.a != 0: s.pressed else: shaded(s.face, -0.1))
+            elif hot and enabled: (if s.hover.color.a != 0: s.hover else: shaded(s.face, 0.06))
+            else: s.face
+  fillPaint(b, rad, off)
+  let line = if s.border.a != 0: s.border else: mixColor(s.face.color, styledInk(s), 0.45)
+  if amt < 1: roundFrame(b, rad, max(1.0, dpf(if s.borderWidth > 0: s.borderWidth else: 1.0)), line)
+  if amt > 0:
+    let k = int(float(b.w) * (1 - amt) * 0.3)
+    let inner = inset(b, k)
+    let onP = if s.selected.color.a != 0: s.selected else: paint(accentColor())
+    fillPaint(inner, if round: float(inner.w) / 2 else: max(0.0, rad - float(k) / 2), onP)
+    let ink = if s.selectedInk.a != 0: s.selectedInk else: accentInk()
+    if round:
+      disc(float(b.x) + float(b.w) / 2, float(b.y) + float(b.h) / 2, amt * max(1.5, float(b.w) * 0.2), ink)
+    elif mixed:
+      let y = float(b.y) + float(b.h) / 2
+      thickLine(float(b.x) + float(b.w) * 0.26, y, float(b.x) + float(b.w) * 0.74, y, max(1.6, float(b.w) / 7), ink)
+    else: tickLines(b, clamp((amt - 0.3) / 0.7, 0.0, 1.0), ink)
+  if not enabled: roundRect(b, rad, withAlpha(th.window, 120))
+
+proc checkInk(enabled: bool): Color {.inline.} =
+  ## (a check box's or a radio button's label: `checkStyle`'s ink when it is on)
+  if checkStyle.styleOn: styledInk(checkStyle, enabled = enabled) elif enabled: th.text else: th.gray
+
 proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false; mark = -1.0) =
   ## The square of a check box (pixel exact at 100%, drawn smooth when
   ## scaled). (Glass: rounded; ticked, the highlight with a white check mark.) `hot`: under
@@ -2708,6 +2893,9 @@ proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false
   ## chosen together that differ): 3.1 fills the square with a gray check of dots, the newer
   ## looks put a dash in it. `mark`, 0..1: how far the phone looks' tick is in, as it comes or
   ## goes (`checkbox` moves it, 0.93); -1: as `checked` says.
+  if checkStyle.styleOn:
+    styledCheck(b, checked, down, enabled, hot, mixed, round = false, mark)
+    return
   if glassLook():
     let rad = max(2.0, float(b.w) / 4)
     let amt = if mark < 0 or mixed or not enabled: (if checked: 1.0 else: 0.0) else: clamp(mark, 0.0, 1.0)
@@ -2780,6 +2968,9 @@ proc radioDisc*(x, y, d: int; selected, down, enabled: bool; hot = false; mark =
   ## highlight with a white dot.) `hot`: under the mouse -- the newer looks light it. `mark`,
   ## 0..1: how far the phone looks' choice is in, as it comes or goes (`radio` moves it, 0.93);
   ## -1: as `selected` says.
+  if checkStyle.styleOn:
+    styledCheck(rect(x, y, d, d), selected, down, enabled, hot, mixed = false, round = true, mark)
+    return
   if glassLook():
     let r = rect(x, y, d, d)
     let amt = if mark < 0 or not enabled: (if selected: 1.0 else: 0.0) else: clamp(mark, 0.0, 1.0)
@@ -2888,6 +3079,12 @@ proc noAmpKept(s: string): ptr string =
   n.s = s
   n.plain = s.replace("&", "")
   addr n.plain
+
+tipFace = proc (r: Rect): Color {.nimcall.} =
+  # (a tooltip in `tipStyle`, 0.99.43)
+  if not tipStyle.styleOn: return Color()
+  styledFace(tipStyle, r)
+  styledInk(tipStyle)
 
 proc tooltip*(text: string) =
   ## Show `text` when the mouse rests on the widget drawn last (never after
@@ -3581,106 +3778,6 @@ proc buttonWidth*(label: string): int =
   ## How wide `button(label)` is.
   max(dp(72), labelWidth(label, buttonBold()) + dp(24))
 
-# ---- control styles: a kind of control drawn your way ------------------------------------------
-
-type
-  Paint* = object
-    ## A fill: one color (`to` with no alpha), or shaded from `color` at its top to `to` at its
-    ## foot.
-    color*, to*: Color
-
-  ControlStyle* = object
-    ## How a kind of control is drawn in place of the look's way -- app-wide in `buttonStyle`,
-    ## `segmentStyle`, `switchStyle`, `sliderStyle`, or for the controls of a block with
-    ## `styled`. A style whose `face` has no alpha is off: the look draws the control. What is
-    ## left unset takes a sensible value from what is set.
-    face*: Paint           ## its face; a segmented choice's, a switch's, a slider's track
-    hover*: Paint          ## under the pointer (none: the face a little lighter)
-    pressed*: Paint        ## held down (none: the face a little darker)
-    selected*: Paint       ## what is chosen or on: the default button, the chosen segment, a
-                           ## switch that is on, a slider's filled part (none: the accent)
-    knob*: Paint           ## a switch's and a slider's knob (none: white)
-    ink*: Color            ## its label (none: the look's)
-    selectedInk*: Color    ## ... on what is chosen (none: the accent's ink)
-    border*: Color         ## a line round it (none: no line)
-    borderWidth*: float    ## ... its width, design pixels (0: 1)
-    radius*: float         ## its corners, design pixels (0: square; 999: a capsule)
-    shadow*: int           ## a soft shadow under it, design pixels deep (0: none)
-    text*: TextStyle       ## its label's style (bold, a size...); the default: the look's
-
-var
-  buttonStyle*: ControlStyle     ## push buttons (`button`, `buttonAt`), app-wide: see `ControlStyle`
-  segmentStyle*: ControlStyle    ## `segmented` choices, app-wide
-  switchStyle*: ControlStyle     ## `toggle`'s switches, app-wide
-  sliderStyle*: ControlStyle     ## `slider`s, app-wide
-  fieldStyle*: ControlStyle
-    ## (0.99.42) text fields -- `edit`, `combo`, `searchBox`, `datePicker` -- app-wide: `face` the
-    ## field's fill, `hover` under the pointer, `border` and `borderWidth` its line, `radius`, a
-    ## `shadow`, `selected` the ring while it has the keys (none: the highlight); its text stays
-    ## the scheme's `fieldText`. A `menuButton` and a `splitButton` take `buttonStyle`.
-
-proc paint*(c: Color): Paint = Paint(color: c)
-  ## A fill of one color.
-
-proc paint*(top, foot: Color): Paint = Paint(color: top, to: foot)
-  ## A fill shaded from `top` to `foot`.
-
-template styled*(which: var ControlStyle; st: ControlStyle; body: untyped) =
-  ## The controls of `body` of that kind drawn in `st`: `styled(buttonStyle, pill): button("OK")`.
-  let savedStyle = which
-  which = st
-  try:
-    body
-  finally:
-    which = savedStyle
-
-proc styleOn*(s: ControlStyle): bool {.inline.} = s.face.color.a != 0
-  ## The style is on: it draws its controls (its face has a color).
-
-proc fillPaint*(r: Rect; radius: float; p: Paint) =
-  ## `r` filled with `p`, its corners rounded `radius`.
-  if p.color.a == 0: return
-  if p.to.a == 0: roundRect(r, radius, p.color)
-  else: roundRectShaded(r, radius, p.color, p.to)
-
-proc styleRadius*(s: ControlStyle; r: Rect): float =
-  ## The corners a control drawn in `s` has at `r`.
-  min(float(min(r.w, r.h)) / 2, if s.radius >= 999: 1e9 else: dpf(s.radius))
-
-proc shaded(p: Paint; k: float): Paint =
-  ## (a paint lighter (k > 0) or darker (k < 0))
-  let c = if k > 0: color(255, 255, 255) else: color(0, 0, 0)
-  Paint(color: mixColor(p.color, c, abs(k)),
-        to: if p.to.a == 0: p.to else: mixColor(p.to, c, abs(k)))
-
-proc styledFace*(s: ControlStyle; r: Rect; down = false; hot = false; chosen = false) =
-  ## A control's face drawn in style `s`: its shadow, its fill as it is now -- held, under the
-  ## pointer, chosen -- and the line round it.
-  let rad = styleRadius(s, r)
-  if s.shadow > 0 and not down: softShadow(r, rad, dp(s.shadow))
-  let p = if chosen: (if s.selected.color.a != 0: s.selected else: paint(accentColor()))
-          elif down: (if s.pressed.color.a != 0: s.pressed else: shaded(s.face, -0.14))
-          elif hot: (if s.hover.color.a != 0: s.hover else: shaded(s.face, 0.08))
-          else: s.face
-  fillPaint(r, rad, if chosen and down: shaded(p, -0.12) else: p)
-  if s.border.a != 0:
-    roundFrame(r, rad, max(1.0, dpf(if s.borderWidth > 0: s.borderWidth else: 1.0)), s.border)
-
-proc styledInk*(s: ControlStyle; chosen = false; enabled = true): Color =
-  ## The label's color of a control drawn in style `s`.
-  if not enabled: th.gray
-  elif chosen: (if s.selectedInk.a != 0: s.selectedInk else: accentInk())
-  elif s.ink.a != 0: s.ink
-  else: th.text
-
-proc styledKnob*(s: ControlStyle; cx, cy, rad: float; down = false) =
-  ## A switch's or a slider's round knob in style `s`: a soft shadow, its paint.
-  disc(cx, cy + 1, rad + 0.5, withAlpha(color(0, 0, 0), 50))
-  let p = if s.knob.color.a != 0: s.knob else: paint(color(255, 255, 255))
-  let p2 = if down: shaded(p, -0.08) else: p
-  if p2.to.a == 0: disc(cx, cy, rad, p2.color)
-  else: discShaded(cx, cy, rad, p2.color, p2.to)
-
 proc styledField*(r: Rect; enabled = true; focused = false; hot = false): bool =
   ## (0.99.42) A text field's face at `r` drawn in `fieldStyle`; false when that is off (the look
   ## draws it).
@@ -3693,6 +3790,81 @@ proc styledField*(r: Rect; enabled = true; focused = false; hot = false): bool =
     roundFrame(r, rad, max(1.0, dpf(if s.borderWidth > 0: s.borderWidth else: 1.0)) + 1.0,
                if s.selected.color.a != 0: s.selected.color else: accentColor())
   true
+
+proc styleAll*(accent: Color; face = Color(); line = Color(); ink = Color(); muted = Color();
+               radius = 9.0; bold = true) =
+  ## (0.99.43) Every kind of control drawn one way of the app's own, from a few colors -- what Rate
+  ## Monitor set by hand, one style at a time: `accent` what is chosen, on or the default, `face`
+  ## the controls', fields' and cards' face (none: the scheme's field), `line` their lines (none:
+  ## a little of the words in the face), `ink` their words (none: the scheme's text), `muted`
+  ## quieter words -- a segment not chosen, a chip's (none: between the words and the face),
+  ## `radius` their corners, design pixels (999: capsules; cards and sheets rounder), `bold` a
+  ## button's, a tab's and a segment's words. It sets `buttonStyle` (the default button in the
+  ## accent), `segmentStyle`, `switchStyle`, `sliderStyle`, `fieldStyle`, `checkStyle`,
+  ## `toolStyle`, `linkStyle`, `chipStyle`, `cardStyle`, `tabStyle`, `listStyle`, `menuStyle`,
+  ## `progressStyle`, `bubbleStyle`, `sheetStyle`, `tipStyle` and `scrollStyle`; table groups follow
+  ## `cardStyle`, meters `progressStyle`. Change any after it. Called at
+  ## each frame's start, after `schemePair`, what it leaves unset follows the scheme of the
+  ## moment, light or dark; it makes nothing (no memory). `styleNone` gives them back to the look.
+  ##
+  ## ```nim
+  ## schemePair(light, dark, useDark = night)
+  ## styleAll(accent = color(102, 53, 174), face = if night: color(27, 23, 37) else: white, radius = 9)
+  ## ```
+  let f = if face.a != 0: face else: th.field
+  let w = if ink.a != 0: ink else: th.text
+  let mu = if muted.a != 0: muted else: mixColor(w, f, 0.42)
+  let ln = if line.a != 0: line else: mixColor(f, w, 0.14)
+  let on = contrastInk(accent, color(255, 255, 255), color(0, 0, 0))
+  let soft = mixColor(f, accent, 0.12)
+  let well = mixColor(f, w, 0.06)
+  let aText = block:
+    # (the accent as words on the face: toward the words' color until it reads, 4.5 to 1)
+    var a = accent
+    var k = 0.0
+    while contrastOf(a, f) < 4.5 and k < 0.8:
+      k += 0.05
+      a = mixColor(accent, w, k)
+    a
+  let words = style(bold = bold, size = smallText(0.92))
+  let rad = radius
+  buttonStyle = ControlStyle(face: paint(f), hover: paint(mixColor(f, accent, 0.06)), ink: w, border: ln,
+                             radius: rad, text: words, selected: paint(accent), selectedInk: on)
+  segmentStyle = ControlStyle(face: paint(well), selected: paint(f), ink: mu, selectedInk: aText,
+                              radius: rad, text: words)
+  switchStyle = ControlStyle(face: paint(mixColor(f, w, 0.2)), selected: paint(accent), knob: paint(color(255, 255, 255)),
+                             radius: 999)
+  sliderStyle = ControlStyle(face: paint(mixColor(f, w, 0.16)), selected: paint(accent),
+                             knob: paint(color(255, 255, 255)), radius: 999)
+  fieldStyle = ControlStyle(face: paint(f), border: ln, radius: rad, selected: paint(accent))
+  checkStyle = ControlStyle(face: paint(f), selected: paint(accent), selectedInk: on, border: mixColor(f, w, 0.35),
+                            radius: min(rad, 6.0), ink: w)
+  toolStyle = ControlStyle(face: paint(withAlpha(f, 1)), hover: paint(mixColor(th.window, w, 0.07)),
+                           pressed: paint(mixColor(th.window, w, 0.13)), selected: paint(soft), ink: w,
+                           selectedInk: aText, radius: rad)
+  linkStyle = ControlStyle(face: paint(withAlpha(accent, 1)), ink: aText, selectedInk: mixColor(aText, w, 0.35))
+  chipStyle = ControlStyle(face: paint(well), selected: paint(soft), ink: mu, selectedInk: aText,
+                           radius: min(rad, 8.0), text: style(bold = true, size = smallText(0.8)))
+  cardStyle = ControlStyle(face: paint(f), border: ln, radius: (if rad >= 999: 24.0 else: rad + 7), ink: w,
+                           text: style(bold = true))
+  tabStyle = ControlStyle(face: paint(well), selected: paint(f), ink: mu, selectedInk: w, radius: rad, text: words)
+  listStyle = ControlStyle(face: paint(f), selected: paint(th.select), radius: min(rad, 8.0))
+  menuStyle = ControlStyle(face: paint(f), border: ln, radius: min(rad, 12.0), shadow: 4, selected: paint(th.select))
+  progressStyle = ControlStyle(face: paint(mixColor(f, w, 0.12)), selected: paint(accent), radius: 999, ink: mu)
+  bubbleStyle = ControlStyle(face: paint(mixColor(f, w, 0.08)), selected: paint(accent), ink: w, selectedInk: on,
+                             radius: (if rad >= 999: 18.0 else: rad * 2))
+  sheetStyle = ControlStyle(face: paint(f), border: ln, radius: (if rad >= 999: 28.0 else: rad + 10))
+  tipStyle = ControlStyle(face: paint(w), ink: f, radius: min(rad, 6.0), shadow: 2)
+  scrollStyle = ControlStyle(face: paint(withAlpha(f, 1)), knob: paint(mixColor(th.window, w, 0.32)),
+                             hover: paint(mixColor(th.window, w, 0.5)), ink: mu, radius: 999)
+
+proc styleNone*() =
+  ## (0.99.43) Every kind of control back to the look's way (`styleAll` undone).
+  for s in [addr buttonStyle, addr segmentStyle, addr switchStyle, addr sliderStyle, addr fieldStyle,
+            addr checkStyle, addr toolStyle, addr linkStyle, addr chipStyle, addr cardStyle, addr tabStyle,
+            addr listStyle, addr menuStyle, addr progressStyle, addr bubbleStyle, addr sheetStyle, addr tipStyle,
+            addr scrollStyle]:
+    s[] = ControlStyle()
 
 # ---- a control of your own -----------------------------------------------------------------------
 
@@ -3883,7 +4055,7 @@ proc checkbox*(label: string; v: var bool; enabled = true): bool {.discardable.}
   let mk = if glassLook() and motionMs() > 0: animatedAt(id + 0x5143, if v: 1.0 else: 0.0, motionFor(mkState)) else: -1.0
   checkbox(b, v, hit.down, enabled, hot = enabled and hit.showsHover, mark = mk)
   let y0 = r.y + (r.h - FontH) div 2
-  drawLabel(r.x + bs + dp(6), y0, label, if enabled: th.text else: th.gray)
+  drawLabel(r.x + bs + dp(6), y0, label, checkInk(enabled))
   if hit.focused:
     if glassLook():
       if ui.focusCues: focusHalo(b, max(2.0, float(bs) / 4))
@@ -3924,7 +4096,7 @@ proc checkbox*(label: string; v: var CheckState; enabled = true): bool {.discard
            else: -1.0
   checkbox(b, v == csOn, hit.down, enabled, hot = enabled and hit.showsHover, mixed = v == csMixed, mark = mk)
   let y0 = r.y + (r.h - FontH) div 2
-  drawLabel(r.x + bs + dp(6), y0, label, if enabled: th.text else: th.gray)
+  drawLabel(r.x + bs + dp(6), y0, label, checkInk(enabled))
   if hit.focused:
     if glassLook():
       if ui.focusCues: focusHalo(b, max(2.0, float(bs) / 4))
@@ -3984,7 +4156,7 @@ proc radio*(label: string; v: var int; value: int;
   let id = idOf(v, label)
   let gk = cast[uint](addr v)
   let tw = labelWidth(label)
-  let d = if glassLook(): checkSize() else: dp(12)
+  let d = if glassLook() or checkStyle.styleOn: checkSize() else: dp(12)
   let lx = d + dp(7)                  # (where its label starts)
   let whole = if boxed: place(lx + tw + dp(22), max(boxH, d) + dp(12), fill = true)
               else: place(lx + tw + 2, max(boxH, d))
@@ -4032,7 +4204,7 @@ proc radio*(label: string; v: var int; value: int;
            else: -1.0
   radioDisc(r.x, r.y + (r.h - d) div 2, d, v == value, hit.down, enabled, hot = enabled and hit.showsHover, mark = mk)
   let y0 = r.y + (r.h - FontH) div 2
-  drawLabel(r.x + lx, y0, label, if enabled: th.text else: th.gray)
+  drawLabel(r.x + lx, y0, label, checkInk(enabled))
   if hit.focused:
     if glassLook():
       if ui.focusCues: focusHalo(rect(r.x, r.y + (r.h - d) div 2, d, d), float(d) / 2)
@@ -4103,7 +4275,23 @@ proc scrollbarAt*(id: Id; r: Rect; vert: bool; v: var int; lo, hi, page: int;
     result = true
   # draw: the track dithered white and gray, its arrow buttons and the
   # thumb as raised faces in black borders (Glass: a plain track, the arrows
-  # alone, a slim rounded thumb)
+  # alone, a slim rounded thumb; `scrollStyle`: the app's)
+  if scrollStyle.styleOn:
+    let ss = scrollStyle
+    if ss.face.color.a > 1: fillPaint(r, 0, ss.face)
+    let ink = if ss.ink.a != 0: ss.ink else: mixColor(th.window, th.text, 0.5)
+    let ac = if can: ink else: mixColor(ink, th.window, 0.55)
+    for i, d in [(if vert: dUp else: dLeft), (if vert: dDown else: dRight)]:
+      arrow(rects[i].x + rects[i].w div 2, rects[i].y + rects[i].h div 2, d, ac, max(3, dp(3)))
+    if thumbOn:
+      let hot = hovered(thumb) or ui.active == ids[4]
+      let slim = max(4, a * (if hot: 9 else: 6) div 16)
+      let tr = if vert: rect(thumb.x + (thumb.w - slim) div 2, thumb.y + 2, slim, max(2, thumb.h - 4))
+               else: rect(thumb.x + 2, thumb.y + (thumb.h - slim) div 2, max(2, thumb.w - 4), slim)
+      let k = if hot and ss.hover.color.a != 0: ss.hover
+              elif ss.knob.color.a != 0: ss.knob else: paint(withAlpha(th.text, if hot: 120 else: 80))
+      fillPaint(tr, styleRadius(ss, tr), k)
+    return
   if glassLook():
     fill(r, mixColor(th.window, th.scroll, 0.6))
     let ac = if can: mixColor(th.window, th.text, 0.5) else: mixColor(th.window, th.text, 0.22)
@@ -4149,8 +4337,10 @@ proc scrollLine*(r: Rect; y, maxY: int; alpha = 1.0; vert = true) =
   let w = max(2, dp(3))
   let line = if vert: rect(r.x + r.w - w - dp(2), r.y + at, w, len)
              else: rect(r.x + at, r.y + r.h - w - dp(2), len, w)
+  let k = scrollStyle.knob.color
   roundRect(line, float(w) / 2,
-            if onDark(): withAlpha(white, int(110 * alpha)) else: withAlpha(black, int(100 * alpha)))
+            if scrollStyle.styleOn and k.a != 0: withAlpha(k, int(float(k.a) * alpha))
+            elif onDark(): withAlpha(white, int(110 * alpha)) else: withAlpha(black, int(100 * alpha)))
 
 proc fadingEdges*(): bool {.inline.} =
   ## A scrolling view's edges fade now (`fadeScrolling`, in one of the newer looks).
@@ -5467,10 +5657,11 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
   st.scrollY = off
   state(id) = st
   # draw
-  fieldFace(area, th.field, enabled, hit.focused)
+  if not styledField(area, enabled, hit.focused): fieldFace(area, th.field, enabled, hit.focused)
   pushClip(inset(area, 1))
   let top = off div ItemH
   let glass = glassLook()
+  let pillRows = glass or listStyle.styleOn    # (the chosen row a pill, the words in from it)
   for i in top ..< min(n, top + vis + 2):
     let y = r.y + 1 + i * ItemH - off
     let ir = rect(area.x + 1, y, area.w - 2, ItemH)
@@ -5480,17 +5671,18 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
         roundRect(p, min(pillRadius(), float(p.h) / 2), hoverColor())   # (as the chosen one's)
       else: fill(ir, hoverColor())
     if i == sel:
-      if glass:
-        # (Glass: a rounded pill of the highlight, a little in from the row's ends)
+      if glass or listStyle.styleOn:
+        # (Glass: a rounded pill of the highlight, a little in from the row's ends; the app's
+        # `listStyle`, 0.99.43)
         if enabled: selectFill(ir)
         else:
           let p = rect(ir.x + dp(3), ir.y + 1, ir.w - 2 * dp(3), ir.h - 2)
           roundRect(p, float(min(dp(6), p.h div 2)), th.gray)
       else: fill(ir, if enabled: th.select else: th.gray)
-      drawItem(ir.x + 2 + (if glass: dp(4) else: 0), itemTextY(y), ir.w, items[i], th.selectText, tabs)
-      if hit.focused and not glass: dots(ir, th.selectText)
+      drawItem(ir.x + 2 + (if pillRows: dp(4) else: 0), itemTextY(y), ir.w, items[i], th.selectText, tabs)
+      if hit.focused and not pillRows: dots(ir, th.selectText)
     else:
-      drawItem(ir.x + 2 + (if glass: dp(4) else: 0), itemTextY(y), ir.w, items[i],
+      drawItem(ir.x + 2 + (if pillRows: dp(4) else: 0), itemTextY(y), ir.w, items[i],
                if enabled: th.fieldText else: th.gray, tabs)
   if hit.focused and (sel < 0 or sel >= n):
     dots(rect(area.x + 1, r.y + 1, area.w - 2, ItemH), th.fieldText)
@@ -5943,6 +6135,28 @@ proc progress*(value: float; w = 0; showText = true) =
   if accessOn:
     let k = accessNode(arProgressBar, value = $int(f * 100.0 + 0.5) & "%", id = 0, r = r)
     accessRange(k, 0, 100, f * 100.0, 1.0)
+  if progressStyle.styleOn:
+    # (the app's `progressStyle`, 0.99.43: its track, what is done in `selected`, the percentage
+    # after it in its ink)
+    let ps = progressStyle
+    var tw = 0
+    if showText:
+      numBuf.setLen(0)
+      numBuf.addInt int(f * 100.0 + 0.5)
+      numBuf.add '%'
+      tw = textWidth("100%", ps.text) + dp(8)
+    let bh = max(dp(8), min(r.h, dp(10)))
+    let track = rect(r.x, r.y + (r.h - bh) div 2, max(bh, r.w - tw), bh)
+    let rad = styleRadius(ps, track)
+    fillPaint(track, rad, ps.face)
+    let fw = int(float(track.w) * f + 0.5)
+    if fw > 0:
+      fillPaint(rect(track.x, track.y, max(if rad > 0: bh else: 1, fw), bh), rad,
+                if ps.selected.color.a != 0: ps.selected else: paint(accentColor()))
+    if ps.border.a != 0: roundFrame(track, rad, max(1.0, dpf(if ps.borderWidth > 0: ps.borderWidth else: 1.0)), ps.border)
+    if showText:
+      text(track.x + track.w + dp(8), r.y + (r.h - lineHeight(ps.text)) div 2, numBuf, styledInk(ps), ps.text)
+    return
   if glossLook():
     # (Gloss: the thin bar of its time -- a gray track cut in, the blue part lit from above --,
     # the percentage after it)
@@ -6924,7 +7138,7 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
   result.menu = -1
   result.tornOff = -1
   result.moved = (-1, -1)
-  let pal = look == tlPalette
+  let pal = look == tlPalette and not tabStyle.styleOn   # (the app's tabs: its own, 0.99.43)
   let lst = if pal: style(size = 0.9) else: style(bold = true)
   let tabH = if pal: paletteTabH()
              else: CtrlH + (if fingers(): dp(4) else: dp(2))
@@ -6987,7 +7201,10 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
     scrollShow(id + 97, off, left, left + widths[sel], room, maxOff)
   scrollTick(id + 97, off, maxOff)
   st.aux2 = sel + 1
-  hline(r.x, r.y + r.h - 1, r.w, if pal: th.frame else: th.edge)
+  if tabStyle.styleOn and not pal:
+    fillPaint(r, styleRadius(tabStyle, r), tabStyle.face)     # (the strip behind them, `tabStyle`)
+    if tabStyle.border.a != 0: hline(r.x, r.y + r.h - 1, r.w, tabStyle.border)
+  else: hline(r.x, r.y + r.h - 1, r.w, if pal: th.frame else: th.edge)
   var x = r.x + dp(2) - off
   pushClip(strip)
   if accessOn: accessBegin(arTabList, "", r, accessSubId(id, 7777), takesLabel = true)
@@ -7048,7 +7265,16 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
       of dsDropped: result.dropOn = i
       else: discard
     var ink = if enabled: th.text else: th.gray
-    if pal:
+    if tabStyle.styleOn and not pal:
+      # (the app's `tabStyle`, 0.99.43: each tab its face, the chosen one `selected`)
+      let ts = tabStyle
+      let fr = rect(tr.x + dp(1), r.y + dp(2), tr.w - dp(2), r.h - dp(4))
+      if up: styledFace(ts, fr, chosen = true)
+      elif hit.down or hit.showsHover:
+        fillPaint(fr, styleRadius(ts, fr), if hit.down: shaded(ts.face, -0.12)
+                                           elif ts.hover.color.a != 0: ts.hover else: shaded(ts.face, 0.08))
+      ink = styledInk(ts, chosen = up, enabled = enabled)
+    elif pal:
       # (a palette's tabs, as the docked panels': the chosen one gray and
       # joined to the panel, the others dark behind it)
       let k = paletteTabFace(tr, up, hit.showsHover)
@@ -7064,7 +7290,9 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
       if up: hline(tr.x + 1, tr.y + tr.h - 1, tr.w - 2, th.window)
     # the glyph and the label centered in the room left of the x, whether
     # the label is bold (the chosen tab) or not
-    let tst = if pal: lst else: style(bold = up)
+    let tst = if pal: lst
+              elif tabStyle.styleOn and tabStyle.text != TextStyle(): tabStyle.text
+              else: style(bold = up)
     let lh = lineHeight(tst)
     let ty = tr.y + (tr.h - lh) div 2
     let roomL = tr.x + (if pal: dp(6) else: dp(8))
@@ -7240,7 +7468,7 @@ proc beginScroll*(height: int; key = ""; framed = true) =
   let r = place(0, (if height <= 0: remainingH() else: height), fill = true)
   let id = makeId(fnv(key, static(fnv("scroll-panel"))))
   let st = state(id)
-  if framed: fieldFrame(r)
+  if framed and not styledField(r): fieldFrame(r)   # (0.99.43: in `fieldStyle`, as a list box)
   let inner = rect(r.x + 1, r.y + 1, r.w - SbW, r.h - 2)
   pushClip(inner)
   scrollStack.add (id, r, framed)
@@ -7507,7 +7735,7 @@ proc beginPanel*(height = -1; key = ""; plain = false; scrollBy = 0) =
     st.scrollY = max(0, st.scrollY + scrollBy)
     state(id) = st
     scrollShift(id, scrollBy)
-  if not plain:
+  if not plain and not styledField(r):    # (0.99.43: in `fieldStyle`, as a list box)
     fill(r, th.window)
     fieldFrame(r)
   let inner = if plain: rect(r.x - Pad + 1, r.y - Pad + 1, r.w + 2 * Pad - 2, r.h + 2 * Pad - 2)
@@ -8066,7 +8294,20 @@ proc endMenu*() =
   if accessOn: accessEnd(r)
   let edge = glossMenuEdge()
   let arrowH = if m.arrowX > 0: max(6, dp(9)) else: 0
-  if edge > 0:
+  if menuStyle.styleOn:
+    # (the app's `menuStyle`, 0.99.43: its face, corners, line and shadow -- its fills kept
+    # before its items, as the looks' are)
+    let ms = menuStyle
+    let rad = min(styleRadius(ms, r), float(dp(24)))
+    if m.shade >= 0:
+      for k in 0 ..< MenuShadeN:
+        let g = k + 1
+        patchRoundRect(m.shade + k, rect(r.x - g + 1, r.y - g + 3, r.w + 2 * g - 2, r.h + 2 * g - 2),
+                       rad + float(g), withAlpha(color(0, 0, 0), if ms.shadow > 0: max(0, 22 - 5 * k) else: 0),
+                       width = float(g + 3))
+    patchRoundRect(m.bg, r, rad, ms.face.color)
+    if ms.border.a != 0: roundFrame(r, rad, max(1.0, dpf(if ms.borderWidth > 0: ms.borderWidth else: 1.0)), ms.border)
+  elif edge > 0:
     # (Gloss: as a popover was then -- its rows on white in a dark frame in the scheme's hue,
     # lit at its top, an arrow up at the title it hangs from, a deep shadow under it)
     let fr = inset(r, -edge)
@@ -8976,11 +9217,31 @@ proc grayed(ic: Icon): Icon =
   for p in result.px.mitems:
     if (p shr 24) != 0: p = 0xFF808080'u32
 
-proc toolFace(r: Rect; pressed, hot: bool) =
+proc toolStyleNow(): ptr ControlStyle =
+  ## (0.99.43: the style a tool button draws with -- `toolStyle`; without it, out of a tool bar,
+  ## the app's `buttonStyle`: an icon button beside styled buttons is one of them, not the look's
+  ## round one an app drew again by hand. nil: the look's)
+  if toolStyle.styleOn: addr toolStyle
+  elif buttonStyle.styleOn and not tbar.on: addr buttonStyle
+  else: nil
+
+proc toolFace(r: Rect; pressed, hot: bool; on = false) =
   ## (a tool button's face: 3.1's raised one; with the glass effect, in the tool bar, none --
   ## its group's capsule is its glass --, a pill of the highlight pressed, a faint one under the
   ## mouse. Glass and Harmony, in the tool bar (0.93): none at rest, a round gray one pressed or
-  ## switched on, a fainter one under the mouse, as today's bars draw them)
+  ## switched on, a fainter one under the mouse, as today's bars draw them. `toolStyle`: the
+  ## app's, 0.99.43 -- `on`, switched on, its `selected`; out of a tool bar `buttonStyle` without it)
+  let sp = toolStyleNow()
+  if sp != nil:
+    template s: untyped = sp[]
+    let rad = styleRadius(s, r)
+    if on and s.selected.color.a != 0 and not pressed: fillPaint(r, rad, s.selected)
+    elif pressed: fillPaint(r, rad, if s.pressed.color.a != 0: s.pressed else: shaded(s.face, -0.12))
+    elif hot: fillPaint(r, rad, if s.hover.color.a != 0: s.hover else: shaded(s.face, 0.08))
+    elif s.face.color.a > 1: fillPaint(r, rad, s.face)
+    if s.border.a != 0: roundFrame(r, rad, max(1.0, dpf(if s.borderWidth > 0: s.borderWidth else: 1.0)), s.border)
+    return
+  let pressed = pressed or on
   if tbar.on and glassFx():
     let pr = rect(r.x + dp(1), r.y + dp(1), r.w - dp(2), r.h - dp(2))
     if pressed: roundRect(pr, float(pr.h) / 2, withAlpha(accentColor(), 70))
@@ -9010,9 +9271,11 @@ proc toolButton*(ic: Icon; tip = ""; down = false;
     runNode(accessNode(if down: arToggleButton else: arButton, tip,
                        states = offWhen(enabled) + (if down: {asPressed} else: {})), lit)
   let pr = hit.down or down
-  toolFace(r, pr, enabled and hovered(r))
-  if down and not hit.down and not glassLook(): checker(inset(r, 2), th.light)   # (switched on: dithered, 3.1 alone)
-  let o = if pr: 1 else: 0
+  toolFace(r, hit.down, enabled and hovered(r), on = down)
+  let styled = toolStyleNow() != nil
+  if down and not hit.down and not glassLook() and not styled:
+    checker(inset(r, 2), th.light)   # (switched on: dithered, 3.1 alone)
+  let o = if pr and not styled: 1 else: 0
   # (the icon itself, not a copy of it, when it is not grayed)
   if enabled: image(r.x + (r.w - ic.w) div 2 + o, r.y + (r.h - ic.h) div 2 + o, ic)
   else: image(r.x + (r.w - ic.w) div 2 + o, r.y + (r.h - ic.h) div 2 + o, grayed(ic))
@@ -9045,12 +9308,17 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
     runNode(accessNode(if down or checked: arToggleButton else: arButton, (if tip.len > 0: tip else: caption),
                        states = offWhen(enabled) + (if down or checked: {asPressed} else: {})), lit)
   let pr = hit.down or down
-  toolFace(r, pr, enabled and hovered(r))
-  if down and not hit.down and not glassLook(): checker(inset(r, 2), th.light)   # (switched on: dithered, 3.1 alone)
-  let o = if pr: 1 else: 0
+  toolFace(r, hit.down, enabled and hovered(r), on = down)
+  let styled = toolStyleNow() != nil
+  if down and not hit.down and not glassLook() and not styled:
+    checker(inset(r, 2), th.light)   # (switched on: dithered, 3.1 alone)
+  let o = if pr and not styled: 1 else: 0
+  let sp = toolStyleNow()
   let ink = if not enabled: th.gray
             elif tint.a != 0: tint
-            elif checked: accentColor()
+            elif checked: (if sp != nil and sp.selectedInk.a != 0: sp.selectedInk else: accentColor())
+            elif sp != nil and down and sp.selectedInk.a != 0: sp.selectedInk
+            elif sp != nil and sp.ink.a != 0: sp.ink
             else: th.text
   text(r.x + (r.w - tw) div 2 + o, r.y + (r.h - lineHeight(st)) div 2 + o, shown, ink, st)
   if lit: focusDots(inset(r, 3))
@@ -9210,9 +9478,11 @@ proc barButton*(pic: ButtonPic; label: string; tip = ""; down = false; enabled =
     runNode(accessNode(if down: arToggleButton else: arButton, (if label.len > 0: label else: tip),
                        states = offWhen(enabled) + (if down: {asPressed} else: {}), help = tip), lit)
   let pr = hit.down or down
-  toolFace(r, pr, enabled and hovered(r))
-  if down and not hit.down and not glassLook(): checker(inset(r, 2), th.light)   # (switched on: dithered, 3.1 alone)
-  drawLabeled(inset(r, 1), pic, label, lk, enabled, pr)
+  toolFace(r, hit.down, enabled and hovered(r), on = down)
+  let styled = toolStyleNow() != nil
+  if down and not hit.down and not glassLook() and not styled:
+    checker(inset(r, 2), th.light)   # (switched on: dithered, 3.1 alone)
+  drawLabeled(inset(r, 1), pic, label, lk, enabled, pr and not styled)
   if lit: focusDots(inset(r, 3))
   if tip.len > 0: tooltip(tip)
   elif lk == blIconOnly:

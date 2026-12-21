@@ -272,6 +272,14 @@ proc beginDraw*(w, h: int; clear: Color) =
   mix(frameHash, uint64(cast[uint32](textEm)) or (uint64(ord(uiFontSel)) shl 32))
   mixRect(frameHash, curClip)
 
+proc setGround*(clear: Color) =
+  ## (0.99.43) The frame's ground (`beginDraw`'s `clear`) changed while it is drawn: the scheme set
+  ## after the frame began -- what nothing covers is drawn in the new one.
+  let c = pack(clear)
+  if c != clearColor:
+    clearColor = c
+    mix(frameHash, clearColor)
+
 proc setLayer*(n: int) = curLayer = clamp(n, 0, MaxLayers - 1)
   ## Draw on layer `n` from now on (clip kept; see `pushLayer`).
 

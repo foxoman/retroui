@@ -1262,6 +1262,22 @@ app "Notes", 420, 300:
   at rest in a date field or a menu button, `floatCard` over a page in use, `assistantPanel`'s
   short tool lines and bubbles, Anthropic's answers streamed --; examples/appfont; CI's tests in
   three parts at once.
+- **A style for every control, regions as maps, DartNative's ideas** (0.99.43): `styleAll` draws
+  every kind of control the app's way from a few colors (`checkStyle`, `toolStyle`, `linkStyle`,
+  `chipStyle`, `cardStyle`, `tabStyle`, `listStyle`, `menuStyle`, `progressStyle`, `bubbleStyle`,
+  `sheetStyle`, `tipStyle`, `scrollStyle` beside 0.99.42's), `styleNone` gives them back; a
+  scheme's fade runs to its end at rest, the page under a sheet with it; `keSend`,
+  `notifyChannel`, `httpUpload` and `upload` with their progress, `accessActions` (a swipe's
+  actions, Move up and down for a screen reader), `testId`, `backGesture` (Android's predictive
+  Back), `keepKitState`, a network picture tried again and drawn the app's way while it comes,
+  `sharedFolder`; `regionShapes("OM")` -- a country's regions as a map --, `chosen` regions,
+  the arrows from region to region, a node each for a screen reader, `showPart(m, wpGcc)`;
+  `webRead` -- a page read with no window on Android, in a background check too --; a widget bound
+  to a copy made in the frame keeps its id in every build. Jamra's: `htmlBlock(selectable = true)`
+  (the mouse, a finger held on a word and its handles, Copy, Select all, Share; `htmlView` by a
+  finger too), `Feed.held`, the system's light or dark followed as the app comes back and as
+  Android's night mode changes. On the web: a finger on a tablet whose browser says it has no
+  touch screen scrolls, and the keyboard comes up for a text box on phones and tablets.
 - **0.99.40's CI on Android** (0.99.41): `homePressed` told on Android 15 and 16 too (the app
   started, not only focused); the launcher check's notification listener named right; the
   WebView's typing check's field fills its view -- the tap had landed under it.
@@ -5661,7 +5677,7 @@ FreeFont** -- FreeSans, FreeSerif and FreeMono, subsets of release 0412
 `src/retroui/fonts/LICENSE-FreeFont.txt`; the exception covers documents
 that embed the fonts; see "The fonts" for apps); the Nerd Fonts symbols
 (MIT and SIL OFL, `src/retroui/fonts/LICENSE-NerdFonts.txt`); the countries
-of Natural Earth (public domain, `src/retroui/fonts/LICENSE-NaturalEarth.txt`);
+and (0.99.43) their regions of Natural Earth (public domain, `src/retroui/fonts/LICENSE-NaturalEarth.txt`);
 the handwriting fonts of `retroui/board` -- Caveat, Patrick Hand, Architects
 Daughter, Gochi Hand, Indie Flower and Aref Ruqaa (SIL OFL 1.1,
 `src/retroui/fonts/hand/OFL-*.txt`).

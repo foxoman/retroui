@@ -37,6 +37,29 @@ type
     mpMercator     ## the web maps' projection: shapes kept, the poles stretched
     mpEquirect     ## longitude and latitude as they are (plate carrée)
 
+  World = object
+    ready: bool
+    count: int                 # (0.99.43: how many countries -- or regions)
+    names, a2, a3: seq[string] # (... their names and codes: a region's ISO 3166-2 in `a3`, "" in `a2`)
+    label: seq[float32]        # (... their labels' lon, lat, degrees)
+    ringStart: seq[int32]      # (... their first rings, one more at the end)
+    regions: bool              # (a country's regions, not the world)
+    ext: array[4, float]       # (... where they are: u from, to, v from, to -- a margin round them)
+    pts: seq[float32]          # lon, lat of every point
+    ringFirst: seq[int32]      # first point of each ring (WorldRings + 1)
+    proj: MapProjection        # what `uv` and `boxUV` are projected for
+    projReady: bool
+    uv: seq[float32]           # the points projected: u (0..1 west to east), v (down)
+    boxUV: seq[float32]        # each country's u0, v0, u1, v1
+    index: Table[string, int]  # lower-case codes, names and other names
+
+  MapShapes* = ref object
+    ## (0.99.43) What a `mapView` draws in place of the world: a country's regions -- its states,
+    ## provinces, governorates (`regionShapes`). Nil: the world.
+    data: string
+    country*: string           ## its country's ISO alpha-2 code ("OM")
+    dec: World
+
   MapMarker* = object
     ## A point on the map: a dot, or a bubble as big as `size`.
     lat*, lon*: float    ## where (degrees; north and east positive)
@@ -58,6 +81,11 @@ type
     projection*: MapProjection  ## how the world is laid flat
     showAntarctica*: bool       ## draw Antarctica (it is left out by default)
     lowColor*, highColor*: Color   ## the value scale (alpha 0: the theme's)
+    shapes*: MapShapes   ## (0.99.43) a country's regions in place of the world (`regionShapes`;
+                         ## nil: the world)
+    only*: seq[string]   ## (0.99.43) the countries shown -- the others faint, not named or picked
+                         ## (`showPart`'s `alone`); none: all
+    keyed: int           # (0.99.43: the region the arrows went to -- the keyboard's, -1 none)
     # what the view needs from frame to frame
     inited: bool
     view: Rect
@@ -87,21 +115,24 @@ const
 
 # ---- the countries -------------------------------------------------------------------------
 
-type World = object
-  ready: bool
-  pts: seq[float32]          # lon, lat of every point
-  ringFirst: seq[int32]      # first point of each ring (WorldRings + 1)
-  proj: MapProjection        # what `uv` and `boxUV` are projected for
-  projReady: bool
-  uv: seq[float32]           # the points projected: u (0..1 west to east), v (down)
-  boxUV: seq[float32]        # each country's u0, v0, u1, v1
-  index: Table[string, int]  # lower-case codes, names and other names
+var builtin: World
+var cur: ptr World = addr builtin   # (0.99.43: the shapes drawn now: the world, or a `MapShapes`'s)
+template world: untyped = cur[]
 
-var world: World
+proc decodeShapes(w: var World; d: string)
 
 proc decodeWorld() =
   if world.ready: return
   world.ready = true
+  if cur != addr builtin: return     # (a `MapShapes`'s: decoded as it was made)
+  world.count = WorldCount
+  for i in 0 ..< WorldCount:
+    world.names.add worldNames[i]
+    world.a2.add worldA2[2*i .. 2*i + 1]
+    world.a3.add worldA3[3*i .. 3*i + 2]
+    world.label.add float32(worldLabel[2*i]) / WorldScale
+    world.label.add float32(worldLabel[2*i + 1]) / WorldScale
+  for i in 0 .. WorldCount: world.ringStart.add int32(worldRingStart[i])
   world.pts = newSeqOfCap[float32](60_000)
   world.ringFirst = newSeqOfCap[int32](WorldRings + 1)
   var p = 0
@@ -129,8 +160,8 @@ proc decodeWorld() =
   # what lookups accept: codes, names and names people use
   for i in 0 ..< WorldCount:
     world.index[worldNames[i].toLowerAscii] = i
-    let a2 = worldA2[2*i .. 2*i + 1]
-    let a3 = worldA3[3*i .. 3*i + 2]
+    let a2 = world.a2[i]
+    let a3 = world.a3[i]
     if a2 != "--": world.index[a2.toLowerAscii] = i
     if a3 != "---": world.index[a3.toLowerAscii] = i
   for (alias, code) in [("usa", "us"), ("united states of america", "us"),
@@ -145,6 +176,94 @@ proc decodeWorld() =
                         ("republic of the congo", "cg"), ("vatican city", "va")]:
     let i = world.index.getOrDefault(code, -1)
     if i >= 0: world.index[alias] = i
+
+proc decodeShapes(w: var World; d: string) =
+  ## (0.99.43: a country's regions, as tools/genregions.py wrote them)
+  w.ready = true
+  w.regions = true
+  if d.len < 12 or d[0 ..< 4] != "RRG1": return
+  template u8(at: int): int = ord(d[at])
+  template u16(at: int): int = u8(at) or (u8(at + 1) shl 8)
+  template u32(at: int): int = u16(at) or (u16(at + 2) shl 16)
+  template i32(at: int): int = int(cast[int32](uint32(u32(at))))
+  let scale = float32(max(1, u16(4)))
+  w.count = u16(6)
+  let rings = u32(8)
+  var p = 12
+  for i in 0 ..< w.count:
+    if p >= d.len: return
+    let n = u8(p)
+    w.names.add d[p + 1 ..< p + 1 + n]
+    p += 1 + n
+    let c = u8(p)
+    w.a3.add d[p + 1 ..< p + 1 + c]
+    w.a2.add ""
+    p += 1 + c
+    w.label.add float32(i32(p)) / scale
+    w.label.add float32(i32(p + 4)) / scale
+    w.ringStart.add int32(u32(p + 8))
+    p += 12
+  w.ringStart.add int32(rings)
+  var offs = newSeq[int](rings + 1)
+  for r in 0 .. rings: offs[r] = u32(p + 4 * r)
+  p += 4 * (rings + 1)
+  let base = p + 4
+  for r in 0 ..< rings:
+    var q = base + offs[r]
+    template varint(): int =
+      var v = 0
+      var shift = 0
+      while q < d.len:
+        let b = ord(d[q])
+        inc q
+        v = v or ((b and 0x7F) shl shift)
+        if b < 0x80: break
+        shift += 7
+      (v shr 1) xor -(v and 1)
+    w.ringFirst.add int32(w.pts.len div 2)
+    let n = varint()
+    var x, y = 0
+    for _ in 0 ..< n:
+      x += varint()
+      y += varint()
+      w.pts.add float32(x) / scale
+      w.pts.add float32(y) / scale
+  w.ringFirst.add int32(w.pts.len div 2)
+  for i in 0 ..< w.count:
+    w.index[w.names[i].toLowerAscii] = i
+    let c = w.a3[i].toLowerAscii
+    if c.len > 0:
+      w.index[c] = i
+      let dash = c.find('-')
+      if dash > 0: w.index.mgetOrPut(c[dash + 1 .. ^1], i) = i   # ("ma" for "om-ma")
+
+proc mapShapes*(data: string; country = ""): MapShapes =
+  ## (0.99.43) Shapes of regions from the bytes tools/genregions.py writes -- what `regionShapes`
+  ## gives; for a file of the app's own of that form.
+  result = MapShapes(data: data, country: country)
+  decodeShapes(result.dec, data)
+
+template regionShapes*(country: static string): MapShapes =
+  ## (0.99.43) The first-level regions of `country` (ISO alpha-2: "OM", "US", "SA") -- its
+  ## governorates, states, provinces -- from Natural Earth's admin-1 (public domain), for a
+  ## `mapView` (`MapState.shapes`): coloured by a value, chosen, named, zoomed as the world is.
+  ## Built into the app only for the countries it names (a few KB each; the United States' 8).
+  ##
+  ## .. code-block:: nim
+  ##   var oman = MapState(shapes: regionShapes("OM"))
+  ##   mapView(oman, values = [("Muscat", 120.0), ("Dhofar", 40.0)])
+  mapShapes(static(staticRead("regions/" & country.toLowerAscii & ".bin")), country)
+
+proc useShapes(s: MapShapes) {.inline.} =
+  ## (the shapes the calls after this one look at: `s`'s, or the world's)
+  cur = if s == nil: addr builtin else: addr s.dec
+
+template withShapes(m: MapState; body: untyped) =
+  ## (`body` with `m`'s shapes -- the world's again after)
+  let was = cur
+  useShapes(m.shapes)
+  try: body
+  finally: cur = was
 
 proc mercV(lat: float): float =
   let l = clamp(lat, -MercLimit, MercLimit) * PI / 180
@@ -171,11 +290,11 @@ proc projectWorld(p: MapProjection) =
     world.uv[i] = float32((float(world.pts[i]) + 180) / 360)
     world.uv[i + 1] = float32(projV(float(world.pts[i + 1]), p))
     i += 2
-  world.boxUV.setLen(WorldCount * 4)
-  for c in 0 ..< WorldCount:
+  world.boxUV.setLen(world.count * 4)
+  for c in 0 ..< world.count:
     var u0, v0 = 1e9'f32
     var u1, v1 = -1e9'f32
-    for r in int(worldRingStart[c]) ..< int(worldRingStart[c + 1]):
+    for r in int(world.ringStart[c]) ..< int(world.ringStart[c + 1]):
       for k in world.ringFirst[r] ..< world.ringFirst[r + 1]:
         let u = world.uv[2 * k]
         let v = world.uv[2 * k + 1]
@@ -185,13 +304,22 @@ proc projectWorld(p: MapProjection) =
     world.boxUV[4*c + 1] = v0
     world.boxUV[4*c + 2] = u1
     world.boxUV[4*c + 3] = v1
+  if world.regions and world.count > 0:
+    # (0.99.43: a country's regions: what the view holds at its widest is the country, a margin round it)
+    var e = [1e9, -1e9, 1e9, -1e9]
+    for c in 0 ..< world.count:
+      e[0] = min(e[0], float(world.boxUV[4*c])); e[1] = max(e[1], float(world.boxUV[4*c + 2]))
+      e[2] = min(e[2], float(world.boxUV[4*c + 1])); e[3] = max(e[3], float(world.boxUV[4*c + 3]))
+    let mu = (e[1] - e[0]) * 0.06
+    let mv = (e[3] - e[2]) * 0.06
+    world.ext = [e[0] - mu, e[1] + mu, e[2] - mv, e[3] + mv]
 
 proc countryRings*(i: int): seq[seq[(float, float)]] =
   ## Country `i`'s outlines (`countryCount`, `countryIndex`): rings of
   ## (longitude, latitude) in degrees.
   decodeWorld()
-  if i < 0 or i >= WorldCount: return
-  for r in int(worldRingStart[i]) ..< int(worldRingStart[i + 1]):
+  if i < 0 or i >= world.count: return
+  for r in int(world.ringStart[i]) ..< int(world.ringStart[i + 1]):
     var ring: seq[(float, float)]
     for k in world.ringFirst[r] ..< world.ringFirst[r + 1]:
       ring.add (float(world.pts[2 * k]), float(world.pts[2 * k + 1]))
@@ -199,16 +327,20 @@ proc countryRings*(i: int): seq[seq[(float, float)]] =
 
 proc countryLabelAt*(i: int): tuple[lon, lat: float] =
   ## Where country `i`'s name goes (longitude, latitude).
-  if i < 0 or i >= WorldCount: return
-  (worldLabel[2 * i].float / WorldScale, worldLabel[2 * i + 1].float / WorldScale)
+  decodeWorld()
+  if i < 0 or i >= world.count: return
+  (float(world.label[2 * i]), float(world.label[2 * i + 1]))
 
 proc countryCodeAt*(i: int): string =
   ## Country `i`'s two-letter code ("--" none).
-  if i < 0 or i >= WorldCount: return "--"
-  worldA2[2 * i .. 2 * i + 1]
+  decodeWorld()
+  if i < 0 or i >= world.count: return "--"
+  world.a2[i]
 
-proc countryCount*(): int = WorldCount
+proc countryCount*(): int =
   ## How many countries the map has.
+  decodeWorld()
+  world.count
 
 proc countryIndex*(codeOrName: string): int =
   ## The country with this ISO 3166 alpha-2 or alpha-3 code or name (case
@@ -218,18 +350,21 @@ proc countryIndex*(codeOrName: string): int =
 
 proc countryNameAt*(i: int): string =
   ## The name of country `i` ("" outside the range).
-  if i in 0 ..< WorldCount: worldNames[i] else: ""
+  decodeWorld()
+  if i in 0 ..< world.count: world.names[i] else: ""
 
 proc countryA2At*(i: int): string =
   ## The ISO alpha-2 code of country `i` ("" if it has none).
-  if i notin 0 ..< WorldCount: return ""
-  result = worldA2[2*i .. 2*i + 1]
+  decodeWorld()
+  if i notin 0 ..< world.count: return ""
+  result = world.a2[i]
   if result == "--": result = ""
 
 proc countryA3At*(i: int): string =
   ## The ISO alpha-3 code of country `i` ("" if it has none).
-  if i notin 0 ..< WorldCount: return ""
-  result = worldA3[3*i .. 3*i + 2]
+  decodeWorld()
+  if i notin 0 ..< world.count: return ""
+  result = world.a3[i]
   if result == "---": result = ""
 
 proc countryName*(code: string): string =
@@ -246,7 +381,7 @@ proc latLonOf*(code: string): tuple[lat, lon: float] =
   ## when there is no such country.
   let i = countryIndex(code)
   if i < 0: return
-  (float(worldLabel[2*i + 1]) / WorldScale, float(worldLabel[2*i]) / WorldScale)
+  (float(world.label[2*i + 1]), float(world.label[2*i]))
 
 proc cityLatLon*(name: string): tuple[found: bool; lat, lon: float] =
   ## One of the cities the map knows (capitals and business cities: Muscat,
@@ -290,18 +425,27 @@ proc northLat(m: MapState): float =
 proc worldV(m: MapState): tuple[top, bottom: float] =
   (projV(m.northLat, m.projection), projV(m.southLat, m.projection))
 
+proc extentOf(m: MapState): tuple[u0, u1, t, b: float] =
+  ## (what the view holds at its widest: the world, or a country's regions with a margin)
+  if world.regions and world.count > 0: (world.ext[0], world.ext[1], world.ext[2], world.ext[3])
+  else:
+    let (t, b) = worldV(m)
+    (0.0, 1.0, t, b)
+
 proc baseScale(m: MapState; w, h: float): float =
   ## Pixels per unit of u at zoom 1: the whole map fits `w` x `h`.
-  let (t, b) = worldV(m)
-  min(w, h / max(1e-6, b - t))
+  let e = extentOf(m)
+  min(w / max(1e-9, e.u1 - e.u0), h / max(1e-9, e.b - e.t))
 
 proc resetView*(m: var MapState) =
-  ## The whole world.
-  m.zoom = 1
-  m.lon = 0
-  let (t, b) = worldV(m)
-  m.lat = unprojV((t + b) / 2, m.projection)
-  m.inited = true
+  ## The whole world -- or all of the country whose regions it shows (0.99.43).
+  withShapes(m):
+    projectWorld(m.projection)
+    m.zoom = 1
+    let e = extentOf(m)
+    m.lon = (e.u0 + e.u1) / 2 * 360 - 180
+    m.lat = unprojV((e.t + e.b) / 2, m.projection)
+    m.inited = true
 
 proc zoomTo*(m: var MapState; lat, lon: float; zoom: float) =
   ## Centers the view on a place at a zoom (1: the whole world).
@@ -334,7 +478,44 @@ proc fitTo*(m: var MapState; codes: openArray[string]) =
   ## was first drawn, it happens when it is.
   if not m.inited: resetView(m)
   if m.view.w == 0: m.fitPending = @codes
-  else: applyFit(m, codes)
+  else:
+    withShapes(m): applyFit(m, codes)
+
+type WorldPart* = enum
+  ## (0.99.43) A part of the world by its name (`showPart`).
+  wpGcc = "the Gulf Cooperation Council"
+  wpMiddleEast = "the Middle East"
+  wpEurope = "Europe"
+  wpAfrica = "Africa"
+  wpAsia = "Asia"
+  wpNorthAmerica = "North America"
+  wpSouthAmerica = "South America"
+  wpOceania = "Oceania"
+
+proc partCountries*(p: WorldPart): seq[string] =
+  ## (0.99.43) The countries of a part of the world (ISO alpha-2) -- Russia left out of Europe and
+  ## Asia, which it would stretch to the other side of the world.
+  let codes = case p
+    of wpGcc: "SA AE QA BH KW OM"
+    of wpMiddleEast: "SA AE QA BH KW OM YE IQ IR SY JO LB IL PS TR EG CY"
+    of wpEurope: "AL AD AT BY BE BA BG HR CY CZ DK EE FI FR DE GR HU IS IE IT XK LV LI LT LU MT MD MC " &
+                 "ME NL MK NO PL PT RO SM RS SK SI ES SE CH UA GB VA"
+    of wpAfrica: "DZ AO BJ BW BF BI CV CM CF TD KM CG CD CI DJ EG GQ ER SZ ET GA GM GH GN GW KE LS LR " &
+                 "LY MG MW ML MR MU MA MZ NA NE NG RW ST SN SC SL SO ZA SS SD TZ TG TN UG ZM ZW EH"
+    of wpAsia: "AF AM AZ BH BD BT BN KH CN GE IN ID IR IQ IL JP JO KZ KW KG LA LB MY MV MN MM NP KP " &
+               "OM PK PS PH QA SA SG KR LK SY TW TJ TH TL TM AE UZ VN YE"
+    of wpNorthAmerica: "US CA MX GT BZ SV HN NI CR PA CU JM HT DO BS TT BB GL"
+    of wpSouthAmerica: "AR BO BR CL CO EC GY PY PE SR UY VE"
+    of wpOceania: "AU NZ PG FJ SB VU NC WS TO KI FM MH PW NR TV"
+  codes.splitWhitespace
+
+proc showPart*(m: var MapState; p: WorldPart; alone = false) =
+  ## (0.99.43) The view on a part of the world -- the Gulf, the Middle East, Europe --; `alone`:
+  ## only its countries shown, the rest faint (`only`). `m.only = @[]` and `resetView` the world
+  ## again.
+  let codes = partCountries(p)
+  m.only = if alone: codes else: @[]
+  fitTo(m, codes)
 
 type View = object
   s: float                   # device pixels per unit of u
@@ -358,12 +539,13 @@ proc clampView(m: var MapState; w, h: float) =
     m.lon = 0
   m.zoom = clamp(if m.zoom == 0: 1.0 else: m.zoom, 1.0, MaxZoom)
   let s = baseScale(m, w, h) * m.zoom
-  let (t, b) = worldV(m)
+  let e = extentOf(m)
+  let (t, b) = (e.t, e.b)
   var cu = (m.lon + 180) / 360
   var cv = projV(m.lat, m.projection)
   let hw = w / 2 / s
   let hh = h / 2 / s
-  cu = if 2 * hw >= 1: 0.5 else: clamp(cu, hw, 1 - hw)
+  cu = if 2 * hw >= e.u1 - e.u0: (e.u0 + e.u1) / 2 else: clamp(cu, e.u0 + hw, e.u1 - hw)
   cv = if 2 * hh >= b - t: (t + b) / 2 else: clamp(cv, t + hh, b - hh)
   m.lon = cu * 360 - 180
   m.lat = unprojV(cv, m.projection)
@@ -377,7 +559,8 @@ proc mapPoint*(m: MapState; lat, lon: float): tuple[x, y: int] =
   ## for drawing your own things over it).
   let w = float(max(1, m.view.w * pxScale))
   let h = float(max(1, m.view.h * pxScale))
-  let v = viewOf(m, w, h)
+  var v: View
+  withShapes(m): v = viewOf(m, w, h)
   let (x, y) = toScreen(v, (lon + 180) / 360, projV(lat, m.projection))
   (m.view.x + int(round(x / float(pxScale))), m.view.y + int(round(y / float(pxScale))))
 
@@ -385,7 +568,8 @@ proc mapLatLonAt*(m: MapState; x, y: int): tuple[lat, lon: float] =
   ## The place at a point of the screen in the map drawn last.
   let w = float(max(1, m.view.w * pxScale))
   let h = float(max(1, m.view.h * pxScale))
-  let v = viewOf(m, w, h)
+  var v: View
+  withShapes(m): v = viewOf(m, w, h)
   let (u, vv) = fromScreen(v, float((x - m.view.x) * pxScale), float((y - m.view.y) * pxScale))
   (unprojV(vv, m.projection), u * 360 - 180)
 
@@ -532,6 +716,12 @@ proc oceanColor(): Color =
 
 proc landColor(): Color = mixColor(th.face, th.field, 0.45)
 
+var
+  chosenMask, faintMask: seq[bool]   # (0.99.43: this frame's chosen regions, and those not in `only`)
+
+proc faint(c: int): bool {.inline.} = c < faintMask.len and faintMask[c]
+proc chosenAt(c: int): bool {.inline.} = c < chosenMask.len and chosenMask[c]
+
 proc renderMap(m: var MapState; v: View; dw, dh: int; vals: seq[float];
                lo, hi: float; loC, hiC: Color) =
   if m.bmp == nil or m.bmp.w != dw or m.bmp.h != dh:
@@ -544,23 +734,25 @@ proc renderMap(m: var MapState; v: View; dw, dh: int; vals: seq[float];
   let span = max(1e-12, hi - lo)
   # the countries in view, large ones first (enclaves are drawn on top)
   var shown: seq[int]
-  for c in 0 ..< WorldCount:
-    if not m.showAntarctica and worldA3[3*c .. 3*c + 2] == "ATA": continue
+  for c in 0 ..< world.count:
+    if not m.showAntarctica and world.a3[c] == "ATA": continue
     let (x0, y0) = toScreen(v, float(world.boxUV[4*c]), float(world.boxUV[4*c + 1]))
     let (x1, y1) = toScreen(v, float(world.boxUV[4*c + 2]), float(world.boxUV[4*c + 3]))
     if x1 < -2 or y1 < -2 or x0 > float(dw) + 2 or y0 > float(dh) + 2: continue
     shown.add c
     var col = land
-    if c < vals.len and vals[c] == vals[c]:            # (not NaN: has a value)
+    if faint(c): col = mixColor(land, oceanColor(), 0.6)    # (0.99.43: not in the part shown)
+    elif c < vals.len and vals[c] == vals[c]:            # (not NaN: has a value)
       col = scaleColor(loC, hiC, (vals[c] - lo) / span)
+    if chosenAt(c): col = mixColor(col, th.select, 0.6)
     if c == m.hover: col = mixColor(col, th.select, 0.35)
     edges.setLen(0)
-    for r in int(worldRingStart[c]) ..< int(worldRingStart[c + 1]): addRing(v, r)
+    for r in int(world.ringStart[c]) ..< int(world.ringStart[c + 1]): addRing(v, r)
     fillEdges(b, argb(col))
   # the borders, once each (thin, a little darker at larger zooms)
   let alpha = float32(clamp(0.55 + v.s / 9000, 0.55, 0.9))
   for c in shown:
-    for r in int(worldRingStart[c]) ..< int(worldRingStart[c + 1]):
+    for r in int(world.ringStart[c]) ..< int(world.ringStart[c + 1]):
       let a = int(world.ringFirst[r])
       let n = int(world.ringFirst[r + 1]) - a
       if n < 2: continue
@@ -572,9 +764,23 @@ proc renderMap(m: var MapState; v: View; dw, dh: int; vals: seq[float];
           wuLine(b, px, py, x, y, border, alpha)
         px = x
         py = y
+  # (0.99.43: the chosen ones outlined, as the one under the pointer)
+  for c in shown:
+    if not chosenAt(c) or c == m.hover: continue
+    let sel = argb(mixColor(th.select, th.text, 0.25))
+    for r in int(world.ringStart[c]) ..< int(world.ringStart[c + 1]):
+      let a = int(world.ringFirst[r])
+      let n = int(world.ringFirst[r + 1]) - a
+      if n < 2: continue
+      var (px, py) = toScreen(v, float(world.uv[2*(a + n - 1)]), float(world.uv[2*(a + n - 1) + 1]))
+      for k in a ..< a + n:
+        let (x, y) = toScreen(v, float(world.uv[2*k]), float(world.uv[2*k + 1]))
+        wuLine(b, px, py, x, y, sel, 1)
+        px = x
+        py = y
   if m.hover >= 0 and m.hover in shown:
     let sel = argb(th.select)
-    for r in int(worldRingStart[m.hover]) ..< int(worldRingStart[m.hover + 1]):
+    for r in int(world.ringStart[m.hover]) ..< int(world.ringStart[m.hover + 1]):
       let a = int(world.ringFirst[r])
       let n = int(world.ringFirst[r + 1]) - a
       var (px, py) = toScreen(v, float(world.uv[2*(a + n - 1)]), float(world.uv[2*(a + n - 1) + 1]))
@@ -591,7 +797,7 @@ proc insideCountry(c: int; u, vv: float): bool =
   if u < float(world.boxUV[4*c]) or u > float(world.boxUV[4*c + 2]) or
      vv < float(world.boxUV[4*c + 1]) or vv > float(world.boxUV[4*c + 3]): return false
   var inside = false
-  for r in int(worldRingStart[c]) ..< int(worldRingStart[c + 1]):
+  for r in int(world.ringStart[c]) ..< int(world.ringStart[c + 1]):
     let a = int(world.ringFirst[r])
     let n = int(world.ringFirst[r + 1]) - a
     var j = a + n - 1
@@ -608,8 +814,9 @@ proc insideCountry(c: int; u, vv: float): bool =
 proc countryAt(m: MapState; u, vv: float): int =
   ## The country at u, v: the smallest one there (an enclave over the
   ## country around it).
-  for c in countdown(WorldCount - 1, 0):
-    if not m.showAntarctica and worldA3[3*c .. 3*c + 2] == "ATA": continue
+  for c in countdown(world.count - 1, 0):
+    if not m.showAntarctica and world.a3[c] == "ATA": continue
+    if faint(c): continue
     if insideCountry(c, u, vv): return c
   -1
 
@@ -650,6 +857,35 @@ proc zoomAt(m: var MapState; v: View; x, y: float; factor: float) =
   m.lon = cu * 360 - 180
   m.lat = unprojV(cv, m.projection)
 
+proc labelUV(c: int; p: MapProjection): (float, float) {.inline.} =
+  ((float(world.label[2*c]) + 180) / 360, projV(float(world.label[2*c + 1]), p))
+
+proc regionToward(m: MapState; v: View; k: KeyCode): int =
+  ## (0.99.43: the region nearest that way from the one keyed -- else from the view's middle)
+  let (fu, fv) = if m.keyed in 0 ..< world.count: labelUV(m.keyed, m.projection) else: (v.cu, v.cv)
+  result = m.keyed
+  var best = Inf
+  for c in 0 ..< world.count:
+    if c == m.keyed or faint(c): continue
+    if not m.showAntarctica and world.a3[c] == "ATA": continue
+    let (u, vv) = labelUV(c, m.projection)
+    let (ahead, side) = case k
+                        of KeyRight: (u - fu, abs(vv - fv))
+                        of KeyLeft: (fu - u, abs(vv - fv))
+                        of KeyDown: (vv - fv, abs(u - fu))
+                        else: (fv - vv, abs(u - fu))
+    if ahead <= 1e-9 or side > ahead * 2: continue
+    let score = ahead + 2 * side
+    if score < best:
+      best = score
+      result = c
+
+proc toggleChosen*(chosen: var seq[string]; code: string) =
+  ## (0.99.43) `code` chosen if it was not, else not: what a click on a region of a map whose
+  ## regions are chosen does (`mapView`'s `chosen`).
+  let at = chosen.find(code)
+  if at >= 0: chosen.delete(at) else: chosen.add code
+
 proc mapView*(m: var MapState; height = -1;
               values: openArray[(string, float)] = [];
               markers: openArray[MapMarker] = [];
@@ -657,7 +893,7 @@ proc mapView*(m: var MapState; height = -1;
               legend = true; legendTitle = "";
               countryLabels = true; markerLabels = true;
               valueText: proc (v: float): string = nil;
-              key = ""): MapEvent {.discardable.} =
+              key = ""; chosen: openArray[string] = []): MapEvent {.discardable.} =
   ## The world map, `height` pixels high (-1: the room left), as wide as
   ## the space it is in. `values` color the countries (ISO alpha-2 or
   ## alpha-3 codes, or names) from `lowColor` to `highColor`, with a legend;
@@ -665,6 +901,14 @@ proc mapView*(m: var MapState; height = -1;
   ## a double click, + / - (with the focus) or its buttons zoom; arrows
   ## move it and Home shows the whole world. The country and marker under
   ## the mouse are named; `clicked` reports a click or a tap.
+  ##
+  ## (0.99.43) A country's regions in place of the world: `MapState.shapes` (`regionShapes`), the
+  ## same values (their names or ISO 3166-2 codes: "Dhofar", "OM-ZU"), markers and zoom.
+  ## `chosen`: the countries or regions the app has chosen, drawn so -- several at once; a click
+  ## gives `clicked` and `code`, and the app chooses (`toggleChosen`). With the focus the arrows
+  ## go from country to country -- the nearest that way --, Enter or Space is a click on it, Esc
+  ## lets it go; Ctrl and the arrows move the view. A screen reader reads each in view, by name and
+  ## value, and can choose it. `MapState.only`: the countries shown (`showPart`), the rest faint.
   result.country = -1
   result.marker = -1
   let h = if height < 0: remainingH() else: height
@@ -674,8 +918,30 @@ proc mapView*(m: var MapState; height = -1;
   defer: endKeepSides()
   let id = idOfLabel("mapview:", key)
   m.view = r
-  if not m.inited: resetView(m)
+  # (0.99.43: its shapes -- the world's, or a country's regions -- for what follows)
+  let wasShapes = cur
+  useShapes(m.shapes)
+  defer: cur = wasShapes
   projectWorld(m.projection)
+  if not m.inited:
+    resetView(m)
+    m.keyed = -1
+  chosenMask.setLen(world.count)
+  for x in chosenMask.mitems: x = false
+  var chosenHash = 0'u64
+  for code in chosen:
+    let i = countryIndex(code)
+    if i >= 0:
+      chosenMask[i] = true
+      chosenHash = chosenHash * 0x100000001B3'u64 + uint64(i) + 1
+  faintMask.setLen(0)
+  if m.only.len > 0:
+    faintMask.setLen(world.count)
+    for x in faintMask.mitems: x = true
+    for code in m.only:
+      let i = countryIndex(code)
+      if i >= 0: faintMask[i] = false
+      chosenHash = chosenHash * 31 + uint64(max(i, 0)) + 7
   let dw = max(1, r.w * pxScale)
   let dh = max(1, r.h * pxScale)
   if m.fitPending.len > 0:
@@ -734,18 +1000,40 @@ proc mapView*(m: var MapState; height = -1;
     if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
       ui.wheelUsed = true
       zoomAt(m, v, mx, my, pow(1.25, float(ui.wheel)))
-    # keys, with the focus
+    # keys, with the focus (0.99.43: the arrows go from country to country; with Ctrl they move
+    # the view, as they did by themselves before)
     if hit.focused:
       let step = 0.125 / max(1.0, m.zoom)
+      let ctrl = CtrlPressed in ui.mods
       case ui.key
-      of KeyLeft, KeyRight:
-        m.lon += (if ui.key == KeyLeft: -360.0 else: 360.0) * step
+      of KeyLeft, KeyRight, KeyUp, KeyDown:
+        if not ctrl:
+          let c = regionToward(m, v, ui.key)
+          if c >= 0 and c != m.keyed:
+            m.keyed = c
+            m.hover = c
+            # (in view: the view moves to it when its label is out of it)
+            let (lu, lv) = labelUV(c, m.projection)
+            let (sx, sy) = toScreen(v, lu, lv)
+            if sx < 0 or sy < 0 or sx > float(dw) or sy > float(dh):
+              m.lon = lu * 360 - 180
+              m.lat = unprojV(lv, m.projection)
+        elif ui.key in {KeyLeft, KeyRight}:
+          m.lon += (if ui.key == KeyLeft: -360.0 else: 360.0) * step
+        else:
+          let cv = projV(m.lat, m.projection) + (if ui.key == KeyUp: -1.0 else: 1.0) * step *
+                   float(dh) / max(1.0, baseScale(m, float(dw), float(dh)))
+          m.lat = unprojV(cv, m.projection)
         ui.keyUsed = true
-      of KeyUp, KeyDown:
-        let cv = projV(m.lat, m.projection) + (if ui.key == KeyUp: -1.0 else: 1.0) * step *
-                 float(dh) / max(1.0, baseScale(m, float(dw), float(dh)))
-        m.lat = unprojV(cv, m.projection)
-        ui.keyUsed = true
+      of KeyEnter, KeySpace:
+        if m.keyed >= 0:
+          result.clicked = true
+          ui.keyUsed = true
+      of KeyEsc:
+        if m.keyed >= 0:
+          m.keyed = -1
+          m.hover = -1
+          ui.keyUsed = true
       of KeyPlus, KeyEqual:
         if CtrlPressed notin ui.mods:
           zoomAt(m, v, center[0], center[1], 2)
@@ -762,7 +1050,7 @@ proc mapView*(m: var MapState; height = -1;
   v = viewOf(m, float(dw), float(dh))
   result.moved = before != (m.zoom, m.lat, m.lon)
   # values: per country (NaN: none)
-  var vals = newSeq[float](WorldCount)
+  var vals = newSeq[float](world.count)
   for x in vals.mitems: x = NaN
   var lo = Inf
   var hi = -Inf
@@ -792,10 +1080,11 @@ proc mapView*(m: var MapState; height = -1;
         markerAt = k
         break
     let c = if markerAt >= 0: -1 else: countryAt(m, u, vv)
-    if canHover():
+    if canHover() and (ui.mouseMoved or m.keyed < 0):
       m.hover = c
       m.hoverMarker = markerAt
-  elif not mouseIn(r) and canHover():
+      m.keyed = -1
+  elif not mouseIn(r) and canHover() and m.keyed < 0:
     m.hover = -1
     m.hoverMarker = -1
   if finger() and hit.clicked:
@@ -814,7 +1103,8 @@ proc mapView*(m: var MapState; height = -1;
     result.code2 = countryA2At(result.country)
   # the picture, made again only when something in it changed
   var key = hash((dw, dh, ord(m.projection), m.showAntarctica)) !& hashF(m.zoom) !& hashF(m.lat) !& hashF(m.lon)
-  key = key !& hash(vh) !& hash(m.hover) !& hashF(lo) !& hashF(hi)
+  key = key !& hash(vh) !& hash(m.hover) !& hashF(lo) !& hashF(hi) !& hash(chosenHash) !&
+        hash(cast[uint](cur))
   key = key !& hash((argb(th.field), argb(th.face), argb(th.select), argb(th.text)))
   key = key !& hash((argb(loC), argb(hiC)))
   let k64 = uint64(!$key)
@@ -861,19 +1151,20 @@ proc mapView*(m: var MapState; height = -1;
       prev = cur
       prevLon = lon
   # country names where they fit
-  if countryLabels and m.zoom >= 1.5:
+  if countryLabels and (m.zoom >= 1.5 or world.regions):
     var n = 0
-    for c in 0 ..< WorldCount:
+    for c in 0 ..< world.count:
       if n >= 80: break
-      if not m.showAntarctica and worldA3[3*c .. 3*c + 2] == "ATA": continue
+      if not m.showAntarctica and world.a3[c] == "ATA": continue
+      if faint(c): continue
       let (x0, y0) = toScreen(v, float(world.boxUV[4*c]), float(world.boxUV[4*c + 1]))
       let (x1, y1) = toScreen(v, float(world.boxUV[4*c + 2]), float(world.boxUV[4*c + 3]))
       let bw = (x1 - x0) / ps
       if (y1 - y0) / ps < float(FontH) * 1.5: continue
-      let name = worldNames[c]
+      let name = world.names[c]
       let tw = textWidth(name)
       if bw < float(tw + dp(12)): continue
-      let (lx, ly) = scr(float(worldLabel[2*c + 1]) / WorldScale, float(worldLabel[2*c]) / WorldScale)
+      let (lx, ly) = scr(float(world.label[2*c + 1]), float(world.label[2*c]))
       let tx = int(lx) - tw div 2
       let ty = int(ly) - FontH div 2
       if tx < r.x or ty < r.y or tx + tw > r.x + r.w or ty + FontH > r.y + r.h: continue
@@ -882,8 +1173,11 @@ proc mapView*(m: var MapState; height = -1;
       if vals[c] == vals[c]:
         fillC = scaleColor(loC, hiC, (vals[c] - lo) / max(1e-12, hi - lo))
       let lum = 0.299 * float(fillC.r) + 0.587 * float(fillC.g) + 0.114 * float(fillC.b)
-      text(tx, ty, name, if lum < 120: mixColor(th.window, fillC, 0.15)
-                         else: mixColor(th.text, fillC, 0.25))
+      # (0.99.43: the lighter of the scheme's two inks on a dark fill -- a dark scheme's window is dark)
+      let (lightInk, darkInk) = if lumaOfColor(th.text) > lumaOfColor(th.window): (th.text, th.window)
+                                else: (th.window, th.text)
+      text(tx, ty, name, if lum < 120: mixColor(lightInk, fillC, 0.15)
+                         else: mixColor(darkInk, fillC, 0.25))
       inc n
   # markers (a label that would cover another goes to the other side, or is
   # left out: the tooltip still names the marker)
@@ -971,7 +1265,7 @@ proc mapView*(m: var MapState; height = -1;
       box(rect(cx - a, cy - a, 2 * a + 1, 2 * a + 1), th.text)
       hline(cx - a, cy, 2 * a + 1, th.text)
       vline(cx, cy - a, 2 * a + 1, th.text)
-  for k, t in ["Zoom in (+)", "Zoom out (-)", "The whole world (Home)"]:
+  for k, t in ["Zoom in (+)", "Zoom out (-)", (if world.regions: "All of it (Home)" else: "The whole world (Home)")]:
     if canInput() and mouseIn(zr[k]): ui.tip = t
   # the name of what is under the mouse (or was tapped), with its value
   var tip = ""
@@ -980,14 +1274,13 @@ proc mapView*(m: var MapState; height = -1;
     let mk = markers[m.hoverMarker]
     tip = if mk.info.len > 0: mk.info else: mk.label
   elif m.hover >= 0:
-    tip = worldNames[m.hover]
+    tip = world.names[m.hover]
     if vals[m.hover] == vals[m.hover]:
       tip.add ": " & (if valueText != nil: valueText(vals[m.hover]) else: fmtValue(vals[m.hover]))
-    if finger():
-      let (lx, ly) = scr(float(worldLabel[2*m.hover + 1]) / WorldScale,
-                         float(worldLabel[2*m.hover]) / WorldScale)
+    if finger() or m.keyed == m.hover:
+      let (lx, ly) = scr(float(world.label[2*m.hover + 1]), float(world.label[2*m.hover]))
       tipAt = (int(lx), int(ly))
-  if tip.len > 0 and (canHover() or finger()) and not (ui.mouseDown and m.moved):
+  if tip.len > 0 and (canHover() or finger() or m.keyed >= 0) and not (ui.mouseDown and m.moved):
     let tw = textWidth(tip) + dp(10)
     var tx = tipAt[0]
     var ty = tipAt[1]
@@ -1001,6 +1294,36 @@ proc mapView*(m: var MapState; height = -1;
   box(r, th.edge)
   if hit.focused: focusDots(inset(r, 2))
   if accessOn:
-    accessNode(arImage, "Map", id = id, r = r)
+    # (0.99.43: a node each country or region in view -- its name, its value, chosen or not --, a
+    # screen reader's press a click on it)
+    discard accessBegin(arList, "Map", r, id)
+    var n = 0
+    for c in 0 ..< world.count:
+      if n >= 300: break
+      if faint(c) or (not m.showAntarctica and world.a3[c] == "ATA"): continue
+      let (x0, y0) = toScreen(v, float(world.boxUV[4*c]), float(world.boxUV[4*c + 1]))
+      let (x1, y1) = toScreen(v, float(world.boxUV[4*c + 2]), float(world.boxUV[4*c + 3]))
+      if x1 < 0 or y1 < 0 or x0 > float(dw) or y0 > float(dh): continue
+      let nid = Id(mixId(uint32(id), uint32(c + 1) * 2654435761'u32))
+      let (lx, ly) = scr(float(world.label[2*c + 1]), float(world.label[2*c]))
+      let vt = if c < vals.len and vals[c] == vals[c]:
+                 (if valueText != nil: valueText(vals[c]) else: fmtValue(vals[c])) else: ""
+      accessNode(arListItem, world.names[c], value = vt, id = nid,
+                 r = rect(int(lx) - dp(8), int(ly) - dp(8), dp(16), dp(16)),
+                 states = (if chosenAt(c): {asSelected} else: {}))
+      if accessPress != 0 and accessPress == nid:
+        accessPress = 0
+        accessPressed = nid
+        m.keyed = c
+        m.hover = c
+        result.clicked = true
+      inc n
+    accessEnd()
+  if result.clicked and m.keyed >= 0 and m.keyed == m.hover:
+    result.country = m.keyed
+    result.marker = -1
+    result.name = countryNameAt(m.keyed)
+    result.code = countryA3At(m.keyed)
+    result.code2 = countryA2At(m.keyed)
   ui.lastId = id
   ui.lastRect = r

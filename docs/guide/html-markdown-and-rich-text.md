@@ -12,7 +12,7 @@ gets a button that opens it in the browser.
 
 ## htmlView, htmlBlock
 
-HTML: headings, paragraphs, bold, colors, tables, lists, pictures and links (reported when clicked). `htmlBlock` is the same without its own scroll bar, as a part of a page.
+HTML: headings, paragraphs, bold, colors, tables, lists, pictures and links (reported when clicked). `htmlBlock` is the same without its own scroll bar, as a part of a page. Text is chosen with the mouse -- dragged over, a word by a double click, Ctrl+C and Ctrl+A -- and with a finger: held on a word, then the handles at its ends dragged; a right click or a long press has Copy, Select all and Share (0.99.43). `htmlBlock(..., selectable = true)` does the same, one block's selection at a time in a page.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -69,12 +69,18 @@ proc htmlView*(html: string; zoom: var float; baseDir = ""; height = -1; key = "
 
 ```nim
 proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil;
-                zoom = 1.0): HtmlEvent {.discardable.}
+                zoom = 1.0; selectable = false; key = ""): HtmlEvent {.discardable.}
 ```
 
 HTML flowing in the layout at its natural height (in a page that
 scrolls, a card, a dialog). Pictures as in `htmlView`; `zoom` as
 there (1.0 normal, 0.5 .. 3.0), set by the app.
+
+(0.99.43) `selectable`: its text is chosen as `htmlView`'s -- dragged over with the mouse,
+a word by a double click, Ctrl+C and Ctrl+A --, and by a finger: held on a word, then the
+handles at its ends dragged; a right click or a long press has Copy, Select all and Share.
+One selection at a time in a page: choosing in another block lets this one's go. `key`
+tells apart blocks whose HTML is as long and as tall (the same reply twice).
 
 ```nim
 proc htmlToMarkdown*(html: string): string
