@@ -27,6 +27,7 @@ var
   session, bus: DBusConn
   registered = false
   nodes: seq[AccessNode]
+  oldNodes: seq[AccessNode]   # (0.99.43: the tree sent before -- its strings' room taken again)
   focusAt = -1
   desktop: tuple[bus, path: string] = ("", "/org/a11y/atspi/null")
   appId = 0'i32
@@ -615,9 +616,13 @@ proc textChanged(i: int; old, now: string) =
 
 proc atspiUpdate*(now: openArray[AccessNode]; focus: int) =
   ## The tree after a frame that changed it: what changed told as events.
-  var old = move nodes
+  # (0.99.43: the tree kept in the room of the one before it -- each node's strings written over,
+  # none made: a meter that moves each frame sent the tree each frame, all of it copied anew)
+  swap(oldNodes, nodes)
+  template old: untyped = oldNodes
   let oldFocus = if focusAt >= 0 and focusAt < old.len: old[focusAt].id else: 0'u32
-  nodes = @now
+  nodes.setLen(now.len)
+  for i in 0 ..< now.len: nodes[i] = now[i]
   focusAt = focus
   if not registered: return
   if not activated and nodes.len > 0:
@@ -625,18 +630,20 @@ proc atspiUpdate*(now: openArray[AccessNode]; focus: int) =
     activated = true
     event(0, "org.a11y.atspi.Event.Window", "Activate", "", 0, 0, text = nodes[0].name)
   # (children gone and come, under the parents that stay)
-  for k, n in old:
+  for k in 0 ..< old.len:
+    template n: untyped = old[k]
     if k > 0 and nodes.indexOfId(n.id) < 0:
       let p = if n.parent >= 0 and n.parent < old.len: nodes.indexOfId(old[n.parent].id) else: -1
       if p >= 0: event(p, EvObject, "ChildrenChanged", "remove", 0, 0)
-  for k, n in nodes:
+  for k in 0 ..< nodes.len:
+    template n: untyped = nodes[k]
     let was = old.indexOfId(n.id)
     if was < 0:
       if k > 0 and n.parent >= 0:
         event(int(n.parent), EvObject, "ChildrenChanged", "add",
               kids(int(n.parent)).find(k), 0, isRef = k)
       continue
-    let o = old[was]
+    template o: untyped = old[was]
     if o.name != n.name:
       event(k, EvObject, "PropertyChange", "accessible-name", 0, 0, text = n.name)
     for (st, name) in [(asChecked, "checked"), (asSelected, "selected"), (asExpanded, "expanded"),
