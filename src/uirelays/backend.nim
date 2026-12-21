@@ -88,6 +88,11 @@ elif defined(kiosk):
   import drivers/fb_driver
   proc initBackend*() = initFbDriver()
 
+elif defined(x11):
+  # (-d:x11: the X11 driver alone -- a smaller program, no Wayland, terminal or screen driver)
+  import drivers/x11_driver
+  proc initBackend*() = initX11Driver()
+
 elif defined(linux) or defined(freebsd) or defined(openbsd) or defined(netbsd) or
      defined(dragonfly):
   import std/[os, strutils]
