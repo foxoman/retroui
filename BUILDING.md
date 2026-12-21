@@ -356,7 +356,9 @@ font the app gives (`setUiFontVariable`, `-d:retroAppFont`,
 and what that font has not from the system's fonts, found by the letter
 (`setFontFallback([ffSystem])`; the default, `[ffBuiltin, ffSystem]`, draws
 what FreeFont has not -- Chinese, Japanese, Korean, the scripts of India --
-from them too). An app's text is in the system's font as it runs (0.92: read from
+from them too). (0.99.42) The app's font is the UI's from the first frame, a
+test's or a script's run too, its Arabic joined: tests/test_appfontonly.nim
+and examples/appfont (its `config.nims`) build so. An app's text is in the system's font as it runs (0.92: read from
 the system, nothing carried); `-d:retroNoSystemFont` keeps it in the built-in
 ones -- the tests, the tools and the guide's pictures build so, to look the
 same on every machine.
@@ -392,7 +394,8 @@ rest, drawn whole, and its allocations a frame at rest, the costliest first), `n
 `sh tests/run32.sh` (0.99.18: each test with the flags `tests/runall.sh` gives it; as 32-bit programs: `apt install gcc-multilib` and
 the i386 X11 libraries; 0.99.38: `RETRO_SHARD=2/3` a part of the tests, every third from the
 second -- tests/runall.sh takes it too: the nightly's sanitizers in four parts, its 32-bit run in
-three, its flaky rounds in two), `sh tests/pshost/run.sh` (the .8bf plug-in host:
+three, its flaky rounds in two; 0.99.42: CI's tests in three at once, and the systems workflow's
+32-bit run), `sh tests/pshost/run.sh` (the .8bf plug-in host:
 a plug-in of the kit's own built with MinGW and run under Wine --
 `apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium),
 `sh tests/wayland/run.sh` (sway), `sh tests/term/kittycheck.sh` (the terminal driver in a real kitty on Xvfb, 0.99.35: `apt install kitty imagemagick python3-pil`), `sh tests/kiosk/run.sh`, `sh tests/gtk4/run.sh` (GTK 4 on
@@ -1043,6 +1046,8 @@ Device Platform, on Google Cloud); the job moves there before then.
   systems workflow does it on Android 11, 15 and 16). A debuggable
   APK's library is not stripped, so a native crash's frames are named
   (with the NDK's `llvm-addr2line`), and Nim's stack traces are on.
+  (0.99.42) Retro Navigator among them: tests/drive/address.nim taps its Location box, types
+  an address with the system's keys and presses Enter -- the page's title must come.
   (0.99.40) On Android 11's emulator the apps draw by OpenGL ES (its host's
   Vulkan ends the emulator now and then); an emulator gone fails the apps
   left at once, and each read of its log has a minute.
@@ -1554,8 +1559,10 @@ window, not a video (`RETRO_DEVICECHECK_VIDEO=0`): the emulator's decoder, on th
 there.
 
 The Java check (0.99.16): the app's cache folder, a sound and a buzz asked in a frame, the Java
-garbage of the polls an app asks every frame (ART's own count, beside frames asking nothing), and
-`notifyAt` with the app's process killed -- its notification looked for at its time. About three
+garbage of the polls an app asks every frame (ART's own count, beside frames asking nothing),
+`notifyAt` with the app's process killed -- its notification looked for at its time --, and
+(0.99.42) a picture and a text put in the phone's Pictures and Download (`copyToShared`: on
+Android 10 and later through the media store, no permission asked). About three
 minutes; on a phone the same (the script installs it with its permissions granted, `adb install
 -g`: on Android 13 and later its notification needs POST_NOTIFICATIONS):
 
@@ -1809,6 +1816,7 @@ starts.
 | `RETRO_BENCH_REST=MS` | how long tools/bench.nim's window rests before a scene (5000) |
 | `RETRO_KNOBS=1` | (0.99.37) the knobs of `retroui/knobs` in a release build too: F11 shows their panel, their values kept in the app's knobs.txt (`setKnobs`; on in a debug build) |
 | `RETRO_STRICT=1` | each frame over 8 ms, each file read or download started in a frame, said on the standard error with where it was (0.97; `strictOn`) |
+| `RETRO_IDCHECK=all`, `=0` | (0.99.42, a debug build) a widget bound to a copy made in the frame: each place said, or none (else the first five whole, then one line; `setIdCheck`, `localIds`) |
 | `RETRO_BENCH_PROFILE=1` | tools/bench.nim's numbers with the frame profiler's: each span's average and longest time, each counter's average (`python3 tools/bench.py --profile`) |
 | `RETRO_THREADS=N` | the worker threads (else one a processor, at most 16); the language models' and the picture models' own threads too |
 | `RETRO_MODELS=DIR` | where the models of `retroui/modelstore` are kept (else "Retro Models" in the system's place for an app's data, shared by the kit's apps; `modelsDir`) |
@@ -1824,7 +1832,7 @@ starts.
 | `RETRO_GPU_COMPOSITE=0` | Retro Atelier's layers put together on the CPU |
 | `RETRO_SCRIPT=STEPS` | the steps run in the app as it starts: `click:NAME;type:TEXT;key:ctrl+s;wait:2` (`retroui/drive`) |
 | `RETRO_TEST_LOOP=N`, `RETRO_TEST_LOOP_FD=FD` | set by an APK built with `--game-loop` when Firebase Test Lab starts it: the scenario, the file for its results (0.99.4) |
-| `RETRO_SNAPSHOT=FILE.png` | the window kept in memory, its picture written once the steps are done, the app ended (1: a step failed) |
+| `RETRO_SNAPSHOT=FILE.png` | the window kept in memory, its picture written once the steps are done, the app ended (1: a step failed); 0.99.42: written too when the app ends before its steps do (its Quit clicked) |
 | `RETRO_PLAY=STEPS` | the steps played in the window at a person's pace, a dot where each click lands (films and GIFs of a feature) |
 | `RETRO_GPU_ASYNC=0` | the GPU's composite read back waiting for each tile (not through pixel buffers and fences) |
 | `RETRO_GPU_DEBUG=1`, `RETRO_3D_DEBUG=1`, `RETRO_WAYLAND_DEBUG=1` | what the GPU, the 3D view, the Wayland driver find, on stderr |

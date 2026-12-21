@@ -380,9 +380,9 @@ proc listPage() =
     # (Focused and Other: the mail that matters first, the rest beside it)
     let r = place(0, CtrlH + dp(14), fill = true)
     pushFrame(rect(r.x + dp(10), r.y + dp(7), r.w - dp(20), 0))
-    var t = focusTab
-    if segmented(["Focused", "Other"], t, w = r.w - dp(20)):
-      focusTab = t
+    let t = addr keptCopy(focusTab, focusTab)   # (kept: a copy made here moves)
+    if segmented(["Focused", "Other"], t[], w = r.w - dp(20)):
+      focusTab = t[]
       selRow = -1
       selKey = ""
       changed()

@@ -31,7 +31,7 @@ proc macRoleOf*(label: string): MacRole =
   var s = ""
   var i = 0
   while i < label.len:
-    if label[i] == '&' and i + 1 < label.len and label[i + 1] != '&': inc i; continue
+    if label[i] == '&' and i + 1 < label.len and label[i + 1] notin {'&', ' '}: inc i; continue
     s.add label[i]
     inc i
   while s.len > 0 and s[^1] in {'.', ' '}: s.setLen(s.len - 1)

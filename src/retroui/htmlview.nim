@@ -2948,8 +2948,10 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
              elif useSystemWebView and engine != weKit: wmRelay
              elif engine == weSystem and (webNativeAvailable() or (inFrame and webNativeFrames())): wmNative
              else: wmKit
-  let framed = inFrame and ((mode == wmNative and webEngines[eng].e.frames != nil and
-                             webEngines[eng].e.frames()) or (mode == wmRelay and relayFrames()))
+  # (0.99.42: a run with no window of its own -- RETRO_SNAPSHOT's -- draws its pages in its frame)
+  let framed = (inFrame or headlessFrames) and
+               ((mode == wmNative and webEngines[eng].e.frames != nil and
+                 webEngines[eng].e.frames()) or (mode == wmRelay and relayFrames()))
   if mode != w.mode or (mode == wmNative and eng != w.eng) or framed != w.framed:
     if w.shown: w.engHide(key)                 # (by the engine that showed it)
     if w.frameSent and not framed and w.mode == wmRelay: discard systemCall("web.frame", key & "\t0")

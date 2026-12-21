@@ -12,16 +12,19 @@ jobs:
     # run of the fuzzers, and the Android driver on a fake Android -- with
     # Nim 2.4.4, what the kit is built and released with (0.99.31: Nim 2.2 no
     # more, on any system)
+    # (0.99.42: in three parts at once -- every third test in each, the checks before them in the
+    # first, the steps after them shared out: the one job took four hours of its five and a half)
     strategy:
       fail-fast: false
       matrix:
         nim: ["2.4.4"]
-    name: test (Nim ${{ matrix.nim }})
+        part: [1, 2, 3]
+    name: test (Nim ${{ matrix.nim }}, part ${{ matrix.part }})
     runs-on: ubuntu-latest
     # (0.99.19: the same tests took 85 minutes on one runner, 130 on another -- with the steps after
     # them, past three hours; 0.99.40: 169 on a slow one, built without ccache's C, and the job ran
     # out of its four hours in the at-rest check)
-    timeout-minutes: 330
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v5
       - uses: jiro4989/setup-nim-action@v2
@@ -51,23 +54,32 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
-          key: ccache-tests-${{ matrix.nim }}-${{ github.sha }}
-          restore-keys: ccache-tests-${{ matrix.nim }}-
+          key: ccache-tests-${{ matrix.nim }}-p${{ matrix.part }}-${{ github.sha }}
+          restore-keys: |
+            ccache-tests-${{ matrix.nim }}-p${{ matrix.part }}-
+            ccache-tests-${{ matrix.nim }}-
       - name: "Every workflow reads as YAML (0.99.19: one that does not runs no job and says nothing)"
+        if: matrix.part == 1
         run: |
           python3 -c "import yaml" 2> /dev/null || sh tools/apt.sh python3-yaml
           python3 -c "import glob, yaml; [yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/*.yml')]"
       - name: No var given in a loop, then again (Nim 2.4 leaks the first)
+        if: matrix.part == 1
         run: python3 tools/writecheck.py
       - name: No add that reads its own seq from the end (Nim 2.4 reads it after it moved)
+        if: matrix.part == 1
         run: python3 tools/addcheck.py
       - name: Every text Retro Atelier shows has its Arabic
+        if: matrix.part == 1
         run: python3 tools/arabiccheck.py
       - name: The kit's modules imported together, no name in two of them
+        if: matrix.part == 1
         run: python3 tools/namescheck.py
       - name: The GPU's shaders, written once, made into every backend's language as they are (0.99.5)
+        if: matrix.part == 1
         run: python3 tools/shaders.py --check
       - name: The docs name what is in the code; the guide shows every control; every exported routine says what it does, every call the skill shows is the kit's (0.99.20)
+        if: matrix.part == 1
         run: |
           python3 tools/docscheck.py
           python3 tools/controlscheck.py
@@ -75,12 +87,15 @@ jobs:
           python3 tools/skillnames.py
           python3 tools/tutorialshots/gen.py --check
       - name: "Every control of the guide in Classic, Glass, Gloss and Harmony, light and dark: none keeps the light scheme's colours in the dark one, none draws nothing (0.99.34)"
+        if: matrix.part == 1
         run: |
           nim c -d:release --hints:off --warnings:off -o:build/shots tools/shots.nim
           SHOTS_AUDIT=build/looks-audit.tsv build/shots
       - name: "Retro Designer's registry is as the kit is (0.99.34: it had stood still since 0.99.19)"
+        if: matrix.part == 1
         run: python3 tools/gendesigner.py --check
       - name: "Every tutorial step builds by itself, as a reader copies it (issue 13: the pictures' mark lines broke 16 of them)"
+        if: matrix.part == 1
         run: |
           ls tutorials/*/step*.nim | xargs -P "$(nproc)" -I{} sh -c \
             'nim check --hints:off --warnings:off --path:src --path:tests "{}" > /dev/null 2>&1 || { echo "does not build by itself: {}"; exit 1; }'
@@ -90,25 +105,29 @@ jobs:
         run: |
           export PATH=/usr/lib/ccache:$PATH CCACHE_DIR=$HOME/.cache/ccache CCACHE_MAXSIZE=1500M
           ccache -z > /dev/null
-          sh tests/runall.sh
+          RETRO_SHARD=${{ matrix.part }}/3 sh tests/runall.sh
           ccache -s | head -6
       - name: Keep the C built for the next run (ccache), whatever the tests said
         if: always() && steps.ccache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/ccache
-          key: ccache-tests-${{ matrix.nim }}-${{ github.sha }}
+          key: ccache-tests-${{ matrix.nim }}-p${{ matrix.part }}-${{ github.sha }}
       - name: Twenty-nine examples at rest allocate nothing and show no dialog (0.99.16, 0.99.19, 0.99.20, 0.99.21, 0.99.22, 0.99.23, 0.99.31) -- 120 frames each, counted by Nim's allocator
+        if: matrix.part == 2
         run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh
       - name: Ramsa TV starts with no dialog open (0.99.23; its New Block dialog opened at every start in 0.99.20-22)
+        if: matrix.part == 1
         run: |
           nim c -d:release --hints:off --warnings:off --path:src -o:build/ramsatv examples/ramsatv/ramsatv.nim
           home=$(mktemp -d)
           (cd "$home" && HOME="$home" RETRO_SYSTEM_DARK=0 RETRO_SCRIPT="wait:3; frames:5; nodialog; quit" \
             xvfb-run -a -s "-screen 0 1280x800x24" "$GITHUB_WORKSPACE/build/ramsatv")
       - name: The small window over the others and back, exactly where it was (0.99.12, X11)
+        if: matrix.part == 1
         run: xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_pipback.nim
       - name: Drawn by the Vulkan backend under its validation layer -- the kept pictures, scrolled views, glass on a see-through frame, textures written twice, a window read back (0.99.5; on OpenGL and the CPU among the tests)
+        if: matrix.part == 3
         run: |
           # (a Vulkan call the spec does not allow fails the step, as any test that fails: Mali and
           # Adreno are less forgiving than lavapipe. 0.99.29: GitHub's bash runs a step without
@@ -145,10 +164,12 @@ jobs:
           grep -q "test_vklost: ok" vk-lost.log || { echo "test_vklost: the device was not made again"; exit 1; }
           if grep -q "Validation Error" vk-lost.log; then echo "test_vklost: Vulkan's validation layer said no"; exit 1; fi
       - name: Vulkan on the Wayland driver (weston, headless) and on the screen driver, its frames read into their buffers (0.99.7)
+        if: matrix.part == 3
         run: |
           sh tools/apt.sh weston
           sh tests/wayland/vkcheck.sh build/vkcheck
       - name: Every GPU backend compiles -- Direct3D 12 and 11 for Windows (MinGW), WebGPU in a page (0.99.6)
+        if: matrix.part == 3
         run: |
           sh tools/apt.sh mingw-w64 clang lld
           for t in test_golden test_gpuwindow; do
@@ -157,6 +178,7 @@ jobs:
           nim c -d:release --hints:off -o:build/retroweb src/retroweb.nim
           ./build/retroweb tests/web/gpucheck.nim --no-threads --out:build/gpucheck --path:src
       - name: Fuzz (a short run)
+        if: matrix.part == 3
         run: |
           nim c -r -d:release --hints:off tests/fuzz/fuzz.nim tests/fuzz/seeds 2000
           nim c -r -d:release --hints:off tests/fuzz/fuzzui.nim 200
@@ -164,6 +186,7 @@ jobs:
             nim c -r -d:release --hints:off tests/fuzz/$f.nim 500
           done
       - name: Android driver on a fake Android
+        if: matrix.part == 3
         # (Android's headers from the sysroot retroapk carries: no NDK)
         run: sh tests/android_mock/run.sh
 

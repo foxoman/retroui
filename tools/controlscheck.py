@@ -49,6 +49,7 @@ NOT_CONTROLS = {
         # the Glass look's drawing helpers (docs/customizing.md, `uiLook`)
         "withAlpha", "glassHair", "glassRadius", "glassFace", "glassWell", "glassAccent",
         "selectFill", "fieldFace", "glassCard", "glassTrack", "softShadow",
+        "styledField",  # (0.99.42: a text field's face in `fieldStyle`, shown with ControlStyle)
         "glassPlate", "glassBlue", "modernGlass", "glossShine", "glossOnyx",
         # ... the glass effect's bars at the top: their glass, how far a view under them runs up
         "glassBandFace", "glassBandAbove",

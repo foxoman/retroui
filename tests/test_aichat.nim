@@ -193,7 +193,17 @@ block anthropic:
   let st = parseJson(httpRequest("GET", base & "/state").body)
   check st["key"].getStr == "ak" and st["messages"]["messages"][0]["content"][0]["type"].getStr == "image",
         "its key and the picture sent"
+  check st["messages"]{"stream"}.getBool, "asked as a stream (0.99.42), its events put together"
   c.close()
+  # (a chat that asks for the answer whole: as before)
+  let w = newAiChat(AiSettings(kind: akAnthropic, url: base & "/v1/messages", model: "mock", key: "ak"),
+                    "notes", [noteTool(false)])
+  w.stream = false
+  notes.setLen(0)
+  w.send("note: tea")
+  check w.settle() and notes == @["tea"] and w.lastAnswer.startsWith("Done: added"),
+        "Anthropic's answer asked whole (stream = false)"
+  w.close()
 
 block noService:
   let c = newAiChat(AiSettings(), "")

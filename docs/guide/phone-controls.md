@@ -1714,7 +1714,7 @@ highlight; Classic: the text's color.
 
 ## messageBubble
 
-A message of a conversation in a bubble with a tail: the other's on the left in gray, yours on the right -- `bkMineText`, sent as a text message, green --, a time or "Delivered" small under it. Gloss: iOS 6's shining bubbles on the window's blue-gray.
+A message of a conversation in a bubble with a tail: the other's on the left in gray, yours on the right -- `bkMineText`, sent as a text message, green --, a time or "Delivered" small under it. Gloss: iOS 6's shining bubbles on the window's blue-gray. `typingBubble` (0.99.42): the other side at work, three dots rising in turn, what it is doing beside them.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -1736,6 +1736,7 @@ discard
 messageBubble("Are we still on for Thursday?", bkTheirs)
 messageBubble("Yes -- the meeting room at ten.", bkMine, time = "Delivered")
 messageBubble("I\'ll bring the reports.", bkMineText)
+typingBubble("Typing...")
 ```
 
 **API**
@@ -1750,6 +1751,14 @@ as a text message: green); `time` (or "Delivered") small under it. Its text wrap
 `maxW` pixels (0: three quarters of the row). Gloss: iOS 6's -- shining, a dark edge, the
 words black with a light line under them; Glass: flat, rounded;
 Classic: 3.1's colors, a line round it.
+
+```nim
+proc typingBubble*(what = ""; kind = bkTheirs)
+```
+
+(0.99.42) The other side at work, as a phone's messages show it: a bubble of three dots that
+rise in turn, `what` it is doing small beside it ("Thinking...", "Reading the rates...").
+It moves only while it is drawn, and not at all when less movement is asked.
 
 ## clockFace
 

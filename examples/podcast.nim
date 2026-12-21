@@ -310,11 +310,11 @@ proc playerBar() =
     tooltip "Back (Ctrl+Left)"
     if button($lib.skipAhead & " s »"): skip(lib.skipAhead)
     tooltip "Ahead (Ctrl+Right)"
-    var sp = max(0, Speeds.find(lib.speed))
+    let sp = addr keptCopy(lib.speed, max(0, Speeds.find(lib.speed)))   # (kept: a copy made here moves)
     var names: seq[string]
     for s in Speeds: names.add speedName(s)
-    if combo(names, sp, w = dp(70)):
-      lib.speed = Speeds[sp]
+    if combo(names, sp[], w = dp(70)):
+      lib.speed = Speeds[sp[]]
       dirty = true
     tooltip "Speed"
     if combo(SleepNames, sleepIdx, w = dp(150)):

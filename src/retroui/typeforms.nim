@@ -127,22 +127,24 @@ proc formOf*[T: object](v: var T; labelW = 110; showErrors = true): bool {.disca
               if edit(f, readOnly = ro, invalid = err.len > 0): result = true
           elif f is bool:
             if checkbox("", f, enabled = not ro): result = true
+          # (0.99.42: the copies a widget is bound to kept for the field -- `keptCopy` --, not made
+          # in the frame: their place gave the widget its id)
           elif f is enum:
-            var i = ord(f) - ord(low(typeof(f)))
-            if combo(enumNames(typeof(f)), i, enabled = not ro):
-              f = typeof(f)(i + ord(low(typeof(f))))
+            let i = addr keptCopy(f, ord(f) - ord(low(typeof(f))))
+            if combo(enumNames(typeof(f)), i[], enabled = not ro):
+              f = typeof(f)(i[] + ord(low(typeof(f))))
               result = true
           elif f is SomeInteger:
-            var n = int(f)
-            if intEdit(n, lo = (if lo > NegInf: lo.int else: low(int)),
+            let n = addr keptCopy(f, int(f))
+            if intEdit(n[], lo = (if lo > NegInf: lo.int else: low(int)),
                        hi = (if hi < Inf: hi.int else: high(int)), enabled = not ro):
-              f = typeof(f)(n)
+              f = typeof(f)(n[])
               result = true
           elif f is SomeFloat:
-            var x = float(f)
+            let x = addr keptCopy(f, float(f))
             let places = when f.hasCustomPragma(decimals): f.getCustomPragmaVal(decimals) else: 2
-            if numberEdit(x, decimals = places, lo = lo, hi = hi, enabled = not ro):
-              f = typeof(f)(x)
+            if numberEdit(x[], decimals = places, lo = lo, hi = hi, enabled = not ro):
+              f = typeof(f)(x[])
               result = true
           elif f is Date:
             if datePicker(f, enabled = not ro): result = true

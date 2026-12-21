@@ -1090,6 +1090,13 @@ when not defined(wasm):
     if scriptFailed and not playing: quit(1)
     scripting = false
 
+  proc snapshotAtEnd() {.nimcall.} =
+    ## (0.99.42: the app ended before its steps did -- its own Quit, a step that closed it --: the
+    ## picture of its last frame is written still, as RETRO_SNAPSHOT asks)
+    if snapshotPath.len > 0 and not scriptFailed:
+      if not writeShot(snapshotPath): stderr.writeLine "RETRO_SNAPSHOT: could not write " & snapshotPath
+      snapshotPath = ""
+
   proc dotsDraw() =
     ## (RETRO_PLAY: a dot where each click landed, fading)
     var i = 0
@@ -1198,6 +1205,7 @@ when not defined(wasm):
     accessKeep = true
     beginFrameHooks.add scriptFrame
     if play: endFrameHooks.add dotsDraw
+    if snapshot.len > 0: endHooks.add snapshotAtEnd
     ""
 
   proc askFrame() =

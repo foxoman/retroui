@@ -10,7 +10,9 @@
 ##   garbage in Java while nothing came for the app: ART's count of the bytes Java allocated, over
 ##   frames that ask them, beside frames that do not (Dial's 6 MB a minute at 120 Hz before);
 ## - `notifyAt` set, then the app's process killed: the notification comes at its time (the
-##   script looks).
+##   script looks);
+## - (0.99.42) a picture and a text put where the user finds them (`copyToShared`: the phone's
+##   Pictures and Download, through its media store -- no access to all files asked).
 ##
 ## Its lines -- PASS, FAIL, INFO -- go to results.txt in its data folder, "done" last.
 ##
@@ -26,7 +28,7 @@
 
 import std/[os, times, monotimes, strutils, math]
 import retroui
-import retroui/[media, native, notifyat, system, device]
+import retroui/[media, native, notifyat, system, device, imaging]
 import retroui/uirelays/services
 
 var
@@ -83,6 +85,20 @@ proc main() =
         ok = readFile(d / "a.txt") == "hello"
       except IOError: discard
       check ok and "/cache" in d, "the app's cache folder its own, written and read back: " & d
+      # (0.99.42) a copy where the user finds it, no access to all files asked: the media store on
+      # Android 10 and later (before, the app's storage permission -- which this one has not)
+      let pic = newBitmap(4, 4, 0xFF208060'u32)
+      let src = d / "javacheck-card.png"
+      if savePng(pic, src):
+        let r = copyToShared(src, sfPictures)
+        let t = d / "javacheck-notes.txt"
+        writeFile(t, "notes")
+        let r2 = copyToShared(t, sfDownloads)
+        if androidVersion().sdk >= 29:
+          check r.startsWith("content://") and r2.startsWith("content://"),
+                "copyToShared: a picture in Pictures, a text in Download (" & r & ", " & r2 & ")"
+        else:
+          say "INFO", "copyToShared before Android 10 (the storage permission): " & r & ", " & r2
       step = 1
     of 1:
       var d = privateTempDir("javacheck")

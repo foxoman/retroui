@@ -186,6 +186,7 @@ var
   webkit_web_context_get_website_data_manager: proc (c: pointer): pointer {.cdecl, gcsafe.}
   webkit_website_data_manager_clear: proc (m: pointer; types: cint; timespan: int64;
       cancel, cb, data: pointer) {.cdecl, gcsafe.}
+  malloc_trim: proc (pad: csize_t): cint {.cdecl, gcsafe.}    # (0.99.42; glibc's, not musl's)
   # the block list (2.24 and later): WebKit's content rules, compiled once
   g_bytes_new: proc (data: pointer; n: csize_t): pointer {.cdecl, gcsafe.}
   g_bytes_unref: proc (b: pointer) {.cdecl, gcsafe.}
@@ -301,6 +302,8 @@ proc loadGtk(): bool =
     pixbuf.get(gdk_pixbuf_get_height, "gdk_pixbuf_get_height", false)
   wk.get(webkit_web_view_get_snapshot, "webkit_web_view_get_snapshot", false)
   wk.get(webkit_web_view_get_snapshot_finish, "webkit_web_view_get_snapshot_finish", false)
+  let libc = loadLib("libc.so.6")
+  if libc != nil: libc.get(malloc_trim, "malloc_trim", false)
   let cairo = loadLib("libcairo.so.2")
   if cairo != nil:
     cairo.get(cairo_surface_flush, "cairo_surface_flush", false)
@@ -1135,6 +1138,14 @@ proc exec(c: GtkCmd) =
         webkit_web_view_session_state_unref(gtkAsleep[c.key])
         gtkAsleep.del c.key
       withLock gtkLock: gtkFrames.del c.key
+      if gtkViews.len == 0 and gtkAsleep.len == 0:
+        # (0.99.42) the last page gone: WebKit's memory cache let go and the freed heap given
+        # back; WebKit's and GTK's code stay loaded, a cost paid once
+        if webkit_web_context_get_website_data_manager != nil and
+           webkit_website_data_manager_clear != nil:
+          let m = webkit_web_context_get_website_data_manager(webkit_web_context_get_default())
+          if m != nil: webkit_website_data_manager_clear(m, 1, 0, nil, nil, nil)   # memory cache
+        if malloc_trim != nil: discard malloc_trim(0)
     of gcNav:
       if gtkViews.hasKey(c.key):
         let wv = gtkViews[c.key].wv
@@ -1266,17 +1277,19 @@ proc gtkStarted(): bool =
 
 webNativeTells = true                # (0.99.33: every change of a page told -- `shared`)
 
-proc webNativeAvailable*(): bool =
-  ## Whether the system has a browser engine the kit can show pages in
-  ## (WebKitGTK here, with the X11 driver's window). The first call starts
-  ## it (a second or so). Not with the Wayland driver: there is no X11
-  ## window to put pages in.
-  x11Window() != 0 and gtkStarted()
-
 proc webNativeFrames*(): bool =
   ## (0.99.19) Whether pages can be drawn in the app's frame (`webNativeFrame`): WebKitGTK in
   ## off-screen windows -- an X server is all it needs, not the X11 driver's window.
   getEnv("DISPLAY").len > 0 and gtkStarted() and framesLoaded()
+
+proc webNativeAvailable*(): bool =
+  ## Whether the system has a browser engine the kit can show pages in
+  ## (WebKitGTK here, with the X11 driver's window). The first call starts
+  ## it (a second or so). Not with the Wayland driver: there is no X11
+  ## window to put pages in. (0.99.42) A run with no window of its own -- RETRO_SNAPSHOT's, the
+  ## headless driver's -- has its pages drawn in its frame (`webNativeFrames`) where an X server
+  ## is: a page's flow checked by a script, its picture in the snapshot.
+  (x11Window() != 0 and gtkStarted()) or (headlessFrames and webNativeFrames())
 
 proc send(c: sink GtkCmd) =
   if not gtkStarted(): return

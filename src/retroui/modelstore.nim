@@ -412,12 +412,12 @@ proc deviceModelPicker*(path: var string; use = muChat; w = 0): bool {.discardab
   if names.len == 0:
     label(tr("No model is installed yet."), color = ui.theme.gray)
     return false
-  var sel = max(0, paths.find(path))
+  let sel = addr keptCopy(path, max(0, paths.find(path)))
   if paths.find(path) < 0:
     path = paths[0]
     result = true
-  if combo(names, sel, w = w):
-    path = paths[sel]
+  if combo(names, sel[], w = w):
+    path = paths[sel[]]
     result = true
 
 proc modelName*(path: string): string =
@@ -432,10 +432,10 @@ proc aiServiceForm*(s: var AiSettings; openModels: var bool; labelW = 100): bool
   ## app shows `modelStoreDialog`). True when something changed.
   row([labelW, -1]):
     label tr("Speaks:")
-    var k = ord(s.kind)
-    if combo([tr($akOpenAi), tr($akAnthropic), tr($akDevice)], k, w = dp(300)):
+    let k = addr keptCopy(s.kind, ord(s.kind))
+    if combo([tr($akOpenAi), tr($akAnthropic), tr($akDevice)], k[], w = dp(300)):
       let was = s.kind
-      s.kind = AiKind(k)
+      s.kind = AiKind(k[])
       if s.kind == akDevice: s.url = ""
       elif s.url.len == 0 or s.url == defaultUrl(was) or was == akDevice: s.url = defaultUrl(s.kind)
       if was == akDevice: s.model = ""

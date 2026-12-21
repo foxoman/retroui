@@ -19,7 +19,8 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[json, strutils]
-import core, widgets, extras, markdown, aichat, drive
+from std/unicode import runeLen, runeSubStr
+import core, widgets, extras, markdown, aichat, drive, mobile
 export aichat
 
 proc argsText(a: JsonNode): string =
@@ -36,11 +37,54 @@ proc toolLabel(name: string): string =
   ## ("add_text_layer": "add text layer")
   name.replace('_', ' ').replace('-', ' ')
 
+proc toolName(c: AiChat; k: AiCall): string =
+  ## (a call's tool as the panel names it: its `label`, else its name in words)
+  let t = c.find(k.name)
+  if t >= 0 and c.tools[t].label.len > 0: c.tools[t].label else: toolLabel(k.name)
+
+proc toolLine*(c: AiChat; k: AiCall): string =
+  ## (0.99.42) A tool's call in one short line, as `assistantPanel` shows it: its `label` (else its
+  ## name in words), and what it said -- its first line, cut at 80 letters. A tool that read
+  ## pages of data for the service shows a line, not the pages.
+  let name = toolName(c, k)
+  case k.state
+  of acDone:
+    var r = k.result.strip
+    let nl = r.find('\n')
+    if nl >= 0: r = r[0 ..< nl].strip & "..."
+    if r.runeLen > 80: r = r.runeSubStr(0, 77) & "..."
+    if r.len == 0: name else: name & ": " & r
+  of acDenied: name & ": not done"
+  of acRunning, acWaiting: name & "..."
+  of acAsking: name
+
+proc doingNow*(c: AiChat): string =
+  ## (0.99.42) What the service is doing, in a few words: the tool running ("Read the rates..."),
+  ## reading what its tools gave, else "Thinking...".
+  if c == nil or c.messages.len == 0: return "Thinking..."
+  for k in c.messages[^1].calls:
+    if k.state in {acRunning, acWaiting}: return toolName(c, k) & "..."
+  if c.messages[^1].role == arTool: "Reading what it found..." else: "Thinking..."
+
+proc plainWords(md: string): string =
+  ## (an answer's Markdown as a bubble shows it: no stars, no marks of a heading or of code)
+  result = md.strip.multiReplace(("**", ""), ("__", ""), ("`", ""))
+  var lines = result.splitLines
+  for l in lines.mitems:
+    var k = 0
+    while k < l.len and l[k] == '#': inc k
+    if k > 0: l = l[k .. ^1].strip(trailing = false)
+  result = lines.join("\n")
+
 proc assistantPanel*(c: AiChat; height = -1;
-                     connectHint = "No AI service is connected."): bool {.discardable.} =
+                     connectHint = "No AI service is connected.";
+                     bubbles = false): bool {.discardable.} =
   ## The conversation with `c`'s service, `height` pixels high (-1: down to the bottom), and
   ## its box to write in: Enter or Send sends, Stop stops, New starts again. True when
-  ## something was sent this frame.
+  ## something was sent this frame. Each tool it used is one short line (`toolLine`: the tool's
+  ## `label`, what it said cut to a line). `bubbles` (0.99.42): the messages in a phone's bubbles
+  ## (`messageBubble`), and the service at work as three dots rising (`typingBubble`) with what
+  ## it is doing (`doingNow`).
   if c == nil: return
   let total = if height < 0: remainingH() else: height
   # (narrow -- a dock's column, a phone --: the box on a line of its own, the buttons under it)
@@ -57,22 +101,26 @@ proc assistantPanel*(c: AiChat; height = -1;
   for mi, m in c.messages:
     case m.role
     of arUser:
-      label("You", bold = true)
-      markdown(m.text)
+      if bubbles:
+        messageBubble(m.text, bkMine)
+      else:
+        label("You", bold = true)
+        markdown(m.text)
       if m.png.len > 0: label("(a picture with it)", color = gray)
     of arAssistant:
       if m.text.strip.len > 0:
-        label("Assistant", bold = true)
-        markdown(m.text)
+        if bubbles:
+          messageBubble(plainWords(m.text), bkTheirs)
+        else:
+          label("Assistant", bold = true)
+          markdown(m.text)
       for k in m.calls:
         case k.state
-        of acDone: paragraph("- " & toolLabel(k.name) & ": " & k.result, color = gray)
-        of acDenied: paragraph("- " & toolLabel(k.name) & ": not done", color = gray)
-        of acRunning: paragraph("- " & toolLabel(k.name) & "...", color = gray)
+        of acDone, acDenied, acRunning: paragraph("- " & toolLine(c, k), color = gray)
         of acWaiting: discard
         of acAsking:
           group("Allow this?"):
-            label(toolLabel(k.name), bold = true)
+            label(toolName(c, k), bold = true)
             let a = argsText(k.args)
             if a.len > 0: paragraph(a)
             row:
@@ -81,16 +129,21 @@ proc assistantPanel*(c: AiChat; height = -1;
               if button("&Don't", w = dp(80)): act = 3
     of arTool: discard
     if mi == c.messages.high: lastY = ui.lastRect.y
-  if c.state == ciAsking:
-    # (the device's own model writes as it goes: what it has so far)
+  if c.state in {ciAsking, ciTools}:
+    # (what it has written so far -- the device's own model, Anthropic's as it streams --, then
+    # what it is doing)
     let so = c.partialAnswer
     if so.strip.len > 0:
-      label("Assistant", bold = true)
-      markdown(so)
+      if bubbles: messageBubble(plainWords(so), bkTheirs)
+      else:
+        label("Assistant", bold = true)
+        markdown(so)
       wakeIn(100)
-    row:
-      spinner()
-      label("Thinking...", color = gray)
+    if bubbles: typingBubble(c.doingNow)
+    else:
+      row:
+        spinner()
+        label(c.doingNow, color = gray)
   if c.error.len > 0: paragraph(c.error, color = color(170, 0, 0))
   # (the newest at the bottom, in view, once each message comes)
   let id = idOf("assistant-seen")

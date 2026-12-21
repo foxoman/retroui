@@ -177,11 +177,14 @@ template risen*(i: int; comesFrom: RiseFrom; body: untyped) =
 
 proc cardPad(): int = (if glassLook(): dp(16) else: dp(10))
 
-proc cardFace*(r: Rect; radius = -1.0; tint = Color(); elevation = 0; pressed = false) =
+proc cardFace*(r: Rect; radius = -1.0; tint = Color(); elevation = 0; pressed = false;
+               border = Color(); borderWidth = 1.0) =
   ## (0.99.32) A card's face in `r` in the look now -- 3.1: white, a line round it, a shadow under
   ## it when it stands off; Gloss: off-white, a gray line round it; Glass: a card over the
   ## window, its soft shadow; Harmony: one flat color, its shadow only with an `elevation` (1 a
-  ## card's, 2 floating). `tint` another face; `pressed` darker, as under a finger.
+  ## card's, 2 floating). `tint` another face; `pressed` darker, as under a finger; `border` a
+  ## line round it of that color, `borderWidth` design pixels wide (0.99.42), in place of the
+  ## look's.
   if r.w <= 0 or r.h <= 0: return
   let rad = if radius >= 0: radius else: tableRadius()
   let dark = onDarkNow()
@@ -189,17 +192,19 @@ proc cardFace*(r: Rect; radius = -1.0; tint = Color(); elevation = 0; pressed = 
     let back = if tint.a != 0: tint else: ui.theme.field
     if elevation > 0: fill(rect(r.x + 3, r.y + 3, r.w, r.h), withAlpha(color(0, 0, 0), 70))
     fill(r, back)
-    box(r, ui.theme.frame)
+    if border.a == 0: box(r, ui.theme.frame)
   elif glossLook():
     let back = if tint.a != 0: tint elif dark: ui.theme.field else: color(247, 247, 247)
     if elevation > 0: softShadow(r, rad, 2 + 2 * elevation)
     roundRect(r, rad, back)
-    roundFrame(r, rad, 1, if dark: withAlpha(color(0, 0, 0), 160) else: color(171, 171, 171))
+    if border.a == 0: roundFrame(r, rad, 1, if dark: withAlpha(color(0, 0, 0), 160) else: color(171, 171, 171))
   elif flatLook():
     if elevation > 0: elevation(r, rad, if elevation >= 2: elFloat else: elCard)
     glassPlate(r, rad, if tint.a != 0: tint else: ui.theme.field)
   else:
     glassPlate(r, rad, if tint.a != 0: tint else: ui.theme.field, lift = if elevation >= 2: 6 else: 3)
+  if border.a != 0:
+    roundFrame(r, if glassLook(): rad else: 0.0, max(1.0, dpf(max(0.0, borderWidth))), border)
   if pressed: roundRect(r, if glassLook(): rad else: 0.0, withAlpha(ui.theme.text, if dark: 26 else: 16))
 
 type CardOpen = object
@@ -212,11 +217,12 @@ type CardOpen = object
 var cards: seq[CardOpen]
 
 proc beginSurfaceCard*(title = ""; pad = -1; corner = -1.0; tint = Color(); onTap = false;
-                       elevation = 0; key = "") =
+                       elevation = 0; key = ""; border = Color(); borderWidth = 1.0) =
   ## Starts a card (see `surfaceCard`): `pad` the room round what is in it and `corner` its
   ## corner, design pixels (-1: the look's); `tint` its face (`cardFace`); `onTap` a card to tap,
   ## pressed in under a finger (`endSurfaceCard` gives its `Hit`); `elevation` a shadow under it
-  ## (Harmony's cards have none without one). `key`: two cards of one title apart.
+  ## (Harmony's cards have none without one). `key`: two cards of one title apart. `border` a
+  ## line round it, `borderWidth` design pixels wide (0.99.42).
   let id = idOfLabel("surfacecard:", title, key)
   let p = if pad >= 0: dp(pad) else: cardPad()
   let titleH = if title.len > 0: lineHeight(style(bold = true)) + dp(8) else: 0
@@ -226,7 +232,7 @@ proc beginSurfaceCard*(title = ""; pad = -1; corner = -1.0; tint = Color(); onTa
   var hit: Hit
   if onTap: hit = interact(id, r)
   cardFace(r, if corner >= 0: float(dp(int(corner))) else: -1.0, tint, elevation,
-           pressed = hit.down)
+           pressed = hit.down, border = border, borderWidth = borderWidth)
   if onTap and hit.focused: focusDots(inset(r, 3))
   let tr = rect(r.x + p, r.y + p, r.w - 2 * p, lineHeight(style(bold = true)))
   if title.len > 0: drawLabel(tr.x, tr.y, title, ui.theme.text, style(bold = true))
@@ -287,6 +293,64 @@ template cardTrailing*(body: untyped) =
       body
     discard popFrame()
 
+# ---- a card that floats over the page, the page in use (0.99.42) ----------------------------------
+
+var floatCardAccess = false
+
+proc floatInside(r: Rect; key: string) =
+  ## (a floating card's face taken, its room laid out)
+  let id = idOfLabel("floatcard:", key)
+  discard interact(id, r, focusable = false)       # (a press on its face is its own)
+  floatCardAccess = accessOn
+  if floatCardAccess: accessBegin(arGroup, key, r, id)
+  let p = cardPad()
+  pushFrame(rect(r.x + p, r.y + p, r.w - 2 * p, max(0, r.h - 2 * p)))
+
+proc beginFloatCardAt*(r: Rect; key = "") =
+  ## (0.99.42) A card at `r` floating over the page while the page stays in use (`beginFloating`):
+  ## nothing dimmed, nothing closes it but the app -- Esc and Back are the page's --, a press or a
+  ## finger's drag on it its own, not the page's under it. Its face `cardFace`'s, standing off;
+  ## what is in it laid out inside its room; `endFloatCard` ends it.
+  beginFloating(r)
+  cardFace(r, elevation = 2)
+  floatInside(r, key)
+
+proc beginFloatCard*(open: bool; h: int; key = ""; within = Rect()): bool =
+  ## (0.99.42) A card that rises from the window's foot as `sheetCard`'s does, `h` pixels tall,
+  ## and floats over the page while the page stays in use (`beginFloatCardAt`) -- a chat beside
+  ## the app's work, a player's queue. True while it shows (as it rises and as it goes): what is
+  ## in it, then `endFloatCard`. Its face `sheetFace`'s; `within`: a column's foot, as
+  ## `sheetCard`'s.
+  let (r, t) = sheetCard(open, h, key, within = within)
+  if t <= 0: return false
+  beginFloating(r)
+  sheetFace(r)
+  floatInside(r, key)
+  true
+
+proc endFloatCard*() =
+  ## Ends a `beginFloatCard` or a `beginFloatCardAt`.
+  discard popFrame()
+  if floatCardAccess: accessEnd()
+  floatCardAccess = false
+  endFloating()
+
+template floatCard*(open: bool; h: int; key: string; body: untyped) =
+  ## (0.99.42) A card rising from the window's foot over the page, the page in use:
+  ##
+  ## .. code-block:: nim
+  ##   floatCard(chatOpen, dp(520), "chat"):
+  ##     assistantPanel(chat, bubbles = true)
+  if beginFloatCard(open, h, key):
+    body
+    endFloatCard()
+
+template floatCard*(open: bool; r: Rect; key: string; body: untyped) =
+  ## (0.99.42) A card at `r` over the page while `open`, the page in use (`beginFloatCardAt`).
+  if open:
+    beginFloatCardAt(r, key)
+    body
+    endFloatCard()
 
 # ---- a thin meter ---------------------------------------------------------------------------------
 

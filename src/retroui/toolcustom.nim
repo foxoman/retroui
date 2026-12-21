@@ -113,9 +113,9 @@ proc customizeToolbar*(open: var bool; keys: var seq[string];
     form dp(110):
       field "Text &labels:":
         block:
-          var i = max(0, looks.find(look))
-          if combo(lookNames, i, w = dp(240)):
-            look = looks[i]
+          let i = addr keptCopy(look, max(0, looks.find(look)))
+          if combo(lookNames, i[], w = dp(240)):
+            look = looks[i[]]
             result = true
     row:
       space available() - dp(84)

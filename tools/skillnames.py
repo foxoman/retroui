@@ -18,6 +18,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 NOT_KIT = set("""
 echo len add del delete insert high low inc dec ord chr min max abs sqrt sin cos tan floor ceil
 round toInt toFloat float int string seq newSeq newSeqOfCap setLen contains find split strip join
+int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 float32 float64 byte char bool
 startsWith endsWith replace format fmt parseInt parseFloat readFile writeFile fileExists dirExists
 createDir removeFile getEnv putEnv existsEnv sleep epochTime now cpuTime getTime toUnix fromUnix
 newTable initTable toTable hasKey getOrDefault mgetOrPut pairs items mitems mpairs keys values

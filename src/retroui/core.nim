@@ -32,7 +32,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.41"
+const RetroVersion* = "0.99.42"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1333,10 +1333,116 @@ macro joinText*(parts: varargs[untyped]): untyped =
   for p in parts: result = newCall(bindSym"joinPart", result, p)
   result = newCall(bindSym"joinDone", result)
 
+const idCheck = not defined(release) and not defined(danger) and not defined(js) and
+                not defined(vcc) and not defined(retroNoIdCheck)
+  ## (0.99.42) A debug build looks at where each bound widget's variable is.
+
+when idCheck:
+  var
+    frameStackTop {.threadvar.}: uint   # (the frame's code's stack begins under it)
+    localIdSites: HashSet[Hash]
+    localIdCount = 0
+
+  template stackTopHere(): uint =
+    ## (the frame of the proc it is written in -- beginFrame's: what the caller calls after it
+    ## lies under it)
+    var p {.noinit.}: pointer
+    {.emit: [p, " = __builtin_frame_address(0);"].}
+    cast[uint](p)
+
+  proc localId(extra: string) {.noinline.} =
+    inc localIdCount
+    # (said once for each place the widget is called from -- the last frames: this, idOf, the
+    # widget, its call --, whatever called that; known from Nim's frames, nothing made: a frame
+    # at rest that says one again allocates nothing, test_noalloc's Retro Tasks)
+    var site = 0.Hash
+    when compileOption("stacktrace"):
+      var f = getFrame()
+      var n = 0
+      while f != nil and n < 4:
+        site = site !& hash(cast[uint](f.procname)) !& hash(f.line)
+        f = f.prev
+        inc n
+    if localIdSites.containsOrIncl(site): return
+    # (the first five places said whole, then one line; $RETRO_IDCHECK: "all" says each, "0" none)
+    let mode = getEnv("RETRO_IDCHECK")
+    if mode == "0": return
+    if localIdSites.len > 5 and mode != "all":
+      if localIdSites.len == 6:
+        stderr.writeLine "retroui (a debug build): more widgets bound to variables made in the " &
+          "frame -- RETRO_IDCHECK=all says each, RETRO_IDCHECK=0 none"
+      return
+    let trace = getStackTrace()
+    stderr.writeLine "retroui (a debug build): a widget's id from a variable made in this frame" &
+      (if extra.len > 0: " (" & extra & ")" else: "") &
+      " -- its place is not the same each frame (another call path, a sanitizer's build): bind " &
+      "the widget to what it edits, or a field kept from frame to frame. Where:\n" & trace
+
+proc localIds*(): int =
+  ## (0.99.42) How many widgets this run took their ids from a variable made in the frame -- a
+  ## local copy, its place on the stack -- in a debug build (0 in a release build: not looked at).
+  ## Each place is said once on stderr, with where it was called from -- the first five, then
+  ## one line ($RETRO_IDCHECK=all says each, =0 none).
+  when idCheck: localIdCount else: 0
+
+when defined(retroSanitized) and not defined(js):
+  # (0.99.42: AddressSanitizer keeps a proc's variables in a frame of its own each call -- its
+  # "fake stack" --: a variable made in the frame is somewhere else each frame)
+  {.emit: """/*INCLUDESECTION*/
+#if defined(__has_feature)
+#  if __has_feature(address_sanitizer)
+#    define RETRO_ASAN 1
+#  endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) && !defined(RETRO_ASAN)
+#  define RETRO_ASAN 1
+#endif
+#ifdef RETRO_ASAN
+#include <sanitizer/asan_interface.h>
+static int retroInFakeStack(void *p) {
+  void *fs = __asan_get_current_fake_stack();
+  return fs != 0 && __asan_addr_is_in_fake_stack(fs, p, 0, 0) != 0;
+}
+#else
+static int retroInFakeStack(void *p) { (void)p; return 0; }
+#endif
+""".}
+  proc retroInFakeStack(p: pointer): cint {.importc, nodecl.}
+
 proc idOf*[T](v: var T; extra = ""): Id =
-  ## Id of a widget bound to a variable: its address.
+  ## Id of a widget bound to a variable: its address. (0.99.42) A debug build says where a
+  ## variable made in the frame -- a copy on the stack of a proc the frame calls -- gave one:
+  ## its address is not the same from frame to frame (`localIds`). In a build under
+  ## AddressSanitizer (`-d:retroSanitized`) such a variable -- its own frame somewhere else each
+  ## call -- is known by its place among the others of its id scope, as a label is.
+  when defined(retroSanitized) and not defined(js):
+    if retroInFakeStack(addr v) != 0: return makeId(fnv(extra, 0x5AFE_57AC'u32))
   let a = uint64(cast[uint](addr v))
+  when idCheck:
+    if frameStackTop != 0:
+      var here = 0
+      let h = cast[uint](addr here)
+      if cast[uint](addr v) > h and cast[uint](addr v) < frameStackTop: localId(extra)
   makeId(fnv(extra, mixId(uint32(a and 0xFFFFFFFF'u64), uint32(a shr 32))))
+
+proc keptCopy*[T, O](owner: var O; value: T; extra = ""): var T =
+  ## (0.99.42) `value` in a place kept for `owner` -- the variable it stands for -- from frame to
+  ## frame: what a widget is bound to when what it edits is of another type. A copy made in the
+  ## frame (`var n = int(x); intEdit(n)`) gives the widget its id from a place that is not the
+  ## same each frame -- another call path, a sanitizer's build: its clicks and typing lost.
+  ## `extra` tells apart several copies for one owner.
+  ##
+  ## .. code-block:: nim
+  ##   let n = addr keptCopy(x, int(x))     # (x an int8)
+  ##   if intEdit(n[]): x = int8(n[])
+  var kept {.global.}: Table[Hash, ref T]
+  let k = hash(cast[uint](addr owner)) !& hash(extra)
+  var r = kept.getOrDefault(k)
+  if r == nil:
+    r = new T
+    kept[k] = r
+  r[] = value
+  r[]
 
 proc peekId*(label: string): Id =
   ## The id the first widget of `label` gets in the current id scope, with
@@ -1428,6 +1534,11 @@ var inputAs* = -1
 
 proc inputLayerNow(): int {.inline.} =
   if inputAs >= 0: inputAs else: layer()
+
+var
+  floatsLast, floatsNow: seq[Rect]  # (`beginFloating`'s places: the last frame's, this one's)
+  floatCovered: seq[Rect]           # (the covered places put aside while a float is drawn)
+  floatInputWas = -1
 
 proc canInput*(): bool =
   ## Whether widgets drawn now receive mouse and keyboard input: only the
@@ -1894,7 +2005,8 @@ proc panShare*(id: uint32; area: Rect; vx, hiX, vy, hiY: int): tuple[dx, dy: int
   ## scroller of your own calls it with its id and moves by what it gives.
   if id != 0 and ui.panOwner == id: ui.panOwnerSeen = ui.frameNo
   if (ui.panX == 0 and ui.panY == 0) or ui.panUsed or not canInput() or
-     not area.contains(ui.panFrom):
+     not area.contains(ui.panFrom) or
+     (ui.blockers.len > 0 and inputLayerNow() == 0 and blocked(ui.panFrom)):  # (0.99.42: under a float, a bar)
     return
   let sideways = ui.panAlong == 1
   let d = if sideways: ui.panX else: ui.panY
@@ -2848,8 +2960,9 @@ proc mnemonicOf*(label: string): char =
   var i = 0
   while i < label.len - 1:
     if label[i] == '&':
-      if label[i+1] != '&': return label[i+1].toLowerAscii
-      inc i
+      if label[i+1] == ' ': discard     # (an & before a space is the word: "Hotels & resorts")
+      elif label[i+1] != '&': return label[i+1].toLowerAscii
+      else: inc i
     inc i
   '\0'
 
@@ -3219,6 +3332,12 @@ proc accessLabelFor*(text: string) =
     accessLabelText.add t
     accessLabelUsed = false
 
+proc accessLabelEnds*() =
+  ## (0.99.42) The label drawn before names no control after this: what came between -- a
+  ## message, a status -- is not a field's name (`messageBubble` ends it: a box after a
+  ## conversation is named by its hint, not by the label over the conversation).
+  accessLabelUsed = true
+
 proc deviceRect(r: Rect): Rect =
   ## (a widget's place in the window's pixels, mirrored back in a
   ## right-to-left interface)
@@ -3440,6 +3559,27 @@ proc accessSubId*(id: Id; i: int): Id =
 proc accessEnd*() =
   ## Closes the container `accessBegin` opened.
   if accessOn and accessOpen.len > 0: accessOpen.setLen(accessOpen.len - 1)
+
+proc beginFloating*(r: Rect) =
+  ## (0.99.42) What is drawn until `endFloating` floats over the window's content at `r` and is
+  ## used with it: on the dialogs' layer, over all of the page -- drawn before it or after --,
+  ## taking the pointer, the keys and a finger's drag as the page does, the page beside it in
+  ## use as ever (no dimming, no dialog: Esc and Back stay the page's). The page under `r` takes
+  ## no pointer, press or drag there. A menu or a dialog over it takes the input as over the
+  ## page. One at a time (not one inside another); `floatCard` draws a card so.
+  floatsNow.add r
+  pushLayer(LayerDialog)
+  floatInputWas = inputAs
+  inputAs = LayerBase
+  swap(floatCovered, ui.blockers)   # (its own controls: not covered by its own place)
+
+proc endFloating*() =
+  ## Ends a `beginFloating`.
+  swap(floatCovered, ui.blockers)
+  floatCovered.setLen(0)
+  inputAs = floatInputWas
+  floatInputWas = -1
+  popLayer()
 
 proc accessEnd*(r: Rect) =
   ## Closes the container `accessBegin` opened, now that its place `r` is
@@ -4639,6 +4779,30 @@ proc popFrame*(): int =
 proc frameBottom*(): int = top().bottom
   ## The lowest point the current column or row has reached.
 
+proc offscreenIn(w, h: int; body: proc ()): Bitmap =
+  let r = rect(0, 0, w, h)
+  let was = ui.redraw
+  let occ = ui.occ                  # (the second time its controls get the same ids)
+  for pass in 0 .. 1:
+    # (drawn again once when what it laid out changed: a card's height is known a frame later)
+    if pass > 0: ui.occ = occ
+    ui.redraw = false
+    result = pictureOf(r, proc () =
+      pushFrame(r)
+      body()
+      discard popFrame())
+    if not ui.redraw: break
+  ui.redraw = ui.redraw or was
+
+template offscreen*(w, h: int; body: untyped): Bitmap =
+  ## (0.99.42) A picture `w` by `h` logical pixels of what `body` lays out from its top left, `w`
+  ## wide -- off the screen, and as tall as you make it, taller than the window or not: a
+  ## report, a card, a long list to save or share (`let pic = offscreen(dp(360), dp(1400)):
+  ## report()`; `offscreen(r)` draws at `r` as it is). What settles a frame later -- a card's
+  ## height -- is settled in it (drawn twice when it must be). Controls in it take the pointer at
+  ## the window's top left: give one also on the screen a key of its own.
+  offscreenIn(w, h, proc () = body)
+
 proc layoutOrigin*(): (int, int) =
   ## The top left corner of the row or column being laid out (where it is
   ## now: scrolled with its page).
@@ -5100,7 +5264,7 @@ proc splitMnemonic*(label: string): tuple[text: string, at: int] =
     result.text = newStringOfCap(label.len)
     var i = 0
     while i < label.len:
-      if label[i] == '&' and i + 1 < label.len:
+      if label[i] == '&' and i + 1 < label.len and label[i+1] != ' ':   # ("& " is the word: 0.99.42)
         if label[i+1] != '&' and result.at < 0: result.at = result.text.len
         inc i
       result.text.add label[i]
@@ -5126,7 +5290,7 @@ proc stripMnemonic(label: string): int =
   mnText.setLen(0)
   var i = 0
   while i < label.len:
-    if label[i] == '&' and i + 1 < label.len:
+    if label[i] == '&' and i + 1 < label.len and label[i+1] != ' ':   # ("& " is the word: 0.99.42)
       if label[i+1] != '&' and result < 0: result = mnText.len
       inc i
     mnText.add label[i]
@@ -7705,6 +7869,11 @@ proc frameSetup(main: bool) =
   ui.keyTip.setLen(0)
   ui.idStack.setLen(0)
   ui.blockers.setLen(0)
+  # (0.99.42: what floated over the content last frame covers it: what is under it -- drawn
+  # before it or after -- takes no pointer, press or drag there, `beginFloating`)
+  swap(floatsLast, floatsNow)
+  floatsNow.setLen(0)
+  for r in floatsLast: ui.blockers.add r
   inputAs = -1
   # (after the frame's state is reset: what the hooks ask for -- a wake-up,
   # a redraw -- stays)
@@ -7786,12 +7955,17 @@ proc fadeToTheme*(t: Theme) =
   ## `themeFade` milliseconds, as a phone's light and dark do (0.93) -- at once when that is 0,
   ## less movement is asked or the window is headless. The kit's Appearance settings and its
   ## following of the system's light or dark use it.
+  # (0.99.42: already on its way there -- `schemePair` called each frame, which compared the
+  # colors of the moment with its scheme, started it again every frame: it never ended, what was
+  # drawn before the app's code -- the ground under the status bar -- stayed near the old colors)
+  if fadeTheme.on and fadeTheme.to == t: return
   # (not before the window shows anything: an app starting dark is dark from its first frame)
   if themeFade > 0 and smoothScrolling and not headlessFrames and t != ui.theme and ui.frameNo > 2:
     let frm = if fadeTheme.on: fadeTheme.mixed else: ui.theme
     fadeTheme = (true, frm, t, frm, ui.now)
     wakeIn(16)
   else: fadeTheme.on = false
+  if t != ui.theme: ui.force = true   # (0.99.42: the whole window drawn again -- the system's bars take their colors from it)
   ui.theme = t
   ui.redraw = true
 
@@ -7821,6 +7995,7 @@ const TimedAppEvery = 250
 
 proc beginFrame*(): bool =
   ## Wait for input (or a timer) and start a frame. False once the app ends.
+  when idCheck: frameStackTop = stackTopHere()
   if not ui.running and smokeStay and smoke.secs > 0 and smoke.phase < 3:
     ui.running = true                   # (a long smoke run: ended by its time only)
   if not ui.running:
@@ -8676,7 +8851,7 @@ proc endFrame*() =
   # Present -- unless another frame is due right away anyway (one that
   # shows what changed late in this one); the frame after an input that
   # nothing else asked to draw again is shown at once.
-  if ui.redraw and ui.redrawCount < 3 and not ui.inputOnly:
+  if ui.redraw and ui.redrawCount < 3 and not ui.inputOnly and not framePictureWanted():
     inc ui.redrawCount
     noteFrame(false)
     return
@@ -8688,7 +8863,7 @@ proc endFrame*() =
   # which is shown now, the next event left for the frame it brings)
   if not hasPending and not ui.inputOnly:
     hasPending = pollEvent(pending, keyboardFlags())
-  if hasPending and not ui.inputOnly and ui.now - ui.lastPresent < 50:
+  if hasPending and not ui.inputOnly and ui.now - ui.lastPresent < 50 and not framePictureWanted():
     frameChangedScreen = true           # (an input waiting: shown with the next)
     noteFrame(false)
     return

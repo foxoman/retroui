@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.41, the 1.0 candidate: the names it uses are the ones 1.0 keeps
+This skill is for 0.99.42, the 1.0 candidate: the names it uses are the ones 1.0 keeps
 (`tools/skillnames.py` checks each against the kit). This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
@@ -40,6 +40,10 @@ code under its control, `var` lines at the top -- and never write a file it hold
 1. Controls are calls made **every frame**; there are no widget objects. **Your variables hold
    the state** -- a local of the frame's code starts again each frame.
 2. A control is known by its variable or its label: in a loop, `withId(i): ...` round each.
+   **Never bind a control to a copy made in the frame** (`var n = int(x); intEdit(n)`): its place
+   is its id, not the same each frame -- bind it to what it edits, or to `keptCopy(x, int(x))`
+   (`let n = addr keptCopy(x, int(x)); if intEdit(n[]): x = int8(n[])`). A debug build says
+   where one is, once, on stderr (0.99.42; `localIds()` counts them).
 3. **The frame never waits.** Files, the network, anything slow: `job`, `fetch`, `query`,
    `runWhenStill` (references/async.md). The kit's own calls into the system already run off
    the frame.
@@ -86,7 +90,7 @@ var greeting = ""
 
 app "Hello", 320, 120:                 # title, width, height, then the frame's code
   row([50, -1]):
-    label "&Name:"                     # & underlines the letter: Alt+N
+    label "&Name:"                     # & underlines the letter: Alt+N ("A & B": the word)
     edit name                          # edits `name` in place
   row:
     if button("&Greet", isDefault = true):

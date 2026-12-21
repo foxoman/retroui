@@ -715,6 +715,12 @@ proc useAppFont*() =
     try: loadUiFontFile(appFontKey)
     except CatchableError: discard
 
+# (0.99.42: the app's own font from the start -- a test's run, a script's, a snapshot's and an
+# app with no look of its own kept never had it brought back (`restoreAppearance`): with
+# -d:retroFonts=none their text was drawn with nothing, and Arabic measured before it came was
+# known as not joined. The user's choice kept still comes over it.)
+if hasAppFont(): useAppFont()
+
 proc uiFontKey*(f: UiFont): string =
   ## The word settings keep font `f` as: "system", "sans", "serif", "mono", "file"
   ## (what `storeAppearance` writes; `uiFontOfKey` reads it back).

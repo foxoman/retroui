@@ -11,8 +11,9 @@ name: Every system
 #            the store packages made in Nim checked with others' tools
 #            (osslsigncode, jarsigner, bundletool, rcodesign: tests/store)
 #   Web      an app as WebAssembly (clang and wasm-ld, no Emscripten) in
-#            headless Chromium (tests/web/run.sh); the headless tests as
-#            32-bit programs, an int as small as WebAssembly's (run32.sh)
+#            headless Chromium (tests/web/run.sh)
+#   32-bit   the headless tests as 32-bit programs, an int as small as
+#            WebAssembly's (run32.sh), in three parts at once (0.99.42)
 #   Windows  the tests made for every system, and the live check (WinAPI,
 #            WebView2); screen readers' UI Automation reading the controls
 #            and pressing a button (tests/access/windows.ps1); a program
@@ -170,7 +171,7 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
-    timeout-minutes: 180   # (0.99.35: the 32-bit run took more than the two hours it had)
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: jiro4989/setup-nim-action@v2
@@ -194,12 +195,36 @@ jobs:
           for try in 1 2 3; do npx playwright install --with-deps chromium && break; [ $try = 3 ] && exit 1; sleep 60; done
       - name: An app as a web page in a real browser (100 % and 200 %)
         run: sh tests/web/run.sh
+
+  thirty-two-bit:
+    # (0.99.42: the tests as 32-bit programs, an int as small as WebAssembly's, in three parts at
+    # once -- in the web job 0.99.41's took it to 178 minutes of its 180)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    name: thirty-two-bit (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true   # (a download cut off: tried once more below)
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: 32-bit (an int as small as WebAssembly's)
         run: |
           sudo dpkg --add-architecture i386
           sh tools/apt.sh gcc-multilib libx11-6:i386 libxext6:i386 libxrandr2:i386 \
             libxcursor1:i386 libxi6:i386 libxfixes3:i386 libxrender1:i386 libssl3t64:i386
-          sh tests/run32.sh
+          RETRO_SHARD=${{ matrix.part }}/3 sh tests/run32.sh
 
   windows:
     runs-on: windows-latest
@@ -555,6 +580,7 @@ jobs:
         run: |
           nimble emuapks -y
           nim c -d:release --hints:off --path:src -o:build/tour tests/drive/tour.nim
+          nim c -d:release --hints:off --path:src -o:build/address tests/drive/address.nim
       - name: KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

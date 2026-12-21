@@ -580,11 +580,11 @@ proc playerControls() =
     youtubeControls()
     return
   if t.durationMs > 0:
-    var at = progressNow() div 1000
+    let at = addr keptCopy(playback, progressNow() div 1000, "position")   # (kept: a copy made here moves)
     accessName(tr("Position"))
-    if slider(at, 0, max(1, t.durationMs div 1000), ticks = 0):
-      command("/me/player/seek?position_ms=" & $(at * 1000))
-      playback.progressMs = at * 1000
+    if slider(at[], 0, max(1, t.durationMs div 1000), ticks = 0):
+      command("/me/player/seek?position_ms=" & $(at[] * 1000))
+      playback.progressMs = at[] * 1000
       playbackAt = ui.now
     row:
       label(clock(progressNow()), color = ui.theme.gray)

@@ -12,6 +12,8 @@ Messages. It answers by rule, not by thinking:
 A model whose name starts with "reasoner" refuses tools unless asked with reasoning_effort "none"
 (as OpenAI's reasoning models do through chat completions).
 
+Anthropic's Messages asked with "stream": true answer as a stream of events (0.99.42).
+
 POST /v1/images/generations and /v1/images/edits answer with a PNG of the size asked (red;
 an edit: green), as base64. GET /state: the last request of each address, as JSON.
 
@@ -115,6 +117,40 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def stream(self, content, stop):
+        # (0.99.42: Anthropic's answer as a stream of events, as the service sends it when asked:
+        # the words in pieces, a tool's input as pieces of its JSON; the body ends as the
+        # connection does)
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.end_headers()
+
+        def ev(name, obj):
+            self.wfile.write(('event: %s\ndata: %s\n\n' % (name, json.dumps(obj))).encode())
+            self.wfile.flush()
+        ev('message_start', {'type': 'message_start', 'message': {'id': 'msg_1', 'content': []}})
+        for i, b in enumerate(content):
+            if b['type'] == 'text':
+                ev('content_block_start', {'type': 'content_block_start', 'index': i,
+                                           'content_block': {'type': 'text', 'text': ''}})
+                t = b['text']
+                for k in range(0, len(t), 5):
+                    ev('content_block_delta', {'type': 'content_block_delta', 'index': i,
+                                               'delta': {'type': 'text_delta', 'text': t[k:k + 5]}})
+            else:
+                ev('content_block_start', {'type': 'content_block_start', 'index': i,
+                                           'content_block': {'type': 'tool_use', 'id': b['id'],
+                                                             'name': b['name'], 'input': {}}})
+                j = json.dumps(b['input'])
+                half = len(j) // 2
+                for piece in (j[:half], j[half:]):
+                    ev('content_block_delta', {'type': 'content_block_delta', 'index': i,
+                                               'delta': {'type': 'input_json_delta', 'partial_json': piece}})
+            ev('content_block_stop', {'type': 'content_block_stop', 'index': i})
+        ev('message_delta', {'type': 'message_delta', 'delta': {'stop_reason': stop}})
+        ev('message_stop', {'type': 'message_stop'})
+        self.close_connection = True
+
     def do_GET(self):
         if self.path == '/state':
             self.reply(200, last)
@@ -157,7 +193,11 @@ class H(BaseHTTPRequestHandler):
                 content = [{'type': 'text', 'text': 'On it.'}] + [
                     {'type': 'tool_use', 'id': 'toolu_%d' % i, 'name': nm, 'input': a}
                     for i, (nm, a) in enumerate(what)]
-            self.reply(200, {'content': content, 'stop_reason': 'tool_use' if kind == 'tools' else 'end_turn'})
+            stop = 'tool_use' if kind == 'tools' else 'end_turn'
+            if body.get('stream'):
+                self.stream(content, stop)
+            else:
+                self.reply(200, {'content': content, 'stop_reason': stop})
         elif path.endswith('/images/generations'):
             body = json.loads(raw)
             last['generations'] = body

@@ -21,7 +21,8 @@ import retroui
 import retroui/[system, sysmon, mediasession]
 
 type Phase = enum
-  phApps = "apps", phInstall = "install", phHome = "home", phShade = "shade",
+  phApps = "apps", phInstall = "install", phHome = "home", phHomeIntent = "homeintent",
+  phShade = "shade",
   phNotified = "notified", phWork = "work", phDone = "done"
 
 var
@@ -30,6 +31,7 @@ var
   phase = phApps
   phaseAt = 0
   gotChanged, gotHome, gotIntent = false
+  keyHome = false
 createDir(outDir)
 
 proc say(line: string) =
@@ -87,14 +89,29 @@ app "Launchercheck", 400, 600:
         enter phHome
     else: phaseAt = ui.now
   of phHome:
+    # (0.99.42: the Home key first -- the emulator's own way home, said --, then Home's intent
+    # itself, what the kit's code answers: Android 15's emulator's key brought nothing, the app in
+    # front and no intent came)
     if acked(phHome):
+      if gotHome or since > 8_000:
+        keyHome = gotHome
+        gotHome = false
+        gotIntent = false
+        enter phHomeIntent
+    else:
+      # (0.99.41: the intent that started it again before the ack not counted -- only Home's)
+      phaseAt = ui.now
+      gotHome = false
+      gotIntent = false
+  of phHomeIntent:
+    if acked(phHomeIntent):
       if gotHome or since > 15_000:
-        say (if gotHome: "PASS" else: "FAIL") & " homePressed: Home with the launcher in front"
+        say (if gotHome: "PASS" else: "FAIL") & " homePressed: Home's intent with the launcher in front"
         say (if gotIntent: "PASS" else: "FAIL") & " newIntent: the intent Home brought"
+        say "INFO the Home key (input keyevent) told it: " & (if keyHome: "yes" else: "no")
         say (if openNotifications(): "INFO" else: "FAIL") & " openNotifications asked (the script looks)"
         enter phShade
     else:
-      # (0.99.41: the intent that started it again before the ack not counted -- only Home's)
       phaseAt = ui.now
       gotHome = false
       gotIntent = false

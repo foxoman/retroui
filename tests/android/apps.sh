@@ -178,6 +178,22 @@ while read -r pkg apk; do
     [ $tour -ne 0 ] && bad="its driven tour failed (see above)"
     [ -z "$bad" ] && ! alive "$pkg" && { bad="it closed while driven"; why "$pkg" "$bad"; }
   fi
+  # 4b'. (0.99.42) Retro Navigator: an address typed as a person types it -- the Location box
+  # tapped, the system's keys, Enter -- and the page's title in the window (a tablet kept the
+  # welcome page: the address had gone after "about:welcome")
+  if [ -z "$bad" ] && [ "$pkg" = org.retro.navigator ] && [ -x build/address ]; then
+    port=$((7100 + appNo))
+    adb shell am force-stop "$pkg" < /dev/null
+    adb shell am start -W -n "$act" $gl --es RETRO_DRIVE $port < /dev/null > /dev/null 2>&1
+    adb forward tcp:$port tcp:$port < /dev/null > /dev/null 2>&1
+    sleep 5
+    build/address --port $port < /dev/null > "$out/$name-address.txt" 2>&1
+    address=$?
+    cat "$out/$name-address.txt"
+    adb exec-out screencap -p < /dev/null > "$out/$name-4b-address.png" 2>/dev/null
+    adb forward --remove tcp:$port < /dev/null > /dev/null 2>&1
+    [ $address -ne 0 ] && bad="an address typed did not open its page (see above)"
+  fi
   # 4c. something shared with it from another app (an app in the share
   # sheet: retroapk --share-target): a link sent while it runs, then with
   # it stopped (it starts with the link)

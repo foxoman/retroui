@@ -474,18 +474,25 @@ proc datePicker*(d: var Date; w = 0; enabled = true): bool {.discardable.} =
   let id = idOf(d, "datepicker")
   let editId = id + 31
   let popId = id + 7
-  var st = state(id)
-  if ui.focus != editId: st.buf = $d
+  template st: untyped = state(id)           # (its memory as it is kept: no copy of its text)
+  # (written again only when the date or how dates are written changed: none made at rest, 0.99.42)
+  let shownKey = ((d.year * 13 + d.month) * 32 + d.day) * 8 + ord(dateStyle) + 1
+  if ui.focus == editId: st.aux2 = 0         # (being typed in: written afresh when it is left)
+  elif st.aux2 != shownKey:
+    st.buf.setLen(0)
+    st.buf.addDate(d)
+    st.aux2 = shownKey
   let field = rect(r.x, r.y, r.w - SbW + 1, r.h)
   let btn = rect(r.x + r.w - SbW, r.y, SbW, r.h)
-  var buf = st.buf
-  if editAt(editId, buf, field, false, false, enabled, {'0'..'9', '/', '-', '.'}):
+  var buf = move(st.buf)
+  let styled = styledField(r, enabled, ui.focus == editId, hot = hovered(r))   # (the app's `fieldStyle`)
+  if editAt(editId, buf, (if styled: rect(field.x + dp(4), field.y, field.w - dp(4), field.h) else: field),
+            false, false, enabled, {'0'..'9', '/', '-', '.'}, frameless = styled):
     var nd: Date
     if parseDate(buf, nd) and nd != d:
       d = nd
       result = true
-  st.buf = buf
-  state(id) = st
+  st.buf = move(buf)
   if enabled and ui.focus == editId: ui.takesEnter = true   # (Enter opens its calendar: #9)
   if enabled and canInput():
     if takePressIn(btn):
@@ -510,13 +517,12 @@ proc datePicker*(d: var Date; w = 0; enabled = true): bool {.discardable.} =
       if nd != d:
         d = nd
         st.buf = $d
-        state(id) = st
         var es = state(editId)                 # (the box shows the new date, selected)
         es.anchor = 0
         es.caret = st.buf.len
         state(editId) = es
         result = true
-  if glassLook():
+  if glassLook() or styled:
     # (the newer looks, 0.87: no button's face -- the calendar's glyph in the highlight, in the box)
     let k = min(btn.h - dp(4), dp(16))
     let c = if not enabled: th.gray elif ui.popup == popId: th.text else: accentColor()
@@ -558,7 +564,6 @@ proc datePicker*(d: var Date; w = 0; enabled = true): bool {.discardable.} =
       ui.redraw = true
       # (the box shows the date picked, selected: the focus stayed in it)
       st.buf = $d
-      state(id) = st
       var es = state(editId)
       es.anchor = 0
       es.caret = st.buf.len
@@ -2898,23 +2903,25 @@ template sidePane*(show: bool; paneW, paneH: var int; main, pane: untyped) =
   elif paneBeside(paneW):
     let total = available()
     let wanted = max(dp(200), total - dp(paneW) - splitBar())
-    var at = wanted
-    split(at, -1):
+    # (0.99.42: the bar's place kept for `paneW` -- `keptCopy` --, not a copy made in the frame:
+    # its place gave the bar its id)
+    let at = addr keptCopy(paneW, wanted, "sidepane")
+    split(at[], -1):
       main
     do:
       pane
-    if at != wanted:
-      paneW = max(120, int(float(total - at - splitBar()) / max(0.1, ui.k)))
+    if at[] != wanted:
+      paneW = max(120, int(float(total - at[] - splitBar()) / max(0.1, ui.k)))
   else:
     let total = remainingH()
     let wanted = max(dp(120), total - dp(paneH) - splitBar())
-    var at = wanted
-    vsplit(at, total):
+    let at = addr keptCopy(paneH, wanted, "sidepane")
+    vsplit(at[], total):
       main
     do:
       pane
-    if at != wanted:
-      paneH = clamp(int(float(total - at - splitBar()) / max(0.1, ui.k)), 60, 2000)
+    if at[] != wanted:
+      paneH = clamp(int(float(total - at[] - splitBar()) / max(0.1, ui.k)), 60, 2000)
 
 # ---- check list ----------------------------------------------------------------
 

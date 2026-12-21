@@ -49,7 +49,9 @@ paper, an embossed bar. `examples/skinned.nim` is a skinned button and a stitche
 ## In detail
 
 - Control styles: `buttonStyle = ControlStyle(face: paint(top, foot), ink: white, selected:
-  paint(red), radius: 999, shadow: 4)` (also `segmentStyle`, `switchStyle`, `sliderStyle`)
+  paint(red), radius: 999, shadow: 4)` (also `segmentStyle`, `switchStyle`, `sliderStyle`,
+  and `fieldStyle` for `edit`, `combo`, `searchBox`, `datePicker`: `selected` its ring with the
+  keys; `menuButton` and `splitButton` take `buttonStyle`, 0.99.42)
   draws every button your way; `styled(buttonStyle, pill): button("Play")` only a block's. A
   style whose `face` has no color is off (the look draws). Prefer this to drawing a button by
   hand: keys, focus and screen readers stay the kit's.

@@ -431,7 +431,8 @@ first frame made 88 glyphs and sent 138 masks in it, 13 ms).
 
 - 0.99.3: the GPU draws by itself on every system with one (macOS, iOS, Wayland, the screen
   driver, SDL, GTK 4, Siwin, a browser with a real GPU too) -- `gpuDescription()` says why when
-  it does not; `framePicture()` reads its frame. `showFrameTimes()` / `RETRO_FPS=1` (`--es
+  it does not; `framePicture()` reads its frame (0.99.42: `readFramePicture()` and
+  `framePictureRead()` the next one drawn, never passed over). `showFrameTimes()` / `RETRO_FPS=1` (`--es
   RETRO_FPS 1` on Android): frames a second, the app's and the screen's time, the slowest containers
   (`slowestNodes`). The frame tree (`frameTree`): a press goes to the control on top; the arrow
   keys walk containers (`nodeBegin(nkGroup, 0, r)` ... `nodeEnd()` for one of yours). Android: a

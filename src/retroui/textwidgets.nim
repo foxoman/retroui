@@ -104,13 +104,13 @@ proc fontCombo*(family: var string; w = 0; enabled = true): bool {.discardable.}
   ## of them from A to Z. A family picked becomes the first of the used ones.
   fontOrderNow()
   template fams: untyped = orderKept.list
-  var sel = max(0, fams.find(family))
+  let sel = addr keptCopy(family, max(0, fams.find(family)))   # (0.99.42: kept, not made in the frame)
   let preview: ItemPreview = proc (i: int; r: Rect; selected: bool) =
     let c = if selected: 0xFFFFFFFF'u32 else: 0xFF000000'u32
     drawSample(rect(r.x + 3, r.y, r.w - 3, r.h), orderKept.list[i], "Regular", orderKept.list[i], c)
   pushId(cast[int](addr family))     # (one of its own for each variable)
-  if combo(fams, sel, w = w, enabled = enabled, preview = preview) and sel in 0 .. fams.high:
-    family = fams[sel]
+  if combo(fams, sel[], w = w, enabled = enabled, preview = preview) and sel[] in 0 .. fams.high:
+    family = fams[sel[]]
     noteFontUsed(family)
     result = true
   popId()
@@ -125,15 +125,15 @@ proc fontStyleCombo*(family: string; style: var string; w = 0; enabled = true): 
     stylesKept.at = fontsChanged
     stylesKept.family = family
   template sts: untyped = stylesKept.list
-  var sel = max(0, sts.find(style))
+  let sel = addr keptCopy(style, max(0, sts.find(style)))   # (0.99.42: kept, not made in the frame)
   let preview: ItemPreview = proc (i: int; r: Rect; selected: bool) =
     let c = if selected: 0xFFFFFFFF'u32 else: 0xFF000000'u32
     drawSample(rect(r.x + 3, r.y, r.w - 3, r.h), stylesKept.family, stylesKept.list[i],
                stylesKept.list[i], c)
   if sts.find(style) < 0 and sts.len > 0 and style.len == 0: style = sts[0]
   pushId(cast[int](addr style))
-  if combo(sts, sel, w = w, enabled = enabled, preview = preview) and sel in 0 .. sts.high:
-    style = sts[sel]
+  if combo(sts, sel[], w = w, enabled = enabled, preview = preview) and sel[] in 0 .. sts.high:
+    style = sts[sel[]]
     result = true
   popId()
 

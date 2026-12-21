@@ -458,13 +458,14 @@ Ends a `beginRisen` (`i`: the same).
 
 ```nim
 proc beginSurfaceCard*(title = ""; pad = -1; corner = -1.0; tint = Color(); onTap = false;
-                       elevation = 0; key = "")
+                       elevation = 0; key = ""; border = Color(); borderWidth = 1.0)
 ```
 
 Starts a card (see `surfaceCard`): `pad` the room round what is in it and `corner` its
 corner, design pixels (-1: the look's); `tint` its face (`cardFace`); `onTap` a card to tap,
 pressed in under a finger (`endSurfaceCard` gives its `Hit`); `elevation` a shadow under it
-(Harmony's cards have none without one). `key`: two cards of one title apart.
+(Harmony's cards have none without one). `key`: two cards of one title apart. `border` a
+line round it, `borderWidth` design pixels wide (0.99.42).
 
 ```nim
 proc endSurfaceCard*(): Hit {.discardable.}
@@ -486,13 +487,16 @@ template cardTrailing*(body: untyped)
 button, a switch).
 
 ```nim
-proc cardFace*(r: Rect; radius = -1.0; tint = Color(); elevation = 0; pressed = false)
+proc cardFace*(r: Rect; radius = -1.0; tint = Color(); elevation = 0; pressed = false;
+               border = Color(); borderWidth = 1.0)
 ```
 
 (0.99.32) A card's face in `r` in the look now -- 3.1: white, a line round it, a shadow under
 it when it stands off; Gloss: off-white, a gray line round it; Glass: a card over the
 window, its soft shadow; Harmony: one flat color, its shadow only with an `elevation` (1 a
-card's, 2 floating). `tint` another face; `pressed` darker, as under a finger.
+card's, 2 floating). `tint` another face; `pressed` darker, as under a finger; `border` a
+line round it of that color, `borderWidth` design pixels wide (0.99.42), in place of the
+look's.
 
 ```nim
 proc drawMeter*(r: Rect; frac: float; color = Color(); id: Id = 0)
@@ -522,6 +526,73 @@ proc liveMs*(ms: int): int
 have left it alone two seconds: a live value (a monitor's, each second) then moves in one
 frame, not thirty. The dashboard's parts glide so (`countUp`, `ringProgress`, `drawMeter`,
 `trendChart`, `pulse`).
+
+## floatCard: a card over the page, the page in use
+
+A card that floats over the page while the page stays in use (0.99.42): a chat beside the app's work, a queue, a tool's panel. Nothing is dimmed and nothing closes it but the app -- Esc and Back stay the page's --; a press, the pointer or a finger's drag on it are its own, never the page's under it; the page beside it works as ever. `floatCard(open, h, key)` rises from the window's foot as a sheet does; `floatCard(open, rect, key)` stands at a place of yours. Under it, `beginFloating(r)` and `endFloating()` float anything of your own so.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![floatCard: a card over the page, the page in use, normal](../controls/floatcard-normal.png) | ![floatCard: a card over the page, the page in use, touch screen](../controls/floatcard-touch-screen.png) | ![floatCard: a card over the page, the page in use, dark scheme](../controls/floatcard-dark-scheme.png) |
+
+```nim
+var floatOpen = true
+
+label "The page: its controls in use beside the card"
+row:
+  discard button("Refresh")
+  discard checkbox("Show the chat", floatOpen)
+for i in 0 ..< 3:
+  label "Night " & $(i + 24) & " December: 41.000"
+floatCard(floatOpen, rect(dp(200), dp(90), dp(200), dp(150)), "shot"):
+  label("Ask", bold = true)
+  messageBubble("How do I stand this weekend?", bkMine)
+  typingBubble("Reading the rates...")
+```
+
+**API**
+
+```nim
+template floatCard*(open: bool; h: int; key: string; body: untyped)
+```
+
+(0.99.42) A card rising from the window's foot over the page, the page in use:
+
+```nim
+floatCard(chatOpen, dp(520), "chat"):
+  assistantPanel(chat, bubbles = true)
+```
+
+```nim
+template floatCard*(open: bool; r: Rect; key: string; body: untyped)
+```
+
+(0.99.42) A card at `r` over the page while `open`, the page in use (`beginFloatCardAt`).
+
+```nim
+proc beginFloatCard*(open: bool; h: int; key = ""; within = Rect()): bool
+```
+
+(0.99.42) A card that rises from the window's foot as `sheetCard`'s does, `h` pixels tall,
+and floats over the page while the page stays in use (`beginFloatCardAt`) -- a chat beside
+the app's work, a player's queue. True while it shows (as it rises and as it goes): what is
+in it, then `endFloatCard`. Its face `sheetFace`'s; `within`: a column's foot, as
+`sheetCard`'s.
+
+```nim
+proc beginFloatCardAt*(r: Rect; key = "")
+```
+
+(0.99.42) A card at `r` floating over the page while the page stays in use (`beginFloating`):
+nothing dimmed, nothing closes it but the app -- Esc and Back are the page's --, a press or a
+finger's drag on it its own, not the page's under it. Its face `cardFace`'s, standing off;
+what is in it laid out inside its room; `endFloatCard` ends it.
+
+```nim
+proc endFloatCard*()
+```
+
+Ends a `beginFloatCard` or a `beginFloatCardAt`.
 
 ## sidebar, sortableList, commandPalette, peekWindow
 

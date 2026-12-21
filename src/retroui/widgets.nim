@@ -3613,6 +3613,11 @@ var
   segmentStyle*: ControlStyle    ## `segmented` choices, app-wide
   switchStyle*: ControlStyle     ## `toggle`'s switches, app-wide
   sliderStyle*: ControlStyle     ## `slider`s, app-wide
+  fieldStyle*: ControlStyle
+    ## (0.99.42) text fields -- `edit`, `combo`, `searchBox`, `datePicker` -- app-wide: `face` the
+    ## field's fill, `hover` under the pointer, `border` and `borderWidth` its line, `radius`, a
+    ## `shadow`, `selected` the ring while it has the keys (none: the highlight); its text stays
+    ## the scheme's `fieldText`. A `menuButton` and a `splitButton` take `buttonStyle`.
 
 proc paint*(c: Color): Paint = Paint(color: c)
   ## A fill of one color.
@@ -3675,6 +3680,19 @@ proc styledKnob*(s: ControlStyle; cx, cy, rad: float; down = false) =
   let p2 = if down: shaded(p, -0.08) else: p
   if p2.to.a == 0: disc(cx, cy, rad, p2.color)
   else: discShaded(cx, cy, rad, p2.color, p2.to)
+
+proc styledField*(r: Rect; enabled = true; focused = false; hot = false): bool =
+  ## (0.99.42) A text field's face at `r` drawn in `fieldStyle`; false when that is off (the look
+  ## draws it).
+  let s = fieldStyle
+  if not s.styleOn: return false
+  styledFace(s, r, hot = enabled and hot and not focused)
+  let rad = styleRadius(s, r)
+  if not enabled: roundRect(r, rad, withAlpha(th.gray, 70))
+  elif focused:
+    roundFrame(r, rad, max(1.0, dpf(if s.borderWidth > 0: s.borderWidth else: 1.0)) + 1.0,
+               if s.selected.color.a != 0: s.selected.color else: accentColor())
+  true
 
 # ---- a control of your own -----------------------------------------------------------------------
 
@@ -5105,7 +5123,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     # (the face the widget round it drew shows through, in every look -- 0.99.9, Glass filled the
     # field's white: a box the app drew could not show; an invalid text's tint is still laid)
     if back != th.field: fill(area, back)
-  else: fieldFace(area, back, enabled, hit.focused, hot = enabled and hovered(area))
+  elif not styledField(area, enabled, hit.focused, hot = enabled and hovered(area)):
+    fieldFace(area, back, enabled, hit.focused, hot = enabled and hovered(area))
   if invalid and enabled:
     if glassLook():
       let (rr, sm) = smoothShape(area, fieldRadius(area))
@@ -5733,11 +5752,12 @@ proc combo*(items: openArray[string]; sel: var int; w = 0;
     if translating(): shown = tr(items[sel]) else: sp = unsafeAddr items[sel]
   template s: untyped = sp[]       # (0.99.17: the chosen one's words, not copied)
   let ty = r.y + (r.h - FontH) div 2
-  if glassLook():
+  if glassLook() or fieldStyle.styleOn:
     # (Glass: one rounded field, a chevron at its end; lit under the pointer, the highlight's
-    # ring while open or with the keyboard)
-    fieldFace(r, if enabled and hovered(r) and not open: mixColor(th.field, th.light, 0.5) else: th.field,
-              enabled, hit.focused or open)
+    # ring while open or with the keyboard; the app's `fieldStyle` in every look)
+    if not styledField(r, enabled, hit.focused or open, hot = hovered(r) and not open):
+      fieldFace(r, if enabled and hovered(r) and not open: mixColor(th.field, th.light, 0.5) else: th.field,
+                enabled, hit.focused or open)
     # (its words as far in as a text box's, its chevron in the middle of the capsule's round
     # end -- 0.93)
     let tx = r.x + max(dp(6), textInset(r))
@@ -6614,6 +6634,7 @@ proc plainLabel(l: string): string =
       if i + 1 < l.len and l[i + 1] == '&':
         result.add '&'
         inc i
+      elif i + 1 >= l.len or l[i + 1] == ' ': result.add '&'   # ("& " is the word: 0.99.42)
     elif l[i] == '\0': result.add '&'
     else: result.add l[i]
     inc i

@@ -443,7 +443,7 @@ Node `i` takes a box `w` x `h` (its label's, a box's): others are kept out of it
 
 ## assistantPanel
 
-An assistant in any app (`retroui/assistant`): a conversation with your own AI service (`retroui/aichat` -- any OpenAI-compatible one, a local Ollama or LM Studio, or Anthropic's), which does things with the app's tools -- each a Nim proc with its arguments -- and asks first when a tool changes something (Allow, Allow All, Don't). `uiTools` lets it work the app's own controls by their names; `publishTools` offers the app's tools to agents outside it too (`retrokit mcp`). Its words read as Markdown.
+An assistant in any app (`retroui/assistant`): a conversation with your own AI service (`retroui/aichat` -- any OpenAI-compatible one, a local Ollama or LM Studio, or Anthropic's), which does things with the app's tools -- each a Nim proc with its arguments -- and asks first when a tool changes something (Allow, Allow All, Don't). `uiTools` lets it work the app's own controls by their names; `publishTools` offers the app's tools to agents outside it too (`retrokit mcp`). Its words read as Markdown. Each tool it used is one line: the tool's `label` and what it said, cut to a line (`toolLine`); `bubbles = true` shows the messages in a phone's bubbles and the service at work as three dots rising (`typingBubble`, `doingNow`). Anthropic's answers come as they are written (`stream`, `partialAnswer`).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -475,18 +475,20 @@ A conversation with the service `s` (none connected: `send` says so).
 
 ```nim
 proc aiTool*(name, description: string; params: openArray[AiParam];
-             run: proc (args: JsonNode): string {.closure.}; confirm = false): AiTool
+             run: proc (args: JsonNode): string {.closure.}; confirm = false; label = ""): AiTool
 ```
 
-A tool done at once: `run` returns what it did (or why it could not), in words.
+A tool done at once: `run` returns what it did (or why it could not), in words. `label`: what
+`assistantPanel` shows it did (0.99.42).
 
 ```nim
 proc aiToolLater*(name, description: string; params: openArray[AiParam];
                   start: proc (args: JsonNode; done: proc (text: string) {.closure.}) {.closure.};
-                  confirm = false): AiTool
+                  confirm = false; label = ""): AiTool
 ```
 
-A tool whose work ends in a later frame: it says what it did through `done`.
+A tool whose work ends in a later frame: it says what it did through `done`. `label`: what
+`assistantPanel` shows it did (0.99.42).
 
 ```nim
 proc param*(name, kind, description: string; choices: openArray[string] = [];
@@ -539,6 +541,21 @@ Offers `tools` to AI agents outside the app as well: through the driver (an app 
 with RETRO_DRIVE; `retrokit mcp PORT` makes them an MCP server's tools), each run on the
 UI thread as the app's own assistant runs it. (`confirm` is the app's own assistant's: an
 agent's program asks its user before a tool runs, as MCP's do.)
+
+```nim
+proc toolLine*(c: AiChat; k: AiCall): string
+```
+
+(0.99.42) A tool's call in one short line, as `assistantPanel` shows it: its `label` (else its
+name in words), and what it said -- its first line, cut at 80 letters. A tool that read
+pages of data for the service shows a line, not the pages.
+
+```nim
+proc doingNow*(c: AiChat): string
+```
+
+(0.99.42) What the service is doing, in a few words: the tool running ("Read the rates..."),
+reading what its tools gave, else "Thinking...".
 
 ## aiServiceForm
 

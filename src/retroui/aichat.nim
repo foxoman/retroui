@@ -24,8 +24,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[json, strutils, base64]
-import core, jobs, aiconnect, drive, devicemodel
+import std/[json, strutils, base64, locks, tables]
+import core, jobs, aiconnect, drive, devicemodel, http
 export json, aiconnect
 
 type
@@ -45,6 +45,8 @@ type
     start*: proc (args: JsonNode; done: proc (text: string) {.closure.}) {.closure.}
       ## runs it on the UI thread; `done` -- now or in a later frame -- says what it did
     confirm*: bool               ## asks the user before it runs (it changes something)
+    label*: string
+      ## (0.99.42) what `assistantPanel` says it did, short ("Read the rates"); "" its name in words
 
   AiRole* = enum
     ## Who said a message.
@@ -102,9 +104,15 @@ type
       ## (asked with `reasoning_effort: "none"`: the service said its model reasons and does not
       ## call tools while it does -- OpenAI's newer models through chat completions -- so it was
       ## asked again so, and is since)
+    stream*: bool
+      ## (0.99.42) Anthropic's answers asked as a stream: what is written so far shows as it comes
+      ## (`partialAnswer`); on by `newAiChat`
     req: Job[HttpResponse]
     rounds: int
     gone: bool
+    streamKey: int               # (the stream of the request out: its number, 0 none)
+    streamAt: int                # (... how far into it has been read)
+    streamText: string           # (... its words read so far)
 
 const toolResultMax = 6000
 
@@ -126,15 +134,18 @@ proc schemaOf*(params: openArray[AiParam]): JsonNode =
 
 proc aiToolLater*(name, description: string; params: openArray[AiParam];
                   start: proc (args: JsonNode; done: proc (text: string) {.closure.}) {.closure.};
-                  confirm = false): AiTool =
-  ## A tool whose work ends in a later frame: it says what it did through `done`.
-  AiTool(name: name, description: description, params: schemaOf(params), start: start, confirm: confirm)
+                  confirm = false; label = ""): AiTool =
+  ## A tool whose work ends in a later frame: it says what it did through `done`. `label`: what
+  ## `assistantPanel` shows it did (0.99.42).
+  AiTool(name: name, description: description, params: schemaOf(params), start: start, confirm: confirm,
+         label: label)
 
 proc aiTool*(name, description: string; params: openArray[AiParam];
-             run: proc (args: JsonNode): string {.closure.}; confirm = false): AiTool =
-  ## A tool done at once: `run` returns what it did (or why it could not), in words.
+             run: proc (args: JsonNode): string {.closure.}; confirm = false; label = ""): AiTool =
+  ## A tool done at once: `run` returns what it did (or why it could not), in words. `label`: what
+  ## `assistantPanel` shows it did (0.99.42).
   aiToolLater(name, description, params,
-              proc (args: JsonNode; done: proc (text: string) {.closure.}) = done(run(args)), confirm)
+              proc (args: JsonNode; done: proc (text: string) {.closure.}) = done(run(args)), confirm, label)
 
 proc find*(c: AiChat; tool: string): int =
   ## The index of a tool by its name (-1: none).
@@ -147,11 +158,12 @@ proc find*(c: AiChat; tool: string): int =
 proc dataUrl(png: string): string = "data:image/png;base64," & base64.encode(png)
 
 proc chatRequest*(s: AiSettings; system: string; tools: openArray[AiTool]; messages: openArray[AiMessage];
-                  noReasoning = false):
+                  noReasoning = false; stream = false):
     tuple[url: string; headers: seq[(string, string)]; body: string] =
   ## The request that sends the conversation, the tools with it. `noReasoning`: an OpenAI request
   ## asks its model not to reason (`reasoning_effort: "none"`), as one that reasons calls no tools
-  ## through chat completions.
+  ## through chat completions. `stream` (0.99.42): Anthropic's answer asked as a stream of events
+  ## (`anthropicStreamed` puts them together).
   result.url = if s.url.strip.len > 0: s.url.strip else: defaultUrl(s.kind)
   result.headers = @[("Content-Type", "application/json")]
   case s.kind
@@ -214,6 +226,7 @@ proc chatRequest*(s: AiSettings; system: string; tools: openArray[AiTool]; messa
           msgs[^1]["content"].add r
         else: msgs.add %*{"role": "user", "content": [r]}
     var body = %*{"model": s.model, "max_tokens": 4096, "messages": msgs}
+    if stream: body["stream"] = %true
     if system.len > 0: body["system"] = %system
     if tools.len > 0:
       var ts = newJArray()
@@ -260,6 +273,104 @@ proc chatReply*(kind: AiKind; body: string): tuple[msg: AiMessage; error: string
       else: discard
   if result.msg.text.len == 0 and result.msg.calls.len == 0: result.error = "the service said nothing"
 
+# ---- Anthropic's answer as a stream (0.99.42) ---------------------------------------------------------------
+
+proc sseData(line: string): JsonNode =
+  ## (a stream's line of data, read: nil for any other line, or one not whole yet)
+  if not line.startsWith("data:"): return nil
+  let d = line[5 .. ^1].strip
+  if d.len == 0 or d[0] != '{': return nil
+  try: parseJson(d) except CatchableError: nil
+
+proc anthropicStreamed*(sse: string): string =
+  ## (0.99.42) An answer Anthropic gave as a stream of events (`chatRequest(stream = true)`) put
+  ## together as the service gives it whole -- its words, the tools it asks for with their
+  ## arguments --, for `chatReply`; an error event as the service's error.
+  var blocks: seq[JsonNode]
+  var texts, partial: seq[string]
+  var stop = ""
+  for line in sse.splitLines:
+    let e = sseData(line)
+    if e == nil: continue
+    case e{"type"}.getStr
+    of "content_block_start":
+      let i = e{"index"}.getInt
+      if i < 0 or i > 1000: continue
+      while blocks.len <= i:
+        blocks.add nil
+        texts.add ""
+        partial.add ""
+      blocks[i] = e{"content_block"}
+      if blocks[i] != nil and blocks[i].kind == JObject: texts[i] = blocks[i]{"text"}.getStr
+    of "content_block_delta":
+      let i = e{"index"}.getInt
+      if i < 0 or i >= blocks.len: continue
+      let d = e{"delta"}
+      case d{"type"}.getStr
+      of "text_delta": texts[i].add d{"text"}.getStr
+      of "input_json_delta": partial[i].add d{"partial_json"}.getStr
+      else: discard
+    of "message_delta": stop = e{"delta"}{"stop_reason"}.getStr
+    of "error": return $(%*{"error": e{"error"}})
+    else: discard
+  var content = newJArray()
+  for i, b in blocks:
+    if b == nil or b.kind != JObject: continue
+    case b{"type"}.getStr
+    of "text": b["text"] = %texts[i]
+    of "tool_use":
+      if partial[i].strip.len > 0:
+        b["input"] = try: parseJson(partial[i]) except CatchableError: %*{"_unread": partial[i]}
+    else: discard
+    content.add b
+  $(%*{"content": content, "stop_reason": stop})
+
+var
+  streamLock: Lock
+  streams: Table[int, string]      # (each stream's events as they come, by its number)
+  streamNo: int
+initLock(streamLock)
+
+var
+  chunkKey {.threadvar.}: int        # (the stream this worker's request writes into)
+  chunkCtl {.threadvar.}: JobCtl     # (... and its job: cancelled, it stops)
+
+proc streamChunk(data: string; total: int64): bool {.nimcall, gcsafe.} =
+  ## (a piece of the stream, kept; a proc of no closure: one made on the worker, holding the
+  ## job's own closure, was let go there and again on the UI thread -- ORC's cycle roots of two
+  ## threads, a crash as the program ended)
+  withLock streamLock:
+    {.cast(gcsafe).}:
+      streams.withValue(chunkKey, s): s[].add data
+  not chunkCtl.cancelled
+
+proc streamTake(n: int): string =
+  ## (a stream's whole, and it let go)
+  withLock streamLock:
+    {.cast(gcsafe).}:
+      result = streams.getOrDefault(n)
+      streams.del n
+
+proc streamRead(c: AiChat) =
+  ## (what came of its stream since the last look: its words added to `streamText`)
+  var tail = ""
+  withLock streamLock:
+    {.cast(gcsafe).}:
+      streams.withValue(c.streamKey, s):
+        let last = s[].rfind('\n')
+        if last >= c.streamAt:
+          tail = s[][c.streamAt .. last]
+          c.streamAt = last + 1
+  if tail.len == 0: return
+  for line in tail.splitLines:
+    let e = sseData(line)
+    if e != nil and e{"type"}.getStr == "content_block_delta" and e{"delta"}{"type"}.getStr == "text_delta":
+      c.streamText.add e{"delta"}{"text"}.getStr
+
+proc streamDrop(c: AiChat) =
+  if c.streamKey > 0: discard streamTake(c.streamKey)
+  c.streamKey = 0
+
 # ---- the conversation, going on by itself a frame at a time ---------------------------------------------------
 
 var liveChats: seq[AiChat]
@@ -268,7 +379,7 @@ proc stepChats() {.nimcall.}
 
 proc newAiChat*(s: AiSettings; system = ""; tools: openArray[AiTool] = []): AiChat =
   ## A conversation with the service `s` (none connected: `send` says so).
-  result = AiChat(settings: s, system: system, tools: @tools, maxRounds: 8, keep: 40)
+  result = AiChat(settings: s, system: system, tools: @tools, maxRounds: 8, keep: 40, stream: true)
   if liveChats.len == 0 and stepChats notin beginFrameHooks: beginFrameHooks.add stepChats
   liveChats.add result
 
@@ -316,11 +427,29 @@ proc ask(c: AiChat) =
         while at >= 0 and msgs[at].role != arUser: dec at
         if at >= 0: msgs[at].text = "(What the app shows now: " & ctx & ")\n\n" & msgs[at].text
       else: sys.add (if sys.len > 0: "\n\n" else: "") & "What the app shows now: " & ctx
-  let r = chatRequest(c.settings, sys, c.tools, msgs, c.noReasoning)
-  c.req =
-    if c.settings.kind == akDevice: deviceFetch(c.settings.url, r.body)
-    else: fetch(r.url, "POST", r.headers, r.body,
-                timeoutSec = (if c.settings.timeoutSec > 0: c.settings.timeoutSec else: 120))
+  let streamed = c.stream and c.settings.kind == akAnthropic
+  let r = chatRequest(c.settings, sys, c.tools, msgs, c.noReasoning, stream = streamed)
+  let timeout = if c.settings.timeoutSec > 0: c.settings.timeoutSec else: 120
+  c.streamDrop()
+  c.streamAt = 0
+  c.streamText.setLen(0)
+  if streamed:
+    # (0.99.42: its events into a stream of its own as they come; read each frame for what is
+    # written so far, put together once it ends)
+    inc streamNo
+    let n = streamNo
+    c.streamKey = n
+    withLock streamLock:
+      {.cast(gcsafe).}: streams[n] = ""
+    let (url, hs, body) = r
+    c.req = job(proc (ctl: JobCtl): HttpResponse {.gcsafe.} =
+      chunkKey = n
+      chunkCtl = ctl
+      httpRequest("POST", url, hs, body, timeout, onChunk = streamChunk))
+  else:
+    c.req =
+      if c.settings.kind == akDevice: deviceFetch(c.settings.url, r.body)
+      else: fetch(r.url, "POST", r.headers, r.body, timeoutSec = timeout)
   c.state = ciAsking
 
 proc send*(c: AiChat; text: string; png = "") =
@@ -345,6 +474,7 @@ proc stop*(c: AiChat) =
   if c == nil: return
   if c.req != nil: c.req.cancel()
   c.req = nil
+  c.streamDrop()
   if c.messages.len > 0 and c.messages[^1].role == arAssistant:
     for k in c.messages[^1].calls.mitems:
       if k.state in {acWaiting, acAsking}:
@@ -441,11 +571,18 @@ proc update*(c: AiChat) =
     if c.req == nil or not c.req.ended: return
     let r = c.req
     c.req = nil
+    let sse = if c.streamKey > 0: streamTake(c.streamKey) else: ""
+    let wasStreamed = c.streamKey > 0
+    c.streamKey = 0
     if not r.done:
       c.state = ciIdle
       c.error = if r.failed: r.error else: "stopped"
       return
-    let resp = r.value
+    var resp = r.value
+    if wasStreamed:
+      # (a stream's events put together as the answer whole; a refusal -- 4xx -- came as it is, and
+      # so did the answer of a server that sends it whole, asked for a stream or not)
+      resp.body = if resp.status == 200 and not sse.strip.startsWith("{"): anthropicStreamed(sse) else: sse
     if resp.status == 0:
       c.state = ciIdle
       c.error = resp.error
@@ -479,13 +616,18 @@ proc stepChats() {.nimcall.} =
     let c = liveChats[i]
     c.update()
     if c.state == ciTools: wakeIn(30)    # (a tool that says so later: looked at again soon)
+    elif c.state == ciAsking and c.streamKey > 0: wakeIn(100)   # (a stream: its words as they come)
     inc i
 
 proc partialAnswer*(c: AiChat): string =
   ## What the service has written so far of the answer it is writing ("" when it says it only
-  ## once whole: a service online; the device's own model writes as it goes) -- its words, not
-  ## its thinking or the tool calls it writes.
-  if c == nil or c.state != ciAsking or c.settings.kind != akDevice: return ""
+  ## once whole: OpenAI's; the device's own model and Anthropic's -- 0.99.42, `stream` -- write
+  ## as they go) -- its words, not its thinking or the tool calls it writes.
+  if c == nil or c.state != ciAsking: return ""
+  if c.streamKey > 0:
+    c.streamRead()
+    return c.streamText
+  if c.settings.kind != akDevice: return ""
   result = devicePartial()
   let t = result.find("<tool_call>")
   if t >= 0: result.setLen(t)

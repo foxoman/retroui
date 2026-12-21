@@ -190,8 +190,8 @@ proc vectorDialog*(v: VectorAsk; s: AiSettings; onDone: proc (svg, error, words:
       label "Content type:"
       var names: seq[string]
       for k in VectorKind: names.add $k
-      var k = ord(v.kind)
-      if combo(names, k, w = dp(140)): v.kind = VectorKind(clamp(k, 0, ord(high(VectorKind))))
+      let k = addr keptCopy(v.kind, ord(v.kind))
+      if combo(names, k[], w = dp(140)): v.kind = VectorKind(clamp(k[], 0, ord(high(VectorKind))))
     if colors.len > 0: checkbox("In the foreground and background colors", v.inColors)
     label("Describe it:")
     editArea(v.words, lines = 3)

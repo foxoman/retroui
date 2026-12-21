@@ -41,9 +41,14 @@ for i in $(seq 1 120); do
       # (the check the home app, then Home with it in front)
       # (0.99.41: the home role too -- Android 10 and later give it so -- and said who has it, and
       # what is in front after Home: Android 15's and 16's emulators, "homePressed" failed)
+      # (0.99.42: the action with the category -- "No activity found" without it --, the role's
+      # holders, and the setup said done: a phone's Home key is not answered before it is)
       a shell cmd package set-home-activity "$act" > /dev/null 2>&1
       a shell cmd role add-role-holder --user 0 android.app.role.HOME $pkg > /dev/null 2>&1
-      echo "INFO home: $(a shell cmd package resolve-activity --brief -c android.intent.category.HOME 2>/dev/null | tr -d '\r' | tail -1)" >> "$dir/script.txt"
+      a shell settings put secure user_setup_complete 1 > /dev/null 2>&1
+      a shell settings put global device_provisioned 1 > /dev/null 2>&1
+      echo "INFO home: $(a shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tr -d '\r' | tail -1)" >> "$dir/script.txt"
+      echo "INFO the home role: $(a shell cmd role get-role-holders --user 0 android.app.role.HOME 2>/dev/null | tr -d '\r')" >> "$dir/script.txt"
       a shell am start -W -n "$act" > /dev/null 2>&1
       sleep 2
       ack home
@@ -52,6 +57,12 @@ for i in $(seq 1 120); do
       sleep 2
       a shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | tr -d '\r' |
         sed 's/^ */INFO after Home: /' >> "$dir/script.txt" ;;
+    homeintent)
+      # (Home's own intent -- MAIN, HOME, a new task -- to the app in front: what the kit answers)
+      ack homeintent
+      sleep 1
+      a shell am start -a android.intent.action.MAIN -c android.intent.category.HOME \
+        -f 0x10000000 -n "$act" > /dev/null 2>&1 ;;
     shade)
       sleep 2
       focus=$(a shell dumpsys window 2>/dev/null | grep -m1 mCurrentFocus | tr -d '\r')

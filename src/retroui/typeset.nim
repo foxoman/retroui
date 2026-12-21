@@ -453,6 +453,7 @@ proc forgetFaces(ids: openArray[FaceId]) =
     withLock unpackLock: fontFiles[id] = nil
     resolved[id] = false
     joinsArabic[id] = -1
+    ownArabic[id] = -1      # (0.99.42: with the joining -- known for the empty face, it stayed no)
   for id in FaceId:
     # (a face drawn from one of them is worked out again too)
     if faces[id] != nil and resolved[id] and standIn[id] != id and standIn[id] in ids:
@@ -470,6 +471,11 @@ proc forgetFaces(ids: openArray[FaceId]) =
         withLock unpackLock: fontFiles[id] = nil
         resolved[id] = false
         joinsArabic[id] = -1
+        ownArabic[id] = -1
+  # (0.99.42: a face drawn from one of them -- FreeSans's place drawn as the app's font -- is
+  # known again too: its Arabic was "no" while the place held the empty face)
+  for id in FaceId:
+    if standIn[id] in ids or id in ids: ownArabic[id] = -1
 
 for id in FaceId:
   joinsArabic[id] = -1
@@ -1701,7 +1707,16 @@ proc build(s: string; base: FaceId; rtl: int): Run =
   let sc = scanText(cps)
   # (a face with its own Arabic shaping: the letters kept for it, else joined here into their
   # presentation forms)
-  let own = sc.arabic and shapesOwnArabic(base)
+  var own = sc.arabic and shapesOwnArabic(base)
+  var arFace = base
+  if sc.arabic and not own and not hasArabicForms(arabicSource(false)):
+    # (0.99.42: neither the text's face nor FreeSans -- not carried -- joins it: the face its
+    # letters come from, the system's, shapes it with its own tables, a word at a time. Its
+    # letters came one by one, unjoined)
+    let (af, ag) = pick(base, 0x0628)
+    if ag != 0 and af != base and shapesOwnArabic(af):
+      own = true
+      arFace = af
   if sc.arabic and not own: shapeArabic(cps)
   result.rtl = if rtl >= 0: rtl == 1 else: textIsRtl(s) or (rtlInterface and sc.rtl)
   var levels: seq[int8]
@@ -1720,7 +1735,7 @@ proc build(s: string; base: FaceId; rtl: int): Run =
   var segOf = newSeq[int](if own: cps.len else: 0)
   var segs: seq[tuple[first, last: int; done: bool]]
   if own:
-    let f = face(base)
+    let f = face(arFace)
     var li = 0
     while li < cps.len:
       segOf[li] = -1
@@ -1753,8 +1768,8 @@ proc build(s: string; base: FaceId; rtl: int): Run =
       let sg = segOf[li]
       if segs[sg].done: continue
       segs[sg].done = true
-      let f = face(base)
-      let units = em(base)
+      let f = face(arFace)
+      let units = em(arFace)
       var lv = segs[sg].first
       while lv < segs[sg].last and cps[lv] in [0x200C, 0x200D]: inc lv
       let odd = if levels.len > 0: (levels[lv] and 1) == 1 else: result.rtl
@@ -1762,9 +1777,9 @@ proc build(s: string; base: FaceId; rtl: int): Run =
         let k = segs[sg].first + g.cluster
         if k < at.len and at[k] < 0: at[k] = result.glyphs.len
         if g.gid == 0: result.missing = true
-        result.glyphs.add PGlyph(face: base, gid: uint16(g.gid), x: x + float32(g.xOff) / units,
+        result.glyphs.add PGlyph(face: arFace, gid: uint16(g.gid), x: x + float32(g.xOff) / units,
                                  y: float32(g.yOff) / units)
-        x += float32(g.xAdv) / units + (if g.xAdv > 0: boldExtra[base] else: 0)
+        x += float32(g.xAdv) / units + (if g.xAdv > 0: boldExtra[arFace] else: 0)
       prevGid = 0
       continue
     if cp < 0 or isInvisible(cp): continue

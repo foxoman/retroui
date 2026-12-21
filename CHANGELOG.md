@@ -1,6 +1,147 @@
 # Changes
 
-## 0.99.41
+## 0.99.42
+
+An address typed into Retro Navigator on a tablet opens its page; a widget bound to a copy made in
+the frame is said in a debug build and works under AddressSanitizer (`keptCopy` for the copies,
+the kit's own moved to it); Rate Monitor's list -- an app's own font alone, Arabic joined from its
+first frame; a scheme's fade that ends; a picture taller than the window and a copy of it where
+the user finds it; fields and menu buttons in the app's style; "&" before a space the word --;
+Home's check split from the emulator's Home key; CI's tests in three parts at once.
+
+**Android: an address typed, a page opened**
+
+- Retro Navigator: a click or a tap in the Location box chooses the whole address, as every
+  browser's does, and what is typed takes its place. On a tablet the address typed went after
+  "about:welcome" -- the engine was given "about:welcomeexample.com", a page it has not, and the
+  welcome page stayed: "the web engine is not attached".
+- A keyboard that commits a new line for Enter -- Huawei's, others -- has it taken as the Enter key
+  (Next's field as Tab), as iOS's return key was: a one-line box dropped it, and Enter never came.
+  What the keyboard is still composing is settled before its Go, Done or Search.
+- A page asleep (`webSuspend`) woken for another address loads that address: the old page was
+  brought back and the new one never loaded.
+- An activity of the kit's whose picture has no view of its own -- made in its start, so it never
+  will -- places its web pages and views in the window's panels, as another activity's: they were
+  placed nowhere and never shown.
+
+**Widgets bound to a copy**
+
+- A debug build says, once on stderr with where it was called from, a widget whose variable was
+  made in the frame -- `var n = int(x); intEdit(n)`: its place is its id, and it is not the same
+  each frame (another call path, a sanitizer's build: clicks and typing lost). The first five
+  places whole, then one line (`RETRO_IDCHECK=all` says each, `=0` none; `setIdCheck`); `localIds()` counts
+  them; a release build does not look. Retro Atelier has some sixty such places still -- under
+  AddressSanitizer they work (below), in a build without it each keeps its place frame to frame.
+- `keptCopy(owner, value, extra = "")`: the value in a place kept for what it stands for, from frame
+  to frame -- `let n = addr keptCopy(x, int(x)); if intEdit(n[]): x = int8(n[])`.
+- Under AddressSanitizer (`-d:retroSanitized`), whose frames are somewhere else each call, such a
+  variable is known by its place among the others of its id scope, as a label is: the nightly's
+  sanitizers' lost clicks on them (dragNumbers', schemeEditor's in 0.99.40) are gone for any app.
+- The kit's own copies moved to kept places: `formOf`'s numbers and lists, `settingCombo`,
+  `settingChoice` and `settingSlider` (their callers most often hand a copy), the Color dialog's
+  six numbers, `sidePane`'s bar, `keymapEditor`'s
+  shortcut, `customizeToolbar`'s look, `aiServiceForm`'s and `vectorDialog`'s kinds,
+  `deviceModelPicker`'s list, `fontCombo`'s and `fontStyleCombo`'s choice, the file views' list
+  in groups; and the examples' -- Retro Tasks' priority, Retro Music's volume and position, Retro
+  Podcast's speed, Retro Mail's Focused and Other, the task manager's pages, Retro Files' sizes
+  and batch rename.
+
+**Rate Monitor's list**
+
+- The kit's fonts stay as they were, and the choice the app's: FreeSans, FreeSerif and FreeMono
+  whole -- all twelve faces -- built into every program by default (`-d:retroFonts=all`), beside
+  a web page as files whatever it asks (a browser has no fonts the kit can read), so a system
+  with none of its own -- a web page, the screen driver, a terminal -- draws every letter;
+  `-d:retroFonts=sans`, `ui` or `none` leave them out only when an app asks.
+- An app that carries only its own font (`-d:retroFonts=none -d:retroAppFontDastkhat`,
+  `setFontFallback([ffSystem])`): its Arabic is joined. The face that has the Arabic letters is
+  asked whether it shapes them, not the UI's font before it -- a name cut with `elided` came out
+  in pieces, its parts in the wrong order. The app's font is the UI's from the first frame:
+  a test's run, RETRO_SCRIPT's and RETRO_SNAPSHOT's drew no text at all, as did an app with no
+  look of its own kept. tests/test_appfontonly.nim builds so.
+- `schemePair` with `themeFade` on: the fade ends. Called each frame, it compared the colors of
+  the moment with its scheme and started the fade again every frame -- the window's ground stayed
+  in the old colors, the controls in the new, until the app was started again. A scheme changed
+  in the middle of a frame (a segmented in a sheet) draws the whole window again by itself, and
+  the system's bars take its colors: an app needs no second `schemePair` or `invalidate`.
+- `readFramePicture()` asks for the picture of the next frame drawn, `framePictureRead()` gives it
+  once done: a frame drawn while input waited, or one that asked to be drawn again, is shown now
+  while it is asked, not passed over. `framePicture` could give an older frame.
+- `offscreen(w, h): body` -- a picture `w` by `h` of what `body` lays out from its top left, as tall
+  as it is made, the window's height or not: a report, a card, a list to save or share. What
+  settles a frame later (a card's height) is settled in it. Right to left, a picture is mirrored
+  in itself -- it was mirrored across the window, and drawn outside it: empty.
+- `copyToShared(file, sfPictures, name = "")` puts a copy where the user finds it without the app:
+  the phone's Pictures, Download, Documents, Music or Movies through its media store on Android 10
+  and later -- no access to all files asked --, the user's own folder of that name on a desktop
+  (a number added when one is there). What it gives is where it went. The Java check
+  (tests/android/javacheck.nim) puts a picture and a text there on the emulators.
+- `fieldStyle`: text boxes, combo boxes, search boxes and date fields drawn the app's way in every
+  look (`face`, `hover`, `border`, `borderWidth`, `radius`, `shadow`; `selected` its ring while it
+  has the keys). `menuButton` and `splitButton` take `buttonStyle`, as `button` does.
+- `beginSurfaceCard(border = c, borderWidth = 1.5)` and `cardFace`: a card with a line of its own.
+- examples/appfont: Two Scripts, a card in Arabic and English in Dastkhat alone -- its config.nims
+  builds it without the kit's fonts --, its fields and buttons in the app's style, saved as a
+  picture into the user's Pictures.
+- `text(x, y, s, c, align = alCenter, st = style(...))` is one call: the overload that takes the
+  style first is generic (`[S: TextStyle]`), so with both named the other is the one meant -- it
+  does the same. Two matched. Every call written before builds as before (tools/apicheck.py lists
+  a generic parameter of one type as that type too).
+- "&" before a space is the word in every label: "Hotels & resorts" in a `segmented`, a
+  `menuButton`, a menu, the tray's menu, a translation's key -- not "Hotels _resorts" with the
+  space underlined.
+- At rest: `datePicker` wrote its date and copied its memory each frame, `menuButton` and
+  `splitButton` made their menu's key; none now (test_noalloc's new scene). `searchBox`,
+  `segmented`, `toolButton`, `link`, `keepState` and `scrollPage` make nothing themselves,
+  measured: a count beside them comes from a label made each frame (`keptText`).
+- `floatCard(open, h, key): body` -- a card rising from the window's foot, or `floatCard(open,
+  rect, key)` at a place of the app's -- floats over the page while the page stays in use: no
+  dimming, nothing closes it but the app, Esc and Back the page's. A press, the pointer or a
+  finger's drag on it are its own; the page under it takes none -- drawn before the card or after
+  --, the page beside it works as ever. Under it `beginFloating(r)`/`endFloating()`: what is drawn
+  between floats so, on the dialogs' layer, taking the input as the page does. A control on
+  `pushLayer(LayerDialog)` took no input without a dialog; one drawn on the page's layer after it
+  let the page's scroller under it take a finger's drag.
+- `assistantPanel`: each tool it used is one short line (`toolLine`) -- the tool's `label` (new in
+  `AiTool`, `aiTool(..., label = "Read the rates")`) and the first line of what it said, cut at 80
+  letters; it printed a tool's whole result, thousands of letters of data meant for the service.
+  `assistantPanel(c, bubbles = true)`: the messages in a phone's bubbles, and the service at work as
+  `typingBubble` -- three dots rising in turn -- with what it is doing (`doingNow`: "Read the
+  rates...", "Thinking...").
+- `typingBubble(what)`: the other side of a conversation at work, as phones show it.
+- `AiChat` streams Anthropic's answers (`stream`, on by `newAiChat`): what is written so far is
+  `partialAnswer`, shown by `assistantPanel` as it comes -- it was the device's own model's alone.
+  `anthropicStreamed` puts the stream's events together as the answer whole, its tools' arguments
+  too; an error in the stream is the service's error; a server that answers whole, asked for a
+  stream, is read as before. The tests' service (tests/aimock.py) streams when asked.
+- A `messageBubble` (and `typingBubble`) ends the label drawn before it: a box after a
+  conversation is named by its hint again, not by the label over the conversation -- RETRO_SCRIPT's
+  `click:` found it by its hint no more. `accessLabelEnds()` does it for an app's own parts.
+- RETRO_SNAPSHOT: the app ended before its steps did -- its Quit clicked, a step that closes its
+  window --, the picture of its last frame is written still; it was not written at all.
+- A page read while the app is closed (`onBackgroundCheck` has no web view) is for 0.99.43: it needs
+  a web view with no window on each system.
+- WebKitGTK: the last page closed, WebKit's memory cache is let go and the freed heap given back
+  to the system. WebKit's and GTK's code stay loaded -- a cost paid once, as on Android, where a
+  closed page's WebView is destroyed and Chromium's code stays in the app's process; its pages run
+  in a process of their own. `webAvailable()` is true in a scripted run without a window on Linux
+  (RETRO_TEST, RETRO_SCRIPT): its pages are drawn in frames there.
+
+**The checks**
+
+- The launcher check presses the Home key -- what the emulator does with it said, and who has the
+  home role -- then gives the app Home's own intent with it in front: what the kit answers.
+  Android 15's and 16's emulators' key brought no intent at all, the app in front.
+- Retro Navigator in the emulator's apps (`nimble emuapks`), with tests/drive/address.nim: the
+  Location box tapped, an address typed by the system's keys, Enter, and the page's title must
+  come in the window's.
+- CI's tests in three parts at once (`RETRO_SHARD`), the checks before them in the first, the steps
+  after them shared out: the one job took four hours of its five and a half. The systems
+  workflow's 32-bit run is a job of its own in three parts: in the web job 0.99.41's took it to
+  178 minutes of its 180.
+- 0.99.41's CI: Android 11's WebView typing check passes, and Android 15's and 16's; the
+  notification listener answers on all three (`notifiedPackages`).
+
 
 What 0.99.40's CI found on Android's emulators: Home with a launcher in front told it again on
 Android 15 and 16, the launcher check's notification listener named right, and the WebView's

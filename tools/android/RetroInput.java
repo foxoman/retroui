@@ -92,9 +92,27 @@ public class RetroInput extends View {
       composing = "";
       try {
         RetroActivity.nativeCompose("", 0);
-        if (text != null && text.length() > 0) RetroActivity.nativeText(text.toString());
+        if (text != null && text.length() > 0) typeText(text.toString());
       } catch (Throwable t) { return false; }
       return true;
+    }
+
+    /** (0.99.42) Text typed, its new lines as the Enter key -- Next's field as Tab --, as iOS's
+     *  return key: a keyboard that commits "\n" for Enter (Huawei's, others) had it dropped by a
+     *  one-line box, and an address typed in Retro Navigator was never gone to. */
+    void typeText(String s) {
+      int from = 0;
+      for (int i = 0; i < s.length(); i++) {
+        char c = s.charAt(i);
+        if (c != '\n' && c != '\r') continue;
+        if (i > from) RetroActivity.nativeText(s.substring(from, i));
+        from = i + 1;
+        if (c == '\r' && i + 1 < s.length() && s.charAt(i + 1) == '\n') { i++; from = i + 1; }
+        int code = enter == 1 ? KeyEvent.KEYCODE_TAB : KeyEvent.KEYCODE_ENTER;
+        RetroActivity.nativeKey(code, true);
+        RetroActivity.nativeKey(code, false);
+      }
+      if (from < s.length()) RetroActivity.nativeText(s.substring(from));
     }
 
     @Override
@@ -111,7 +129,7 @@ public class RetroInput extends View {
       composing = "";
       try {
         RetroActivity.nativeCompose("", 0);
-        if (s.length() > 0) RetroActivity.nativeText(s);
+        if (s.length() > 0) typeText(s);
       } catch (Throwable t) { return false; }
       return true;
     }
@@ -151,6 +169,9 @@ public class RetroInput extends View {
     @Override
     public boolean performEditorAction(int action) {
       int code = action == EditorInfo.IME_ACTION_NEXT ? KeyEvent.KEYCODE_TAB : KeyEvent.KEYCODE_ENTER;
+      // (0.99.42: what is still composed settled first -- a keyboard that sends Go without it
+      // went to the address without its last word)
+      if (composing.length() > 0) finishComposingText();
       try {
         RetroActivity.nativeKey(code, true);
         RetroActivity.nativeKey(code, false);

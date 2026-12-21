@@ -2852,6 +2852,19 @@ proc settingRow(title, detail: string; controlW: int; stack: var bool; ctlH = -1
   result.ctl = if stack: rect(r.x + pad, r.y + r.h - ch - dp(8), r.w - 2 * pad, ch)
                else: rect(r.x + r.w - controlW - pad, r.y + (r.h - ch) div 2, controlW, ch)
 
+proc settingCopy(kind, title: string; v: int): ptr int =
+  ## (0.99.42) The number a setting row's control is bound to, kept for its title from frame to
+  ## frame: a row's caller most often hands a copy made in the frame (`var lk = ord(uiLook)`),
+  ## and its place gave the control its id -- not the same each frame in a sanitizer's build.
+  var kept {.global.}: Table[Hash, ref int]
+  let k = hash(kind) !& hash(title) !& Hash(idScope())
+  var r = kept.getOrDefault(k)
+  if r == nil:
+    r = new int
+    kept[k] = r
+  r[] = v
+  addr r[]
+
 proc settingToggle*(title: string; v: var bool; detail = "";
                     enabled = true): bool {.discardable.} =
   ## A settings row: a title, a line or two of detail, and a switch at the
@@ -2888,7 +2901,9 @@ proc settingChoice*(title: string; options: openArray[string]; v: var int;
   var stack = false
   let c = settingRow(title, detail, widths, stack)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
-  result = segmented(options, v, w = (if stack: c.ctl.w else: widths), enabled = enabled)
+  let n = settingCopy("choice", title, v)
+  result = segmented(options, n[], w = (if stack: c.ctl.w else: widths), enabled = enabled)
+  if result: v = n[]
   discard popFrame()
   ui.lastRect = c.r
 
@@ -3000,7 +3015,9 @@ proc settingCombo*(title: string; options: openArray[string]; v: var int;
   var stack = false
   let c = settingRow(title, detail, cw, stack)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
-  result = combo(options, v, w = (if stack: c.ctl.w else: cw), enabled = enabled)
+  let n = settingCopy("combo", title, v)
+  result = combo(options, n[], w = (if stack: c.ctl.w else: cw), enabled = enabled)
+  if result: v = n[]
   discard popFrame()
   ui.lastRect = c.r
 
@@ -3012,7 +3029,9 @@ proc settingSlider*(title: string; v: var int; lo, hi: int; detail = "";
   let c = settingRow(title, detail, dp(200) + vw, stack)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
   row:
-    result = slider(v, lo, hi, w = c.ctl.w - vw - Gap, ticks = 0, enabled = enabled)
+    let n = settingCopy("slider", title, v)
+    result = slider(n[], lo, hi, w = c.ctl.w - vw - Gap, ticks = 0, enabled = enabled)
+    if result: v = n[]
     label $v & suffix
   discard popFrame()
   ui.lastRect = c.r
@@ -3830,7 +3849,42 @@ proc messageBubble*(text: string; kind = bkTheirs; time = ""; maxW = 0) =
     let tc = if gloss and not dark: glossTint(color(136, 146, 165)) else: th.gray
     if gloss and not dark: text(tx, b.y + b.h + dp(2) + 1, time, withAlpha(white, 204), small)
     text(tx, b.y + b.h + dp(2), time, tc, small)
-  if accessOn: accessNode(arLabel, (if mine: "You: " else: "") & text, value = time, id = 0, r = b)
+  if accessOn:
+    accessNode(arLabel, (if mine: "You: " else: "") & text, value = time, id = 0, r = b)
+    accessLabelEnds()            # (0.99.42: a message names no box after it, nor lets a label before it)
+  ui.lastId = 0
+  ui.lastRect = cell
+
+proc typingBubble*(what = ""; kind = bkTheirs) =
+  ## (0.99.42) The other side at work, as a phone's messages show it: a bubble of three dots that
+  ## rise in turn, `what` it is doing small beside it ("Thinking...", "Reading the rates...").
+  ## It moves only while it is drawn, and not at all when less movement is asked.
+  let mine = kind != bkTheirs
+  let small = style(size = smallText(0.85))
+  let bh = max(dp(30), FontH + dp(12))
+  let bw = bh * 2
+  let cell = place(0, bh + dp(4), fill = true)
+  let b = if mine: rect(cell.x + cell.w - dp(7) - bw, cell.y + dp(2), bw, bh)
+          else: rect(cell.x + dp(7), cell.y + dp(2), bw, bh)
+  let dark = onDarkWindow()
+  let base = if glassLook(): mixColor(th.window, th.text, if dark: 0.18 else: 0.1) else: th.field
+  if not glassLook(): roundRect(inset(b, -1), float(bh) / 2 + 1, th.frame)
+  roundRect(b, float(bh) / 2, base)
+  let ink = if glassLook(): mixColor(th.text, base, 0.45) else: th.gray
+  let phase = if smoothScrolling: float(ui.now mod 1200) / 1200.0 else: 1.0
+  for i in 0 .. 2:
+    let p = phase - float(i) * 0.16
+    let up = if p >= 0 and p < 0.4: sin(p / 0.4 * PI) else: 0.0
+    disc(float(b.x + bw div 2 + (i - 1) * dp(11)), float(b.y + bh div 2) - up * float(dp(4)),
+         float(dp(3)) + up * 0.6, mixColor(ink, accentColor(), up))
+  if what.len > 0:
+    let tw = textWidth(what, small)
+    let tx = if mine: b.x - dp(10) - tw else: b.x + bw + dp(10)
+    text(tx, cell.y + (cell.h - lineHeight(small)) div 2, what, secondaryText(), small)
+  if accessOn:
+    accessNode(arLabel, (if what.len > 0: what else: "..."), id = 0, r = cell)
+    accessLabelEnds()
+  if smoothScrolling: wakeIn(33)
   ui.lastId = 0
   ui.lastRect = cell
 

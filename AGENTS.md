@@ -1952,6 +1952,39 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.42 taught** (keep to it):
+  - A bug a person reports is tried as they do it: Retro Navigator driven on the desktop
+    (`RETRO_DRIVE`, `retrokit drive`) -- click the Location box, type, Enter -- showed the address
+    typed after the one shown, the same on the tablet. Then it is checked where it happened (the
+    emulator, tests/drive/address.nim), the way the person does it (a finger, the system's keys).
+  - A widget is bound to what it edits, never to a copy made in the frame: `keptCopy(owner,
+    value)` where a conversion is needed. A debug build says each place once (`localIds`); a
+    shared widget whose callers hand copies keeps its own (`settingCombo`'s kept by its title).
+    The root fixed once: under AddressSanitizer such a variable is known by its place in its
+    scope, not chased widget by widget as 0.99.40 did.
+  - A keyboard's text is read as a keyboard means it: a new line committed is Enter (iOS's
+    driver did it; Android's did not), what is composed is settled before an action.
+  - A test step that relies on one job's room is split before it runs out (`RETRO_SHARD`): CI's
+    tests took four of five and a half hours.
+  - An app's list is checked one item at a time, each by a test that fails without the fix
+    (test_v09942's scheme fade fails with `themeFade` on, not in a test's own run where it is 0).
+    What an app measured and the kit does not do -- six widgets "allocating" at rest -- is said
+    as measured (none alone; the app's labels made each frame), not fixed in the dark.
+  - A picture made off the screen is the screen's in miniature: right to left it is mirrored in
+    itself, a second pass gives its controls the same ids (`ui.occ` put back), what settles a
+    frame later settles in it.
+  - A label parser is one rule everywhere: "&" before a space is the word in the draw, the width,
+    the mnemonic, the plain name, the Mac's and the tray's menus and the translations' keys.
+  - What floats over a page in use takes the input as the page does and covers it there, by the
+    last frame's place (`beginFloating`): a press, the pointer and a finger's drag under it are its
+    own, whatever was drawn first. An app's workaround (`takePan` before the page, a face
+    `interact` to catch presses) says which of these the kit left out.
+  - A worker's callback is a proc of no closure (what it needs in threadvars): a closure made
+    on the worker that holds the job's own closure is let go on both threads, ORC's cycle roots
+    of two threads -- test_aichat crashed one run in twelve as it ended, under load. A crash at
+    the end of a passing test is run again under load until it is understood.
+  - A list item that needs a whole platform's new engine (a web view with no window, on four
+    systems) and cannot be checked here goes to the next release's list, said so, not done half.
 - **What 0.99.41 taught** (keep to it):
   - A test page in a WebView has a viewport (`width=device-width`) and the field a tap aims at
     fills the view: without one the page is laid out 980 wide and shown whole, and on a small

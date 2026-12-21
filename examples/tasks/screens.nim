@@ -325,9 +325,9 @@ proc taskPage(id: int) =
         t.reminded = false
         touched()
   label("Priority", bold = true)
-  var p = ord(t.priority)
-  if segmented(["None", "Low", "Medium", "High"], p):
-    t.priority = Priority(p)
+  let p = addr keptCopy(t.priority, ord(t.priority))   # (kept: a copy made here moves)
+  if segmented(["None", "Low", "Medium", "High"], p[]):
+    t.priority = Priority(p[])
     touched()
   label("Notes", bold = true)
   if editArea(t.notes, lines = 4): touched()

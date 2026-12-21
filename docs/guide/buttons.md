@@ -357,7 +357,7 @@ True when one changed.
 
 ## Control styles: ControlStyle, styled
 
-A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle`, `segmentStyle`, `switchStyle` and `sliderStyle`; for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk` and `styledKnob` draw a face of your own control in a style.
+A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle` (a `menuButton` and a `splitButton` too), `segmentStyle`, `switchStyle`, `sliderStyle` and `fieldStyle` (text boxes, combo boxes, search boxes, date fields: `selected` the ring while it has the keys); for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk`, `styledKnob` and `styledField` draw a face of your own control in a style.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -430,6 +430,13 @@ proc styledKnob*(s: ControlStyle; cx, cy, rad: float; down = false)
 ```
 
 A switch's or a slider's round knob in style `s`: a soft shadow, its paint.
+
+```nim
+proc styledField*(r: Rect; enabled = true; focused = false; hot = false): bool
+```
+
+(0.99.42) A text field's face at `r` drawn in `fieldStyle`; false when that is off (the look
+draws it).
 
 ```nim
 proc fillPaint*(r: Rect; radius: float; p: Paint)

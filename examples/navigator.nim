@@ -80,6 +80,8 @@ var
   closedTabs: seq[string]             # the pages of the tabs closed, the last last
   menuTab = 0                         # (the tab whose menu is open)
   locId: Id                           # (the Location box's id, from the frame before)
+  locHad = false                      # (it had the focus the frame before)
+  locFresh = true                     # (the next press in it chooses the whole address)
   native = true                       # the system's engine shows the pages
   status = ""
   shields = shieldsOf(prefs)
@@ -762,6 +764,20 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
         t.typed = true
         if (ui.key == KeyEnter or ui.pressed or ui.released) and t.location in sugg: picked = true
       locId = ui.lastId                    # (its field's: the box's own id is 31 less)
+      # (0.99.42: the address all chosen as the box takes the focus, and at the first press in it
+      # after -- a click, a tap -- as every browser's: what is typed takes its place; a second
+      # press puts the caret. On a phone the address typed went after "about:welcome", the engine
+      # was given "about:welcomeexample.com", a page it has not, and the welcome page stayed)
+      let pressedIn = (ui.pressed or ui.released) and mouseIn(ui.lastRect)
+      if ui.focus != locId or not locHad: locFresh = true
+      if ui.focus == locId and not t.typed and (not locHad or (locFresh and pressedIn)):
+        var st = state(locId)
+        st.anchor = 0
+        st.caret = t.location.len
+        state(locId) = st
+        ui.redraw = true
+        if pressedIn and ui.released: locFresh = false
+      locHad = ui.focus == locId
     if picked or (ui.focus == locId and keyHit(KeyEnter)):
       # (typed with "http://": gone to as it is)
       t.go(locationUrl(t.location, Searches[searchOf(prefs)][1]),

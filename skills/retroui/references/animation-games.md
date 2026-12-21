@@ -146,7 +146,9 @@ app "Game", 960, 540:
   (cut into a disc once, turned), `drawBitmapFaded(r, b, alpha, radius)` (laid `alpha` of it
   over what is there), `marqueeText(r, text, fade = 16)` / `marquee(text)` (glides when it
   doesn't fit, its ends faded), `ui.dt` (seconds since the last frame); `let pic = offscreen(r): button("Play")` makes what kit drawing puts
-  in `r` a picture (clear where nothing is; the controls still take clicks at `r`); a canvas's
+  in `r` a picture (clear where nothing is; the controls still take clicks at `r`) --
+  `offscreen(w, h): report()` lays it out from the top left, taller than the window if need be,
+  and `copyToShared(file, sfPictures)` puts its PNG in the user's Pictures (0.99.42); a canvas's
   still part: `ctx.layer("face", version, back): back.fillRect(...)` drawn once, put back one to
   one each frame -- what moves is drawn on `ctx` after it. `ctx.drawImage(b, x, y)` one to one
   on whole pixels is a straight copy (fast); scaled or turned it samples.

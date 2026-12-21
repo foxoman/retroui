@@ -32,6 +32,7 @@
 
 import std/[os, times, monotimes, strutils, algorithm, tables]
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
+import uirelays/services  # (systemCall; standardFolder)
 
 type
   SystemFilesBackend* = object
@@ -340,8 +341,6 @@ proc flushSystemFolders*() =
 # ---- Android ---------------------------------------------------------------------------
 
 when androidApp:
-  import uirelays/services
-
   proc gave(r: string): string = (if r == "\0": "\1" else: r)
 
   proc droidAskOpen(): bool = systemCall("pickOpen", "0") == "1"
@@ -467,3 +466,50 @@ when defined(ios):
   proc iosCache(): string = getTempDir()
 
   setSystemFilesBackend SystemFilesBackend(askOpen: iosAskOpen, opened: iosTaken, hand: iosHand, cache: iosCache)
+
+# ---- a copy where the user finds it ---------------------------------------------------
+
+type
+  SharedFolder* = enum
+    ## (0.99.42) The user's own folders `copyToShared` puts a copy in.
+    sfPictures = "pictures", sfDownloads = "downloads", sfDocuments = "documents",
+    sfMusic = "music", sfVideos = "videos"
+
+proc copyToShared*(file: string; folder = sfPictures; name = ""): string =
+  ## (0.99.42) A copy of `file` put where the user finds it without the app -- the phone's
+  ## Pictures (its gallery), Download, Documents, Music or Movies; the user's own folder of
+  ## that name on a desktop -- named `name` (else the file's own name; a number added when one
+  ## is there). Android 10 and later put it there through the system's media store: no access
+  ## to all files asked (`storageAccess` is not needed); Android 9 and earlier need the app's
+  ## storage permission. What is not a picture, a sound or a film goes to Download on Android.
+  ## Where it went -- a `content://` on Android 10 and later, else a path -- or "" when it could
+  ## not be (iOS and a web page have no such folder: there the app's Save As, `fileDialog`,
+  ## hands the file to the system).
+  ##
+  ## ```nim
+  ## let pic = offscreen(360, 1200): report()      # (a picture taller than the window)
+  ## let file = dataDir("myapp") / "report.png"
+  ## if savePng(pic, file) and copyToShared(file, sfPictures).len > 0: toast("In your Pictures")
+  ## ```
+  let n = if name.len > 0: name else: file.extractFilename
+  if not fileExists(file) or n.len == 0: return ""
+  when androidApp:
+    let r = systemCall("sharedCopy", file & "\t" & $folder & "\t" & n.multiReplace(("\t", " "), ("\n", " ")))
+    if r != "\0": result = r
+  elif defined(ios) or defined(js):
+    result = ""   # (no folder of the user's an app writes to without asking)
+  else:
+    let d = standardFolder($folder)
+    if d.len == 0: return ""
+    let (_, stem, ext) = n.splitFile
+    var dest = d / n
+    var i = 2
+    while fileExists(dest):
+      dest = d / (stem & " (" & $i & ")" & ext)
+      inc i
+    try:
+      createDir(d)
+      copyFile(file, dest)
+      result = dest
+    except OSError, IOError:
+      result = ""

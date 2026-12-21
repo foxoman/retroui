@@ -73,7 +73,9 @@ waits for another thread -- runs elsewhere and comes back in a later frame.
   `let chat = newAiChat(loadAiSettings(app), "You help with...", [aiTool("add_note",
   "Adds a note.", [param("text", "string", "the note")], proc (a: JsonNode): string =
   notes.add a["text"].getStr; "added", confirm = true)])`, then
-  `assistantPanel(chat)` in a pane; `chat.tools.add uiTools()` lets it work the
+  `assistantPanel(chat)` in a pane (`bubbles = true`: a phone's bubbles and three dots while it
+  works; a tool's `label = "Read the notes"` is its one line there; Anthropic's answers stream
+  in by themselves); `chat.tools.add uiTools()` lets it work the
   app's controls by name; `aiToolLater` for a tool done frames later (`done(text)`);
   `publishTools(tools)` for agents outside (`retrokit mcp PORT` with RETRO_DRIVE).
   Pictures: `retroui/aiimage` (`generateImage`, `editImage` through a mask,

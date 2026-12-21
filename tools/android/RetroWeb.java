@@ -496,6 +496,8 @@ public final class RetroWeb {
   // time it is made; a page let go of (asleep): its history and place ("web.suspend")
   static final HashMap<String, HashMap<String, String>> settings = new HashMap<String, HashMap<String, String>>();
   static final HashMap<String, Bundle> asleep = new HashMap<String, Bundle>();
+  // (0.99.42) the address each page asleep had: woken for another, that one is loaded
+  static final HashMap<String, String> asleepAt = new HashMap<String, String>();
   // (0.99.32) the rules of each request ("web.rules": pattern, allow / block / redirect, to) and the
   // scripts and styles of each site's pages ("web.inject": site, at its start, script, style)
   static volatile String[][] rules = new String[0][];
@@ -1049,8 +1051,11 @@ public final class RetroWeb {
    *  else loaded. */
   static void loadOrWake(Web w, String url) {
     Bundle b;
-    synchronized (asleep) { b = asleep.remove(w.key); }
-    if (b != null && w.view.restoreState(b) != null) {
+    String at;
+    synchronized (asleep) { b = asleep.remove(w.key); at = asleepAt.remove(w.key); }
+    // (0.99.42: brought back only for the address it slept on -- an address asked while it slept
+    // had the old page brought back and was never loaded)
+    if (b != null && url.equals(at) && w.view.restoreState(b) != null) {
       w.loaded = url;
       return;
     }
@@ -1372,7 +1377,7 @@ public final class RetroWeb {
           try {
             Bundle b = new Bundle();
             wb.view.saveState(b);
-            synchronized (asleep) { asleep.put(key, b); }
+            synchronized (asleep) { asleep.put(key, b); asleepAt.put(key, wb.loaded); }
             frameOn(act, wb, false);
             remove(wb);
             wb.view.destroy();

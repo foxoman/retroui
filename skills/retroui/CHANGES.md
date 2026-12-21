@@ -3,6 +3,38 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.42 (an address typed opens its page; widgets bound to a copy)
+
+- Never bind a control to a copy made in the frame (`var n = int(x); intEdit(n)`): bind it to what
+  it edits, or to `keptCopy(x, int(x))` -- `let n = addr keptCopy(x, int(x)); if intEdit(n[]):
+  x = int8(n[])`. A debug build says where one is, once, on stderr; `localIds()` counts them.
+- `settingCombo` and `settingSlider` take a copy as their callers hand them (`var lk =
+  ord(uiLook)`): nothing to change.
+- A text box on Android: a keyboard that commits a new line for Enter now gives Enter -- a
+  one-line box's Enter comes from Huawei's keyboard too.
+- `schemePair` each frame with `themeFade` on now ends its fade, and a scheme changed in the middle
+  of a frame redraws the whole window: drop a second `schemePair` and `invalidate` kept for it, and
+  `themeFade = 0` kept as a way round.
+- An app with only its own font (`-d:retroFonts=none -d:retroAppFont...`) has it from the first
+  frame -- scripted and test runs too -- and its Arabic joined: nothing to call.
+- A picture of a report, a card, a list -- taller than the window if it must be: `let pic =
+  offscreen(dp(360), dp(1400)): report()` (laid out from its top left); put where the user finds
+  it with `copyToShared(file, sfPictures)` (Android 10 and later: no access to all files asked).
+  The window's own next frame: `readFramePicture()`, then `framePictureRead()` once `done`.
+- Fields in the app's way: `fieldStyle = ControlStyle(...)` (`edit`, `combo`, `searchBox`,
+  `datePicker`); `menuButton` and `splitButton` follow `buttonStyle`. A card's line:
+  `beginSurfaceCard(title, border = c, borderWidth = 1.5)`.
+- "&" before a space is the word ("Hotels & resorts"): no "&&" needed there.
+- `text(x, y, s, c, align = alCenter, st = style(...))` compiles (both named).
+- A card over a page that stays in use (a chat beside the work): `floatCard(open, dp(520),
+  "chat"): ...` (or `floatCard(open, rect, "chat")`) -- not a sheet drawn on the page's layer after
+  the page, not `pushLayer(LayerDialog)` (no input there without a dialog). Drop a `takePan` kept
+  so the card's drag is not the page's.
+- An assistant in bubbles: `assistantPanel(chat, bubbles = true)`; tools say what they did in
+  one line -- give each `aiTool(..., label = "Read the rates")`. Drop a copied panel kept for
+  that. Anthropic's answers stream into it by themselves.
+- A box after `messageBubble`s is named by its hint: drop an `accessName` kept for it.
+
 ## 0.99.41 (0.99.40's CI on Android)
 
 - `homePressed()` is true on Android 15 and 16 too: Home with the app in front is told when the

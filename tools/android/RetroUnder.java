@@ -31,7 +31,10 @@ final class RetroUnder {
    *  (0.99.31: always; a moment without the surface -- a freeform window resized -- is not a
    *  reason against it). */
   static boolean canPlace(Activity a) {
-    return a instanceof RetroActivity;
+    // (0.99.42: and its picture in a view of its own -- made in onCreate, before any view is
+    // placed: none, it never will be, and a view placed here was never shown -- a page never
+    // loaded. The window's own panels then, as an activity not the kit's)
+    return a instanceof RetroActivity && ((RetroActivity) a).surface != null;
   }
 
   /** `v` (the view `key`) under the app's picture at x, y, w, h -- the picture's own pixels --,

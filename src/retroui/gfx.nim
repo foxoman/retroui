@@ -148,6 +148,7 @@ var
   frameHash, shownHash: uint64
   clearColor: uint32
   screenPick: tuple[want, got: bool; x, y: int; c: uint32]
+  framePick: tuple[want, got: bool; pic: Bitmap]   # (0.99.42: `readFramePicture`'s)
     ## (a pixel of the screen asked for: `readScreenPixel`)
   pxScale* = 1      ## device pixels per logical pixel
   unitPx* = 1       ## device pixels per driver coordinate unit
@@ -1706,10 +1707,12 @@ proc anchoredX*(x: int; w: int; align: Align): int {.inline.} =
   of alCenter: x - w div 2
   of alRight: x - w
 
-proc text*(x, y: int; s: string; c: Color; st: TextStyle; align: Align) =
+proc text*[S: TextStyle](x, y: int; s: string; c: Color; st: S; align: Align) =
   ## `s` with `x` its left end, its middle (`alCenter`: a label under a dial) or its right end
-  ## (`alRight`: a number in a column), its line's top at `y` (0.99.9).
-  text(anchoredX(x, (if align == alLeft: 0 else: textWidth(s, st)), align), y, s, c, st)
+  ## (`alRight`: a number in a column), its line's top at `y` (0.99.9). (0.99.42: generic, so that
+  ## with both named -- `text(x, y, s, c, align = alCenter, st = ...)` -- the overload below is
+  ## the one meant, not two of them: it does the same.)
+  text(anchoredX(x, (if align == alLeft: 0 else: textWidth(s, st)), align), y, s, c, TextStyle(st))
 
 proc text*(x, y: int; s: string; c: Color; align: Align; st = TextStyle()) =
   ## `s` with `x` its left end, its middle or its right end (0.99.9): `text(x, y, s, c, align =
@@ -6243,7 +6246,9 @@ proc swapFrameState*(s: var FrameState) =
 proc framePicture*(): Bitmap =
   ## The window's pixels as last drawn (device pixels, 0xFFRRGGBB), for checks and screenshots
   ## the app takes of itself; nil before the first frame. (0.99.3) While the GPU draws: the
-  ## frame drawn again by it and read back -- before, nil.
+  ## frame drawn again by it and read back -- before, nil. (0.99.42) The last frame shown: one
+  ## drawn while input waited, or one that asked to be drawn again, is passed over for the next
+  ## -- `readFramePicture` asks for the next frame's whatever.
   if gpuOn:
     let px = gpuPicture()
     if px.len == fbW * fbH and px.len > 0:
@@ -6287,6 +6292,20 @@ proc readScreenPixel*(x, y: int) =
 proc screenPixelRead*(): tuple[done: bool; color: uint32] =
   ## The pixel `readScreenPixel` asked for (0xFFRRGGBB), once a frame was shown.
   (screenPick.got, screenPick.c)
+
+proc readFramePicture*() =
+  ## (0.99.42) Asks for the picture of the next frame drawn -- shown whatever: not passed over
+  ## because input waits or the frame asked to be drawn again, as `framePicture`'s last frame
+  ## shown may have been. `framePictureRead` gives it once `done` (the frame after this one's
+  ## code, at the latest). For a check, a screenshot an app takes of itself, a save.
+  framePick = (true, false, nil)
+
+proc framePictureRead*(): tuple[done: bool; picture: Bitmap] =
+  ## (0.99.42) The picture `readFramePicture` asked for, once the frame was drawn.
+  (framePick.got, framePick.pic)
+
+proc framePictureWanted*(): bool = framePick.want
+  ## (0.99.42) `readFramePicture` asked, and its frame not drawn yet (the kit: shown whatever).
 
 proc takeScreenPixel(fb: ptr UncheckedArray[uint32]) =
   ## (the pixel asked for, from the CPU's frame just drawn)
@@ -6342,7 +6361,7 @@ proc present*(devW, devH: int; force: bool): bool =
   presentedDraw = drawCount
   screenWaited = 0
   if not force and not gpuStartDue and frameHash == shownHash and devW == fbW and devH == fbH and
-     not screenPick.want and frameShown == shownBefore:
+     not screenPick.want and not framePick.want and frameShown == shownBefore:
     return false
   let waitAt = getMonoTime()
   presentWait()                         # (the last frame put before this one is drawn: 0.99.1)
@@ -6528,6 +6547,12 @@ proc present*(devW, devH: int; force: bool): bool =
   var hasSys = false
   for v in sys: hasSys = hasSys or v
   takeScreenPixel(fbMem)              # (an eyedropper's, from the frame as drawn)
+  if framePick.want and fbMem != nil:
+    # (0.99.42: `readFramePicture`'s, from the frame as drawn)
+    var pic = newBitmap(fbW, fbH)
+    for i in 0 ..< fbW * fbH: pic.px[i] = fbMem[i] or 0xFF000000'u32
+    pic.opaque = true
+    framePick = (false, true, pic)
   let tSend = profBegin("CPU: send")
   if (runs.len > 0 or scrollSends.len > 0) and not hasSys and not fbSurface and not transparentFrame and
      framePresenter != nil and presentWithApi(runs, scrollSends):
@@ -6556,8 +6581,8 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
   ## shapes, as they would be on the screen -- made into a picture of `r` (device pixels)
   ## instead of being shown: controls inside a picture of your own, an effect over them, a
   ## canvas's still layer. Where nothing was drawn it is clear (`back` with alpha: that color
-  ## behind instead). Controls in it take the pointer and the keys at `r` as usual: draw the
-  ## picture where they are. Drawn by the CPU, whatever draws the window; the system's own
+  ## behind instead). `r` may reach past the window (a picture taller than it). Controls in it
+  ## take the pointer and the keys at `r` as usual: draw the picture where they are. Drawn by the CPU, whatever draws the window; the system's own
   ## fonts are left out, and a frosted surface in it blurs only what is in it.
   presentWait()
   let s = max(1, pxScale)
@@ -6587,6 +6612,9 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
   let sW = fbW
   let sH = fbH
   let sRuns = frameRuns
+  let sMirror = mirrorW
+  # (right to left: mirrored inside `r`, not across the window -- else it is drawn outside it)
+  if mirrorW > 0: mirrorW = 2 * r.x + r.w
   curLayer = 0
   screenRect = rect(0, 0, r.x + r.w, r.y + r.h)
   curClip = r
@@ -6657,6 +6685,7 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
       result.opaque = false
     changed(result)
   finally:
+    mirrorW = sMirror
     fbMem = sMem
     fbW = sW
     fbH = sH
@@ -6676,7 +6705,8 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
 
 template offscreen*(r: Rect; body: untyped): Bitmap =
   ## `pictureOf` as a block: `let pic = offscreen(r): button("Play")` -- what the block draws
-  ## in `r` made into a picture of its own instead of shown.
+  ## in `r` made into a picture of its own instead of shown. `r` may be larger than the window:
+  ## a whole report or a long list in one picture, to save or share.
   pictureOf(r, proc () = body)
 
 var roundedKept: Table[string, tuple[version: int; w, h, s: int; pic: Bitmap]]

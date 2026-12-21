@@ -22,7 +22,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/locks
+import std/[locks, strutils]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core
 
@@ -60,6 +60,7 @@ proc plainItem(s: string): string =
       if i + 1 < s.len and s[i + 1] == '&':
         result.add '&'
         inc i
+      elif i + 1 >= s.len or s[i + 1] == ' ': result.add '&'   # ("& " is the word: 0.99.42)
     else: result.add s[i]
     inc i
 
@@ -236,7 +237,7 @@ when defined(windows):
     for i, it in items:
       if it == "-": discard AppendMenuW(m, 0x800, 0, nil)      # MF_SEPARATOR
       else:
-        let w = newWideCString(it)
+        let w = newWideCString(it.replace("& ", "&& "))   # ("& " is the word: 0.99.42)
         discard AppendMenuW(m, 0, uint(i + 1), addr w[0])
     var p: WinPoint
     discard GetCursorPos(addr p)

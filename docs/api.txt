@@ -53,13 +53,14 @@ module retroui/adobefiles
   type Swatch
 
 module retroui/aichat
-  proc aiTool(name: string; description: string; params: openArray[AiParam]; run: proc (args: JsonNode): string {.closure.}; confirm = false): AiTool
-  proc aiToolLater(name: string; description: string; params: openArray[AiParam]; start: proc (args: JsonNode; done: proc (text: string) {.closure.}) {.closure.}; confirm = false): AiTool
+  proc aiTool(name: string; description: string; params: openArray[AiParam]; run: proc (args: JsonNode): string {.closure.}; confirm = false; label = ""): AiTool
+  proc aiToolLater(name: string; description: string; params: openArray[AiParam]; start: proc (args: JsonNode; done: proc (text: string) {.closure.}) {.closure.}; confirm = false; label = ""): AiTool
   proc allow(c: AiChat; always = false)
+  proc anthropicStreamed(sse: string): string
   proc askOnce(s: AiSettings; system: string; user: string; onDone: proc () {.closure.} = nil): Job[HttpResponse]
   proc busy(c: AiChat): bool
   proc chatReply(kind: AiKind; body: string): tuple[msg: AiMessage, error: string]
-  proc chatRequest(s: AiSettings; system: string; tools: openArray[AiTool]; messages: openArray[AiMessage]; noReasoning = false): tuple[url: string, headers: seq[(string, string)], body: string]
+  proc chatRequest(s: AiSettings; system: string; tools: openArray[AiTool]; messages: openArray[AiMessage]; noReasoning = false; stream = false): tuple[url: string, headers: seq[(string, string)], body: string]
   proc clear(c: AiChat)
   proc close(c: AiChat)
   proc commandTool(commands: seq[string]; run: proc (command: string) {.closure.}; name = "run_command"): AiTool
@@ -79,12 +80,12 @@ module retroui/aichat
   proc waitingFor(c: AiChat): AiCall
   type AiCall fields: id name args state result allowed
   type AiCallState enum: acWaiting acAsking acRunning acDone acDenied
-  type AiChat fields: settings system tools messages state error trusted maxRounds keep context onAnswer draft attach noReasoning
+  type AiChat fields: settings system tools messages state error trusted maxRounds keep context onAnswer draft attach noReasoning stream
   type AiChatState enum: ciIdle ciAsking ciTools ciConfirm
   type AiMessage fields: role text png calls callId toolName
   type AiParam fields: name kind description choices optional
   type AiRole enum: arUser arAssistant arTool
-  type AiTool fields: name description params start confirm
+  type AiTool fields: name description params start confirm label
 
 module retroui/aiconnect
   const AiKeyName
@@ -220,7 +221,9 @@ module retroui/assetfetch
   var assetUserAgent
 
 module retroui/assistant
-  proc assistantPanel(c: AiChat; height = -1; connectHint = "No AI service is connected."): bool
+  proc assistantPanel(c: AiChat; height = -1; connectHint = "No AI service is connected."; bubbles = false): bool
+  proc doingNow(c: AiChat): string
+  proc toolLine(c: AiChat; k: AiCall): string
   proc treeText(answer: string; most = 400): string
   proc uiTools(): seq[AiTool]
 
@@ -967,6 +970,7 @@ module retroui/core
   proc accessEnd(r: Rect)
   proc accessFocus(i: int)
   proc accessItem(i: int; pos: int; count: int; level = 0)
+  proc accessLabelEnds()
   proc accessLabelFor(text: string)
   proc accessNameOr(name: string)
   proc accessNode(role: AccessRole; name = ""; value = ""; states: set[AccessState] = {}; id: Id = ui.lastId; r: Rect = ui.lastRect; help = ""): int
@@ -998,6 +1002,7 @@ module retroui/core
   proc beginCell(w: int; fill = false): Rect
   proc beginClipped()
   proc beginCol(w = 0)
+  proc beginFloating(r: Rect)
   proc beginFrame(): bool
   proc beginGroup(title: string)
   proc beginInert(): InertState
@@ -1042,6 +1047,7 @@ module retroui/core
   proc endCell(r: Rect; h: int; natural = -1)
   proc endClipped()
   proc endCol()
+  proc endFloating()
   proc endFrame()
   proc endInert(s: var InertState)
   proc endKeepSides()
@@ -1106,6 +1112,7 @@ module retroui/core
   proc judderStats(): tuple[n: int, median, p95, most: float]
   proc keepOneLine()
   proc keepWithNext()
+  proc keptCopy(owner: var O; value: T; extra = ""): var T
   proc keptFrame(): string
   proc keptScheme(number: int; name = ""): int
   proc keyHit(k: KeyCode): bool
@@ -1133,6 +1140,7 @@ module retroui/core
   proc linkIsSafe(url: string): bool
   proc literalLabel(s: string): string
   proc liveMs(ms: int): int
+  proc localIds(): int
   proc longPressed(): bool
   proc lookChanged(): bool
   proc lookSchemes(look: UiLook): tuple[light, dark: Theme]
@@ -1326,6 +1334,7 @@ module retroui/core
   template inert(body: untyped)
   template keptText(key: typed; body: untyped): untyped
   template memo(key: string; inputs: typed; body: untyped)
+  template offscreen(w: int; h: int; body: untyped): Bitmap
   template padded(n: int; body: untyped)
   template redraw(u: Ctx): bool
   template redraw=(u: var Ctx; v: bool)
@@ -1479,12 +1488,15 @@ module retroui/d3dbuilt
 
 module retroui/dashboard
   proc beat(key: string)
+  proc beginFloatCard(open: bool; h: int; key = ""; within = Rect()): bool
+  proc beginFloatCardAt(r: Rect; key = "")
   proc beginRisen(i: int; ms = 420; step = 70; dy = 22; comesFrom = rfBelow)
-  proc beginSurfaceCard(title = ""; pad = -1; corner = -1.0; tint = Color(); onTap = false; elevation = 0; key = "")
+  proc beginSurfaceCard(title = ""; pad = -1; corner = -1.0; tint = Color(); onTap = false; elevation = 0; key = ""; border = Color(); borderWidth = 1.0)
   proc busyBar(shown = true; h = 0; color = Color(); name = "Busy"; key = "")
-  proc cardFace(r: Rect; radius = -1.0; tint = Color(); elevation = 0; pressed = false)
+  proc cardFace(r: Rect; radius = -1.0; tint = Color(); elevation = 0; pressed = false; border = Color(); borderWidth = 1.0)
   proc cardTitleRow(): Rect
   proc countUpAt(id: Id; value: float; ms = 700; decimals = 0; suffix = ""): lent string
+  proc endFloatCard()
   proc endRisen(i = 0)
   proc endSurfaceCard(): Hit
   proc legendDot(color: Color; title: string; detail = ""; key = "")
@@ -1497,6 +1509,8 @@ module retroui/dashboard
   proc trendChart(values: openArray[float]; lo = 0.0; hi = 100.0; version = -1; h = 0; color = Color(); smooth = true; fill = true; grid = 3; points = 60; name = ""; key = "")
   template cardTrailing(body: untyped)
   template countUp(value: float; ms = 700; decimals = 0; suffix = ""; key = ""): untyped
+  template floatCard(open: bool; h: int; key: string; body: untyped)
+  template floatCard(open: bool; r: Rect; key: string; body: untyped)
   template risen(i: int; body: untyped)
   template risen(i: int; comesFrom: RiseFrom; body: untyped)
   template surfaceCard(body: untyped)
@@ -2605,6 +2619,8 @@ module retroui/gfx
   proc flatUnder(r: Rect; c: var Color; before = -1; holes = false): bool
   proc forgetRoundedOnce()
   proc framePicture(): Bitmap
+  proc framePictureRead(): tuple[done: bool, picture: Bitmap]
+  proc framePictureWanted(): bool
   proc glyphIcon(glyph: string; tint: Color; size = 16): Icon
   proc gpuApi(): GpuApi
   proc gpuApisTried(): seq[GpuApi]
@@ -2690,6 +2706,7 @@ module retroui/gfx
   proc presentWait()
   proc pushClip(r: Rect)
   proc pushLayer(n: int)
+  proc readFramePicture()
   proc readScreenPixel(x: int; y: int)
   proc redrawTimed(now: int): bool
   proc releasePixels(b: Bitmap)
@@ -2739,6 +2756,7 @@ module retroui/gfx
   proc tallLines(): bool
   proc text(x: int; y: int; s: string; c: Color; align: Align; st = TextStyle())
   proc text(x: int; y: int; s: string; c: Color; bold = false; mag = 1)
+  proc text(x: int; y: int; s: string; c: Color; st: S; align: Align)
   proc text(x: int; y: int; s: string; c: Color; st: TextStyle)
   proc text(x: int; y: int; s: string; c: Color; st: TextStyle; align: Align)
   proc textAheadWaiting(): int
@@ -4331,6 +4349,7 @@ module retroui/mobile
   proc tableSwitch(title: string; v: var bool; glyph = ""; subtitle = ""; enabled = true; tint = Color()): bool
   proc texture(r: Rect; kind: Texture; tint = Color(); lineH = 0)
   proc timeWheels(h: var int; m: var int; minuteStep = 1; hours12 = false; enabled = true): bool
+  proc typingBubble(what = ""; kind = bkTheirs)
   proc vslider(v: var int; lo: int; hi: int; h = 0; label = ""; enabled = true): bool
   proc wheelPicker(count: int; item: proc (i: int): string; sel: var int; rows = 5; w = 0; enabled = true; key = ""; label = ""): bool
   proc wheelPicker(items: openArray[string]; sel: var int; rows = 5; w = 0; enabled = true; key = ""; label = ""): bool
@@ -8095,6 +8114,7 @@ module retroui/switches
   proc setGpuPathCover(on: bool)
   proc setGpuStrips(on: bool)
   proc setHangWatch(on: bool)
+  proc setIdCheck(how: string)
   proc setInstancing(on: bool)
   proc setLateStart(on: bool)
   proc setLookAtStart(look: string)
@@ -8225,6 +8245,7 @@ module retroui/system
 
 module retroui/systemfiles
   proc adoptSystemFile(path: string; origin: string)
+  proc copyToShared(file: string; folder = sfPictures; name = ""): string
   proc flushSystemFolders()
   proc hasSystemFiles(): bool
   proc hasSystemFolders(): bool
@@ -8236,6 +8257,7 @@ module retroui/systemfiles
   proc systemFilesOn(): bool
   proc systemFolderDialog(open: var bool; path: var string; key: string): bool
   proc systemFoldersOn(): bool
+  type SharedFolder enum: sfPictures sfDownloads sfDocuments sfMusic sfVideos
   type SystemFilesBackend fields: askOpen opened askSave saveTo write hand cache askFolder folderPicked putInto
 
 module retroui/systemimage
@@ -9872,6 +9894,7 @@ module retroui/widgets
   proc styleOn(s: ControlStyle): bool
   proc styleRadius(s: ControlStyle; r: Rect): float
   proc styledFace(s: ControlStyle; r: Rect; down = false; hot = false; chosen = false)
+  proc styledField(r: Rect; enabled = true; focused = false; hot = false): bool
   proc styledInk(s: ControlStyle; chosen = false; enabled = true): Color
   proc styledKnob(s: ControlStyle; cx: float; cy: float; rad: float; down = false)
   proc sunken(r: Rect)
@@ -9953,6 +9976,7 @@ module retroui/widgets
   var boldMenus
   var buttonStyle
   var dialogPages
+  var fieldStyle
   var glassBand
   var glassFromScheme
   var glassLight

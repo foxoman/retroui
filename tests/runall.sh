@@ -35,6 +35,7 @@ if [ "${1:-}" = "--one" ]; then
   case $job in
     test_fontsoption-ui) src=test_fontsoption; flags="-d:retroFonts=ui" ;;
     test_fontfallback-none) src=test_fontfallback; flags="-d:retroFonts=none" ;;
+    test_appfontonly) flags="-d:retroFonts=none -d:retroAppFontDastkhat" ;;
     test_noalloc) flags="-d:nimAllocStats -d:nimOrcStats" ;;
   esac
   log="$OUT/$job.log"

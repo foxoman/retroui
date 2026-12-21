@@ -1577,7 +1577,9 @@ proc groupedItems(m: FolderModel; c: var seq[Column]; narrow: bool; small, extra
     if m.groupNames[g] notin m.folded:
       if i == m.sel and m.selHeader < 0: selRow = rows.len
       rows.add i
-  var dsel = max(0, selRow)
+  # (0.99.42: the grid's row kept for the model -- `keptCopy` --, not a copy made in the frame)
+  let dselAt = addr keptCopy(m.sel, max(0, selRow), "groupedItems")
+  template dsel: untyped = dselAt[]
   var dmarked = newSeq[bool](rows.len)
   for r, x in rows:
     if x >= 0 and x < m.marked.len: dmarked[r] = m.marked[x]

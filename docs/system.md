@@ -838,6 +838,25 @@ access to the storage for it. `systemFilesNote()` says what could not be
 written back; an app that does not call its dialogs every frame calls
 `pumpSystemFiles()` (`retroui/systemfiles`).
 
+A file the user should find without the app -- a picture the app made, a
+report -- goes where they look with no dialog (0.99.42):
+
+```nim
+let pic = offscreen(dp(360), dp(1400)):          # (taller than the window: as tall as it is)
+  report()
+let file = dataDir("myapp") / "report.png"
+if savePng(pic, file):
+  let where = copyToShared(file, sfPictures)     # "" when it could not be
+```
+
+On Android 10 and later it goes through the phone's media store into its
+Pictures (the gallery shows it), Download, Documents, Music or Movies --
+no access to all files asked; what is not a picture, a sound or a film goes
+to Download. Android 9 and earlier need the app's storage permission. On a
+desktop it is copied into the user's folder of that name (a number added
+when one is there); iOS and a web page have no such folder: Save As
+(`fileDialog`) hands the file to the system there.
+
 ## The hardware (`retroui/hardware`)
 
 Each part the same way: `canX()` says it works here, then the call; what can't be told is -1 (or

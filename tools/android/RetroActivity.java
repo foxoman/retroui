@@ -744,6 +744,64 @@ public class RetroActivity extends NativeActivity {
     }
   }
 
+  /** (0.99.42) A copy put where the user finds it -- Pictures, Download, Documents, Music, Movies:
+   *  Android 10 and later through the media store, no access to the phone's files asked; before,
+   *  into the folder itself (the app's storage permission). What is not a picture (a sound, a
+   *  film) goes to Download. Its content:// (or path), "" when it could not be. */
+  String sharedCopy(String[] a) {
+    String path = a[0];
+    String folder = a.length > 1 ? a[1] : "pictures";
+    String nm = a.length > 2 && a[2].length() > 0 ? a[2] : new java.io.File(path).getName();
+    int dot = nm.lastIndexOf('.');
+    String mime = dot >= 0 ? MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+        nm.substring(dot + 1).toLowerCase(java.util.Locale.ROOT)) : null;
+    if (mime == null) mime = "application/octet-stream";
+    String dir = folder.equals("documents") ? Environment.DIRECTORY_DOCUMENTS
+               : folder.equals("pictures") && mime.startsWith("image/") ? Environment.DIRECTORY_PICTURES
+               : folder.equals("music") && mime.startsWith("audio/") ? Environment.DIRECTORY_MUSIC
+               : folder.equals("videos") && mime.startsWith("video/") ? Environment.DIRECTORY_MOVIES
+               : Environment.DIRECTORY_DOWNLOADS;
+    try {
+      if (Build.VERSION.SDK_INT >= 29) {
+        Uri coll = dir.equals(Environment.DIRECTORY_PICTURES) ? android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                 : dir.equals(Environment.DIRECTORY_MUSIC) ? android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                 : dir.equals(Environment.DIRECTORY_MOVIES) ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                 : dir.equals(Environment.DIRECTORY_DOWNLOADS) ? android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                 : android.provider.MediaStore.Files.getContentUri("external");
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, nm);
+        v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+        v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, dir);
+        v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+        ContentResolver cr = getContentResolver();
+        Uri u = cr.insert(coll, v);
+        if (u == null) return "";
+        if (!copyOut(path, u.toString())) { cr.delete(u, null, null); return ""; }
+        v.clear();
+        v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+        cr.update(u, v, null, null);
+        return u.toString();
+      }
+      java.io.File d = Environment.getExternalStoragePublicDirectory(dir);
+      d.mkdirs();
+      String stem = dot >= 0 ? nm.substring(0, dot) : nm;
+      String ext = dot >= 0 ? nm.substring(dot) : "";
+      java.io.File f = new java.io.File(d, nm);
+      for (int i = 2; f.exists(); i++) f = new java.io.File(d, stem + " (" + i + ")" + ext);
+      java.io.InputStream in = new java.io.FileInputStream(path);
+      java.io.OutputStream out = new java.io.FileOutputStream(f);
+      byte[] buf = new byte[65536];
+      int n;
+      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+      in.close();
+      out.close();
+      android.media.MediaScannerConnection.scanFile(this, new String[] { f.getPath() }, new String[] { mime }, null);
+      return f.getPath();
+    } catch (Throwable t) {
+      return "";
+    }
+  }
+
   void keepUri(Uri u, Intent data) {
     // (kept for as long as the app is installed, to write to when it can be)
     int rw = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
@@ -1095,6 +1153,7 @@ public class RetroActivity extends NativeActivity {
       }
     }
     if (name.equals("uriWrite")) return copyOut(a[1], a[0]) ? "1" : "0";     // uri, the file
+    if (name.equals("sharedCopy")) return sharedCopy(a);   // the file, folder, name: where it went ("": not)
     if (name.equals("treeAsk")) {          // authority, document id to start in (none: anywhere)
       final Intent i = new Intent("android.intent.action.OPEN_DOCUMENT_TREE");
       if (a.length >= 2 && Build.VERSION.SDK_INT >= 26)

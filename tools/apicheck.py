@@ -85,9 +85,20 @@ def exported():
             name = e.get("name", "")
             if t in CALLS:
                 sig = e.get("signature") or {}
+                # (0.99.42: a generic parameter of one type -- `[S: TextStyle]`, made generic so
+                # that a call naming every argument finds one overload -- is that type to a caller:
+                # listed both ways)
+                one = {g.get("name"): squeeze(g.get("types", "")) for g in sig.get("genericParams", [])
+                       if re.fullmatch(r"[A-Z]\w*", squeeze(g.get("types", "")))
+                       and not squeeze(g.get("types", "")).startswith("Some")}
                 args = []
+                plain = []
                 for a in sig.get("arguments", []):
                     typ = squeeze(a.get("type", ""))
+                    s0 = a["name"] + (": " + one.get(typ, typ) if typ else "")
+                    if "default" in a:
+                        s0 += " = " + squeeze(a["default"])
+                    plain.append(s0)
                     s = a["name"] + (": " + typ if typ else "")
                     if "default" in a:
                         s += " = " + squeeze(a["default"])
@@ -95,6 +106,9 @@ def exported():
                 ret = squeeze(sig.get("return", ""))
                 result[m].add("%s %s(%s)%s" % (CALLS[t], name, "; ".join(args),
                                                 ": " + ret if ret else ""))
+                if plain != args:
+                    result[m].add("%s %s(%s)%s" % (CALLS[t], name, "; ".join(plain),
+                                                    ": " + one.get(ret, ret) if ret else ""))
             elif t in NAMES:
                 line = "%s %s" % (NAMES[t], name)
                 if t == "skType":

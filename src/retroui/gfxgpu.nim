@@ -2557,6 +2557,15 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
     be.readBack(rect(x, y, 1, 1), px)
     screenPick = (false, true, screenPick.x, screenPick.y,
                   0xFF000000'u32 or (if px.len > 0: px[0] and 0xFFFFFF'u32 else: 0'u32))
+  if framePick.want and fbW > 0 and fbH > 0:
+    # (0.99.42: `readFramePicture`'s, from the frame as drawn, before it is shown)
+    var px: seq[uint32]
+    be.readBack(rect(0, 0, fbW, fbH), px)
+    if px.len == fbW * fbH:
+      var pic = newBitmap(fbW, fbH)
+      for i in 0 ..< px.len: pic.px[i] = px[i] or 0xFF000000'u32
+      pic.opaque = true
+      framePick = (false, true, pic)
   for t in tempTextures: be.freeTexture(t)
   tempTextures.setLen(0)
   # textures of bitmaps not drawn for a while given back; and past the
@@ -2914,7 +2923,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   template drawParts(parts: openArray[Rect]; whole: bool) =
     if whole and part: drawFrameParts([screenR], false)
     else: drawFrameParts(parts, whole)
-  var full = force or screenPick.want   # (an eyedropper's pixel: read from a frame drawn whole)
+  var full = force or screenPick.want or framePick.want   # (an eyedropper's pixel, a picture: read from a frame drawn whole)
   # (the blurs' and masks' textures of the frame before let go of)
   for t in frameTexs: be.freeTexture(t)
   frameTexs.setLen(0)

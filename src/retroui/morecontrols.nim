@@ -126,8 +126,9 @@ proc menuButton*(label: string; items: openArray[string]; w = 0; enabled = true)
   result = -1
   let bw = if w > 0: w else: labelWidth(label) + dp(34)
   let r = place(bw, CtrlH)
-  let key = "menubtn:" & label
-  let bid = idOf(key)                        # (one id: a second `idOf` is another)
+  # (its menu's key made once and kept, its id from the label as it is: none made at rest, 0.99.42)
+  template key: string = keptText(label, "menubtn:" & label)
+  let bid = idOfLabel("menubtn:", label)     # (`idOf("menubtn:" & label)`: one id)
   var hit = interact(bid, r, enabled = enabled)
   let open = popupMenuOpen(key)
   if enabled:
@@ -135,10 +136,18 @@ proc menuButton*(label: string; items: openArray[string]; w = 0; enabled = true)
     if hit.focused:
       ui.takesEnter = true
       if keyHit(KeyEnter): hit.clicked = true
-  buttonFace(r, hit.down or open, 1, hot = enabled and hovered(r))
-  let o = if hit.down or open: 1 else: 0
-  drawLabel(r.x + dp(8) + o, r.y + (r.h - FontH) div 2 + o, label, if enabled: th.text else: th.gray)
-  arrow(r.x + r.w - dp(11) + o, r.y + r.h div 2 + o, dDown, if enabled: th.text else: th.gray)
+  if buttonStyle.styleOn:
+    # (0.99.42: the app's `buttonStyle`, as a button's)
+    styledFace(buttonStyle, r, hit.down or open, enabled and hovered(r))
+    let ink = styledInk(buttonStyle, enabled = enabled)
+    drawLabel(r.x + dp(8), r.y + (r.h - lineHeight(buttonStyle.text)) div 2, label, ink, buttonStyle.text)
+    arrow(r.x + r.w - dp(11), r.y + r.h div 2, dDown, ink)
+    if hit.focused: focusDots(inset(r, dp(3)))
+  else:
+    buttonFace(r, hit.down or open, 1, hot = enabled and hovered(r))
+    let o = if hit.down or open: 1 else: 0
+    drawLabel(r.x + dp(8) + o, r.y + (r.h - FontH) div 2 + o, label, if enabled: th.text else: th.gray)
+    arrow(r.x + r.w - dp(11) + o, r.y + r.h div 2 + o, dDown, if enabled: th.text else: th.gray)
   if accessOn:
     accessNode(arButton, label, id = bid, r = r,
                states = accessStates(enabled) + {asExpandable} + (if open: {asExpanded} else: {}))
@@ -160,9 +169,9 @@ proc splitButton*(label: string; items: openArray[string]; w = 0; enabled = true
   let r = place(bw, CtrlH)
   let main = rect(r.x, r.y, r.w - aw + 1, r.h)
   let drop = rect(r.x + r.w - aw, r.y, aw, r.h)
-  let key = "splitbtn:" & label
-  let mainId = idOf(key & ":main")           # (one id each: a second `idOf` is another)
-  let dropId = idOf(key & ":drop")
+  template key: string = keptText(label, "splitbtn:" & label)   # (none made at rest: 0.99.42)
+  let mainId = idOfLabel("splitbtn:", label, ":main")   # (one id each: a second `idOf` is another)
+  let dropId = idOfLabel("splitbtn:", label, ":drop")
   var mh = interact(mainId, main, enabled = enabled)
   if enabled:
     spaceKey(mainId, mh)                     # (Space, Enter: its default)
@@ -171,14 +180,24 @@ proc splitButton*(label: string; items: openArray[string]; w = 0; enabled = true
       if keyHit(KeyEnter): mh.clicked = true
   let dh = interact(dropId, drop, focusable = false, enabled = enabled)
   let open = popupMenuOpen(key)
-  buttonFace(main, mh.down, 1, hot = enabled and hovered(main))
-  buttonFace(drop, dh.down or open, 1, hot = enabled and hovered(drop))
-  let o = if mh.down: 1 else: 0
-  let tw = labelWidth(label)
-  drawLabel(main.x + (main.w - tw) div 2 + o, main.y + (main.h - FontH) div 2 + o, label,
-            if enabled: th.text else: th.gray)
-  let o2 = if dh.down or open: 1 else: 0
-  arrow(drop.x + drop.w div 2 + o2, drop.y + drop.h div 2 + o2, dDown, if enabled: th.text else: th.gray)
+  if buttonStyle.styleOn:
+    # (0.99.42: the app's `buttonStyle`, as a button's)
+    styledFace(buttonStyle, main, mh.down, enabled and hovered(main))
+    styledFace(buttonStyle, drop, dh.down or open, enabled and hovered(drop))
+    let ink = styledInk(buttonStyle, enabled = enabled)
+    let tw = labelWidth(label, buttonStyle.text)
+    drawLabel(main.x + (main.w - tw) div 2, main.y + (main.h - lineHeight(buttonStyle.text)) div 2,
+              label, ink, buttonStyle.text)
+    arrow(drop.x + drop.w div 2, drop.y + drop.h div 2, dDown, ink)
+  else:
+    buttonFace(main, mh.down, 1, hot = enabled and hovered(main))
+    buttonFace(drop, dh.down or open, 1, hot = enabled and hovered(drop))
+    let o = if mh.down: 1 else: 0
+    let tw = labelWidth(label)
+    drawLabel(main.x + (main.w - tw) div 2 + o, main.y + (main.h - FontH) div 2 + o, label,
+              if enabled: th.text else: th.gray)
+    let o2 = if dh.down or open: 1 else: 0
+    arrow(drop.x + drop.w div 2 + o2, drop.y + drop.h div 2 + o2, dDown, if enabled: th.text else: th.gray)
   if mh.focused: focusDots(inset(main, 3))
   if accessOn:
     accessNode(arButton, label, id = mainId, r = main, states = accessStates(enabled))
@@ -191,7 +210,7 @@ proc splitButton*(label: string; items: openArray[string]; w = 0; enabled = true
     for i, it in items:
       if it == "-": menuSeparator()
       elif menuItem(it): result.chose = i
-  ui.lastId = idOf(key & ":main")              # (the whole button, for a tooltip after it)
+  ui.lastId = mainId                         # (the whole button, for a tooltip after it)
   ui.lastRect = r
 
 # ---- tags --------------------------------------------------------------------------------------------

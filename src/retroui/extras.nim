@@ -76,7 +76,7 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
   if not ui.nextKeyboard.set: textKeyboard(kbText, keSearch)
   let r = place(if w > 0: w else: 0, EditH, fill = w <= 0)
   let id = idOf(s, "search")
-  let gl = glassLook()
+  let gl = glassLook() or fieldStyle.styleOn      # (the app's `fieldStyle`: drawn as Glass's)
   # (the phone looks, 0.93: the magnifier as big as the line's letters, in the middle of the
   # capsule's round end -- as far from its end as from its top --, the text a little after it)
   let isz = if gl: max(dp(10), FontH * 4 div 5) else: 0
@@ -86,7 +86,8 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
   if gl:
     # (Glass, Harmony: a text box's capsule -- `fieldFace`, its ring outside it while it has the
     # keys; Gloss: a capsule cut into its bar, as phones had it then)
-    if glossLook():
+    if styledField(r, enabled, enabled and ui.focus == id, hot = hovered(r)): discard
+    elif glossLook():
       # (iOS 6's: a steel line round it, a shadow inside along its top)
       let rad = float(r.h) / 2
       roundRect(r, rad, if lumaOfColor(th.window) < 128: color(0, 0, 0) else: glossTint(color(124, 143, 164)))
@@ -115,7 +116,7 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
   if accessOn: accessNameOr(tr(placeholder))
   result = editAt(id, s, er, false, false, enabled, frameless = true)
   if not gl: fieldFrame(r, enabled)
-  elif glossLook(): glossTopShade(inset(r, 1), float(r.h) / 2 - 1, [87, 41, 15])
+  elif glossLook() and not fieldStyle.styleOn: glossTopShade(inset(r, 1), float(r.h) / 2 - 1, [87, 41, 15])
   if s.len == 0:
     pushClip(inset(er, 1))
     # (as it is when nothing translates: `tr` gives a copy of a text that is not a literal)
@@ -1906,33 +1907,35 @@ proc colorDialogBody() =
           checkedFill(rect(pv.x, pv.y + pv.h div 2, pv.w, pv.h - pv.h div 2), cdlg.was)
           box(pv, th.frame)
           col:
-            var h = int(round(cdlg.h * 239 / 360))
-            var sat = int(round(cdlg.s * 240))
-            var lum = int(round(cdlg.l * 240))
-            var r = int(cdlg.c.r)
-            var g = int(cdlg.c.g)
-            var b = int(cdlg.c.b)
+            # (0.99.42: the numbers kept for the dialog -- `keptCopy` --, not copies made in the
+            # frame: their place gave the boxes their ids)
+            let h = addr keptCopy(cdlg, int(round(cdlg.h * 239 / 360)), "hue")
+            let sat = addr keptCopy(cdlg, int(round(cdlg.s * 240)), "sat")
+            let lum = addr keptCopy(cdlg, int(round(cdlg.l * 240)), "lum")
+            let r = addr keptCopy(cdlg, int(cdlg.c.r), "red")
+            let g = addr keptCopy(cdlg, int(cdlg.c.g), "green")
+            let b = addr keptCopy(cdlg, int(cdlg.c.b), "blue")
             row([30, 52, 36, 52]):
               label "&Hue:"
-              if intEdit(h, w = dp(52), lo = 0, hi = 239):
-                cdlg.h = h / 239 * 360
+              if intEdit(h[], w = dp(52), lo = 0, hi = 239):
+                cdlg.h = h[] / 239 * 360
                 cdlg.c = fromHsl(cdlg.h, cdlg.s, cdlg.l)
               label "&Red:"
-              if intEdit(r, w = dp(52), lo = 0, hi = 255): setDialogColor(color(uint8(r), cdlg.c.g, cdlg.c.b))
+              if intEdit(r[], w = dp(52), lo = 0, hi = 255): setDialogColor(color(uint8(r[]), cdlg.c.g, cdlg.c.b))
             row([30, 52, 36, 52]):
               label "&Sat:"
-              if intEdit(sat, w = dp(52), lo = 0, hi = 240):
-                cdlg.s = sat / 240
+              if intEdit(sat[], w = dp(52), lo = 0, hi = 240):
+                cdlg.s = sat[] / 240
                 cdlg.c = fromHsl(cdlg.h, cdlg.s, cdlg.l)
               label "&Green:"
-              if intEdit(g, w = dp(52), lo = 0, hi = 255): setDialogColor(color(cdlg.c.r, uint8(g), cdlg.c.b))
+              if intEdit(g[], w = dp(52), lo = 0, hi = 255): setDialogColor(color(cdlg.c.r, uint8(g[]), cdlg.c.b))
             row([30, 52, 36, 52]):
               label "&Lum:"
-              if intEdit(lum, w = dp(52), lo = 0, hi = 240):
-                cdlg.l = lum / 240
+              if intEdit(lum[], w = dp(52), lo = 0, hi = 240):
+                cdlg.l = lum[] / 240
                 cdlg.c = fromHsl(cdlg.h, cdlg.s, cdlg.l)
               label "Bl&ue:"
-              if intEdit(b, w = dp(52), lo = 0, hi = 255): setDialogColor(color(cdlg.c.r, cdlg.c.g, uint8(b)))
+              if intEdit(b[], w = dp(52), lo = 0, hi = 255): setDialogColor(color(cdlg.c.r, cdlg.c.g, uint8(b[])))
         row:
           label "He&x:"
           var hex = hexOf(cdlg.c)

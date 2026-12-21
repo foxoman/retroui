@@ -646,16 +646,20 @@ What `body` draws in `r` -- the window's logical pixels: kit controls laid out t
 shapes, as they would be on the screen -- made into a picture of `r` (device pixels)
 instead of being shown: controls inside a picture of your own, an effect over them, a
 canvas's still layer. Where nothing was drawn it is clear (`back` with alpha: that color
-behind instead). Controls in it take the pointer and the keys at `r` as usual: draw the
-picture where they are. Drawn by the CPU, whatever draws the window; the system's own
+behind instead). `r` may reach past the window (a picture taller than it). Controls in it
+take the pointer and the keys at `r` as usual: draw the picture where they are. Drawn by the CPU, whatever draws the window; the system's own
 fonts are left out, and a frosted surface in it blurs only what is in it.
 
 ```nim
-template offscreen*(r: Rect; body: untyped): Bitmap
+template offscreen*(w, h: int; body: untyped): Bitmap
 ```
 
-`pictureOf` as a block: `let pic = offscreen(r): button("Play")` -- what the block draws
-in `r` made into a picture of its own instead of shown.
+(0.99.42) A picture `w` by `h` logical pixels of what `body` lays out from its top left, `w`
+wide -- off the screen, and as tall as you make it, taller than the window or not: a
+report, a card, a long list to save or share (`let pic = offscreen(dp(360), dp(1400)):
+report()`; `offscreen(r)` draws at `r` as it is). What settles a frame later -- a card's
+height -- is settled in it (drawn twice when it must be). Controls in it take the pointer at
+the window's top left: give one also on the screen a key of its own.
 
 ## reportView (an HTML template: PDF, printing)
 

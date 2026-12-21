@@ -1515,10 +1515,10 @@ proc playerScreen*(area: Rect; lyrics: openArray[LyricLine]; lyricText: string; 
   text(vb.x + vb.w - dp(12) - textWidth(nfVolumeUp, vg), vb.y + (vb.h - lineHeight(vg)) div 2, nfVolumeUp,
        npGray, vg)
   pushFrame(rect(vb.x + dp(36), vb.y + (vb.h - dp(26)) div 2, vb.w - dp(72), 0))
-  var v = userVolume
+  let v = addr keptCopy(userVolume, userVolume)   # (kept: a copy made here moves)
   accessName(tr("Volume"))
-  if slider(v, 0, 100, ticks = 0):
-    userVolume = v
+  if slider(v[], 0, 100, ticks = 0):
+    userVolume = v[]
   discard popFrame()
   if localError.len > 0:
     let e = ellipsize(localError, area.w - dp(20))

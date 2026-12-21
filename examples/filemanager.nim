@@ -1417,8 +1417,8 @@ proc sizesDialogNow() =
     label(sizesDir, bold = true)
     label((if busy > 0: tr("Measuring...") & " " else: "") & sizeText(total) & tr(" in all"),
           color = ui.theme.gray)
-    var asMap = ord(sizesMap)
-    if segmented([tr("List"), tr("Map")], asMap): sizesMap = asMap == 1
+    let asMap = addr keptCopy(sizesMap, ord(sizesMap))   # (kept: a copy made here moves)
+    if segmented([tr("List"), tr("Map")], asMap[]): sizesMap = asMap[] == 1
     if sizesMap:
       # (each folder a rectangle as big as its share of the room: a click opens it)
       var names: seq[string]
@@ -2102,10 +2102,10 @@ proc batchDialogNow() =
     if bad.len > 0: label(tr("The pattern: ") & bad, color = badColor())
     var shown = 0
     var c = @[column(tr("Name now"), 230), column(tr("New name"), 230)]
-    var sel = -1
+    let sel = addr keptCopy(batchCase, -1, "batchGrid")   # (kept: a copy made here moves)
     discard grid(c, names.len, proc (r, col: int): string =
       if col == 0: names[r] else: fresh[r]
-    , sel, height = min(8, max(3, names.len)), typeToEdit = false)
+    , sel[], height = min(8, max(3, names.len)), typeToEdit = false)
     discard shown
     row:
       spring()

@@ -18,7 +18,8 @@ doAssert code2 == 0, o2
 const moving = ["status", "emptystate", "largetitle", "motion", "graphview", "marquee", "videoview",
                 "progressbox", "phoneshapes",     # (phoneshapes: its example gives a box the focus every frame)
                 "memo", "picture",                # (a spinner beside the kept part; a shimmer shown)
-                "herobanner"]                     # (on to its next title by itself, every `everyMs`)
+                "herobanner",                     # (on to its next title by itself, every `everyMs`)
+                "messagebubble", "floatcard"]     # (0.99.42: a `typingBubble`'s dots rise while it shows)
 var bad: seq[string]
 for l in readFile(list).splitLines:
   if l.len == 0: continue

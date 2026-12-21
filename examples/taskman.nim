@@ -739,7 +739,8 @@ proc taskmanFrame*() =
         of pgNetwork: networkPage(s)
         of pgHistory: historyPage()
     else:
-      var p = ord(page)
+      let pAt = addr keptCopy(page, ord(page))   # (kept: a copy made here moves)
+      template p: untyped = pAt[]
       tabs p, pageNames:
         case Page(p)
         of pgProcesses: processesPage(s)

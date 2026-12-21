@@ -918,10 +918,10 @@ do:
 opts(looks = phoneLooks, both = true)
 
 example("styled", "Control styles: ControlStyle, styled",
-        "A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle`, `segmentStyle`, `switchStyle` and `sliderStyle`; for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk` and `styledKnob` draw a face of your own control in a style.",
+        "A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle` (a `menuButton` and a `splitButton` too), `segmentStyle`, `switchStyle`, `sliderStyle` and `fieldStyle` (text boxes, combo boxes, search boxes, date fields: `selected` the ring while it has the keys); for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk`, `styledKnob` and `styledField` draw a face of your own control in a style.",
         380, 130, ["ControlStyle", "Paint", "paint", "styled", "buttonStyle", "segmentStyle", "switchStyle",
-                   "sliderStyle", "styleOn", "styledFace", "styledInk", "styledKnob", "fillPaint",
-                   "styleRadius"], std3):
+                   "sliderStyle", "fieldStyle", "styleOn", "styledFace", "styledInk", "styledKnob",
+                   "styledField", "fillPaint", "styleRadius"], std3):
   let pill = ControlStyle(face: paint(color(52, 54, 60), color(36, 38, 42)), ink: color(240, 240, 242),
                           selected: paint(color(255, 92, 70)), radius: 999, shadow: 4,
                           border: color(90, 92, 98), text: style(bold = true))
@@ -2625,13 +2625,14 @@ do:
 opts(looks = phoneLooks.sized(220, 330), both = true)
 
 example("messagebubble", "messageBubble",
-        "A message of a conversation in a bubble with a tail: the other's on the left in gray, yours on the right -- `bkMineText`, sent as a text message, green --, a time or \"Delivered\" small under it. Gloss: iOS 6's shining bubbles on the window's blue-gray.",
-        360, 120, ["messageBubble", "BubbleKind"], @[ssNormal, ssTouch, ssDark]):
+        "A message of a conversation in a bubble with a tail: the other's on the left in gray, yours on the right -- `bkMineText`, sent as a text message, green --, a time or \"Delivered\" small under it. Gloss: iOS 6's shining bubbles on the window's blue-gray. `typingBubble` (0.99.42): the other side at work, three dots rising in turn, what it is doing beside them.",
+        360, 160, ["messageBubble", "BubbleKind", "typingBubble"], @[ssNormal, ssTouch, ssDark]):
   discard
 do:
   messageBubble("Are we still on for Thursday?", bkTheirs)
   messageBubble("Yes -- the meeting room at ten.", bkMine, time = "Delivered")
   messageBubble("I'll bring the reports.", bkMineText)
+  typingBubble("Typing...")
 opts(looks = phoneLooks, both = true)
 
 example("clockface", "clockFace",
@@ -3167,8 +3168,9 @@ do:
   discard graphView(gvGraph, 200, gvSel)
 
 example("assistant", "assistantPanel",
-        "An assistant in any app (`retroui/assistant`): a conversation with your own AI service (`retroui/aichat` -- any OpenAI-compatible one, a local Ollama or LM Studio, or Anthropic's), which does things with the app's tools -- each a Nim proc with its arguments -- and asks first when a tool changes something (Allow, Allow All, Don't). `uiTools` lets it work the app's own controls by their names; `publishTools` offers the app's tools to agents outside it too (`retrokit mcp`). Its words read as Markdown.",
-        400, 330, ["newAiChat", "aiTool", "aiToolLater", "param", "send", "allow", "deny", "uiTools", "commandTool", "publishTools"], std3):
+        "An assistant in any app (`retroui/assistant`): a conversation with your own AI service (`retroui/aichat` -- any OpenAI-compatible one, a local Ollama or LM Studio, or Anthropic's), which does things with the app's tools -- each a Nim proc with its arguments -- and asks first when a tool changes something (Allow, Allow All, Don't). `uiTools` lets it work the app's own controls by their names; `publishTools` offers the app's tools to agents outside it too (`retrokit mcp`). Its words read as Markdown. Each tool it used is one line: the tool's `label` and what it said, cut to a line (`toolLine`); `bubbles = true` shows the messages in a phone's bubbles and the service at work as three dots rising (`typingBubble`, `doingNow`). Anthropic's answers come as they are written (`stream`, `partialAnswer`).",
+        400, 330, ["newAiChat", "aiTool", "aiToolLater", "param", "send", "allow", "deny", "uiTools", "commandTool", "publishTools",
+                   "toolLine", "doingNow"], std3):
   var asChat = newAiChat(AiSettings(kind: akOpenAi, url: "http://localhost:11434/v1/chat/completions", model: "llama3.1"))
   asChat.messages = @[
     AiMessage(role: arUser, text: "Put a title on it"),
@@ -3303,6 +3305,21 @@ do:
   noticeCard(nfShield, "No app can add swap without root",
              "Turning swap on is the kernel's swapon call; Android gives it to root alone.", bkWarning)
 opts(looks = eightLooks, settle = 900)
+
+example("floatcard", "floatCard: a card over the page, the page in use",
+        "A card that floats over the page while the page stays in use (0.99.42): a chat beside the app's work, a queue, a tool's panel. Nothing is dimmed and nothing closes it but the app -- Esc and Back stay the page's --; a press, the pointer or a finger's drag on it are its own, never the page's under it; the page beside it works as ever. `floatCard(open, h, key)` rises from the window's foot as a sheet does; `floatCard(open, rect, key)` stands at a place of yours. Under it, `beginFloating(r)` and `endFloating()` float anything of your own so.",
+        420, 260, ["floatCard", "beginFloatCard", "beginFloatCardAt", "endFloatCard"], std3):
+  var floatOpen = true
+do:
+  label "The page: its controls in use beside the card"
+  row:
+    discard button("Refresh")
+    discard checkbox("Show the chat", floatOpen)
+  for i in 0 ..< 3: label "Night " & $(i + 24) & " December: 41.000"
+  floatCard(floatOpen, rect(dp(200), dp(90), dp(200), dp(150)), "shot"):
+    label("Ask", bold = true)
+    messageBubble("How do I stand this weekend?", bkMine)
+    typingBubble("Reading the rates...")
 
 example("shellparts", "sidebar, sortableList, commandPalette, peekWindow",
         "A browser's parts (0.99.32, `retroui/shellparts`), in every look, light and dark: `sidebar` a pane that folds away, takes the width it is dragged to and swipes between its pages (`sidebarSwipe`); `sortableList` rows in sections and folders dragged into another order, a close button on the row under the pointer; `commandPalette` one field finding tabs, history and commands together, ranked; `peekWindow` a window over the page, made whole or dismissed. Two panes with a bar between them are `split`.",

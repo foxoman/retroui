@@ -19,7 +19,7 @@
 import std/strutils
 import retroui
 import std/os
-import retroui/[feed, game, motion, lottie, report, mobile, charts, filewidgets, business]
+import retroui/[feed, game, motion, lottie, report, mobile, charts, filewidgets, business, dashboard]
 import ../examples/tasks/[model, screens]
 import harness
 
@@ -56,6 +56,8 @@ var buf: string
 var buf2 = "World"
 var paras: seq[string]
 var on2, on3, on4 = true
+var day26 = Date(year: 2026, month: 12, day: 20)
+var day26b = Date(year: 2027, month: 1, day: 2)
 let series = @[@[3.0, 5.0, 4.0, 8.0, 6.0], @[1.0, 2.0, 6.0, 3.0, 2.0]]
 var cols3 = @[column("Month", 80), column("Sales", 80), column("Costs", 80)]
 var table: seq[seq[string]]
@@ -230,6 +232,21 @@ view = proc () =
     for i in 0 ..< 50:
       label(if i mod 2 == 0: "The reading list, kept for the night: the long line wraps in the room it has" else: "Chapter",
             size = (if i mod 3 == 0: 1.2 else: 0.85), bold = i mod 5 == 0)
+  of 26:
+    # (0.99.42: Rate Monitor's -- a date field wrote its date afresh and copied its memory each
+    # frame, a menu button and a split button made their menu's key; the app's own field style, a
+    # card with a line of its own, a choice with "&" in its words)
+    datePicker(day26)
+    discard menuButton("More", ["Today", "-", "Clear"])
+    discard splitButton("Send", ["Later", "Now"])
+    styled(fieldStyle, ControlStyle(face: paint(color(250, 248, 243)), border: color(0, 128, 114), radius: 8)):
+      edit(buf)
+      datePicker(day26b)
+      discard combo(Names, sel)
+    beginSurfaceCard("Card", border = color(0, 0, 255), borderWidth = 2)
+    label "In a card"
+    discard endSurfaceCard()
+    discard segmented(["Hotels & resorts", "Cafés", "Parks"], tab)
   of 23:
     # (0.99.17: a phone's rows, cards and bars with the app's words, cut to fit -- copied each frame
     # through ellipsize when they fit)
@@ -265,6 +282,7 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
                   (23, "a phone's rows, cards and bars with the app's words"),
                   (24, "Mermaid diagrams in a Markdown text"),
                   (25, "fifty labels in sizes, some wrapped"),
+                  (26, "date fields, menu buttons, the app's field style, a card's line"),
                   (19, "a form a screen reader reads")]:
   scene = s
   if s == 7:

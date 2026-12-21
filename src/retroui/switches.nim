@@ -111,7 +111,8 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_WAYLAND_DEBUG", "setWaylandDebug", "the window opens"),
   ("RETRO_DIALOGS", "setDialogPages", "the program starts (`setDialogPages` itself after)"),
   ("RETRO_KNOBS", "setKnobs", "the program starts (`setKnobs` itself after)"),
-  ("RETRO_D3D_BUILT", "setD3dBuiltShaders", "the program starts (Windows; `retroui/d3dshaders`)")]
+  ("RETRO_D3D_BUILT", "setD3dBuiltShaders", "the program starts (Windows; `retroui/d3dshaders`)"),
+  ("RETRO_IDCHECK", "setIdCheck", "at once (a debug build)")]
 
 proc setSwitch*(name, value: string) =
   ## A switch of `retroSwitches` set (as its variable: what the kit reads then); "" takes it away.
@@ -136,6 +137,9 @@ proc setTouchUi*(on = true) = onOff("RETRO_TOUCH", on, "")
   ## As on a touch screen (a desktop trying a phone's layout).
 proc setControlsFor*(kind: string) = setSwitch("RETRO_CONTROLS", kind)
   ## The controls' sizes alone: "touch", "desktop", "auto".
+proc setIdCheck*(how: string) = setSwitch("RETRO_IDCHECK", how)
+  ## (0.99.42) A debug build's word on a widget bound to a copy made in the frame (`localIds`):
+  ## "all" says each place, "0" none, "" the first five whole and then one line.
 proc setScrollAs*(system: string) = setSwitch("RETRO_SCROLL", system)
   ## Scrolling as "ios", "android" or "desktop" do, from the start (now: `scrollFeel =
   ## platformScrollFeel(system)`).

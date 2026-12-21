@@ -35,6 +35,7 @@ proc plainLabel(s: string): string =
       if i + 1 < s.len and s[i + 1] == '&':
         result.add '&'
         inc i
+      elif i + 1 >= s.len or s[i + 1] == ' ': result.add '&'   # ("& " is the word: 0.99.42)
     else: result.add s[i]
     inc i
 

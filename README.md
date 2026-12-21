@@ -1251,6 +1251,17 @@ app "Notes", 420, 300:
   on Windows it ran every frame the mouse lay on it; a Smart Object's shared picture counted once
   in what Retro Atelier holds; `htmlBlock`'s pieces measured word by word; the guide's pictures
   made in a fixed count of frames; Android's emulator checks bounded where the emulator ended.
+- **An address typed opens its page, widgets bound to a copy** (0.99.42): Retro Navigator's
+  Location box chooses the whole address at a tap, as every browser's (on a tablet the address
+  went after "about:welcome" and the welcome page stayed); a keyboard's new line taken as Enter;
+  a page asleep woken for another address loads it; a widget bound to a copy made in the frame
+  said in a debug build, `keptCopy` for it, and known by its place under AddressSanitizer; Rate
+  Monitor's list -- an app's own font alone with its Arabic joined from the first frame, a
+  scheme's fade that ends, `offscreen(w, h)` taller than the window, `copyToShared` into the
+  phone's Pictures, `fieldStyle`, a card's own line, "&" before a space the word, no allocation
+  at rest in a date field or a menu button, `floatCard` over a page in use, `assistantPanel`'s
+  short tool lines and bubbles, Anthropic's answers streamed --; examples/appfont; CI's tests in
+  three parts at once.
 - **0.99.40's CI on Android** (0.99.41): `homePressed` told on Android 15 and 16 too (the app
   started, not only focused); the launcher check's notification listener named right; the
   WebView's typing check's field fills its view -- the tap had landed under it.

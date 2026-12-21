@@ -117,7 +117,9 @@ of your own, files, settings and CSV.
 
   ```nim
   risen(0):                                           # (comes in as its page opens)
-    surfaceCard("Memory"):                            # (as tall as what is in it)
+    surfaceCard("Memory"):                            # (as tall as what is in it; a line of its own:
+                                                      # beginSurfaceCard(t, border = c, borderWidth = 1.5);
+                                                      # over the page, the page in use: floatCard(open, h, key))
       cardTrailing: pill("Busy", warnColor())
       if ringProgress(used, 0, 100, inner = swap, caption = "in use").clicked: showGb = not showGb
   row([-1, -1, -1]):

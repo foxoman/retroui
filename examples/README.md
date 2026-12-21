@@ -66,6 +66,7 @@ lists kept the same way, a task's day and a note's title made when they change.
 | [starcatch](#star-catch) | Star Catch, a small game: sprites, a fixed step, keys, game controllers, a finger, particles, sounds |
 | [skinned](#skinned) | Skinned: buttons and a panel drawn from pictures (nine-patches): corners kept, sides stretched or tiled, one gray face tinted |
 | [shaderfx](#shader-effects) | Shader Effects: two shaders of the app's own -- a ripple over a picture, stripes that move -- made by `tools/shaders.py --effect` and drawn with `drawEffect` |
+| [appfont](#two-scripts) | Two Scripts: a card in Arabic and English in the one font the app carries, saved as a picture into the user's Pictures (a folder of its own) |
 
 Three of them (0.99.18) are apps people use, as they are released, each the app that found what
 the kit's releases since 0.99.9 mended -- read them to see how a whole app is put together on a
@@ -988,7 +989,9 @@ So today's web works in it -- sign-ins, maps, video -- in a window of 1995:
   file on the computer opens, and anything else is searched for with the
   search engine of General Preferences (DuckDuckGo, Google, Bing,
   Wikipedia); as it is typed in it suggests the pages visited (the last
-  400 are kept) and the bookmarks;
+  400 are kept) and the bookmarks; a click or a tap in it chooses the
+  whole address, as every browser's does -- what is typed takes its
+  place (0.99.42: on a phone it went after the address shown);
 - **page looks** (the switch, or View > Page Look): Modern, as the site
   made it; Classic, the site's layout and scripts in 1995's type on white
   paper, with 3.1 buttons and fields and no shadows, rounding or
@@ -1714,4 +1717,21 @@ whichever GPU draws the window. Where the processor draws, the same rings come f
 ```sh
 python3 tools/shaders.py --effect examples/effects/ripple.frag    # after a change to the .frag
 nim c -r -d:release examples/shaderfx.nim
+```
+
+## Two Scripts
+
+`appfont/appfont.nim` (0.99.42) is an app that carries one font and none of the kit's: its
+`config.nims` builds it with `-d:retroFonts=none -d:retroAppFontDastkhat`, so every word is in
+Dastkhat from the first frame -- Arabic joined and right to left, English beside it -- and a letter
+Dastkhat has not comes from the system's fonts (`setFontFallback([ffSystem])`). A choice reads
+"Hotels & resorts" (an "&" before a space is the word); the text box, the date field and the
+menu button are in the app's own style (`fieldStyle`, `buttonStyle`), the card has a line of its
+own (`beginSurfaceCard(border = ...)`). Save picture draws the card into a picture of its own
+size (`offscreen(w, h)`) and puts it where the user finds it: the phone's Pictures through its
+media store, the desktop's Pictures (`copyToShared`).
+
+```sh
+nim c -r -d:release examples/appfont/appfont.nim
+RETRO_SCRIPT="click:العربية;click:Save picture" nim c -r -d:release examples/appfont/appfont.nim   # in English, saved
 ```

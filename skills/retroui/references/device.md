@@ -15,7 +15,12 @@ notifications, the media controls, the floating window, the camera, the files, t
   access, as `mediaSessions`).
 - A letter the app's font has not -- Chinese in an Arabic app's font -- comes from the system's
   fonts, found by the letter (Android's fallback list): `setFontFallback([ffSystem])` when the
-  app carries no FreeFont (`-d:retroFonts=none`).
+  app carries no FreeFont (`-d:retroFonts=none`). Its own font is the UI's from the first frame,
+  Arabic joined (0.99.42; examples/appfont builds so).
+- A file the user should find without the app -- a picture, a report: `copyToShared(file,
+  sfPictures)` (or `sfDownloads`, `sfDocuments`, `sfMusic`, `sfVideos`): Android 10 and later
+  through its media store, no access to all files; Android 9 needs the storage permission; ""
+  on iOS (Save As there).
 - A smoke run (RETRO_SMOKE) on a phone writes a data folder of its own, not the user's.
 
 ## New in 0.99.37

@@ -1360,9 +1360,9 @@ proc keymapEditor*(km: var Keymap; commands: openArray[string]; height = 260): b
   if keymapEditing != c: keymapEditing = c
   row:
     label "Shortcut:"
-    var k = km.keyFor(c)
-    if hotkeyEdit(k, w = dp(160)):
-      km.setKey(c, k)
+    let k = addr keptCopy(km, km.keyFor(c), c)   # (0.99.42: kept for the map and the command)
+    if hotkeyEdit(k[], w = dp(160)):
+      km.setKey(c, k[])
       result = true
     if button("Use Default", w = dp(100)):
       for i in countdown(km.custom.high, 0):
