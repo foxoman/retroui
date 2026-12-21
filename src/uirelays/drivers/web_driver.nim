@@ -308,8 +308,20 @@ proc webEventsWaiting*(): bool =
 
 proc takeAccess()
 
+proc keysWanted(flags: set[InputFlag]): cint =
+  ## (0.99.43) The keyboard the page shows on a touch screen, for the page's script: 0 none, else
+  ## its kind (1 letters, 2 digits, 3 a decimal number, 4 a phone number, 5 a mail address, 6 a web
+  ## address, 7 a password) and its Enter key's word above it (1 Next, 2 Done, 3 Search, 4 Go,
+  ## 5 Send) << 4.
+  if WantTextInput notin flags: return 0
+  let kind = if WantNumbers in flags: 2 elif WantDecimal in flags: 3 elif WantPhone in flags: 4
+             elif WantEmail in flags: 5 elif WantUrl in flags: 6 elif WantSecret in flags: 7 else: 1
+  let enter = if EnterNext in flags: 1 elif EnterDone in flags: 2 elif EnterSearch in flags: 3
+              elif EnterGo in flags: 4 elif EnterSend in flags: 5 else: 0
+  cint(kind or (enter shl 4))
+
 proc webPollEvent(e: var input.Event; flags: set[InputFlag]): bool =
-  rwWantText(cint(WantTextInput in flags))
+  rwWantText(keysWanted(flags))
   if queue.len == 0:
     if accessListening: takeAccess()
     drain()
