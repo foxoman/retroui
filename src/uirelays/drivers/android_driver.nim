@@ -122,6 +122,13 @@ proc androidAccessUpdate(nodes: openArray[AccessNode]; focus: int) =
               flat(n.name), flat(n.value), flat(n.help)]:
       s.add f
       s.add '\x1f'
+    # (its own actions, apart by 0x1D; what tests find it by)
+    for k, a in n.actions:
+      if k > 0: s.add '\x1d'
+      for c in a: s.add(if c in {'\t', '\x1d', '\x1e', '\x1f'}: ' ' else: c)
+    s.add '\x1f'
+    s.add flat(n.testId)
+    s.add '\x1f'
     s.add '\x1e'
   discard systemRelays.call("access.update", s & "\t" & $focus)
 

@@ -117,6 +117,7 @@ type
     lo, hi, now, step: float64
     caret, selA, selB, pos, count, level: cint
     name, value, help, key: cstring
+    actions, testId: cstring   # (0.99.43: its own actions, a line each; what tests find it by)
 
 proc urAccessUpdate(nodes: ptr UrAccessNode; n, focus: cint) {.importc: "uirelays_access_update", cdecl.}
 proc urAccessTake(action: ptr cint; id: ptr uint32; num: ptr float64; text: ptr cstring): cint
@@ -125,13 +126,18 @@ proc cFree(p: pointer) {.importc: "free", header: "<stdlib.h>".}
 
 proc uikitAccessUpdate(nodes: openArray[AccessNode]; focus: int) =
   var arr = newSeq[UrAccessNode](nodes.len)
+  var acts = newSeq[string](nodes.len)      # (kept alive through the call)
   for i, n in nodes:
+    for k, a in n.actions:
+      if k > 0: acts[i].add '\n'
+      acts[i].add a
     arr[i] = UrAccessNode(nodeId: n.id, parent: n.parent.cint, role: ord(n.role).cint,
                           states: uint32(cast[uint16](n.states)),
                           x: n.x.cint, y: n.y.cint, w: n.w.cint, h: n.h.cint,
                           lo: n.lo, hi: n.hi, now: n.now, step: n.step,
                           name: cstring(n.name), value: cstring(n.value),
-                          help: cstring(n.help), key: cstring(n.key))
+                          help: cstring(n.help), key: cstring(n.key),
+                          actions: cstring(acts[i]), testId: cstring(n.testId))
   urAccessUpdate(if arr.len > 0: addr arr[0] else: nil, arr.len.cint, focus.cint)
 
 proc takeAccessAsks() =
