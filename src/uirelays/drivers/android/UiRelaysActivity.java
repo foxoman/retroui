@@ -176,6 +176,12 @@ public class UiRelaysActivity extends NativeActivity {
             // the legacy flags above do it
           }
         }
+        if (Build.VERSION.SDK_INT >= 29) {
+          // (the app draws what is under the bars and their icons follow it: no gray scrim of
+          // the system's over a light page -- three-button navigation's, Android 15's)
+          w.setNavigationBarContrastEnforced(false);
+          w.setStatusBarContrastEnforced(false);
+        }
         if (Build.VERSION.SDK_INT < 35) {
           w.clearFlags(0x04000000 | 0x08000000);              // TRANSLUCENT_*
           w.addFlags(0x80000000);                             // DRAWS_SYSTEM_BAR_BACKGROUNDS
