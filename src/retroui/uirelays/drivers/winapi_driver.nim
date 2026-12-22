@@ -463,6 +463,14 @@ proc SetFocus(hWnd: HWND): HWND
   {.stdcall, winapi: "user32", importc.}
 proc ReleaseCapture(): BOOL
   {.stdcall, winapi: "user32", importc.}
+proc GetMessageExtraInfo(): int
+  {.stdcall, winapi: "user32", importc.}
+
+proc byFinger(): bool =
+  ## (0.99.45) The mouse message now was made from a finger on a touch screen: Windows marks those
+  ## (MI_WP_SIGNATURE 0xFF515700, 0x80 a finger's, not a pen's) -- a pen's come as WM_POINTER.
+  ## (Cast, not converted: the mark is past an int32's range.)
+  (cast[uint32](GetMessageExtraInfo()) and 0xFFFFFF80'u32) == 0xFF515780'u32
 proc OpenClipboard(hWndNewOwner: HWND): BOOL
   {.stdcall, winapi: "user32", importc.}
 proc CloseClipboard(): BOOL
@@ -1578,6 +1586,7 @@ proc wndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT {.stdcall.}
     of WM_RBUTTONDOWN: e.button = RightButton
     else: e.button = MiddleButton
     e.clicks = countClick(e.button, e.x, e.y)
+    e.fromFinger = byFinger()
     pushEvent(e)
     return 0
 
@@ -1591,6 +1600,7 @@ proc wndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT {.stdcall.}
     of WM_LBUTTONUP: e.button = LeftButton
     of WM_RBUTTONUP: e.button = RightButton
     else: e.button = MiddleButton
+    e.fromFinger = byFinger()
     pushEvent(e)
     # Let go outside the window, no button down now: the pointer is not over
     # it any more (WM_MOUSELEAVE does not come while the mouse is captured)
@@ -1604,6 +1614,7 @@ proc wndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT {.stdcall.}
     e.x = xParam(lp)
     e.y = yParam(lp)
     e.mods = getModifiers()
+    e.fromFinger = byFinger()
     pushEvent(e)
     # (told when the pointer leaves the window: WM_MOUSELEAVE)
     if not gTracking:

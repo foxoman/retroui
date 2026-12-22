@@ -108,7 +108,8 @@ retrokit -- start, check and build Retro Nim UI apps
                       every save); retroapk's options (--id:...) go with it
       anything else goes to the Nim compiler (-d:..., --opt:...)
   retrokit small APP.nim       the smallest build: optimized for size, stripped
-                               (--lean: no Vulkan, no fonts carried, X11 alone on Linux)
+                               (--lean: no Vulkan, no fonts carried, X11 alone on Linux,
+                               no inspector or script driver)
   retrokit fast APP.nim [--pgo] [--seconds:N] [--native] [options]
       the fastest build (0.97): optimized for speed as one program (LTO; thin
       in Termux); --pgo: built once to learn, run N seconds (12) as people
@@ -1568,7 +1569,8 @@ proc main() =
       if a == "--lean":
         # (0.99.44: the least -- no Vulkan, no fonts carried (the system's), on Linux the X11
         # driver alone and what is never called left out: a first app 1.8 MB, not 4.3)
-        flags.add ["-d:useOpenGl", "-d:retroFonts=none"]
+        flags.add ["-d:useOpenGl", "-d:retroFonts=none", "-d:retroLean"]   # (0.99.45: no inspector,
+                                                                            # no script driver)
         when defined(linux):
           flags.add ["-d:x11", "--passC:-ffunction-sections", "--passC:-fdata-sections",
                      "--passL:-Wl,--gc-sections"]

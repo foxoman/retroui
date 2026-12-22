@@ -1,5 +1,144 @@
 # Changes
 
+## 0.99.45
+
+Cells that scroll, made in a line; a memo told to run again; the window's queue kept to one frame
+by the glass's times (Ramsa TV's 6); a lean program without the maker's tools; Jamra 0.8.15's four,
+0.8.16's seven and 0.8.17's six (a bar and a row of the app's own on the look's faces, a header
+alone, a swipe that does it, a split bar's grip);
+a message's box one line high, menus apart from their button in today's weight, a folding header,
+"Working"; 0.99.44's Pages fixed.
+
+**Jamra 0.8.15's**
+
+- A selectable `htmlBlock` in a feed's row takes the mouse's drag and the finger's long press,
+  and the row's tap (`Feed.tapped`) comes only when nothing was chosen. A backdrop -- a feed's
+  row, `interact(..., backdrop = true)` -- is asked after what lies on it, as a `whole` is: a
+  control on it of any size takes its own presses (a part had to be half the row or less), and
+  one that had no use for a click gives it back (`passClick()`): the row's. An `htmlBlock` with
+  nothing to click -- no links, not selectable -- takes no press at all.
+- A selection is one band a line: the space between two chosen words chosen too, not a gap at
+  each.
+- Gloss's `sideMenuItem` in a column of the app's own, with no `sideMenuBack` under it: the
+  window's ink, as a list's rows -- white on the light window before; over a `sideMenuBack` or in
+  a `sideMenu`, white on the charcoal as before.
+- A finger by the press, not by the system: `Event.fromFinger` (uirelays) says a press or a move
+  is a finger's on a desktop's touch screen -- Windows' mouse messages it made, X11's core events
+  that XInput 2.2 says a touch screen made, Wayland's `wl_touch`. The kit takes it as a phone's:
+  it pans what scrolls, a long press is a right click, a press beside a small control is the
+  control's (`fingersSeen`), no hover until the mouse moves (`pointerIsFinger`, `canHover`) --
+  the window keeps its desktop sizes. Tried with marked events, and Windows' driver under Wine with
+  a message marked as a finger's; no real touch screen here, X11's and Wayland's not tried on one.
+
+**Jamra 0.8.16's**
+
+- `backdropBlur`'s cheap form (`blurCostly`, `cheapGlass`) keeps a dimming's alpha -- a dark tint
+  under half there --: `liftMenu`'s page dimmed on a tablet, not black. `liftMenu` fills its
+  dimming itself where a blur costs too much.
+- `liftMenu` with one key for every row of a list draws its dimming and menu once -- for the row
+  lifted -- and gives its choice once (each row in view drew them). Its doc says the key is best
+  the item's own.
+- `liftMenu(..., radius)`: the lifted item's corners, its outline's (-1: 12 design pixels as before;
+  0 a square row's) -- the outline the page's ink, faint, on a light page (white was not seen).
+- `MobileStyle.systemNavBar`: the band under Android's navigation bar at the foot, over all, its
+  buttons dark or light by it. And the system's own gray scrim over a light page is off
+  (`setNavigationBarContrastEnforced(false)`, the status bar's too): the kit draws what is under
+  the bars and their icons follow it.
+- `statusBarColor()` in the Web look (and Harmony): the window's color, not a gray band.
+- A `toolButton` with a word in Glass out of a tool bar is a pill of glass, not a circle under the
+  word ("All saved" was a blob).
+- Gloss's side menu is its neutral charcoal unless the app gives its bars a color -- an accent
+  alone made it brown under an orange one on black.
+
+**Jamra 0.8.17's: what an app drew by hand to follow a look**
+
+- `appBar: body` (`beginAppBar`, `endAppBar`): the look's bar with the app's own controls on it --
+  a reader's five tool buttons and a title of two lines --, laid out as the body says, on the
+  bar's face from one side of the pane to the other and up to the bars over it, as tall as its
+  controls (kept from the frame before). Words on it in its ink, `barInk()` -- the kit's labels
+  and tool buttons take it by themselves, white on Gloss's bar. `appBar(key, tools = true)`: a
+  pane's tools on a tool bar's face. Jamra guessed the band from the clip and drew `titleBar`
+  under a row of its own.
+- `bleed(cell)` is exported: a band of the app's own sized to its pane as `navBar`'s.
+- `tableItem(key, selected, read): body` (`beginTableItem`/`endTableItem` for a screen reader's
+  label or a grayed row): a row of a `tableGroup` whose content is the body -- a story's source,
+  headline, points and comments --, as tall as it; pressed, chosen and its line the look's as a
+  `tableRow`'s; `read` softer; the kit's labels in it in the row's ink; controls in it take their
+  own presses. Returns `TableHit` (`clicked`, `menu`).
+- `tableHeader(title)`: a header in a group's style alone, over a section of cards (Jamra drew an
+  empty group for it); `beginTableGroup` draws its own with it.
+- `swipeCommit(r, key, trailing, leading)`: a row swiped to do it at once, as a phone's mail -- its
+  content with the finger, a band behind naming the action, gray until two fifths across, then
+  its color and felt; let go past that, `done` (`sdLeft`, `sdRight`); short of it, it glides back.
+- Split bars take the look (`slAuto`, the new default): 3.1's raised bar in Classic; in the newer
+  looks the window's color, a hairline along it and a grip always seen in its middle, the
+  accent's under the pointer and while dragged. `slRaised` keeps 3.1's in every look.
+
+**After a design's before and after** (a video of an app's release)
+
+- `composer(draft, placeholder, maxLines, busy, attach)` (`retroui/parts`): the box a message is
+  written in, one line 44 points high -- not a tall box waiting --, growing a line at a time as
+  the words wrap; a + at its start, the send button at its end, filled when there is something
+  to send, a stop button while `busy`. Enter sends (`ComposerEvent.sent`, `text`; the box
+  emptied), Shift+Enter starts a line, a phone's keyboard says Send. Its lines are counted only
+  when its words or width change.
+- `workingDots(label)`: three dots brightening in turn and a word -- "••• Working" -- in a line of
+  their own; still when less movement is asked.
+- `sideMenuSection(title, open)`: a side menu's header with a chevron that folds what is under it
+  ("Recents ⌄"), drawn as `sideMenuHeader`; a click, a tap, Enter or Space.
+- A menu dropped by a button comes six points under it in the newer looks (it touched it, or sat
+  over its edge); 3.1's still hangs from it. Their menus -- the menu bar's titles too -- are in the
+  text's own weight, as today's systems draw theirs; 3.1's in bold (`boldMenus`). test_golden's
+  Glass and Gloss pictures made again for it.
+
+**Easier to write**
+
+- `for c in visibleCells(n, cellH, cellW, gap, key): ...` -- cells of one size in rows across
+  the room there is (as many a row as fit `cellW`, stretched to fill it; `cellW` 0: one a row, a
+  list), only those in view yielded, in a `scrollPanel`, a `pane` or the page: a hundred thousand
+  cost what a screenful does. Each `VisibleCell` is a control of the kit's (`c.i`, `c.r`, `c.hit`): a tap,
+  Enter or Space clicks it; the arrows go from cell to cell (across only where a row has more than
+  one; mirrored right to left), Home and End to the first and last, Page Up and Down a screen,
+  the one reached scrolled into sight and ringed; a remote's D-pad too. Ramsa TV drew three such
+  grids by hand, each with its own arrow keys.
+- `memoAgain(key)`: a `memo`'s code run again at the next frame though its inputs are the same --
+  what it read changed in a way they don't show (a file, a setting); `memoAgain()` every memo's.
+- `passClick()`: a control on a backdrop that had no use for a click gives it to the backdrop.
+
+**Speed**
+
+- (Ramsa TV's 6) `setGlassPace` (`RETRO_GLASS_PACE`, on with `setLowLatency`): where the system
+  says when each frame was on the glass and the window's images queue -- three on the Maleoon, no
+  FIFO_LATEST_READY -- a queue once grown stays (a frame begun each refresh, one shown each). Eight
+  frames in a row each with another waiting before it (its time from given to the glass past the
+  least lately by three quarters of a refresh): the next frame held a refresh, its input read after,
+  and the queue is one shorter. If the frames after it come no sooner, the queue was not why: what
+  they take is the least from then on, no hold again for it. A rate changed: learnt anew. The
+  report: "frames paced by the glass". `GlassPace`, `glassPace` (`least`, `holds`),
+  `framesWaiting(q, least, refreshMs)`. Half of Ramsa TV's 24.6 ms input to the glass was this
+  wait; measured on a device, not here (Xvfb tells no glass times).
+- `retrokit small app.nim --lean` leaves out the inspector and the script driver too
+  (`-d:retroLean`: `import retroui` without `retroui/inspect` and `retroui/drive`, which hook into
+  every frame as they load): a test app 2.97 -> 2.79 MB stripped. An app that drives itself
+  imports `retroui/drive`.
+- (Ramsa TV's 2) A GPU atlas grown is a span of its own in the frame report ("gpu: an atlas grown
+  to N px, what was in it sent again"): a page's letters in a new size that filled it made the
+  frame long, and the report said nothing of why. Dastkhat's varied letters were measured cheap
+  (0.84 ms for 24 letters at four phases at 40 px, 0.89 in 0.99.43): the growth was the rest.
+
+**Fixed**
+
+- Every frame allocated once again (0.99.44): `systemPrefs`, which `app` asks each frame, kept
+  its answers with a proc nested in it that used one of its locals -- a closure, whose room Nim
+  makes at every call of the proc that holds it, before its ten seconds' answer was given. A
+  template now; the bench's scenes at 0 allocations a frame again (the feed's 1.12 was over its
+  budget of 1 in CI's Performance run). test_noalloc asks the settings 100 times.
+- test_store on Windows' runner: its openssl stamped the program, then refused the package now
+  and then (status 2) -- the package is built unstamped then and the refusal said, as the program's
+  already was ("Every system" failed on it).
+- The web's build (Pages): `jobs` used `inNanoseconds` without `std/times` -- the web has no
+  threads, and only the threads' build brought it in.
+
 ## 0.99.44
 
 The Web look -- the controls as today's web apps draw theirs, made from shadcn/ui's tokens or

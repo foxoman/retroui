@@ -861,3 +861,131 @@ proc stepTrack*(steps: openArray[string]; states: openArray[StepState]; notes: o
       accessItem(k, i + 1, steps.len)
   if accessOn: accessEnd()
   ui.lastRect = r
+
+# ---- a message's box: one line that grows (0.99.45) ------------------------------------------------
+
+type ComposerEvent* = object
+  ## (0.99.45) What happened in a `composer` this frame.
+  sent*: bool          ## Enter (Shift+Enter is a new line) or its send button: `text` is to send
+  text*: string        ## ... what was in the box -- the box is empty again
+  attach*: bool        ## its + pressed (a file, a picture: the app's to ask)
+  stop*: bool          ## its stop button pressed, while `busy`
+
+var composerLines: Table[Id, tuple[sig: uint32; w, n: int]]
+  # (each box's lines at its width, made again only when its text or width changes: none at rest)
+
+proc composer*(s: var string; placeholder = "Message"; maxLines = 6; busy = false; attach = true;
+               w = 0; enabled = true; key = ""): ComposerEvent {.discardable.} =
+  ## (0.99.45) The box a message is written in, as today's chat apps have it: one line 44 points
+  ## high -- not a tall box waiting --, growing a line at a time as the words wrap, to `maxLines`
+  ## (then it scrolls); a + at its start (`attach`), the send button at its end, filled when
+  ## there is something to send; Enter sends, Shift+Enter starts a line, a phone's keyboard says
+  ## Send. `busy` (an answer coming): the send button is a stop button. The text sent comes in
+  ## `text`, the box emptied.
+  ##
+  ## .. code-block:: nim
+  ##   let e = composer(draft, "Ask anything", busy = chat.busy)
+  ##   if e.sent: chat.send(e.text)
+  ##   if e.stop: chat.stop()
+  let id = makeId(fnv(key, static(fnv("composer"))))
+  let total = if w > 0: w else: layoutWidth()
+  let bs = max(dp(28), FontH + dp(10))           # (its round buttons)
+  let pad = dp(8)
+  let tx0 = pad + (if attach: bs + dp(6) else: dp(6))
+  let tw = max(dp(40), total - tx0 - bs - pad - dp(8))
+  let sig = fnv(s, uint32(tw))
+  var kept = composerLines.getOrDefault(id, (0'u32, -1, 1))
+  if kept.sig != sig or kept.w != tw:
+    kept = (sig, tw, max(1, wrappedLines(s, tw - dp(6)).len + ord(s.endsWith('\n'))))
+    composerLines[id] = kept
+  let lines = clamp(kept.n, 1, max(1, maxLines))
+  let h = max(dp(44), lines * FontH + dp(20))
+  let r = place(total, h, fill = w <= 0)
+  let face = if fieldStyle.styleOn: fieldStyle.face.color else: th.field
+  let rad = if fieldStyle.styleOn: styleRadius(fieldStyle, r)
+            elif glassLook(): float(min(dp(22), r.h div 2)) else: 0.0
+  roundRect(r, rad, face)
+  let quiet = mixColor(th.fieldText, face, 0.45)
+  let by = r.y + r.h - pad - bs + dp(2)          # (the buttons at the last line, as it grows)
+  if attach:
+    let ab = rect(r.x + pad, by, bs, bs)
+    let hit = control(makeId(fnv("attach", uint32(id))), ab, arButton, "Attach", enabled = enabled)
+    if hit.down or (enabled and showsHover(hit)):
+      roundRect(ab, float(bs) / 2, mixColor(face, th.fieldText, if hit.down: 0.14 else: 0.07))
+    let k = bs * 5 div 8
+    image(ab.x + (bs - k) div 2, ab.y + (bs - k) div 2, glyphIcon(nfPlus, if enabled: quiet else: th.gray, k))
+    if hit.focused: focusDots(inset(ab, 1))
+    if hit.clicked: result.attach = true
+  let er = if lines == 1: rect(r.x + tx0, r.y + (r.h - FontH - dp(6)) div 2, tw, FontH + dp(6))
+           else: rect(r.x + tx0, r.y + dp(8), tw, r.h - dp(16))
+  let focused = ui.focus == id and enabled
+  var send = false
+  if focused:
+    ui.takesEnter = true                         # (Enter is the box's: a default button leaves it)
+    if ui.key == KeyEnter and ShiftPressed notin ui.mods and keyHit(KeyEnter):
+      send = s.strip.len > 0 and not busy        # (used: not a new line -- Shift+Enter is one)
+  accessNameOr(placeholder)
+  textKeyboard(kbText, keSend)                   # (a phone's keyboard: Send)
+  discard editAt(id, s, er, multi = true, pass = false, enabled = enabled, frameless = true, wrap = true)
+  if s.len == 0 and placeholder.len > 0:
+    text(er.x + dp(3), er.y + dp(3), placeholder, quiet)
+  # (the send button: filled when there is something to send; a stop button while busy)
+  let sb = rect(r.x + r.w - pad - bs, by, bs, bs)
+  let can = enabled and (busy or s.strip.len > 0)
+  let hit = control(makeId(fnv("send", uint32(id))), sb, arButton, (if busy: "Stop" else: "Send"),
+                    enabled = can)
+  let fillC = if can: accentColor() else: mixColor(face, th.fieldText, 0.16)
+  let inkC = if can: accentInk() else: quiet
+  if glassLook() or fieldStyle.styleOn:
+    roundRect(sb, float(bs) / 2, if hit.down: mixColor(fillC, color(0, 0, 0), 0.15) else: fillC)
+  else:
+    buttonFace(sb, hit.down, 1)
+  let k = bs * 9 div 16
+  image(sb.x + (bs - k) div 2, sb.y + (bs - k) div 2,
+        glyphIcon(if busy: nfSquare else: nfArrowUp, (if glassLook() or fieldStyle.styleOn: inkC else: th.text), k))
+  if hit.focused: focusDots(inset(sb, 1))
+  if hit.clicked:
+    if busy: result.stop = true
+    else: send = s.strip.len > 0
+  if send:
+    result.sent = true
+    result.text = s
+    s = ""
+    ui.focus = id                                # (the keys stay in the box for the next one)
+  # (its line, and the ring while it has the keys)
+  let line = if fieldStyle.styleOn and fieldStyle.border.a != 0: fieldStyle.border
+             elif glassLook(): (if th.edge.a != 0: th.edge else: th.line) else: th.frame
+  if glassLook() or fieldStyle.styleOn:
+    roundFrame(r, rad, 1, line)
+    if focused:
+      let ring = if fieldStyle.styleOn and fieldStyle.selected.color.a != 0: fieldStyle.selected.color
+                 else: accentColor()
+      roundFrame(inset(r, -2), rad + 2, 2, withAlpha(ring, 110))
+  else: fieldFrame(r, enabled)
+  ui.lastId = id
+  ui.lastRect = r
+
+# ---- at work: three dots and a word (0.99.45) -------------------------------------------------------
+
+proc workingDots*(label = "Working"; small = true) =
+  ## (0.99.45) Something at work -- an answer being written, a page loading --: three dots that
+  ## brighten in turn and `label` after them, in a line of its own (a chat's "••• Working"). It
+  ## moves only while it is drawn, and not at all when less movement is asked.
+  let st = if small: style(size = smallText(0.9)) else: TextStyle()
+  let lh = lineHeight(st)
+  let d = max(3, lh div 5)
+  let gap = d * 3
+  let dotsW = gap * 2 + d * 2
+  let lw = if label.len > 0: textWidth(label, st) + dp(8) else: 0
+  let r = place(dotsW + lw, lh + dp(4))
+  let ink = secondaryText()
+  let phase = if smoothScrolling: float(ui.now mod 1200) / 1200.0 else: 1.0
+  for i in 0 .. 2:
+    let p = phase - float(i) * 0.18
+    let lit = if p >= 0 and p < 0.45: sin(p / 0.45 * PI) else: 0.0
+    disc(float(r.x + d + i * gap), float(r.y + r.h div 2), float(d), withAlpha(ink, 90 + int(165 * lit)))
+  if label.len > 0: text(r.x + dotsW + dp(8), r.y + (r.h - lh) div 2, label, ink, st)
+  if accessOn: accessNode(arLabel, (if label.len > 0: label else: "Working"), id = 0, r = r)
+  if smoothScrolling: wakeIn(33)
+  ui.lastId = 0
+  ui.lastRect = r

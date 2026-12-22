@@ -2802,11 +2802,15 @@ type SplitLook* = enum
   slRaised    ## 3.1's: a raised bar in the face's colour
   slQuiet     ## the window's colour, a small grip in its middle lit under the pointer and while
               ## it is dragged -- a reader's split between a list and a page (Jamra's)
+  slAuto      ## (0.99.45, the default) the look's: 3.1's raised bar in Classic; in the newer
+              ## looks the window's colour, a hairline along it and a grip always seen in its
+              ## middle -- the accent's under the pointer and while dragged
 
-var splitLookNow = slRaised
+var splitLookNow = slAuto
 
 proc setSplitLook*(look: SplitLook) =
-  ## (0.99.38) The split bars' look from now on, the app's (`slRaised`: 3.1's, the default).
+  ## (0.99.38) The split bars' look from now on, the app's (`slAuto`: the look's, the default --
+  ## 0.99.45; `slRaised` 3.1's in every look).
   splitLookNow = look
 
 proc splitLook*(): SplitLook = splitLookNow
@@ -2848,7 +2852,21 @@ proc splitNext*() =
   let t = splitStack[^1]
   let (a, bar, b) = splitRects(t.r, t.pos, t.vert)
   endPane(t.id + 101, a)
-  if splitLookNow == slQuiet:
+  if splitLookNow == slAuto and glassLook():
+    # (0.99.45: the look's -- a hairline along it, a grip in its middle seen at rest, as a
+    # finger needs it; lit under the pointer and while dragged)
+    fill(bar, th.window)
+    let line = if glossLook(): mixColor(th.window, th.text, 0.22) else: glassHair()
+    if t.vert: hline(bar.x, bar.y + bar.h div 2, bar.w, line)
+    else: vline(bar.x + bar.w div 2, bar.y, bar.h, line)
+    let lit = ui.active == t.id or (canInput() and mouseIn(bar))
+    let c = if lit: accentColor() else: mixColor(th.window, th.text, 0.36)
+    let gl = if fingers(): dp(40) else: dp(32)
+    let gt = max(3, min(dp(4), (if t.vert: bar.h else: bar.w) - 1))
+    let g = if t.vert: rect(bar.x + (bar.w - gl) div 2, bar.y + (bar.h - gt) div 2, gl, gt)
+            else: rect(bar.x + (bar.w - gt) div 2, bar.y + (bar.h - gl) div 2, gt, gl)
+    roundRect(g, float(gt) / 2, c)
+  elif splitLookNow == slQuiet:
     fill(bar, th.window)
     let lit = ui.active == t.id or (canInput() and mouseIn(bar))
     let c = if lit: accentColor() else: mixColor(th.window, th.text, 0.28)

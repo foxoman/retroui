@@ -1,9 +1,23 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.44 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.45 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.45
+
+- A report whose "a frame given to the system, to the glass" is a refresh or more above the
+  screen's pipeline, on a device with no FIFO_LATEST_READY (a Maleoon's three images): frames are
+  waiting their turn at the window. `setLowLatency(true)` (or `setGlassPace(true)` alone) before
+  the app starts holds a frame a refresh when eight in a row had another waiting before them;
+  "frames paced by the glass" says how many were held and the least time to the glass. Ask for
+  the report's "input to the glass" before and after.
+- `retrokit small --lean` leaves out the inspector and the script driver (`-d:retroLean`, 177 KB):
+  a lean build is driven only if the app imports `retroui/drive` itself.
+- A frame long with no span to blame and text in a new size on it: look for "gpu: an atlas grown"
+  -- the letters' atlas doubled and what was in it sent again. Fewer sizes on one page, or the
+  page's sizes drawn once while it opens.
 
 ## New in 0.99.44
 

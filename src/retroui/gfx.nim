@@ -3013,7 +3013,9 @@ proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0;
   ## a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. `dispersion` (0.99.37,
   ## 0 .. 1): the lens's rim bends red less than green and green less than blue, as glass does --
   ## colours fringed along the edge, more the nearer it. Where it would cost
-  ## much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
+  ## much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3) --
+  ## (0.99.45) a dimming (a dark tint, under half there) keeps its alpha: the page dimmed behind
+  ## a lifted item, not black.
   ##
   ## Its cost (0.99.9, as Dial found it): nothing while what is under it stays; each frame
   ## something under it or within `radius` of it moves -- an animation under a sheet of glass,
@@ -3023,7 +3025,10 @@ proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0;
   ## a color's alpha (`roundRect` with a see-through color) while it moves.
   if r.w <= 0 or r.h <= 0 or radius <= 0 or intersect(r, curClip).w <= 0: return
   if cheapGlass or (cheapGlassAuto and blurCostly(r)):
-    let solid = if tint.a > 1: Color(r: tint.r, g: tint.g, b: tint.b, a: 255)
+    let dimming = tint.a > 1 and tint.a < 128 and
+                  int(tint.r) * 3 + int(tint.g) * 6 + int(tint.b) < 800   # (dark: luma under 80)
+    let solid = if dimming: tint
+                elif tint.a > 1: Color(r: tint.r, g: tint.g, b: tint.b, a: 255)
                 else: Color(r: 236, g: 236, b: 240, a: 255)
     if corner >= 0.5: roundRect(r, corner, solid) else: fill(r, solid)
     return

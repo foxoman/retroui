@@ -1199,7 +1199,10 @@ proc askedPrefs(): SystemPrefs =
         # (0.99.44: the answers kept with the stamps of the files they come from -- `systemKept`:
         # a start with nothing changed runs no gsettings, 15 ms of it)
         let key = desk & " " & $prefsStamp & "\n"
-        proc keep(o: string) =
+        template keep(o: string) =
+          # (0.99.45: a template, not a proc that takes `key` -- its closure's room was made at
+          # every call of `askedPrefs`, once a frame, before the ten seconds' answer: 1 allocation a
+          # frame in every scene of the bench)
           if systemKept.len > 0:
             try:
               createDir(systemKept.parentDir)

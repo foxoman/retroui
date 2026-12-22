@@ -757,6 +757,10 @@ proc resetAtlas(a: var Atlas; grow = false) =
   ## drawn first)
   flushDraw()
   if grow and a.size < a.most:
+    # (0.99.45: a span of its own -- what was in it is sent again after: a page's letters in a new
+    # size that filled it made the frame long, and the report said nothing of why)
+    let t0 = profBegin("gpu: an atlas grown")
+    defer: profEnd("gpu: an atlas grown to " & $min(a.size * 2, a.most) & " px, what was in it sent again", t0)
     let wasMask = maskNow == a.tex
     if a.tex != Tex(0): be.freeTexture(a.tex)
     a.size = min(a.size * 2, a.most)

@@ -342,7 +342,9 @@ outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its
 a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. `dispersion` (0.99.37,
 0 .. 1): the lens's rim bends red less than green and green less than blue, as glass does --
 colours fringed along the edge, more the nearer it. Where it would cost
-much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
+much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3) --
+(0.99.45) a dimming (a dark tint, under half there) keeps its alpha: the page dimmed behind
+a lifted item, not black.
 
 Its cost (0.99.9, as Dial found it): nothing while what is under it stays; each frame
 something under it or within `radius` of it moves -- an animation under a sheet of glass,
@@ -530,7 +532,9 @@ outside drawn in, squeezed, along its edge (the glass effect's). `squircle`: its
 a squircle's continuous curve (`glassMaterial`'s), not a circle's arc. `dispersion` (0.99.37,
 0 .. 1): the lens's rim bends red less than green and green less than blue, as glass does --
 colours fringed along the edge, more the nearer it. Where it would cost
-much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3).
+much (`blurCostly`), or `cheapGlass`: its cheaper form, the tint alone, solid (0.99.3) --
+(0.99.45) a dimming (a dark tint, under half there) keeps its alpha: the page dimmed behind
+a lifted item, not black.
 
 Its cost (0.99.9, as Dial found it): nothing while what is under it stays; each frame
 something under it or within `radius` of it moves -- an animation under a sheet of glass,
@@ -1112,7 +1116,7 @@ again; the same look again, nothing).
 
 ## Splitters: split, vsplit
 
-Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings. `setSplitLook(slQuiet)` (0.99.38) draws every bar of the app in the window's colour, a small grip in its middle lit under the pointer (`splitLook()`; `slRaised`, 3.1's, by default).
+Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings. `setSplitLook(slQuiet)` (0.99.38) draws every bar of the app in the window's colour, a small grip in its middle lit under the pointer (`splitLook()`); `slAuto`, the default (0.99.45), the look's -- 3.1's raised bar in Classic, in the newer looks a hairline with a grip seen at rest --; `slRaised` 3.1's in every look.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -1160,7 +1164,8 @@ The thickness of the bar of `split` and `vsplit`.
 proc setSplitLook*(look: SplitLook)
 ```
 
-(0.99.38) The split bars' look from now on, the app's (`slRaised`: 3.1's, the default).
+(0.99.38) The split bars' look from now on, the app's (`slAuto`: the look's, the default --
+0.99.45; `slRaised` 3.1's in every look).
 
 ```nim
 proc splitLook*(): SplitLook

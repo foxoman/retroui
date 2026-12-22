@@ -1978,6 +1978,53 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.45 taught** (keep to it):
+  - A module the web builds without threads is checked so before a release: `nim check
+    --threads:off src/retroui/<module>.nim` for each one a change touched (0.99.44's `jobs` used
+    `inNanoseconds` that only the threads' build brought in, and Pages failed).
+  - What every app drew by hand with its own keys becomes one iterator of the kit's
+    (`visibleCells`): the cells' ids from the index and a key, never from the order they are
+    drawn in, so the focus stays on a cell as the list scrolls; a move to a cell out of view
+    takes its id there (`interact(tid, tr)`) so the focus is not lost before it is drawn.
+  - A wait that cannot be measured here is built as a small object with its decision pure
+    (`GlassPace`: `note`, `due`, `held`) and tested by feeding it numbers; what a device must show
+    is said so in the changelog, not claimed.
+  - A controller that acts on a measure learns from its own acts: a hold that brought nothing
+    sooner makes what follows the floor, so a wrong guess costs one refresh, never a halved rate.
+  - A proc nested in another that uses the outer one's locals is a closure: its room is made at
+    every call of the outer proc -- before an early `return`, on a path that never calls it. In
+    code asked each frame (`systemPrefs`, 0.99.44) that is an allocation a frame: a template, or
+    a proc that takes what it needs. The Performance run's "allocations a frame" (0 against 1)
+    found it; test_noalloc checks such calls by name.
+  - A press goes to what is on top where it went down; a backdrop (a feed's row) is under what is
+    on it, so it is recorded as `whole`: every control on it, of any size, takes its own press.
+    What a control does not use it gives back (`passClick`) -- never the backdrop guessing from
+    sizes (a part had to be half its container: a block filling a row was not one).
+  - Whether a press is a finger's is the press's, not the system's (`Event.fromFinger`): a desktop
+    with a touch screen gets a phone's pan, long press and snap for that press and keeps its sizes.
+    A driver marks what its system marks (Windows' extra info, XInput 2.2's emulated flag,
+    `wl_touch`), never guesses. The system's mark is cast, not converted (`cast[uint32](...)`):
+    `int32(...)` of a mark past its range raises in a release build too -- the first touch would
+    have ended the app; a message sent under Wine shows it, `nim check` does not.
+  - What every app draws by hand to follow a look becomes the kit's own part with a body
+    (`appBar`, `tableItem`): the face and the ink are the kit's, the layout the app's. Its height
+    comes from the frame before (kept by its key), as `tableGroup`'s; the theme's ink is set
+    for the body and put back after, so the kit's controls in it follow by themselves.
+  - A template that takes a body has no defaulted parameters before it: a trailing block binds by
+    position, not to `body` -- overloads of fewer parameters instead (`tableItem`).
+  - A cheap form of an effect keeps what the effect means: a blur's tint made solid was right for a
+    glass card and wrong for a dimming -- the page went black. Ask what the caller draws it for
+    (a dark tint under half there dims), not only what is cheaper.
+  - A call keyed by the caller (`liftMenu`) checks it is the one the state is for -- a list's
+    rows given one key each drew the lifted menu once a row; the rect the state holds says which.
+  - What the kit draws under a system's bars it draws whole: Android 15 puts its own gray scrim
+    over the navigation bar unless told not to, whatever the app painted.
+  - A design shown as a before and after (an app's release video) is read for what it fixed --
+    the gap under a dropped menu, the weight of its words, a box one line high that grows --
+    and done in the kit's own controls, for every app; the app's own names stay out.
+  - The maker's tools that hook into every frame as they load (`inspect`, `drive`) are behind
+    `when not defined(retroLean)` in the umbrella: a module that adds to `beginFrameHooks` at its
+    top level is linked whole, whatever `--gc-sections` leaves out.
 - **What 0.99.44 taught** (keep to it):
   - A look's new faces keep what the system asks of every face: More contrast's line that shows
     (`moreContrast`) went with Glass's old faces and came back to Liquid Glass's after test_apple

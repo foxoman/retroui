@@ -1369,6 +1369,13 @@ const
   XI_ButtonRelease = 5.cint
   XI_Motion = 6.cint
   XI_HierarchyChanged = 11.cint
+  XITouchClass = 8.cint         # (a touch screen's or a touch pad's class, XInput 2.2)
+  XIDirectTouch = 1.cint        # (... a screen's: the finger is where it touches)
+  XIPointerEmulated = 0x10000.cint
+    # (an event the server made from a finger, for the clients that did not ask for touches)
+
+type XITouchClassInfo {.pure.} = object
+  theType, sourceid, mode, num_touches: cint
 
 proc XQueryExtension(dpy: pointer; name: cstring;
                      major, firstEvent, firstError: ptr cint): XBool
@@ -1390,6 +1397,8 @@ var
   gTablets: seq[TabletDevice]
   gPenTablet = -1       ## the tablet the newest pen event came from
   gPenTime: XTime       ## ... and its time: the core event of that time is the pen's
+  gTouchScreens: seq[cint]   ## (touch screens' devices: their pointer events made from a finger)
+  gFingerTime: XTime    ## ... the newest of those: the core event of that time is a finger's
 
 proc ignoreXError(d: pointer; e: pointer): cint {.cdecl.} = 0
 
@@ -1399,6 +1408,7 @@ proc scanTablets() =
   ## come and go (xf86-input-libinput makes a pen's device the first time
   ## the pen comes near).
   gTablets.setLen(0)
+  gTouchScreens.setLen(0)
   gPenTablet = -1
   var labels: array[PenAxisLabels.len, Atom]
   for i in 0 ..< PenAxisLabels.len:
@@ -1409,6 +1419,14 @@ proc scanTablets() =
   if infos != nil:
     for i in 0 ..< n.int:
       if infos[i].use != XISlavePointer or infos[i].name == nil: continue
+      for c in 0 ..< infos[i].num_classes.int:
+        # (a touch screen: its events made from a finger say so -- the core event after it of the
+        # same time is a finger's, Jamra's)
+        let cls = infos[i].classes[c]
+        if cls != nil and cls.theType == XITouchClass and
+           cast[ptr XITouchClassInfo](cls).mode == XIDirectTouch:
+          gTouchScreens.add infos[i].deviceid
+          break
       var t = newTabletDevice(infos[i].deviceid.int, $infos[i].name)
       for c in 0 ..< infos[i].num_classes.int:
         let cls = infos[i].classes[c]
@@ -1433,16 +1451,19 @@ proc scanTablets() =
           if XID(t.id) == list[i].id: t.eraser = true
       gXFreeDeviceList(list)
   # Devices coming and going, and the motion and buttons of each pen.
-  var bits = newSeq[uint8](4 * (gTablets.len + 1))
-  var masks = newSeq[XIEventMask](gTablets.len + 1)
+  var devs: seq[cint]
+  for t in gTablets: devs.add t.id.cint
+  for d in gTouchScreens:
+    if d notin devs: devs.add d
+  var bits = newSeq[uint8](4 * (devs.len + 1))
+  var masks = newSeq[XIEventMask](devs.len + 1)
   bits[XI_HierarchyChanged shr 3] = uint8(1 shl (XI_HierarchyChanged and 7))
   masks[0] = XIEventMask(deviceid: XIAllDevices, mask_len: 4, mask: addr bits[0])
-  for i in 0 ..< gTablets.len:
+  for i in 0 ..< devs.len:
     let o = 4 * (i + 1)
     for ev in [XI_ButtonPress, XI_ButtonRelease, XI_Motion]:
       bits[o + (ev shr 3)] = bits[o + (ev shr 3)] or uint8(1 shl (ev and 7))
-    masks[i + 1] = XIEventMask(deviceid: gTablets[i].id.cint, mask_len: 4,
-                               mask: addr bits[o])
+    masks[i + 1] = XIEventMask(deviceid: devs[i], mask_len: 4, mask: addr bits[o])
   # A device that went away in the meantime is an X error, which by default
   # ends the program: not this one.
   discard XSync(gDisplay, 0)
@@ -1475,7 +1496,7 @@ proc startPenInput() =
                      addr firstError) == 0:
     return
   var major: cint = 2
-  var minor: cint = 0
+  var minor: cint = 2              # (2.2: touch screens say so, and what a finger made)
   if queryVersion(gDisplay, addr major, addr minor) != 0 or major < 2: return
   # libXi stays open: it decodes the events from now on.
   gXiOpcode = opcode
@@ -1488,6 +1509,7 @@ proc processXiEvent(xev: var XEvent) =
   let evtype = xev.xcookie.evtype
   if evtype == XI_Motion or evtype == XI_ButtonPress or evtype == XI_ButtonRelease:
     let d = cast[ptr XIDeviceEvent](xev.xcookie.data)
+    if (d.flags and XIPointerEmulated) != 0 and d.deviceid in gTouchScreens: gFingerTime = d.time
     for i in 0 ..< gTablets.len:
       if gTablets[i].id == d.deviceid.int:
         gTablets[i].updateValuators(d.valuators.mask, d.valuators.mask_len.int,
@@ -1499,7 +1521,9 @@ proc processXiEvent(xev: var XEvent) =
   if evtype == XI_HierarchyChanged: scanTablets()
 
 proc withPen(e: var input.Event; time: XTime) =
-  ## A core pointer event that a pen made: how the pen is held.
+  ## A core pointer event that a pen made: how the pen is held. (0.99.45) One a finger made on a
+  ## touch screen: `fromFinger`.
+  if time != 0 and time == gFingerTime: e.fromFinger = true
   if gPenTablet >= 0 and gPenTablet < gTablets.len and time == gPenTime:
     penFromTablet(e, gTablets[gPenTablet])
 

@@ -3,6 +3,40 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.45 (cells that scroll, the window's queue kept to one)
+
+- Cells in rows that scroll -- posters, channels, tiles, a list of your own rows -- are
+  `for c in visibleCells(n, cellH, cellW, key = "..."): ...` (draw at `c.r`, `c.hit.clicked`):
+  drop a hand-made grid of `row`s and its own arrow keys; only the cells in view are made, and
+  the keys, the focus ring and the scrolling into view are the kit's.
+- A `memo` whose code reads something its inputs don't show: `memoAgain("key")` when it changed,
+  not a counter added to its inputs.
+- Lag on Android with Vulkan and three images (the report's "a frame given to the system, to the
+  glass" a refresh too long): `setLowLatency(true)` now also keeps the window's queue to one frame
+  by the glass's times (`setGlassPace`); "frames paced by the glass" in the report.
+- `retrokit small --lean` has no inspector or script driver: a lean build that is driven imports
+  `retroui/drive`.
+- A chat's box is `composer(draft, "Ask anything", busy = answering)` -- one line that grows,
+  Enter sends (`e.sent`, `e.text`, the box emptied), + and send/stop built in: drop an `edit`
+  with a Send button beside it. "Working" while an answer comes: `workingDots()`.
+- Recents and other folding groups in a side menu: `if sideMenuSection("Recents", open): ...`.
+- A selectable `htmlBlock` works in a feed's row now (drag, long press; the row's tap when
+  nothing was chosen): drop a "Select text" sheet made for rows. A control of your own on a
+  backdrop that has no use for a click: `passClick()`.
+- A desktop's touch screen: `finger()` is true for a finger's press there too -- test drags with
+  it, not with `ui.touch`.
+- `liftMenu(r, story.id, actions, radius = cardRadius)`: the item's own key and its corners; drop
+  a dimming of your own where blur is costly -- the kit's stays a dimming now.
+- A bar of your own controls on the look's bar: `appBar: row(...): ...` -- drop `titleBar(band)`
+  under a row and a guessed band; words in `barInk()`.
+- A rich list row (source, headline, counts): `let h = tableItem(id, chosen, read): ...` in a
+  `tableGroup`; a section of cards under a group's header: `tableHeader("Top stories")`.
+- A swipe that does it at once: `swipeCommit(r, key, trailing = "Hide", leading = "Save")`.
+- Split bars follow the look now (`slAuto`): drop `setSplitLook(slQuiet)` unless the quiet bar is
+  wanted in every look.
+- Android's foot: `mobileStyle.systemNavBar = color(...)` for a band of the app's color under the
+  navigation bar, else the page shows under it -- no gray scrim any more.
+
 ## 0.99.44 (the Web look, Liquid Glass, the parts of web apps, foldables)
 
 - A design the person names ("like Linear", "Stripe's") comes from awesome-design-md

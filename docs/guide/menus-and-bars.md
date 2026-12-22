@@ -249,7 +249,9 @@ proc openPopupMenu*(key: string; x, y: int)
 ```
 
 Opens the menu `key` with its top left at `x`, `y` (under a button
-that drops it down); draw it with `popupMenu(key)`.
+that drops it down); draw it with `popupMenu(key)`. (0.99.45) In the newer looks it comes
+six points under `y`, apart from what dropped it -- their menus had touched it, or sat over
+its edge; 3.1's hangs from it.
 
 ```nim
 proc popupMenuOpen*(key: string): bool

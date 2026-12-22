@@ -30,7 +30,8 @@ the app starts).
 ```sh
 nim c -r -d:release -d:useMalloc app.nim     # build and run on this computer (or: retrokit run app.nim)
 retrokit small app.nim                       # the smallest: --opt:size, LTO, stripped
-retrokit small app.nim --lean                # ... and no Vulkan, no fonts carried, X11 alone (0.99.44)
+retrokit small app.nim --lean                # ... and no Vulkan, no fonts carried, X11 alone (0.99.44),
+                                             # no inspector or script driver (0.99.45)
 ```
 
 **The least program** (0.99.44): `retrokit small app.nim --lean` adds `-d:useOpenGl` (no
@@ -38,7 +39,9 @@ Vulkan: OpenGL's frames, or the CPU's), `-d:retroFonts=none` (the system's fonts
 and, on Linux, `-d:x11` (uirelays: the X11 driver alone -- no Wayland, terminal or screen driver)
 and `--gc-sections` (what is never called left out). A first app is 1.9 MB so (6.2 MB as a usual
 release build, 4.3 MB `small`). What it does not leave out: the screen readers' AT-SPI and the
-drawing core. Measured on a two-core VM (Xvfb, the CPU drawing): a frame of a page that changes
+drawing core. (0.99.45) Nor the inspector and the script driver: `-d:retroLean` keeps them out
+of `import retroui` (they hook into every frame as they load) -- 177 KB less; an app that drives
+itself imports `retroui/drive`. Measured on a two-core VM (Xvfb, the CPU drawing): a frame of a page that changes
 takes 0.6 ms of the processor at 720p and at 1080p; the first frame is on the screen 17 to 23 ms
 after the start (the desktop's font and settings kept from the start before, 0.99.44), its own
 drawing 7 ms at 1080p; the program's own memory 6.5 MB, 17 MB with the system's libraries and the
@@ -196,7 +199,9 @@ over an app built without `-d:release` (or any build started with
 and the frame's controls. An app started with `RETRO_DRIVE=7000` is used
 from outside by its controls' names: `retrokit drive 7000 click OK`,
 `retrokit drive 7000 type "Ada"`, `retrokit drive 7000 tree` (README,
-"The inspector and the driver"). Only 127.0.0.1 can connect. On Android:
+"The inspector and the driver"). Only 127.0.0.1 can connect. (0.99.45) Not in a
+`retrokit small --lean` build (`-d:retroLean`), unless the app imports `retroui/drive` and
+`retroui/inspect` itself. On Android:
 
 ```sh
 retroapk app.nim --permission:INTERNET --debuggable --install   # (sockets, even to the phone itself)
@@ -1786,6 +1791,7 @@ starts.
 | `RETRO_GPU_EARLY=0` | the GPU's device (Vulkan's) made when the first frame is shown, not on a thread of its own as the app starts (`setGpuEarly(false)`, 0.99.26) |
 | `RETRO_CPU_FIRST=0` | the first frame of an app drawn by the GPU drawn by the GPU too, not shown by the processor while the GPU starts (`setCpuFirst(false)`, 0.99.27, Linux's X11) |
 | `RETRO_LOW_LATENCY=1` | the lowest lag without tearing: Android's finger frames begun just before the refresh, one frame queued for the screen at most -- Vulkan's FIFO_LATEST_READY, Direct3D 12's and (0.99.29) 11's waitable swapchain of one, two Metal drawables --, X11's compositor asked to step aside, (0.99.30) a web page's canvas `desynchronized` (`setLowLatency(true)`, 0.99.28) |
+| `RETRO_GLASS_PACE=1` | where the system says when each frame was on the glass and the window's images queue (no FIFO_LATEST_READY: a Maleoon's three): a frame held a refresh when eight in a row each had another waiting, so one waits at most -- the report's "frames paced by the glass" (`setGlassPace(true)`; `0`: off even with `RETRO_LOW_LATENCY=1`; 0.99.45) |
 | `RETRO_LATE_START=1` | Android: while a finger is on the screen, frames begun just before the next refresh, the newest input in them (`setLateStart(true)`; `0`: off even with `RETRO_LOW_LATENCY=1`; 0.99.28) |
 | `RETRO_UNBUFFERED_TOUCH=0` | Android: touches handed over once a refresh, batched, as before -- not each as it comes (`setUnbufferedTouch(false)`, 0.99.28) |
 | `RETRO_PERF_HINTS=0` | Android: no performance hints, the app's thread at the priority Android gave it (`setPerfHints(false)`, 0.99.28) |

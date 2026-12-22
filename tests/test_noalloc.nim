@@ -398,4 +398,16 @@ block:
     stacks[3] = @["settings", "appearance"]
     atRest(lay & "Appearance")
 removeDir(tasksHome)
+
+# (0.99.45: the system's settings, as `app` asks them each frame -- 0.99.44's keeper of their
+# answers was a closure over a local, its room made at every call: 1 allocation a frame in every
+# scene of the bench)
+block:
+  discard systemPrefs()
+  settle()
+  let a = getAllocStats()
+  for i in 0 ..< 100: discard systemPrefs()
+  let d = getAllocStats() - a
+  let n = parseInt(($d).split(':')[1].split(',')[0].strip)
+  check n == 0, "the system's settings asked 100 times: " & $n & " allocations (0.99.44's: one each)"
 echo "noalloc: ", passed, " checks passed"

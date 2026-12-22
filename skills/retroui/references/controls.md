@@ -1,10 +1,42 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.44 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.45 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.45
+
+- Cells of one size that scroll -- a wall of posters, channels, icons, a list of rows of your
+  own -- are `visibleCells`, never a grid of `row`s with arrow keys of your own:
+
+  ```nim
+  scrollPanel(-1):
+    for c in visibleCells(films.len, cellH = dp(240), cellW = dp(150), key = "films"):
+      poster(c.r, films[c.i], c.hit.down)        # (drawn at c.r)
+      if c.hit.clicked: open(films[c.i])         # (a tap, Enter or Space)
+  ```
+
+  Only the cells in view are yielded; the arrows, Home/End and Page Up/Down move between them and
+  scroll the one reached into view; a TV remote's D-pad too. `cellW = 0`: one a row (a list).
+  `key` keeps two of them on one page apart.
+- `memoAgain("key")`: a `memo`'s code run again though its inputs are the same (what it read
+  changed in a way they don't show); `memoAgain()` all of them.
+- A chat's box: `let e = composer(draft, "Ask anything", busy = answering)` -- one line 44 points
+  high growing to `maxLines`, a + (`e.attach`), send (Enter too; `e.sent`, `e.text`, the box
+  emptied), stop while busy (`e.stop`); Shift+Enter a new line. `workingDots("Working")` while
+  the answer comes.
+- A side menu's group that folds: `if sideMenuSection("Recents", showRecents): ...` its items.
+- The look's bar with any controls of yours: `appBar: row([0, -1, 0]): ...` (tool buttons, a title
+  of two lines; `barInk()` for words you draw); a band of your own to the pane's edges:
+  `bleed(place(0, h, fill = true))`.
+- A row whose content you lay out: `let h = tableItem(story.id, chosen, read): label(...)...`;
+  `tableHeader(title)` over cards; `swipeCommit(r, key, trailing, leading)` for a swipe that
+  acts at once.
+- In a feed's row a selectable `htmlBlock` chooses with a drag or a long press; the row is
+  tapped only when nothing was chosen. A control of your own on a row that does not use a
+  click: `passClick()` gives it to the row.
 
 ## New in 0.99.44
 
@@ -787,6 +819,10 @@ costs what its visible rows cost.
 | A text box with no label before it | a screen reader reads nothing | a label first, or `accessName("...")` |
 | Expecting `grid` to sort the data | the rows stay as they are | sort on `ev.sorted` yourself |
 | A ring, a tile or a meter drawn by hand on a dashboard | one look only, no screen reader, text made each frame | `ringProgress`, `statTile`, `meterBar` (0.99.32) |
+| A bar of the app's controls drawn with `titleBar` under a `row` | the band guessed, the words' color wrong on Gloss's bar | `appBar: row(...): ...` (0.99.45) |
+| A rich list row drawn by hand (source, headline, counts) | no pressed or chosen state, no separators, the look not followed | `tableItem(key, chosen, read): body` in a `tableGroup` (0.99.45) |
+| A chat's box made of an `edit` and a Send button | a tall box or a cramped one, Enter a new line, no stop | `composer(draft, "Message", busy = answering)` (0.99.45) |
+| A grid of cells drawn with `row`s and arrow keys of the app's own | every cell made each frame; the focus lost as it scrolls; no ring, no screen reader | `for c in visibleCells(n, cellH, cellW, key = ...)` (0.99.45) |
 | A page's parts timed from a `pageAt` of your own | one more variable to set at every page change | `risen(i): body` (0.99.32): timed from the page's opening by itself |
 
 ## In five lines

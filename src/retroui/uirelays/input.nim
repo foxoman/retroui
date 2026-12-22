@@ -117,6 +117,10 @@ type
                            ## the system's double click wants them
     fromMouse*: bool       ## touch screens: the pointer is a mouse or a pen,
                            ## not a finger
+    fromFinger*: bool      ## a finger on a touch screen, whatever the system:
+                           ## a desktop's too (Windows' touch, X11's XInput 2
+                           ## touches, Wayland's wl_touch) -- the press is a
+                           ## finger's though the window is a desktop's
     pen*: bool             ## the pointer is a pen (a stylus)
     pressure*: float32     ## pen: how hard it presses, 0..1
     tilt*: float32         ## pen: how far it leans from upright, radians

@@ -173,7 +173,10 @@ is in `docs/uirelays-pr.md`.
 - `input.nim`, `screen.nim`: more keys, the mouse's side buttons,
   `hasMods`, pens, `AppPauseEvent` / `AppResumeEvent`, `GestureEvent`, the
   safe area and `touch`, diagonal and move cursors, `pointerHeight`,
-  `OutsideWindow` (the pointer left the window).
+  `OutsideWindow` (the pointer left the window), (0.99.45) `fromFinger`: a
+  finger on a desktop's touch screen -- Windows' mouse messages it made
+  (`GetMessageExtraInfo`'s signature), X11's core events of a touch screen
+  that XInput 2.2 says it made, Wayland's `wl_touch`.
 - The same input on every system: Cmd reported as Ctrl on macOS and iOS
   (Control as the Gui key, Control + click a right click); AltGr neither
   Ctrl nor Alt on Windows; X11's keys of a non-Latin layout (Ctrl+C with a

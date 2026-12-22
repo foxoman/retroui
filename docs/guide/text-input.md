@@ -666,6 +666,70 @@ proc inputGroup*(s: var string; lead = ""; trail = ""; action = ""; placeholder 
 `trail` after it (".com", "OMR"), and a button at its end (`action`: "Go", a glyph). The text
 typed is `s`. `w` its width (0: the row's).
 
+## composer
+
+The box a message is written in, as today's chat apps have it (0.99.45): one line 44 points high, growing a line at a time as the words wrap, to `maxLines` (then it scrolls); a + at its start (`attach`: `ev.attach`), the send button at its end, filled when there is something to send. Enter sends -- `ev.sent`, the words in `ev.text`, the box emptied --, Shift+Enter starts a line, a phone's keyboard says Send. `busy`: the send button stops (`ev.stop`). From `retroui/parts`.
+
+| Web | Harmony |
+|---|---|
+| ![composer: Web](../controls/composer-web.png) | ![composer: Harmony](../controls/composer-harmony.png) |
+
+| Glass, dark |
+|---|
+| ![composer: Glass, dark](../controls/composer-glass-dark.png) |
+
+```nim
+var composerDraft = "Rewrite the homepage hero"
+
+let ev = composer(composerDraft, "Ask anything")
+if ev.sent:
+  discard
+```
+
+**API**
+
+```nim
+proc composer*(s: var string; placeholder = "Message"; maxLines = 6; busy = false; attach = true;
+               w = 0; enabled = true; key = ""): ComposerEvent {.discardable.}
+```
+
+(0.99.45) The box a message is written in, as today's chat apps have it: one line 44 points
+high -- not a tall box waiting --, growing a line at a time as the words wrap, to `maxLines`
+(then it scrolls); a + at its start (`attach`), the send button at its end, filled when
+there is something to send; Enter sends, Shift+Enter starts a line, a phone's keyboard says
+Send. `busy` (an answer coming): the send button is a stop button. The text sent comes in
+`text`, the box emptied.
+
+```nim
+let e = composer(draft, "Ask anything", busy = chat.busy)
+if e.sent: chat.send(e.text)
+if e.stop: chat.stop()
+```
+
+## workingDots
+
+Something at work -- an answer being written, a page loading --: three dots that brighten in turn and a word after them, in a line of their own ("••• Working"). They move only while drawn, and not at all when less movement is asked (0.99.45). From `retroui/parts`; `typingBubble` is the same in a message's bubble.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![workingDots, normal](../controls/workingdots-normal.png) | ![workingDots, touch screen](../controls/workingdots-touch-screen.png) | ![workingDots, dark scheme](../controls/workingdots-dark-scheme.png) |
+
+```nim
+discard
+
+workingDots("Working")
+```
+
+**API**
+
+```nim
+proc workingDots*(label = "Working"; small = true)
+```
+
+(0.99.45) Something at work -- an answer being written, a page loading --: three dots that
+brighten in turn and `label` after them, in a line of its own (a chat's "••• Working"). It
+moves only while it is drawn, and not at all when less movement is asked.
+
 ## otpEdit
 
 A one-time code's boxes (0.99.44): a digit each, the next box taken as one is typed, Backspace goes back, a code pasted fills them all; the number keyboard on a phone. True when all are filled. `secret`: dots in place of the digits.

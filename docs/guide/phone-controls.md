@@ -191,6 +191,87 @@ no `back`): a plain button at its start -- Cancel on a sheet that asks for somet
 Done or Save as `action` -- returning `npBack`. `actionEnabled` false: the button at its end
 grayed (Done until the form is filled).
 
+## appBar
+
+The look's bar with the app's own controls on it (0.99.45) -- a reader's tool buttons and a title of two lines, a search box --: laid out as its body says, on the bar's face from one side of the pane to the other and up to the bars over it (`bleed`, the band `navBar` takes), as tall as its controls. The kit's labels and tool buttons on it take its ink (`barInk()`): white on Gloss's bar. `appBar(key, tools = true)`: a pane's tools on a tool bar's face.
+
+| Gloss | Glass |
+|---|---|
+| ![appBar: Gloss](../controls/appbar-gloss.png) | ![appBar: Glass](../controls/appbar-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![appBar: Gloss, dark](../controls/appbar-gloss-dark.png) | ![appBar: Harmony](../controls/appbar-harmony.png) |
+
+```nim
+discard
+
+appBar:
+  row([0, -1, 0, 0]):
+    discard toolButton(nfChevronLeft, "Back")
+    col(0):
+      label("A reader made in Nim", bold = true)
+      label("news.example.com · 3 h")
+    discard toolButton(nfShare, "Share")
+    discard toolButton(nfBookmark, "Save")
+```
+
+**API**
+
+```nim
+template appBar*(body: untyped)
+```
+
+(0.99.45) The look's bar with the app's own controls on it -- a reader's five tool buttons and
+a title of two lines, a search box, a menu --: laid out as the body says (a `row`), on the
+bar's face from one side of the pane to the other and up to the bars over it (`bleed`), its
+height the controls' own. Words on it are in its ink (`barInk()`; the kit's labels and tool
+buttons take it by themselves). `navBar` is the bar of a title, Back and one action.
+
+```nim
+appBar:
+  row([0, -1, 0, 0]):
+    if toolButton(nfChevronLeft, "Back"): back()
+    label(story.title)
+    if toolButton(nfShare, "Share"): share()
+    if toolButton(nfBookmark, "Save", checked = saved): save()
+```
+
+```nim
+template appBar*(key: string; tools: bool; body: untyped)
+```
+
+(0.99.45) An `appBar` of its own `key` (two on a page); `tools`: a pane's tools, on a tool
+bar's face.
+
+```nim
+proc beginAppBar*(key = ""; tools = false)
+```
+
+(0.99.45) Starts an `appBar`.
+
+```nim
+proc endAppBar*()
+```
+
+(0.99.45) Ends a `beginAppBar`: its height kept for the next frame's face.
+
+```nim
+proc barInk*(): Color
+```
+
+(0.99.45) The color of words on the bar being drawn (`appBar`): its title's -- white on Gloss's
+bar, the text's on Harmony's.
+
+```nim
+proc bleed*(cell: Rect): Rect
+```
+
+A bar placed at the content's own edges, drawn from one side of the window to the other, up
+to the bars over it or to the cell before it -- as a phone's bars are, `navBar`'s and
+`appBar`'s (0.99.45: the app's own bands sized as theirs); `cell` as it is where it is not at
+both edges of the window.
+
 ## wheelPicker
 
 A phone's picker wheel: the items round a drum, the one chosen in the band across its middle. Drag it -- let go fast and it spins on, slowing, and stops on a row --, click a row, turn the mouse wheel; Up and Down, Page Up and Down, Home and End, a letter. A long list (years, numbers) is made as it shows: `wheelPicker(count, proc (i: int): string = ..., sel)`.
@@ -537,6 +618,66 @@ if s.lead == 0: save(story)
 if s.action == 0: hide(story)
 ```
 
+## swipeCommit
+
+A row swiped to do something at once, as a phone's mail has it (0.99.45): dragged across -- with the mouse too -- its content goes with the finger and a band behind it names the action, gray until the finger is past two fifths of the row, then in its color (red toward the start, green toward the end by default), felt once; let go past that line it is done (`done`: `sdLeft` the `trailing` action, `sdRight` the `leading` one), else it glides back. Draw the row's content at `face`. `swipeActions` shows buttons instead.
+
+| Gloss | Glass |
+|---|---|
+| ![swipeCommit: Gloss](../controls/swipecommit-gloss.png) | ![swipeCommit: Glass](../controls/swipecommit-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![swipeCommit: Gloss, dark](../controls/swipecommit-gloss-dark.png) | ![swipeCommit: Harmony](../controls/swipecommit-harmony.png) |
+
+```nim
+var mailRead = false
+
+let r = place(0, dp(64), fill = true)
+let s = swipeCommit(r, "mail1", trailing = "Archive", leading = (
+  if mailRead:
+    "Unread"
+  else:
+    "Read"
+  ))
+pushClip(r)
+fill(s.face, ui.theme.window)
+text(s.face.x + dp(12), s.face.y + dp(10), "Al Noor Trading", ui.theme.text,
+     true)
+text(s.face.x + dp(12), s.face.y + dp(12) + FontH, "Invoice 1042 is paid",
+     secondaryText())
+popClip()
+if s.done == sdRight:
+  mailRead = not mailRead
+```
+
+**API**
+
+```nim
+proc swipeCommit*(r: Rect; key: string; trailing = ""; leading = ""; trailColor = Color();
+                  leadColor = Color(); label = ""): SwipeCommit
+```
+
+(0.99.45) A row swiped to do something at once -- archive, mark read, save --, as a phone's
+mail has it: dragged across (with the mouse too), its content goes with the finger and a band
+behind it names the action, gray until the finger is past the line (two fifths of the row),
+then in its color (`trailColor`: red, `leadColor`: green by default), felt once; let go past
+it, it is done (`done`), else it glides back. `trailing`: swiped toward its start; `leading`:
+toward its end; "" none that way. Draw the row's content after it, at `face`, over a fill of
+its own, inside `pushClip(r)`. `swipeActions` shows buttons instead; offer the same actions
+in the row's menu, for the keys and screen readers.
+
+```nim
+let r = place(0, dp(72), fill = true)
+let s = swipeCommit(r, $story.id, trailing = "Hide", leading = "Save")
+pushClip(r)
+fill(s.face, ui.theme.window)
+drawStory(s.face, story)
+popClip()
+if s.done == sdLeft: hide(story)
+elif s.done == sdRight: save(story)
+```
+
 ## actionSheet
 
 A phone's action sheet: what can be done to something, a button each -- the destructive one in red --, Cancel apart. On a phone it comes up from the bottom, elsewhere in the middle of the window; what is behind it dims. Esc, the phone's Back or a tap beside it cancel it.
@@ -766,6 +907,92 @@ proc tableButton*(title: string; destructive = false; enabled = true): bool
 A row of a `tableGroup` that does something at once (Sign Out, Reset): its title in the
 middle -- red when `destructive`. True when clicked.
 
+## tableItem, tableHeader
+
+A row whose content is its body (0.99.45) -- a story's source, its headline, its points and comments --, as tall as it, pressed, chosen (`selected`, the page shown beside the list) and its line to the next drawn by the look as a `tableRow`'s; `read`: its words softer. The kit's labels in it take the row's ink, white on the highlight; controls in it take their own presses. `tableHeader(title)`: a header in a group's style alone, over cards.
+
+| Gloss | Glass |
+|---|---|
+| ![tableItem, tableHeader: Gloss](../controls/tableitem-gloss.png) | ![tableItem, tableHeader: Glass](../controls/tableitem-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![tableItem, tableHeader: Gloss, dark](../controls/tableitem-gloss-dark.png) | ![tableItem, tableHeader: Harmony](../controls/tableitem-harmony.png) |
+
+```nim
+var storyOpen = 1
+
+tableHeader("Top stories")
+tableGroup "":
+  for i, (site, head, meta) in [("news.example.com",
+                                 "A reader for the news, made in Nim",
+                                 "120 points · 48 comments"), (
+      "blog.example.org", "Frames that wait for the glass",
+      "86 points · 12 comments")]:
+    let h = tableItem("story" & $i, storyOpen == i, i == 0) do:
+      label(site)
+      label(head, bold = true)
+      label(meta)
+    if h.clicked:
+      storyOpen = i
+```
+
+**API**
+
+```nim
+template tableItem*(key: string; selected, read: bool; body: untyped): TableHit
+```
+
+(0.99.45) A row of a `tableGroup` (or a list of the app's own) whose content is the body --
+a story's source line, its headline, its points and comments; a message with its sender --
+laid out as the body says, the row as tall as it: pressed, `selected` (the page shown beside
+the list) and the line between rows the look's, as `tableRow`'s. `read`: its words softer, a
+story already read. The kit's labels in it take the row's ink (white on the highlight).
+`key`: the row's own id. A click, a tap, Enter or Space: `clicked`; a right click or a finger
+held: `menu`. Controls in it take their own presses. What a screen reader says of it, or a
+row grayed: `beginTableItem(key, selected, read, enabled, label)` ... `endTableItem()`.
+
+```nim
+tableGroup(""):
+  for s in stories:
+    let h = tableItem($s.id, s.id == open, s.id in seen):
+      label(s.site)
+      paragraph(s.title)
+      label($s.points & " points · " & $s.comments & " comments")
+    if h.clicked: openStory(s)
+```
+
+```nim
+template tableItem*(key: string; selected: bool; body: untyped): TableHit
+```
+
+(0.99.45) A `tableItem` not read.
+
+```nim
+template tableItem*(key: string; body: untyped): TableHit
+```
+
+(0.99.45) A `tableItem` neither chosen nor read.
+
+```nim
+proc beginTableItem*(key: string; selected = false; read = false; enabled = true; label = "")
+```
+
+(0.99.45) Starts a `tableItem`.
+
+```nim
+proc endTableItem*(): TableHit
+```
+
+(0.99.45) Ends a `beginTableItem`: what happened to the row.
+
+```nim
+proc tableHeader*(header: string)
+```
+
+(0.99.45) A header in a table group's style alone -- over a section of cards, not of rows
+(Jamra drew an empty group for it): as `tableGroup`'s header, in the look's.
+
 ## editTableGroup, tableMoved
 
 A list an Edit button puts in edit mode: a red minus before each row -- tapped, a Delete button at its end, tapped, the row's `deleted` --, and a grip at its end to drag it to another place (`tableMoved` says from where to where). The bar's Edit becomes Done. Its rows: `tableRow`, `checkRow`, `swipeRow`.
@@ -971,15 +1198,18 @@ discard liftMenu(song, "song1", ["Play Next", "Add to Library", "Delete"],
 **API**
 
 ```nim
-proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -1): int
+proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -1;
+               radius = -1.0): int
 ```
 
-A menu for the item drawn at `r` (call it after the item; `key` tells the items apart): a
-finger held on it -- or a right click -- lifts it out of the page, a little bigger, with its
-shadow, the rest dimmed and blurred behind it, and its actions in a card of glass under it
-(over it, near the foot of the screen); the `destructive` one in red. Returns the action
-tapped, once (the menu closing); -1 meanwhile, or when a tap beside it closed it. The same
-actions as the item's swipe ones, first, as the guide asks.
+A menu for the item drawn at `r` (call it after the item; `key` tells the items apart -- the
+item's own: a story's id, not the list's name): a finger held on it -- or a right click --
+lifts it out of the page, a little bigger, with its shadow, the rest dimmed and blurred
+behind it, and its actions in a card of glass under it (over it, near the foot of the
+screen); the `destructive` one in red. Returns the action tapped, once (the menu closing); -1
+meanwhile, or when a tap beside it closed it. The same actions as the item's swipe ones,
+first, as the guide asks. `radius` (0.99.45): the item's corners, its outline's (-1: 12 design
+pixels; 0 a square row's). One key for all the rows works too: only the row lifted draws it.
 
 ```nim
 proc liftedItem*(): string
@@ -2243,7 +2473,7 @@ a plain square). It returns the cover tapped, or Enter pressed on, in the middle
 
 ## sideMenu
 
-The app's places in a menu that slides out from the left over the page -- the page dimmed beside it --, as the music apps of 2012 had it: `sideMenuItem`s (an icon, a title, a count, the place shown drawn chosen) under `sideMenuHeader`s. `navBar(title, menu = true)` puts its three lines at the bar's start; Esc, the phone's Back or a tap beside the menu close it. On a tablet the same items sit down the left of the window, always there: `sideMenuItem` outside a `sideMenu`, `sideMenuBack` under them. Gloss: the charcoal menu, its headers in lighter bars.
+The app's places in a menu that slides out from the left over the page -- the page dimmed beside it --, as the music apps of 2012 had it: `sideMenuItem`s (an icon, a title, a count, the place shown drawn chosen) under `sideMenuHeader`s. `navBar(title, menu = true)` puts its three lines at the bar's start; Esc, the phone's Back or a tap beside the menu close it. On a tablet the same items sit down the left of the window, always there: `sideMenuItem` outside a `sideMenu`, `sideMenuBack` under them -- (0.99.45) without it Gloss's items take the window's ink. `sideMenuSection(title, open)`: a header with a chevron that folds what is under it ("Recents ⌄"). Gloss: the charcoal menu, its headers in lighter bars.
 
 | Gloss | Glass |
 |---|---|
@@ -2256,6 +2486,7 @@ The app's places in a menu that slides out from the left over the page -- the pa
 ```nim
 var menuShown = true
 var menuPlace = 1
+var optionsShown = true
 
 let places = [("Home", nfHome), ("Radio", nfWifi), ("Library", nfList),
               ("Settings", nfCog)]
@@ -2271,10 +2502,10 @@ sideMenu(menuShown, 240):
       "", selected = menuPlace == i):
       menuPlace = i
       menuShown = false
-  sideMenuHeader("Options")
-  if sideMenuItem("Settings", nfCog, selected = menuPlace == 3):
-    menuPlace = 3
-    menuShown = false
+  if sideMenuSection("Options", optionsShown):
+    if sideMenuItem("Settings", nfCog, selected = menuPlace == 3):
+      menuPlace = 3
+      menuShown = false
 ```
 
 **API**
@@ -2312,7 +2543,8 @@ An item of a side menu (or of a tablet's column of them): its icon, its title, a
 `detail` at its end (a count); `selected`: the place shown now, drawn chosen. True when
 clicked or tapped (Enter, Space with the focus). Gloss: white on the charcoal, a light line
 along its top and a dark one under it, the chosen one darker with the highlight's bar at
-its edge.
+its edge -- in a `sideMenu` or over a `sideMenuBack`; (0.99.45) elsewhere, a column of the
+app's own on the window, the window's ink as a list's rows, the chosen one in the highlight.
 
 ```nim
 proc sideMenuHeader*(title: string)
@@ -2326,7 +2558,21 @@ proc sideMenuBack*(r: Rect)
 ```
 
 The face of a side menu's items drawn outside a `sideMenu` -- a tablet's column of them
-down the left: Gloss's charcoal, the window in the other looks.
+down the left: Gloss's charcoal, the window in the other looks. (0.99.45) Without it Gloss's
+items take the window's ink, as a list's rows do.
+
+```nim
+proc sideMenuSection*(title: string; open: var bool; key = ""): bool {.discardable.}
+```
+
+(0.99.45) A section's header that folds what is under it -- "Recents ⌄" in a side menu or a
+column of the app's own --: its title, a chevron after it (down open, right folded); a
+click, a tap, Enter or Space turns `open`. True while open: draw its items then.
+
+```nim
+if sideMenuSection("Recents", showRecents):
+  for c in recents: discard sideMenuItem(c.title, detail = c.ago)
+```
 
 ## drawer
 

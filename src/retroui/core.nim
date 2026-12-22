@@ -32,7 +32,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.44"
+const RetroVersion* = "0.99.45"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1714,7 +1714,11 @@ proc keyboardFlags(): set[InputFlag] =
   of keGo: result.incl EnterGo
   of keSend: result.incl EnterSend
 
-proc canHover*(): bool = ui.hovering or not ui.touch
+var pointerIsFinger* = false
+  ## (0.99.45) The last press or move was a finger's on a desktop's touch screen
+  ## (`Event.fromFinger`): no hover until the mouse moves again.
+
+proc canHover*(): bool = not pointerIsFinger and (ui.hovering or not ui.touch)
   ## A mouse is over the window (hover effects make sense); false on a
   ## touch screen between touches.
 
@@ -4127,6 +4131,18 @@ var sideNow: tuple[id: Id; x, y, mode: int]
   ## (the press that `interact(..., sideways = true)` follows: its control, where it began, and
   ## whether it went across (1) or down (2) -- 0 not yet)
 
+var fingersSeen* = false
+  ## (0.99.45) A finger has pressed on a desktop's touch screen (`Event.fromFinger`): the controls'
+  ## places kept for a finger's press beside a small one, as a phone's.
+var passedClick: tuple[frame: int; p: Point] = (-1, point(0, 0))
+  # (0.99.45: a click a control let go of -- `passClick` -- for the backdrop under it)
+
+proc passClick*() =
+  ## (0.99.45) The control asked last had no use for the click let go now -- a selectable text
+  ## that chose nothing, a page where no link was --: the backdrop under it (`interact(...,
+  ## backdrop = true)`, a feed's row) takes it as its own.
+  if ui.released: passedClick = (ui.frameNo, point(ui.mx, ui.my))
+
 proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false;
                whole = false; drags = false; sideways = false): Hit =
   ## Mouse and focus handling shared by every clickable widget. `backdrop`: it lies under other
@@ -4139,11 +4155,14 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
   ## `dragging` goes false: with `drags` it keeps the finger, as a slider does, while it is held.
   ## `sideways` (0.99.40): a press on it that goes more across than down is its own -- `sideways`,
   ## `dx` while it is held, `swiped` when it is let go a third of an inch or more across -- and
-  ## one that goes down moves the page: a row swiped away in a list that scrolls.
+  ## one that goes down moves the page: a row swiped away in a list that scrolls. (0.99.45) A
+  ## backdrop is asked after what lies on it, as a `whole` is: a control on it of any size takes
+  ## its own presses (a feed row's selectable text), and a click one lets go (`passClick`) is the
+  ## backdrop's.
   ui.lastId = id
   ui.lastRect = r
   if accessOn: accessAtInteract = accessTree.len
-  recordHit(id, r, whole)                 # (a grayed one too: a press on it is nobody's beneath)
+  recordHit(id, r, whole or backdrop)                 # (a grayed one too: a press on it is nobody's beneath)
   if not enabled:
     if ui.pressTarget.on and ui.pressTarget.id == id: ui.pressTargetSeen = true
     if ui.active == id: ui.active = 0
@@ -4157,7 +4176,7 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
     result.focused = focusable
     result.clicked = true
     return
-  if (ui.touch or underOn) and canInput() and not backdrop:
+  if (ui.touch or underOn or fingersSeen) and canInput() and not backdrop:
     # (where a finger may press next frame: a press just beside a small one is its)
     let seen = intersect(r, clipRect())
     if seen.w > 0 and seen.h > 0: ui.targetsNow.add (seen, min(r.w, r.h) < dp(TouchTarget))
@@ -4198,6 +4217,9 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
       # next frame's touch code would start a pan past the slop)
       if drags and ui.mouseDown: ui.dragsActive = true
   result.hover = over
+  if backdrop and ui.released and passedClick.frame == ui.frameNo and r.contains(passedClick.p):
+    passedClick.frame = -1                   # (0.99.45: a click a control on it let go of)
+    result.clicked = true
   result.x = ui.mx
   result.y = ui.my
   if result.dragging:
@@ -5985,6 +6007,68 @@ proc lagStatsReset*() =
 
 proc ms1(x: float): string = formatFloat(x, ffDecimal, 1)
 
+# ---- (0.99.45) frames paced by the glass: one waiting at most --------------------------------------
+#
+# A window whose images queue -- three on Ramsa TV's Maleoon, no FIFO_LATEST_READY -- keeps a queue
+# once one grew: a frame begun each refresh, one shown each refresh. What the system says of each
+# frame's light (its time from given to the glass) shows it: past the least lately by a refresh,
+# another frame waited before it. Eight in a row so: the next frame held a refresh, and the queue is
+# one shorter (half of Ramsa TV's 24.6 ms input to the glass was this wait). If the frames after
+# come no sooner, the queue was not why: what they take is the least from then on.
+
+type GlassPace* = object
+  ## (0.99.45) What the frames' times to the glass say of the window's queue (`glassPaceOn`).
+  qs: array[8, float32]          # (the last frames' given-to-glass, ms, each given after the last hold)
+  n: int
+  least*: float = -1.0           ## the least given-to-glass lately, ms: no frame waited before it (-1 none)
+  before: float = -1.0           # (the least of the 8 before the last hold: -1 none to check)
+  heldAt: MonoTime
+  refreshMs: float
+  holds*: int                    ## frames held a refresh so far
+
+proc framesWaiting*(q, least, refreshMs: float): int =
+  ## (0.99.45) How many frames waited at the window before one given to the system: its time to the
+  ## glass past the least lately (none waiting), in refreshes -- three quarters of one counts.
+  if refreshMs <= 0 or least < 0: 0 else: max(0, int((q - least) / refreshMs + 0.25))
+
+proc note*(p: var GlassPace; q: float; given: MonoTime) =
+  ## (0.99.45) A frame given to the system at `given` was on the glass `q` ms later.
+  if given < p.heldAt or q < 0: return
+  if p.least < 0 or q < p.least: p.least = q
+  p.qs[p.n mod p.qs.len] = float32(q)
+  inc p.n
+
+proc due*(p: var GlassPace; refreshMs: float): bool =
+  ## (0.99.45) Whether the next frame is held a refresh: the last 8 had each another waiting.
+  if refreshMs <= 0: return false
+  if abs(refreshMs - p.refreshMs) > 0.5:
+    p = GlassPace(refreshMs: refreshMs, holds: p.holds)   # (another rate: learnt anew)
+    return false
+  if p.n < p.qs.len: return false
+  var m = float(p.qs[0])
+  for v in p.qs: m = min(m, float(v))
+  if p.before >= 0:
+    # (the first 8 after a hold: no sooner by half a refresh -- the queue was not why)
+    if m > p.before - refreshMs * 0.5: p.least = m
+    p.before = -1
+  framesWaiting(m, p.least, refreshMs) > 0
+
+proc held*(p: var GlassPace; at: MonoTime) =
+  ## (0.99.45) The frame was held a refresh at `at`: the frames given after it counted alone.
+  var m = float(p.qs[0])
+  for v in p.qs: m = min(m, float(v))
+  p.before = m
+  p.n = 0
+  p.heldAt = at
+  inc p.holds
+
+var
+  glassPaceOn* = false
+    ## (0.99.45) The window's queue kept to one frame by the glass's times (`setGlassPace`, on with
+    ## `setLowLatency`): where the system says when each frame was on the glass.
+  glassPace* = GlassPace()
+    ## (0.99.45) What it saw: `least`, `holds`.
+
 proc glassNoted(id: int64; input, given: MonoTime; driver: bool) =
   ## (0.99.26: a frame given to the system: its light asked after at the next frames)
   if id <= 0 or id == glassLastId[driver]: return    # (0.99.29: the same frame -- nothing new shown)
@@ -6011,6 +6095,7 @@ proc glassPoll() =
     if ns <= 0: continue
     let q = float(ns - w.given.ticks) / 1e6
     if q >= 0 and q < 2000:
+      if glassPaceOn: glassPace.note(q, w.given)
       queueLags[queueLagN mod queueLags.len] = float32(q)
       inc queueLagN
       if queueLagN mod 16 == 0:
@@ -6232,8 +6317,9 @@ proc applyEvent(e: Event): bool =
       fingerTimed = e.moveUs > 0 and nowUs - e.moveUs in 0'i64 .. 2_000_000'i64
       let us = if fingerTimed: e.moveUs else: nowUs
       fingerTrail.add(us, float(ui.rawMx), float(ui.rawMy))
+    pointerIsFinger = e.fromFinger
     # moving with no button down: a mouse or a pen, not a finger
-    if not ui.mouseDown and (e.fromMouse or not ui.touch): ui.hovering = true
+    if not ui.mouseDown and (e.fromMouse or not ui.touch) and not e.fromFinger: ui.hovering = true
   of WindowFocusGainedEvent, WindowFocusLostEvent:
     ui.active31 = e.kind == WindowFocusGainedEvent
     ui.keysHeld = {}                 # (let go of elsewhere: no word of it comes here)
@@ -6314,10 +6400,15 @@ proc applyEvent(e: Event): bool =
     penFrom(e)
     ui.mouseMoved = true
     ui.active31 = true
-    ui.fingerDown = ui.touch and not e.fromMouse
+    # (0.99.45, Jamra: a finger by the press, not by the system -- a desktop's touch screen's
+    # press pans, is held for a right click and has a finger's room, as a phone's)
+    ui.fingerDown = (ui.touch and not e.fromMouse) or e.fromFinger
+    pointerIsFinger = e.fromFinger
+    if e.fromFinger: fingersSeen = true
     fingerTrail.clear()                # (0.99.26: a new way)
     fingerTimed = false
-    if e.fromMouse: ui.hovering = true
+    if e.fromMouse and not e.fromFinger: ui.hovering = true
+    elif e.fromFinger: ui.hovering = false
     if helpCard.on:
       helpCard.on = false
       ui.redraw = true
@@ -6363,7 +6454,7 @@ proc applyEvent(e: Event): bool =
       ui.mouseDown = false
       ui.released = true
       # a finger lifted is no longer over anything
-      if ui.touch and not e.fromMouse: ui.hovering = false
+      if (ui.touch and not e.fromMouse) or e.fromFinger: ui.hovering = false
       return true
     elif e.button == RightButton:
       ui.rmouseDown = false
@@ -6658,6 +6749,7 @@ proc lowLatencyStart() =
                                        else: "the display's priority (" & $perfNice & ")") &
                                       (if perfHintsOn: "; frames' times told to the system (performance hints)" else: ""))
   if lateStartOn: setReportFact("frames begun late", "on: just before the refresh, where it is known")
+  glassPaceOn = getEnv("RETRO_GLASS_PACE") == "1" or (all and getEnv("RETRO_GLASS_PACE") != "0")
 
 proc lateStartNow*(on: bool) =
   ## (0.99.28, Android) A finger's frames begun just before the next refresh, or not, from now on
@@ -8471,6 +8563,16 @@ proc beginFrame*(): bool =
   frameEvents = 0
   frameTookOther = false
   when androidApp: uirelaysLateStart(cint(ord(lateStartOn)), lateLeadNs())
+  if glassPaceOn and getTicks() - ui.lastPresent < 100:
+    # (0.99.45: frames coming one after another -- an animation, a finger's --, more than one
+    # waiting at the window by the glass's times: this one held a refresh, its input read after it
+    # -- `GlassPace`)
+    let hz = screenRefreshHz()
+    if hz > 0 and glassPace.due(1000 / hz):
+      profiled("screen: a frame held a refresh, one less waiting"): os.sleep(max(1, int(1000 / hz + 0.5)))
+      glassPace.held(getMonoTime())
+      setReportFact("frames paced by the glass", $glassPace.holds & " held a refresh, the window's queue " &
+                    "one shorter each; none waiting takes " & ms1(glassPace.least) & " ms to the glass")
   profWaitBegin()
   pump(if preEvents > 0: 0 else: waitMs)
   frameEvents += preEvents
@@ -9686,6 +9788,13 @@ proc memoEnd*() =
     for k, v in memos:
       if v.frame < ui.frameNo - 600: gone.add k
     for k in gone: memos.del k
+
+proc memoAgain*(key = "") =
+  ## (0.99.45) The `memo` of `key` -- every one when "" -- runs its code again at its next frame:
+  ## what it shows changed in a way its inputs do not say (a picture came, the language, a setting
+  ## read inside it). No counter of the app's own in each memo's inputs.
+  if key.len == 0: memos.clear()
+  else: memos.del key
 
 template memo*(key: string; inputs: typed; body: untyped) =
   ## A part of the window whose code runs again only when `inputs` changed (React's memo,

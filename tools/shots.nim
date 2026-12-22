@@ -754,7 +754,7 @@ do:
     label("The page of tab " & $(tabSel + 1))
 
 example("split", "Splitters: split, vsplit",
-        "Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings. `setSplitLook(slQuiet)` (0.99.38) draws every bar of the app in the window's colour, a small grip in its middle lit under the pointer (`splitLook()`; `slRaised`, 3.1's, by default).",
+        "Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings. `setSplitLook(slQuiet)` (0.99.38) draws every bar of the app in the window's colour, a small grip in its middle lit under the pointer (`splitLook()`); `slAuto`, the default (0.99.45), the look's -- 3.1's raised bar in Classic, in the newer looks a hairline with a grip seen at rest --; `slRaised` 3.1's in every look.",
         360, 110, ["split", "vsplit", "splitBar", "setSplitLook", "splitLook"], std3):
   var split1 = 140
   var splitFruits = @["Apple", "Banana", "Cherry", "Dates", "Figs", "Grapes"]
@@ -1245,6 +1245,23 @@ do:
   aimAt(0.4, 0.5)
   if ev.acted: discard
 
+example("composer", "composer",
+        "The box a message is written in, as today's chat apps have it (0.99.45): one line 44 points high, growing a line at a time as the words wrap, to `maxLines` (then it scrolls); a + at its start (`attach`: `ev.attach`), the send button at its end, filled when there is something to send. Enter sends -- `ev.sent`, the words in `ev.text`, the box emptied --, Shift+Enter starts a line, a phone's keyboard says Send. `busy`: the send button stops (`ev.stop`). From `retroui/parts`.",
+        380, 70, ["composer", "ComposerEvent"], input4):
+  var composerDraft = "Rewrite the homepage hero"
+do:
+  let ev = composer(composerDraft, "Ask anything", enabled = shotEnabled)
+  aimAt(0.4, 0.5)
+  if ev.sent: discard
+opts(looks = @[lookOf("Web", lookWeb), lookOf("Harmony", lookHarmony), lookOf("Glass, dark", lookGlass, true)])
+
+example("workingdots", "workingDots",
+        "Something at work -- an answer being written, a page loading --: three dots that brighten in turn and a word after them, in a line of their own (\"••• Working\"). They move only while drawn, and not at all when less movement is asked (0.99.45). From `retroui/parts`; `typingBubble` is the same in a message's bubble.",
+        220, 40, ["workingDots"], std3):
+  discard
+do:
+  workingDots("Working")
+
 example("otpedit", "otpEdit",
         "A one-time code's boxes (0.99.44): a digit each, the next box taken as one is typed, Backspace goes back, a code pasted fills them all; the number keyboard on a phone. True when all are filled. `secret`: dots in place of the digits.",
         320, 70, ["otpEdit"], input4):
@@ -1465,6 +1482,19 @@ example("glyphpicker", "glyphPicker",
 do:
   if glyphPicker("Scheherazade New", "Regular", glyphPicked, h = 170):
     discard                     # (type glyphPicked.text, with its feature on: `withFeature`)
+
+example("visiblecells", "visibleCells",
+        "Cells of one size in rows that scroll -- posters, channels, icons, a list of your own --: as many a row as fit `cellW`, stretched to fill it, and only those in view made (a hundred thousand cost what a screenful does). Each is a control of the kit's: a tap, Enter or Space clicks it (`c.hit.clicked`); the arrows go from cell to cell, Home and End to the first and last, Page Up and Down a screen, the one reached scrolled into sight; mirrored right to left. Draw each at `c.r` (0.99.45).",
+        320, 170, ["visibleCells", "VisibleCell"], @[ssNormal, ssTouch, ssDark]):
+  var cellPicked = 5
+do:
+  scrollPanel(dp(150)):
+    for c in visibleCells(240, cellH = dp(44), cellW = dp(64), key = "channels"):
+      if c.hit.clicked: cellPicked = c.i
+      let on = c.i == cellPicked
+      roundRect(c.r, 10, (if on: ui.theme.select else: ui.theme.face), smoothCorners)
+      text(c.r.x + dp(10), c.r.y + (c.r.h - FontH) div 2, $(c.i + 1),
+           (if on: ui.theme.selectText else: ui.theme.text), on)
 
 example("grid", "grid",
         "Rows and columns, the rows from a `seq` or from a proc (so a million cost what twenty do). Click a header to sort, drag its edge to size it; F2 or typing edits an `editable` cell.",
@@ -2424,6 +2454,21 @@ example("navbar", "navBar",
   aimAt(0.08, 0.5)
 opts(looks = phoneLooks)
 
+example("appbar", "appBar",
+        "The look's bar with the app's own controls on it (0.99.45) -- a reader's tool buttons and a title of two lines, a search box --: laid out as its body says, on the bar's face from one side of the pane to the other and up to the bars over it (`bleed`, the band `navBar` takes), as tall as its controls. The kit's labels and tool buttons on it take its ink (`barInk()`): white on Gloss's bar. `appBar(key, tools = true)`: a pane's tools on a tool bar's face.",
+        420, 70, ["appBar", "beginAppBar", "endAppBar", "barInk", "bleed"], std3):
+  discard
+do:
+  appBar:
+    row([0, -1, 0, 0]):
+      discard toolButton(nfChevronLeft, "Back")
+      col(0):
+        label("A reader made in Nim", bold = true)
+        label("news.example.com · 3 h")
+      discard toolButton(nfShare, "Share")
+      discard toolButton(nfBookmark, "Save")
+opts(looks = phoneLooks)
+
 example("wheelpicker", "wheelPicker",
         "A phone's picker wheel: the items round a drum, the one chosen in the band across its middle. Drag it -- let go fast and it spins on, slowing, and stops on a row --, click a row, turn the mouse wheel; Up and Down, Page Up and Down, Home and End, a letter. A long list (years, numbers) is made as it shows: `wheelPicker(count, proc (i: int): string = ..., sel)`.",
         200, 150, ["wheelPicker"], @[ssNormal, ssTouch, ssDark, ssFocused, ssDisabled]):
@@ -2501,6 +2546,21 @@ do:
   aim()
 opts(looks = phoneLooks, both = true)
 
+example("swipecommit", "swipeCommit",
+        "A row swiped to do something at once, as a phone's mail has it (0.99.45): dragged across -- with the mouse too -- its content goes with the finger and a band behind it names the action, gray until the finger is past two fifths of the row, then in its color (red toward the start, green toward the end by default), felt once; let go past that line it is done (`done`: `sdLeft` the `trailing` action, `sdRight` the `leading` one), else it glides back. Draw the row's content at `face`. `swipeActions` shows buttons instead.",
+        360, 80, ["swipeCommit", "SwipeCommit"], std3):
+  var mailRead = false
+do:
+  let r = place(0, dp(64), fill = true)
+  let s = swipeCommit(r, "mail1", trailing = "Archive", leading = (if mailRead: "Unread" else: "Read"))
+  pushClip(r)
+  fill(s.face, ui.theme.window)
+  text(s.face.x + dp(12), s.face.y + dp(10), "Al Noor Trading", ui.theme.text, true)
+  text(s.face.x + dp(12), s.face.y + dp(12) + FontH, "Invoice 1042 is paid", secondaryText())
+  popClip()
+  if s.done == sdRight: mailRead = not mailRead
+opts(looks = phoneLooks)
+
 example("actionsheet", "actionSheet",
         "A phone's action sheet: what can be done to something, a button each -- the destructive one in red --, Cancel apart. On a phone it comes up from the bottom, elsewhere in the middle of the window; what is behind it dims. Esc, the phone's Back or a tap beside it cancel it.",
         420, 280, ["actionSheet"], @[ssNormal, ssDark]):
@@ -2571,6 +2631,22 @@ do:
     discard tableButton("Reset Settings", destructive = true)
 opts(looks = phoneLooks)
 
+
+example("tableitem", "tableItem, tableHeader",
+        "A row whose content is its body (0.99.45) -- a story's source, its headline, its points and comments --, as tall as it, pressed, chosen (`selected`, the page shown beside the list) and its line to the next drawn by the look as a `tableRow`'s; `read`: its words softer. The kit's labels in it take the row's ink, white on the highlight; controls in it take their own presses. `tableHeader(title)`: a header in a group's style alone, over cards.",
+        360, 250, ["tableItem", "beginTableItem", "endTableItem", "tableHeader"], std3):
+  var storyOpen = 1
+do:
+  tableHeader("Top stories")
+  tableGroup "":
+    for i, (site, head, meta) in [("news.example.com", "A reader for the news, made in Nim", "120 points · 48 comments"),
+                                  ("blog.example.org", "Frames that wait for the glass", "86 points · 12 comments")]:
+      let h = tableItem("story" & $i, storyOpen == i, i == 0):
+        label(site)
+        label(head, bold = true)
+        label(meta)
+      if h.clicked: storyOpen = i
+opts(looks = phoneLooks)
 
 example("edittable", "editTableGroup, tableMoved",
         "A list an Edit button puts in edit mode: a red minus before each row -- tapped, a Delete button at its end, tapped, the row's `deleted` --, and a grip at its end to drag it to another place (`tableMoved` says from where to where). The bar's Edit becomes Done. Its rows: `tableRow`, `checkRow`, `swipeRow`.",
@@ -2926,11 +3002,13 @@ do:
 opts(looks = phoneLooks, both = true)
 
 example("sidemenu", "sideMenu",
-        "The app's places in a menu that slides out from the left over the page -- the page dimmed beside it --, as the music apps of 2012 had it: `sideMenuItem`s (an icon, a title, a count, the place shown drawn chosen) under `sideMenuHeader`s. `navBar(title, menu = true)` puts its three lines at the bar's start; Esc, the phone's Back or a tap beside the menu close it. On a tablet the same items sit down the left of the window, always there: `sideMenuItem` outside a `sideMenu`, `sideMenuBack` under them. Gloss: the charcoal menu, its headers in lighter bars.",
-        320, 420, ["sideMenu", "beginSideMenu", "endSideMenu", "sideMenuItem", "sideMenuHeader", "sideMenuBack"],
+        "The app's places in a menu that slides out from the left over the page -- the page dimmed beside it --, as the music apps of 2012 had it: `sideMenuItem`s (an icon, a title, a count, the place shown drawn chosen) under `sideMenuHeader`s. `navBar(title, menu = true)` puts its three lines at the bar's start; Esc, the phone's Back or a tap beside the menu close it. On a tablet the same items sit down the left of the window, always there: `sideMenuItem` outside a `sideMenu`, `sideMenuBack` under them -- (0.99.45) without it Gloss's items take the window's ink. `sideMenuSection(title, open)`: a header with a chevron that folds what is under it (\"Recents ⌄\"). Gloss: the charcoal menu, its headers in lighter bars.",
+        320, 420, ["sideMenu", "beginSideMenu", "endSideMenu", "sideMenuItem", "sideMenuHeader", "sideMenuBack",
+                   "sideMenuSection"],
         std3):
   var menuShown = true
   var menuPlace = 1
+  var optionsShown = true
 do:
   let places = [("Home", nfHome), ("Radio", nfWifi), ("Library", nfList), ("Settings", nfCog)]
   if navBar(places[menuPlace][0], menu = true) == npBack: menuShown = true
@@ -2941,10 +3019,10 @@ do:
       if sideMenuItem(places[i][0], places[i][1], if i == 1: "4" else: "", selected = menuPlace == i):
         menuPlace = i
         menuShown = false
-    sideMenuHeader("Options")
-    if sideMenuItem("Settings", nfCog, selected = menuPlace == 3):
-      menuPlace = 3
-      menuShown = false
+    if sideMenuSection("Options", optionsShown):
+      if sideMenuItem("Settings", nfCog, selected = menuPlace == 3):
+        menuPlace = 3
+        menuShown = false
 opts(looks = phoneLooks, settle = 300, reset = proc () = menuShown = true)
 
 example("drawer", "drawer",

@@ -1029,9 +1029,9 @@ proc touchEvent(m: var WlMsg) =
     pointerWin = w.id
     pointerX = x
     pointerY = y
-    pushEvent(input.Event(kind: MouseMoveEvent, x: w.toPx(x), y: w.toPx(y)), w.id)
+    pushEvent(input.Event(kind: MouseMoveEvent, x: w.toPx(x), y: w.toPx(y), fromFinger: true), w.id)
     pushEvent(input.Event(kind: MouseDownEvent, button: LeftButton, clicks: 1,
-                          x: w.toPx(x), y: w.toPx(y)), w.id)
+                          x: w.toPx(x), y: w.toPx(y), fromFinger: true), w.id)
     buttonsDown.incl LeftButton
   of 1:                                                       # up
     discard m.u32
@@ -1043,7 +1043,7 @@ proc touchEvent(m: var WlMsg) =
     let w = winById(pointerWin)
     if w == nil: return
     pushEvent(input.Event(kind: MouseUpEvent, button: LeftButton,
-                          x: w.toPx(touchX), y: w.toPx(touchY)), w.id)
+                          x: w.toPx(touchX), y: w.toPx(touchY), fromFinger: true), w.id)
   of 2:                                                       # motion
     wlTime = m.u32
     let id = m.i32
@@ -1054,7 +1054,7 @@ proc touchEvent(m: var WlMsg) =
     touchY = y
     let w = winById(pointerWin)
     if w == nil: return
-    pushEvent(input.Event(kind: MouseMoveEvent, x: w.toPx(x), y: w.toPx(y)), w.id)
+    pushEvent(input.Event(kind: MouseMoveEvent, x: w.toPx(x), y: w.toPx(y), fromFinger: true), w.id)
   of 4:                                                       # cancel
     if touchPrimary >= 0:
       touchPrimary = -1
@@ -1062,7 +1062,7 @@ proc touchEvent(m: var WlMsg) =
       let w = winById(pointerWin)
       if w != nil:
         pushEvent(input.Event(kind: MouseUpEvent, button: LeftButton,
-                              x: w.toPx(touchX), y: w.toPx(touchY)), w.id)
+                              x: w.toPx(touchX), y: w.toPx(touchY), fromFinger: true), w.id)
   else: discard
 
 proc dataDeviceEvent(m: var WlMsg) =

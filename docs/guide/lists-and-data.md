@@ -213,6 +213,59 @@ its character; else the characters its OpenType features make it of -- a ligatur
 `withFeature`), checked by shaping them -- else nothing (`text` ""): a glyph only a
 context reaches, or none. What a glyph picker shows (`glyphPicker`). Kept: made once.
 
+## visibleCells
+
+Cells of one size in rows that scroll -- posters, channels, icons, a list of your own --: as many a row as fit `cellW`, stretched to fill it, and only those in view made (a hundred thousand cost what a screenful does). Each is a control of the kit's: a tap, Enter or Space clicks it (`c.hit.clicked`); the arrows go from cell to cell, Home and End to the first and last, Page Up and Down a screen, the one reached scrolled into sight; mirrored right to left. Draw each at `c.r` (0.99.45).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![visibleCells, normal](../controls/visiblecells-normal.png) | ![visibleCells, touch screen](../controls/visiblecells-touch-screen.png) | ![visibleCells, dark scheme](../controls/visiblecells-dark-scheme.png) |
+
+```nim
+var cellPicked = 5
+
+scrollPanel(dp(150)):
+  for c in visibleCells(240, cellH = dp(44), cellW = dp(64), key = "channels"):
+    if c.hit.clicked:
+      cellPicked = c.i
+    let on = c.i == cellPicked
+    roundRect(c.r, 10, (
+      if on:
+        ui.theme.select
+      else:
+        ui.theme.face
+    ), smoothCorners)
+    text(c.r.x + dp(10), c.r.y + (c.r.h - FontH) div 2, $(c.i + 1), (
+      if on:
+        ui.theme.selectText
+      else:
+        ui.theme.text
+    ), on)
+```
+
+**API**
+
+```nim
+iterator visibleCells*(n: int; cellH: int; cellW = 0; gap = -1; key = ""): VisibleCell
+```
+
+(0.99.45) Cells `0 ..< n` -- posters, tiles, rows of your own -- laid in rows across the room
+there is, as many a row as fit `cellW` and stretched to fill it (`cellW` 0: one a row, the whole
+width -- a list), `gap` between them (-1: the look's). Only those in view are yielded -- in a
+`scrollPanel`, a `pane` or the page, a hundred thousand cost what a screenful does --, the
+others' room kept. Each is a control of the kit's: tapped or Enter, `hit.clicked`; held,
+`hit.held`; a remote's or a keyboard's arrows go from cell to cell, across and down a row,
+Home and End to the first and the last, Page Up and Down a screen, scrolling the one they reach
+into view; the look's ring goes round the one with the keys. Draw the cell at `c.r` in the
+loop's body. Ramsa TV drew three of these by hand, each with its own arrow keys.
+
+```nim
+scrollPanel(-1):
+  for c in visibleCells(films.len, cellH = dp(240), cellW = dp(150), key = "films"):
+    poster(c.r, films[c.i], c.hit.down)
+    if c.hit.clicked: open(films[c.i])
+```
+
 ## grid
 
 Rows and columns, the rows from a `seq` or from a proc (so a million cost what twenty do). Click a header to sort, drag its edge to size it; F2 or typing edits an `editable` cell.

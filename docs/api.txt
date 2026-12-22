@@ -540,7 +540,7 @@ module retroui/business
   type FileMode enum: fmOpen fmSave fmFolder
   type GridEvent fields: selChanged activated sorted sortColumn sortDescending edited rightClicked row col text curCol hot dragStarted dropOver dropped toggled clicked cells copied
   type SaveChoice enum: scNone scSave scDiscard scCancel
-  type SplitLook enum: slRaised slQuiet
+  type SplitLook enum: slRaised slQuiet slAuto
   var dateStyle
   var firstWeekday
   var formLabelW
@@ -1046,6 +1046,7 @@ module retroui/core
   proc dropPoint(): Point
   proc dropTarget(r: Rect; kind = ""; enabled = true): DropState
   proc droppedFiles(): seq[string]
+  proc due(p: var GlassPace; refreshMs: float): bool
   proc easeOut(t: float): float
   proc easedSince(start: int; ms: int; delay = 0): float
   proc endArea()
@@ -1094,6 +1095,7 @@ module retroui/core
   proc frameWork(): float
   proc framesHeld(): bool
   proc framesShown(): int
+  proc framesWaiting(q: float; least: float; refreshMs: float): int
   proc fromHsl(h: float; s: float; l: float): Color
   proc frontBufferInk(on: bool): bool
   proc glassLook(): bool
@@ -1101,6 +1103,7 @@ module retroui/core
   proc glossLook(): bool
   proc groupEnd(): tuple[cell: Rect, title: string]
   proc hasKeys(): bool
+  proc held(p: var GlassPace; at: MonoTime)
   proc heldFor(): int
   proc helpMode(): bool
   proc helpText(text: string)
@@ -1161,6 +1164,7 @@ module retroui/core
   proc makeId(seed: uint32): Id
   proc markDouble(id: Id)
   proc markStarting(how = "start")
+  proc memoAgain(key = "")
   proc memoEnd()
   proc memoNote(token: uint64; r: Rect; wait: bool): bool
   proc memoReplayed(key: string; inputs: Hash): bool
@@ -1178,6 +1182,7 @@ module retroui/core
   proc nodeBegin(kind: NodeKind; id: Id; r: Rect; label = "")
   proc nodeEnd(h = -1)
   proc nodeScroll(y: int)
+  proc note(p: var GlassPace; q: float; given: MonoTime)
   proc noteFault(where: string; msg: string)
   proc noteLookChanged()
   proc noteMainScroll(area: Rect; was: int; now: int)
@@ -1197,6 +1202,7 @@ module retroui/core
   proc pageMoving(): bool
   proc pageOpened(): int
   proc panShare(id: uint32; area: Rect; vx: int; hiX: int; vy: int; hiY: int): tuple[dx, dy: int]
+  proc passClick()
   proc peekFaults(): string
   proc peekId(label: string): Id
   proc peekId(seed: uint32): Id
@@ -1383,6 +1389,7 @@ module retroui/core
   type FrameNode fields: id parent kind layer input whole r clip scroll ms label
   type FrameSite
   type FrameVerdict enum: fvUnknown fvSmooth fvDropping fvSlow
+  type GlassPace fields: least holds
   type Hit fields: hover down clicked focused dragging x y startX startY held sideways dx swiped
   type IconStyle enum: isAuto isPixel isLine
   type Id
@@ -1436,6 +1443,7 @@ module retroui/core
   var fadeScrolling
   var fingerAheadPx
   var fingerDragOut
+  var fingersSeen
   var focusRing
   var focusedInert
   var frameAllocs
@@ -1445,6 +1453,8 @@ module retroui/core
   var frameTimesOn
   var frostedGlass
   var glassEffect
+  var glassPace
+  var glassPaceOn
   var glassSolid
   var glassTint
   var globalHits
@@ -1470,6 +1480,7 @@ module retroui/core
   var pageLeaving
   var pauseHooks
   var placeGlide
+  var pointerIsFinger
   var pressWarnings
   var redrawSite
   var reportedVersion
@@ -4346,26 +4357,32 @@ module retroui/mobile
   proc alertBox(open: var bool; title: string; message = ""; buttons: openArray[string] = ["OK"]; cancel = -1): int
   proc appIcon(glyph: string; label: string; tint = Color(); badge = ""; picture: Bitmap = nil; enabled = true): bool
   proc appearanceSettings(): bool
+  proc barInk(): Color
+  proc beginAppBar(key = ""; tools = false)
   proc beginBottomSheet(open: var bool; title: string; width = 560): bool
   proc beginDrawer(open: var bool; edge = deRight; size = 320; title = ""): bool
   proc beginModalSheet(open: var bool; title: string; cancel = "Cancel"; done = "Done"; doneEnabled = true; width = 540): bool
   proc beginPopover(open: var bool; anchor: Rect; width = 280): bool
   proc beginSideMenu(open: var bool; width = 280): bool
   proc beginTableGroup(header = ""; footer = ""; editing = false; reorder = false)
+  proc beginTableItem(key: string; selected = false; read = false; enabled = true; label = "")
   proc beginWheelGroup()
   proc bigButton(label: string; tone = btGray; enabled = true; key = ""): bool
+  proc bleed(cell: Rect): Rect
   proc cardShelf(cards: openArray[ShelfCard]; key: string; side = 0; art: proc (i: int; r: Rect) {.closure.} = nil): int
   proc checkRow(title: string; v: var bool; detail = ""; subtitle = ""; accessory = taNone; flagged = false; detailColor = Color(); enabled = true; key = ""): TableHit
   proc clockFace(h: int; m: int; s = -1; size = 0; night = false; label = "")
   proc coverFlow(covers: openArray[Bitmap]; sel: var int; titles: openArray[string] = []; subtitles: openArray[string] = []; h = 0; key = ""): int
   proc dateWheels(d: var Date; years = 1900 .. 2100; enabled = true): bool
   proc editRow(title: string; index: int; detail = ""; subtitle = ""; glyph = ""; tint = Color(); picture: Bitmap = nil; deletable = true; movable = true; key = ""): RowEdit
+  proc endAppBar()
   proc endBottomSheet()
   proc endDrawer()
   proc endModalSheet(open: var bool): SheetAnswer
   proc endPopover()
   proc endSideMenu()
   proc endTableGroup()
+  proc endTableItem(): TableHit
   proc endWheelGroup()
   proc indexBar(letters: openArray[string]; h = 0): int
   proc messageBubble(text: string; kind = bkTheirs; time = ""; maxW = 0)
@@ -4390,10 +4407,13 @@ module retroui/mobile
   proc sideMenuBack(r: Rect)
   proc sideMenuHeader(title: string)
   proc sideMenuItem(title: string; glyph = ""; detail = ""; selected = false; enabled = true; key = ""): bool
+  proc sideMenuSection(title: string; open: var bool; key = ""): bool
   proc slideToConfirm(label: string; key = ""; enabled = true): bool
   proc swipeActions(r: Rect; key: string; trailing: openArray[string]; leading: openArray[string] = []; colors: openArray[Color] = []; leadColors: openArray[Color] = []; label = ""): SwipeArea
+  proc swipeCommit(r: Rect; key: string; trailing = ""; leading = ""; trailColor = Color(); leadColor = Color(); label = ""): SwipeCommit
   proc swipeRow(title: string; actions: openArray[string]; detail = ""; glyph = ""; colors: openArray[Color] = []; back = Color(); key = ""): SwipeHit
   proc tableButton(title: string; destructive = false; enabled = true): bool
+  proc tableHeader(header: string)
   proc tableMoved(): tuple[moved: bool, a, b: int]
   proc tableRadius(): float
   proc tableRow(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = ""; enabled = true; key = ""; picture: Bitmap = nil; tint = Color(); selected = false; count = ""; meter = NaN; meterColor = Color()): TableHit
@@ -4405,6 +4425,8 @@ module retroui/mobile
   proc wheelPicker(count: int; item: proc (i: int): string; sel: var int; rows = 5; w = 0; enabled = true; key = ""; label = ""): bool
   proc wheelPicker(items: openArray[string]; sel: var int; rows = 5; w = 0; enabled = true; key = ""; label = ""): bool
   proc wheelRowH(): int
+  template appBar(body: untyped)
+  template appBar(key: string; tools: bool; body: untyped)
   template bottomSheet(open: var bool; title: string; body: untyped)
   template drawer(open: var bool; edge: DrawerEdge; size: int; body: untyped)
   template editTableGroup(header: string; editing: bool; body: untyped)
@@ -4413,6 +4435,9 @@ module retroui/mobile
   template sideMenu(open: var bool; width: int; body: untyped)
   template tableGroup(header: string; body: untyped)
   template tableGroup(header: string; footer: string; body: untyped)
+  template tableItem(key: string; body: untyped): TableHit
+  template tableItem(key: string; selected: bool; body: untyped): TableHit
+  template tableItem(key: string; selected: bool; read: bool; body: untyped): TableHit
   template wheelGroup(body: untyped)
   type BigTone enum: btGray btGreen btRed btBlue
   type BubbleKind enum: bkTheirs bkMine bkMineText
@@ -4424,6 +4449,7 @@ module retroui/mobile
   type SheetAnswer enum: shNone shDone shCancel
   type ShelfCard
   type SwipeArea fields: face action lead clicked down hover focused
+  type SwipeCommit fields: face done armed clicked down
   type SwipeHit fields: clicked action deleted
   type TableAccessory enum: taNone taChevron taCheck taInfo
   type TableHit fields: clicked info toggled menu deleted
@@ -4468,7 +4494,7 @@ module retroui/modern
   proc endGrow()
   proc largeTitle(title: string; subtitle = "")
   proc largeTitleShown(title: string): bool
-  proc liftMenu(r: Rect; key: string; actions: openArray[string]; destructive = -1): int
+  proc liftMenu(r: Rect; key: string; actions: openArray[string]; destructive = -1; radius = -1.0): int
   proc liftedItem(): string
   proc shimmer(r: Rect; radius = -1.0)
   proc skeletonBlock(w: int; h: int; round = false)
@@ -5216,6 +5242,7 @@ module retroui/parts
   proc beginNavPanel(w = 420; h = 200): bool
   proc beginPressable(key: string; h: int; w = 0): Rect
   proc buttonGroup(labels: openArray[string]; w = 0; enabled = true; key = ""): int
+  proc composer(s: var string; placeholder = "Message"; maxLines = 6; busy = false; attach = true; w = 0; enabled = true; key = ""): ComposerEvent
   proc endCarousel(c: var CarouselState; count: int)
   proc endHoverCard()
   proc endNavPanel()
@@ -5232,12 +5259,14 @@ module retroui/parts
   proc statusPill(s: string; tone = stInfo; glyph = "")
   proc stepTrack(steps: openArray[string]; states: openArray[StepState]; notes: openArray[string] = []; key = ""): int
   proc themeToggle(mode: var int; key = ""): bool
+  proc workingDots(label = "Working"; small = true)
   template aspectBox(ratio: float; body: untyped)
   template carousel(c: var CarouselState; count: int; h: int; body: untyped)
   template hoverCard(w: int; h: int; body: untyped)
   template navPanel(w: int; h: int; body: untyped)
   template pressable(key: string; h: int; clicked: var bool; body: untyped)
   type CarouselState fields: slide
+  type ComposerEvent fields: sent text attach stop
   type InputGroupEvent fields: changed acted
   type MaskShape enum: mkCircle mkSquircle mkRounded mkHexagon mkTriangle mkStar mkHeart mkDiamond
   type StatusTone enum: stNeutral stInfo stGood stWarn stBad stWorking
@@ -8202,6 +8231,7 @@ module retroui/switches
   proc setGlAhead(on: bool)
   proc setGlPrograms(on: bool)
   proc setGlTiming(on: bool)
+  proc setGlassPace(on: bool)
   proc setGles2Shaders(on = true)
   proc setGpuAsync(on: bool)
   proc setGpuComposite(on: bool)
@@ -9249,7 +9279,7 @@ module retroui/uirelays/input
   proc wheelLines(e: Event): int
   type ClipImage fields: png w h px
   type ClipboardRelays fields: getText putText getImage putImage
-  type Event fields: kind key mods hasMods text x y scaleX scaleY uiScale button clicks fromMouse pen pressure tilt azimuth twist scale dx dy phase files composing preciseLines window time moveUs
+  type Event fields: kind key mods hasMods text x y scaleX scaleY uiScale button clicks fromMouse fromFinger pen pressure tilt azimuth twist scale dx dy phase files composing preciseLines window time moveUs
   type EventKind enum: NoEvent KeyDownEvent KeyUpEvent TextInputEvent MouseDownEvent MouseUpEvent MouseMoveEvent MouseWheelEvent WindowResizeEvent WindowMetricsEvent WindowCloseEvent WindowFocusGainedEvent WindowFocusLostEvent QuitEvent AppPauseEvent AppResumeEvent GestureEvent FileDropEvent TextEditingEvent WindowHiddenEvent WindowShownEvent GlobalKeyEvent
   type GesturePhase enum: gsBegin gsChange gsEnd
   type GlobalKeyRelays fields: register unregister
@@ -9752,6 +9782,7 @@ module retroui/widgets
   const InvalidRed
   const NumberSumChars
   converter toButtonPic(ic: Icon): ButtonPic
+  iterator visibleCells(n: int; cellH: int; cellW = 0; gap = -1; key = ""): VisibleCell
   iterator visibleRows(n: int; rowH = -1; key = ""; varying = false): int
   proc accentColor(): Color
   proc accentInk(): Color
@@ -10094,12 +10125,13 @@ module retroui/widgets
   type ItemPreview
   type MenuCommand
   type MenuShown
-  type MobileStyle fields: bar barText statusBar tabBar tabText tabChosen sideMenu sideMenuText group groupLine rowText rowDetail groupCorner rowHeight corner cardCorner smoothing gap shadow edge focusRing focusGap focusWidth motion
+  type MobileStyle fields: bar barText statusBar systemNavBar tabBar tabText tabChosen sideMenu sideMenuText group groupLine rowText rowDetail groupCorner rowHeight corner cardCorner smoothing gap shadow edge focusRing focusGap focusWidth motion
   type MotionKind enum: mkPress mkState mkPopover mkPage
   type MsgIcon enum: miNone miInfo miQuestion miWarning miStop
   type Paint fields: color to
   type TabLook enum: tlDocument tlPalette
   type TabStripEvent fields: selected closed added dropOn menu tornOff moved
+  type VisibleCell fields: i r hit
   var boldMenus
   var bubbleStyle
   var buttonStyle

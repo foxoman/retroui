@@ -85,9 +85,11 @@ type NavPick* = enum
   npBack,      ## its Back button (or Alt+Left)
   npAction     ## its button at the end
 
-proc bleed(cell: Rect): Rect =
-  ## (a bar placed at the content's own edges: drawn from one side of the window to the other,
-  ## up to the bars over it or to the cell before it -- as a phone's bars are)
+proc bleed*(cell: Rect): Rect =
+  ## A bar placed at the content's own edges, drawn from one side of the window to the other, up
+  ## to the bars over it or to the cell before it -- as a phone's bars are, `navBar`'s and
+  ## `appBar`'s (0.99.45: the app's own bands sized as theirs); `cell` as it is where it is not at
+  ## both edges of the window.
   result = cell
   if cell.x <= ui.winX + ui.safe.left + Pad + 1 and
      cell.x + cell.w >= ui.winX + ui.w - ui.safe.right - Pad - 1:
@@ -322,6 +324,93 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
     glassBand.frame = ui.frameNo
   ui.lastId = 0
   ui.lastRect = cell
+
+# ---- a bar of the app's own controls (0.99.45) --------------------------------------------------
+
+var
+  appBars: Table[Id, int]          # (each bar's height, as its controls took it last frame)
+  appBarStack: seq[tuple[id: Id; y0: int; theme: Theme]]
+  barInkNow = Color()
+
+proc barInk*(): Color =
+  ## (0.99.45) The color of words on the bar being drawn (`appBar`): its title's -- white on Gloss's
+  ## bar, the text's on Harmony's.
+  if barInkNow.a != 0: barInkNow else: th.text
+
+proc beginAppBar*(key = ""; tools = false) =
+  ## (0.99.45) Starts an `appBar`.
+  let id = makeId(fnv(key, static(fnv("appbar"))))
+  let h = appBars.getOrDefault(id, if fingers(): dp(44) else: max(dp(32), CtrlH + dp(8)))
+  let y0 = layoutY()
+  let full = bleed(rect(layoutX(), y0, layoutWidth(), h))
+  let own = mobileStyle.bar.a != 0
+  var ink: Color
+  if tools:
+    # (a pane's tools: a tool bar's face)
+    barFace(full)
+    ink = th.text
+    if not flatLook(): hline(full.x, full.y + full.h - 1, full.w, mixColor(th.window, th.text, 0.18))
+  elif glassFx() and not own:
+    fill(full, th.window)
+    hline(full.x, full.y + full.h - 1, full.w, glassHair())
+    ink = titleColors(true).fg
+  elif glassLook():
+    titleBar(full, true)
+    if glossLook(): glossBarShadow(full)
+    elif modernGlass(): hline(full.x, full.y + full.h - 1, full.w, glassHair())
+    ink = titleColors(true).fg
+  else:
+    fill(full, th.face)
+    hline(full.x, full.y, full.w, th.light)
+    hline(full.x, full.y + full.h - 2, full.w, th.shadow)
+    hline(full.x, full.y + full.h - 1, full.w, th.frame)
+    ink = th.text
+  if mobileStyle.barText.a != 0 and not tools: ink = mobileStyle.barText
+  # (the controls on it in its words' color: a label, a tool button's glyph, a two-line title)
+  appBarStack.add (id, y0, th)
+  barInkNow = ink
+  ui.theme.text = ink
+  ui.theme.gray = mixColor(ink, titleColors(true).bg, 0.4)
+
+proc endAppBar*() =
+  ## (0.99.45) Ends a `beginAppBar`: its height kept for the next frame's face.
+  if appBarStack.len == 0: return
+  let b = appBarStack.pop()
+  ui.theme = b.theme
+  barInkNow = if appBarStack.len > 0: barInkNow else: Color()
+  let used = layoutY() - b.y0
+  if used > 0 and appBars.getOrDefault(b.id, -1) != used:
+    appBars[b.id] = used
+    ui.redraw = true
+
+template appBar*(body: untyped) =
+  ## (0.99.45) The look's bar with the app's own controls on it -- a reader's five tool buttons and
+  ## a title of two lines, a search box, a menu --: laid out as the body says (a `row`), on the
+  ## bar's face from one side of the pane to the other and up to the bars over it (`bleed`), its
+  ## height the controls' own. Words on it are in its ink (`barInk()`; the kit's labels and tool
+  ## buttons take it by themselves). `navBar` is the bar of a title, Back and one action.
+  ##
+  ## .. code-block:: nim
+  ##   appBar:
+  ##     row([0, -1, 0, 0]):
+  ##       if toolButton(nfChevronLeft, "Back"): back()
+  ##       label(story.title)
+  ##       if toolButton(nfShare, "Share"): share()
+  ##       if toolButton(nfBookmark, "Save", checked = saved): save()
+  beginAppBar()
+  try:
+    body
+  finally:
+    endAppBar()
+
+template appBar*(key: string; tools: bool; body: untyped) =
+  ## (0.99.45) An `appBar` of its own `key` (two on a page); `tools`: a pane's tools, on a tool
+  ## bar's face.
+  beginAppBar(key, tools)
+  try:
+    body
+  finally:
+    endAppBar()
 
 # ---- wheel pickers -----------------------------------------------------------------------------
 
@@ -1181,6 +1270,93 @@ proc swipeActions*(r: Rect; key: string; trailing: openArray[string]; leading: o
       for i, a in trailing:
         if menuItem(a): result.action = i
 
+# ---- swiped to do it (0.99.45) ----------------------------------------------------------------------
+
+type SwipeCommit* = object
+  ## (0.99.45) What `swipeCommit` made of a row this frame.
+  face*: Rect          ## where the row's content is drawn now: with the finger
+  done*: SwipeDir      ## let go past the line: `sdLeft` (toward its start) `trailing` done, `sdRight`
+                       ## `leading`; `sdNone` meanwhile
+  armed*: bool         ## held past the line now: let go, and it is done
+  clicked*: bool       ## tapped or clicked, not swiped
+  down*: bool          ## pressed, not being swiped: shade its face
+
+var commitDrag: tuple[id: Id; x, y, mode: int; armed: bool]
+
+proc swipeCommit*(r: Rect; key: string; trailing = ""; leading = ""; trailColor = Color();
+                  leadColor = Color(); label = ""): SwipeCommit =
+  ## (0.99.45) A row swiped to do something at once -- archive, mark read, save --, as a phone's
+  ## mail has it: dragged across (with the mouse too), its content goes with the finger and a band
+  ## behind it names the action, gray until the finger is past the line (two fifths of the row),
+  ## then in its color (`trailColor`: red, `leadColor`: green by default), felt once; let go past
+  ## it, it is done (`done`), else it glides back. `trailing`: swiped toward its start; `leading`:
+  ## toward its end; "" none that way. Draw the row's content after it, at `face`, over a fill of
+  ## its own, inside `pushClip(r)`. `swipeActions` shows buttons instead; offer the same actions
+  ## in the row's menu, for the keys and screen readers.
+  ##
+  ## .. code-block:: nim
+  ##   let r = place(0, dp(72), fill = true)
+  ##   let s = swipeCommit(r, $story.id, trailing = "Hide", leading = "Save")
+  ##   pushClip(r)
+  ##   fill(s.face, ui.theme.window)
+  ##   drawStory(s.face, story)
+  ##   popClip()
+  ##   if s.done == sdLeft: hide(story)
+  ##   elif s.done == sdRight: save(story)
+  let id = makeId(fnv(key, static(fnv("swipecommit:"))))
+  var st = state(id)              # (aux: how far it is slid now -- gliding back once let go)
+  let line = max(dp(96), r.w * 2 div 5)
+  var hit = interact(id, r)
+  if hit.down and ui.pressed: commitDrag = (id, ui.mx, ui.my, 0, false)
+  if commitDrag.id == id:
+    if ui.mouseDown:
+      let dx = ui.mx - commitDrag.x
+      let dy = ui.my - commitDrag.y
+      if commitDrag.mode == 0 and max(abs(dx), abs(dy)) > dp(8):
+        let way = (dx < 0 and trailing.len > 0) or (dx > 0 and leading.len > 0)
+        commitDrag.mode = if abs(dx) > abs(dy) and way: 1 else: 2
+      if commitDrag.mode == 1:
+        ui.dragsActive = true
+        st.aux = clamp(dx, (if trailing.len > 0: -r.w else: 0), (if leading.len > 0: r.w else: 0))
+        let armed = abs(st.aux) >= line
+        if armed != commitDrag.armed:
+          commitDrag.armed = armed
+          if touchFeel != nil: touchFeel(1)       # (felt as it crosses the line, either way)
+    else:
+      if commitDrag.mode == 1:
+        if st.aux <= -line: result.done = sdLeft
+        elif st.aux >= line: result.done = sdRight
+        hit.clicked = false
+      elif commitDrag.mode == 2: hit.clicked = false
+      commitDrag.id = 0
+      ui.redraw = true
+  elif st.aux != 0:
+    st.aux = st.aux * 3 div 5                     # (back to its place, gliding)
+    if abs(st.aux) < dp(2): st.aux = 0
+    wakeIn(16)
+  state(id) = st
+  if st.aux != 0:
+    # (the band it left behind, its action named at the content's edge, with the finger)
+    let start = st.aux > 0
+    let act = if start: leading else: trailing
+    let armedNow = abs(st.aux) >= line
+    let own = if start: (if leadColor.a != 0: leadColor else: goodColor())
+              else: (if trailColor.a != 0: trailColor else: badColor())
+    let c = if armedNow: own else: mixColor(th.gray, th.text, 0.25)
+    let band = if start: rect(r.x, r.y, st.aux, r.h) else: rect(r.x + r.w + st.aux, r.y, -st.aux, r.h)
+    fill(band, c)
+    let lw = labelWidth(act)
+    let lx = if start: max(r.x + dp(16), band.x + band.w - lw - dp(16))
+             else: min(r.x + r.w - lw - dp(16), band.x + dp(16))
+    pushClip(band)
+    drawLabel(lx, r.y + (r.h - FontH) div 2, act, white)
+    popClip()
+  result.face = rect(r.x + st.aux, r.y, r.w, r.h)
+  result.armed = commitDrag.id == id and abs(st.aux) >= line
+  result.clicked = hit.clicked
+  result.down = hit.down and not (commitDrag.id == id and commitDrag.mode == 1)
+  if accessOn: accessNode(arButton, (if label.len > 0: label else: key), id = id, r = r)
+
 proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "";
                colors: openArray[Color] = []; back = Color(); key = ""): SwipeHit =
   ## A list's row with actions behind it, as phones have them (Archive, Delete): swiped
@@ -1261,7 +1437,10 @@ proc sideMenuFace(): Color =
   ## in another scheme the bars' color, darker --; the window's in the other looks;
   ## `MobileStyle.sideMenu`)
   if mobileStyle.sideMenu.a != 0: mobileStyle.sideMenu
-  elif glossLook(): (if ownCharcoal(): color(44, 45, 48) else: glossBarColors().foot)
+  elif glossLook():
+    # (0.99.45: the charcoal, neutral, unless the app gave its bars a color -- an accent alone
+    # made it brown under an orange one on black, Jamra)
+    if ownCharcoal() or mobileStyle.bar.a == 0: color(44, 45, 48) else: glossBarColors().foot
   else: th.window
 
 proc sideGlass(r: Rect): Rect =
@@ -1931,12 +2110,19 @@ template drawer*(open: var bool; edge: DrawerEdge; size: int; body: untyped) =
 
 # ---- a side menu: the app's places, sliding out from the left ---------------------------------------
 
+var
+  sideMenuIn = 0                   # (0.99.45: inside a side menu's sheet -- its items on its face)
+  sideBackAt: tuple[r: Rect; frame: int] = (rect(0, 0, 0, 0), -1)
+    # (... and the last `sideMenuBack` this frame: the items over it on its face too)
+
 proc beginSideMenu*(open: var bool; width = 280): bool =
   ## Starts a side menu (see `sideMenu`): true while it is `open`.
-  beginSheet(open, idOf(open, "sidemenu"), "", skSide, width)
+  result = beginSheet(open, idOf(open, "sidemenu"), "", skSide, width)
+  if result: inc sideMenuIn
 
 proc endSideMenu*() =
   ## Ends a `beginSideMenu`.
+  if sideMenuIn > 0: dec sideMenuIn
   endSheet()
 
 template sideMenu*(open: var bool; width: int; body: untyped) =
@@ -1955,15 +2141,23 @@ template sideMenu*(open: var bool; width: int; body: untyped) =
 
 proc sideMenuBack*(r: Rect) =
   ## The face of a side menu's items drawn outside a `sideMenu` -- a tablet's column of them
-  ## down the left: Gloss's charcoal, the window in the other looks.
+  ## down the left: Gloss's charcoal, the window in the other looks. (0.99.45) Without it Gloss's
+  ## items take the window's ink, as a list's rows do.
   fill(r, sideMenuFace())
+  sideBackAt = (r, ui.frameNo)
 
-proc sideMenuHeader*(title: string) =
-  ## A section's header in a side menu (or a column of its items): Gloss a lighter bar, its
-  ## title gray; the other looks the title small, gray.
-  let st = style(bold = true, size = 0.85)
-  let h = lineHeight(st) + dp(8)
-  let r = place(0, h, fill = true)
+proc onSideFace(r: Rect): bool =
+  ## (0.99.45, Gloss: an item on the side menu's charcoal -- in a side menu, or over the
+  ## `sideMenuBack` drawn this frame --, or on the window: Jamra's column of its own had white
+  ## words on the light window)
+  if sideMenuIn > 0 or mobileStyle.sideMenu.a != 0: return true
+  let b = sideBackAt.r
+  sideBackAt.frame == ui.frameNo and r.x >= b.x - 1 and r.x < b.x + b.w and r.y >= b.y - 1 and
+    r.y < b.y + b.h
+
+proc drawSideHeader(r: Rect; title: string; st: TextStyle): tuple[x, w: int; ink: Color] =
+  ## (a side menu's section header in `r`: where its words went, and their color)
+  let h = r.h
   if glossLook():
     let f = sideMenuFace()
     if ownCharcoal():
@@ -1976,9 +2170,54 @@ proc sideMenuHeader*(title: string) =
       hline(r.x, r.y + r.h - 1, r.w, mixColor(f, black, 0.2))
     text(r.x + dp(12), r.y + (h - lineHeight(st)) div 2 + 1, tr(title), withAlpha(black, 120), st)
     text(r.x + dp(12), r.y + (h - lineHeight(st)) div 2, tr(title), color(196, 198, 202), st)
+    (r.x + dp(12), textWidth(tr(title), st), color(196, 198, 202))
   else:
-    text(r.x + dp(12), r.y + h - lineHeight(st) - dp(2), tr(title).toUpper, secondaryText(), st)
+    let words = tr(title).toUpper
+    text(r.x + dp(12), r.y + h - lineHeight(st) - dp(2), words, secondaryText(), st)
+    (r.x + dp(12), textWidth(words, st), secondaryText())
+
+proc sideMenuHeader*(title: string) =
+  ## A section's header in a side menu (or a column of its items): Gloss a lighter bar, its
+  ## title gray; the other looks the title small, gray.
+  let st = style(bold = true, size = 0.85)
+  let h = lineHeight(st) + dp(8)
+  let r = place(0, h, fill = true)
+  discard drawSideHeader(r, title, st)
   if accessOn: accessNode(arHeading, title, r = r)
+
+proc sideMenuSection*(title: string; open: var bool; key = ""): bool {.discardable.} =
+  ## (0.99.45) A section's header that folds what is under it -- "Recents ⌄" in a side menu or a
+  ## column of the app's own --: its title, a chevron after it (down open, right folded); a
+  ## click, a tap, Enter or Space turns `open`. True while open: draw its items then.
+  ##
+  ## .. code-block:: nim
+  ##   if sideMenuSection("Recents", showRecents):
+  ##     for c in recents: discard sideMenuItem(c.title, detail = c.ago)
+  let st = style(bold = true, size = 0.85)
+  let h = max(lineHeight(st) + dp(8), if fingers(): dp(36) else: 0)
+  let r = place(0, h, fill = true)
+  let id = makeId(fnv(if key.len > 0: key else: title, static(fnv("sidemenusection:"))))
+  var hit = interact(id, r)
+  spaceKey(id, hit)
+  if hit.focused:
+    ui.takesEnter = true
+    if keyHit(KeyEnter): hit.clicked = true
+  if hit.clicked:
+    open = not open
+    ui.redraw = true
+  # (drawn as `sideMenuHeader` is, the chevron after its words; lit under the pointer)
+  let t = drawSideHeader(r, title, st)
+  if (showsHover(hit) or hit.down) and not glossLook():
+    roundRect(rect(r.x + dp(4), r.y + dp(1), r.w - dp(8), r.h - dp(2)), float(dp(6)),
+              withAlpha(th.text, if hit.down: 26 else: 12))
+  let cy = if glossLook(): r.y + h div 2 else: r.y + h - lineHeight(st) div 2 - dp(2)
+  arrow(t.x + t.w + dp(9), cy, (if open: dDown elif ui.rtl: dLeft else: dRight), t.ink)
+  if hit.focused: focusDots(inset(r, 2))
+  if accessOn:
+    accessNode(arButton, title, id = id, r = r, states = {asExpandable} + (if open: {asExpanded} else: {}))
+  ui.lastId = id
+  ui.lastRect = r
+  open
 
 proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; enabled = true;
                    key = ""): bool =
@@ -1986,7 +2225,8 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
   ## `detail` at its end (a count); `selected`: the place shown now, drawn chosen. True when
   ## clicked or tapped (Enter, Space with the focus). Gloss: white on the charcoal, a light line
   ## along its top and a dark one under it, the chosen one darker with the highlight's bar at
-  ## its edge.
+  ## its edge -- in a `sideMenu` or over a `sideMenuBack`; (0.99.45) elsewhere, a column of the
+  ## app's own on the window, the window's ink as a list's rows, the chosen one in the highlight.
   let h = if fingers(): dp(44) else: FontH + dp(16)
   let r = place(0, h, fill = true)
   let id = makeId(if key.len > 0: fnv(key, static(fnv("sidemenuitem:"))) else: fnv(title, static(fnv("sidemenuitem:"))))
@@ -1996,10 +2236,17 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
     if hit.focused:
       ui.takesEnter = true
       if keyHit(KeyEnter): hit.clicked = true
-  let gloss = glossLook()
+  let gloss = glossLook() and onSideFace(r)
   let on = selected or hit.down
   var ink, sub: Color
-  if gloss:
+  if glossLook() and not gloss:
+    # (0.99.45: Gloss on the window -- a list's row: the scheme's ink, the chosen one in the
+    # highlight's glossy band)
+    if on: roundRectShaded(r, 0, mixColor(th.select, white, 0.22), th.select)
+    hline(r.x, r.y + r.h - 1, r.w, th.line)
+    ink = if on: th.selectText elif enabled: th.text else: th.gray
+    sub = if on: th.selectText else: th.gray
+  elif gloss:
     let f = sideMenuFace()
     if on:
       if ownCharcoal(): roundRectShaded(r, 0, color(28, 29, 31), color(36, 37, 40))
@@ -2299,13 +2546,9 @@ proc groupRadius(): float =
   if mobileStyle.group.a == 0 and cardStyle.styleOn: min(dpf(cardStyle.radius), float(dp(20)))
   else: tableRadius()
 
-proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false) =
-  ## Starts a group of table rows (see `tableGroup`). `editing`: its rows in edit mode, as a
-  ## list's Edit button puts them -- a red minus before each (`TableHit.deleted` once its Delete
-  ## is tapped), with `reorder` a grip at each one's end to drag it to another place
-  ## (`tableMoved`).
-  if tableNo.frame != ui.frameNo: tableNo = (ui.frameNo, 0)
-  inc tableNo.n
+proc tableHeader*(header: string) =
+  ## (0.99.45) A header in a table group's style alone -- over a section of cards, not of rows
+  ## (Jamra drew an empty group for it): as `tableGroup`'s header, in the look's.
   if header.len > 0:
     let gloss = glossLook()
     let st = if gloss: style(bold = true, size = 1.05)
@@ -2329,6 +2572,15 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
       headerText(t)
     else: headerText(header)
     if accessOn: accessNode(arHeading, header, r = hr)
+
+proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false) =
+  ## Starts a group of table rows (see `tableGroup`). `editing`: its rows in edit mode, as a
+  ## list's Edit button puts them -- a red minus before each (`TableHit.deleted` once its Delete
+  ## is tapped), with `reorder` a grip at each one's end to drag it to another place
+  ## (`tableMoved`).
+  if tableNo.frame != ui.frameNo: tableNo = (ui.frameNo, 0)
+  inc tableNo.n
+  tableHeader(header)
   let id = makeId(fnv(header, fnv(":", fnv(tableNo.n, static(fnv("tablegroup:"))))))   # (makeId(fnv(header, fnv(":", fnv(tableNo.n, static(fnv("tablegroup:")))))))
   let st = state(id)
   let cell = place(0, max(1, st.aux), fill = true)
@@ -2534,6 +2786,90 @@ proc textAtEnd(endX, y: int; s: string; maxW: int; c: Color): int =
     let cut = ellipsizeKept(s, maxW)
     result = textWidth(cut[])
     text(endX - result, y, cut[], c)
+
+# ---- a row of the app's own content (0.99.45) -----------------------------------------------------
+
+var itemStack: seq[tuple[id: Id; r: Rect; y0, vpad: int; theme: Theme; hit: Hit; enabled: bool;
+                         label: string]]
+
+proc beginTableItem*(key: string; selected = false; read = false; enabled = true; label = "") =
+  ## (0.99.45) Starts a `tableItem`.
+  let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
+  let id = Id(mixId(uint32(gid), fnv(key, static(fnv("tableitem:")))))
+  let st = state(id)
+  let vpad = if fingers(): dp(10) else: dp(8)
+  let h = if st.aux > 0: st.aux else: tableRowH(true)
+  let r = place(0, h, fill = true)
+  var hit = interact(id, r, enabled = enabled, whole = true)
+  if enabled:
+    spaceKey(id, hit)
+    if hit.focused:
+      ui.takesEnter = true
+      if keyHit(KeyEnter): hit.clicked = true
+  let pressed = hit.down or (selected and enabled)
+  let (_, _, ink0, sub, _) = rowFrame(r, pressed)
+  # (its words in the row's ink: on the highlight white, a story read softer, a grayed one gray)
+  let ink = if not enabled: th.gray elif read and not pressed: mixColor(ink0, sub, 0.55) else: ink0
+  itemStack.add (id, r, layoutY(), vpad, th, hit, enabled, label)
+  ui.theme.text = ink
+  ui.theme.fieldText = ink
+  ui.theme.gray = sub
+  pushClip(r)
+  let pad = tableRowPad()
+  pushFrame(rect(r.x + pad, r.y + vpad, r.w - 2 * pad, 0), filled = true)
+
+proc endTableItem*(): TableHit =
+  ## (0.99.45) Ends a `beginTableItem`: what happened to the row.
+  if itemStack.len == 0: return
+  let it = itemStack.pop()
+  let used = popFrame()
+  popClip()
+  ui.theme = it.theme
+  var st = state(it.id)
+  let h = max(tableRowH(false), used + 2 * it.vpad)
+  if h != st.aux:
+    st.aux = h
+    state(it.id) = st
+    ui.redraw = true
+  result.clicked = it.hit.clicked
+  if it.enabled and ui.rpressed and canInput() and mouseIn(it.r):
+    result.menu = true
+    result.clicked = false
+  if it.hit.focused: focusDots(inset(it.r, 2))
+  if accessOn and it.label.len > 0:
+    accessNode(arButton, it.label, id = it.id, r = it.r, states = offIf(it.enabled))
+  ui.lastId = it.id
+  ui.lastRect = it.r
+
+template tableItem*(key: string; selected, read: bool; body: untyped): TableHit =
+  ## (0.99.45) A row of a `tableGroup` (or a list of the app's own) whose content is the body --
+  ## a story's source line, its headline, its points and comments; a message with its sender --
+  ## laid out as the body says, the row as tall as it: pressed, `selected` (the page shown beside
+  ## the list) and the line between rows the look's, as `tableRow`'s. `read`: its words softer, a
+  ## story already read. The kit's labels in it take the row's ink (white on the highlight).
+  ## `key`: the row's own id. A click, a tap, Enter or Space: `clicked`; a right click or a finger
+  ## held: `menu`. Controls in it take their own presses. What a screen reader says of it, or a
+  ## row grayed: `beginTableItem(key, selected, read, enabled, label)` ... `endTableItem()`.
+  ##
+  ## .. code-block:: nim
+  ##   tableGroup(""):
+  ##     for s in stories:
+  ##       let h = tableItem($s.id, s.id == open, s.id in seen):
+  ##         label(s.site)
+  ##         paragraph(s.title)
+  ##         label($s.points & " points · " & $s.comments & " comments")
+  ##       if h.clicked: openStory(s)
+  beginTableItem(key, selected, read)
+  body
+  endTableItem()
+
+template tableItem*(key: string; selected: bool; body: untyped): TableHit =
+  ## (0.99.45) A `tableItem` not read.
+  tableItem(key, selected, false, body)
+
+template tableItem*(key: string; body: untyped): TableHit =
+  ## (0.99.45) A `tableItem` neither chosen nor read.
+  tableItem(key, false, false, body)
 
 proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
                enabled = true; key = ""; picture: Bitmap = nil; tint = Color();

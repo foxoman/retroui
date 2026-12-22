@@ -78,6 +78,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_CPU_FIRST", "setCpuFirst", "the app starts"),
   ("RETRO_LOW_LATENCY", "setLowLatency", "the app and the GPU start"),
   ("RETRO_LATE_START", "setLateStart", "the app starts"),
+  ("RETRO_GLASS_PACE", "setGlassPace", "the app starts"),
   ("RETRO_UNBUFFERED_TOUCH", "setUnbufferedTouch", "the app starts"),
   ("RETRO_PERF_HINTS", "setPerfHints", "the app starts"),
   ("RETRO_TEARING", "setTearing", "the GPU starts"),
@@ -236,12 +237,16 @@ proc setLowLatency*(on: bool) = onOff("RETRO_LOW_LATENCY", on, "", "1")
   ## (0.99.28) The lowest lag the system allows without tearing (off, the default): on Android a
   ## finger's frames begun just before the refresh (`setLateStart`); one frame queued for the screen
   ## at most -- Vulkan's FIFO_LATEST_READY where the device has it, Direct3D 12's and (0.99.29) 11's
-  ## waitable swapchain of one, two Metal drawables --; X11's compositor asked to step aside. Set
-  ## before the app starts.
+  ## waitable swapchain of one, two Metal drawables; (0.99.45) elsewhere paced by the glass's times,
+  ## `setGlassPace` --; X11's compositor asked to step aside. Set before the app starts.
 proc setLateStart*(on: bool) = onOff("RETRO_LATE_START", on, "0", "1")
   ## (0.99.28, Android) While a finger is on the screen, frames begun just before the next refresh,
   ## their lead what the app's frames take lately and a margin that grows as they miss: their input
   ## the newest. On with `setLowLatency` too; off here even then.
+proc setGlassPace*(on: bool) = onOff("RETRO_GLASS_PACE", on, "0", "1")
+  ## (0.99.45) Where the system says when each frame was on the glass and the window's images queue
+  ## (no FIFO_LATEST_READY): a frame held a refresh when more than one waits, so one waits at most --
+  ## a finger's frames a refresh nearer. On with `setLowLatency` too; off here even then.
 proc setUnbufferedTouch*(on: bool) = onOff("RETRO_UNBUFFERED_TOUCH", on, "0", "")
   ## (0.99.28, Android 11 on) Each touch handed over as it comes (on, the default), not held to the
   ## next refresh and resampled.

@@ -107,13 +107,19 @@ export core, widgets, business, extras, markdown, mermaid, icons, nerdicons, pix
        platform, files, docfs, imaging, zip, background, textfile, filewidgets, charts,
        memwatch, thumbcache, systemfiles
 import retroui/[records, desktop, planning, view3d, mapview, htmlview, native, media,
-                report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect,
-                drive, undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile,
+                report, pdf, templates, canvas2d, morecontrols, dock, toolcustom,
+                undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile,
                 modern, nif, persist, appstate, powerwatch, dashboard, shellparts, envread, parts, designmd]
 export records, desktop, planning, view3d, mapview, htmlview, native, media,
-       report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect, drive,
+       report, pdf, templates, canvas2d, morecontrols, dock, toolcustom,
        undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile, modern, nif,
        persist, appstate, powerwatch, dashboard, shellparts, envread, parts, designmd
+when not defined(retroLean):
+  # (0.99.45: the inspector and the script driver are the maker's and the tests' -- a build for the
+  # store, `retrokit small --lean`, leaves them out; an app that drives itself imports
+  # retroui/drive)
+  import retroui/[inspect, drive]
+  export inspect, drive
 
 when defined(macosx) and not defined(ios):
   import retroui/macmenu       # (the menus in the system's menu bar)

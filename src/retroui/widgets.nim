@@ -181,6 +181,10 @@ type MobileStyle* = object
   ## `withMobileStyle` for a part of it -- as `withTheme` does for colors.
   bar*, barText*: Color      ## the bars at the top: `navBar`, a page's, the app's title bar
   statusBar*: Color          ## under the system's status bar (alpha 0: the top bar's, darker)
+  systemNavBar*: Color
+    ## (0.99.45) under the system's navigation bar at the foot of a phone's screen -- Android's
+    ## buttons or gesture line --, its buttons dark or light by it (alpha 0: none, the page under
+    ## it, the buttons by the page)
   tabBar*, tabText*, tabChosen*: Color
     ## `bottomNav`: its bar, a place's glyph and label, the chosen place's
   sideMenu*, sideMenuText*: Color   ## `sideMenu`: its face, its items' words
@@ -2712,6 +2716,8 @@ proc statusBarColor*(): Color =
   ## system's icons stand on the scheme's colors (`MobileStyle.statusBar`: that color).
   if mobileStyle.statusBar.a != 0: mobileStyle.statusBar
   elif glassFx() and mobileStyle.bar.a == 0: th.window     # (the modern glass: no band, the page's face)
+  elif flatLook() and mobileStyle.bar.a == 0: th.window    # (0.99.45: Harmony's and the Web look's too --
+                                                           # the Web's was a gray band, Jamra)
   elif glossLook(): mixColor(glossBarColors().foot, black, 0.3)
   else: mixColor(titleColors(true).bg, black, 0.1)
 
@@ -8274,6 +8280,83 @@ proc scrollToRow*(row: int; key = ""; glide = false) =
   if glide: revealInPanel(rect(0, panelStack[^1].top + y, 1, 1))
   else: panelScrollTo(y)
 
+type VisibleCell* = object
+  ## (0.99.45) A cell of `visibleCells`: which, where, and what happened to it.
+  i*: int          ## its index
+  r*: Rect         ## its place
+  hit*: Hit        ## the kit's: a tap or Enter (`clicked`), pressed (`down`), a long press or a right
+                   ## click (`held`), the keys on it (`focused`)
+
+iterator visibleCells*(n: int; cellH: int; cellW = 0; gap = -1; key = ""): VisibleCell =
+  ## (0.99.45) Cells `0 ..< n` -- posters, tiles, rows of your own -- laid in rows across the room
+  ## there is, as many a row as fit `cellW` and stretched to fill it (`cellW` 0: one a row, the whole
+  ## width -- a list), `gap` between them (-1: the look's). Only those in view are yielded -- in a
+  ## `scrollPanel`, a `pane` or the page, a hundred thousand cost what a screenful does --, the
+  ## others' room kept. Each is a control of the kit's: tapped or Enter, `hit.clicked`; held,
+  ## `hit.held`; a remote's or a keyboard's arrows go from cell to cell, across and down a row,
+  ## Home and End to the first and the last, Page Up and Down a screen, scrolling the one they reach
+  ## into view; the look's ring goes round the one with the keys. Draw the cell at `c.r` in the
+  ## loop's body. Ramsa TV drew three of these by hand, each with its own arrow keys.
+  ##
+  ## .. code-block:: nim
+  ##   scrollPanel(-1):
+  ##     for c in visibleCells(films.len, cellH = dp(240), cellW = dp(150), key = "films"):
+  ##       poster(c.r, films[c.i], c.hit.down)
+  ##       if c.hit.clicked: open(films[c.i])
+  if n > 0:
+    let g = if gap < 0: Gap else: gap
+    let w = max(1, layoutWidth())
+    let cols = if cellW <= 0: 1 else: max(1, (w + g) div (cellW + g))
+    let cw = max(1, (w - (cols - 1) * g) div cols)
+    let rowsN = (n + cols - 1) div cols
+    let pitch = max(1, cellH + g)
+    let all = place(0, rowsN * pitch - g, fill = true)
+    let clip = clipRect()
+    let seed = fnv(key, static(fnv("visible-cells")))
+    template cellAt(i: int): Rect =
+      let k = i
+      let col = k mod cols
+      let x = if ui.rtl: all.x + all.w - (col + 1) * cw - col * g else: all.x + col * (cw + g)
+      rect(x, all.y + (k div cols) * pitch, cw, cellH)
+    var moveTo = -1
+    if clip.y + clip.h > all.y and clip.y < all.y + all.h:
+      let first = clamp((clip.y - all.y) div pitch, 0, rowsN - 1)
+      let last = clamp((clip.y + clip.h - all.y - 1) div pitch, 0, rowsN - 1)
+      let page = max(1, last - first) * cols
+      for i in first * cols .. min(n - 1, last * cols + cols - 1):
+        var c = VisibleCell(i: i, r: cellAt(i))
+        c.hit = interact(makeId(fnv(i, seed)), c.r)
+        if c.hit.focused and canInput():
+          # (a remote's or a keyboard's keys: from cell to cell -- across in the reading's way;
+          # Enter is the cell's: a default button drawn before leaves it)
+          ui.takesEnter = true
+          let ahead = if ui.rtl: KeyLeft else: KeyRight
+          let back = if ui.rtl: KeyRight else: KeyLeft
+          if keyHit(KeyEnter) or keyHit(KeySpace): c.hit.clicked = true
+          elif cols > 1 and i + 1 < n and keyHit(ahead): moveTo = i + 1
+          elif cols > 1 and i > 0 and keyHit(back): moveTo = i - 1
+          elif i + cols < n and keyHit(KeyDown): moveTo = i + cols
+          elif i - cols >= 0 and keyHit(KeyUp): moveTo = i - cols
+          elif i > 0 and keyHit(KeyHome): moveTo = 0
+          elif i < n - 1 and keyHit(KeyEnd): moveTo = n - 1
+          elif i < n - 1 and keyHit(KeyPageDown): moveTo = min(n - 1, i + page)
+          elif i > 0 and keyHit(KeyPageUp): moveTo = max(0, i - page)
+          if c.hit.focused: focusFrame(c.r)
+        yield c
+      if moveTo >= 0:
+        # (the cell reached: the keys on it, brought into view -- one not drawn this frame
+        # answers here, so the focus is not taken from it as from a control gone)
+        let tr = cellAt(moveTo)
+        let tid = firstId(fnv(moveTo, seed))
+        if (moveTo div cols) < first or (moveTo div cols) > last:
+          discard interact(tid, tr)
+        ui.focus = tid
+        ui.focusMoved = ui.frameNo
+        ui.focusByKeys = true
+        ui.focusCues = true
+        bringIntoSight(tr)
+        ui.redraw = true
+
 template pane*(height: int; body: untyped) =
   ## An area `height` pixels high on the dialog's face (no frame) whose
   ## content scrolls when it is taller: the pages of a dialog that keeps its
@@ -8693,7 +8776,10 @@ proc endMenu*() =
   popLayer()
 
 var boldMenus* = true
-  ## Menus in bold, as Windows 3.1's System font drew them.
+  ## Menus in bold, as Windows 3.1's System font drew them. (0.99.45) In 3.1's look only: the
+  ## newer looks' menus are in the text's own weight, as today's systems draw theirs.
+
+proc menuBold(): bool {.inline.} = boldMenus and not glassLook()
 
 proc beginMenu*(title: string): bool =
   ## A menu of the menu bar (see `menu`): true while it is open (draw its
@@ -8706,7 +8792,7 @@ proc beginMenu*(title: string): bool =
     menuWalked.add (walkPath & "\x01", "", true, false)    # (where a menu starts)
     return true
   let id = idOfLabel("menu:", title)
-  let tw = labelWidth(title, boldMenus) + dp(16)
+  let tw = labelWidth(title, menuBold()) + dp(16)
   if barX + tw > ui.winX + ui.w - ui.safe.right and barX > ui.winX + ui.safe.left:
     # (no room left on this row: the next one -- a phone's narrow screen)
     barX = ui.winX + ui.safe.left
@@ -8760,16 +8846,16 @@ proc beginMenu*(title: string): bool =
     elif barLive and canHover() and not ui.mouseDown and tr.contains(point(ui.mx, ui.my)):
       roundRect(rect(tr.x + dp(2), tr.y + dp(3), tr.w - dp(4), tr.h - dp(6)), float(dp(5)),
                 withAlpha(white, 46))
-    drawLabel(lx, ty - 1, title, withAlpha(black, 100), boldMenus)
-    drawLabel(lx, ty, title, white, boldMenus)
+    drawLabel(lx, ty - 1, title, withAlpha(black, 100), menuBold())
+    drawLabel(lx, ty, title, white, menuBold())
   elif open:
     selectFill(tr)
-    drawLabel(lx, tr.y + (MenuH - FontH) div 2, title, th.selectText, boldMenus)
+    drawLabel(lx, tr.y + (MenuH - FontH) div 2, title, th.selectText, menuBold())
   else:
     if barLive and canHover() and not ui.mouseDown and
        tr.contains(point(ui.mx, ui.my)):
       fill(inset(tr, 1), hoverColor())
-    drawLabel(lx, tr.y + (MenuH - FontH) div 2, title, th.text, boldMenus)
+    drawLabel(lx, tr.y + (MenuH - FontH) div 2, title, th.text, menuBold())
   if menuWalk and walkDepth == 0:
     # (walked, not opened: its items noted)
     walkDepth = 1
@@ -8869,8 +8955,8 @@ proc itemRow(label, shortcut: string; checked, enabled, arrowRight: bool;
   notePlaced(result)
   pm.cy += result.h
   pm.natural += result.h
-  let sw = if shortcut.len > 0: textWidth(shortcut, boldMenus) + dp(24) else: 0
-  pm.measured = max(pm.measured, labelWidth(label, boldMenus) + sw + dp(42))
+  let sw = if shortcut.len > 0: textWidth(shortcut, menuBold()) + dp(24) else: 0
+  pm.measured = max(pm.measured, labelWidth(label, menuBold()) + sw + dp(42))
   let r = result
   let hi = hiOf(pm.level) == i
   let gloss = glossLook()
@@ -8922,11 +9008,11 @@ proc itemRow(label, shortcut: string; checked, enabled, arrowRight: bool;
     if g.len > 0:
       let k = dp(14)
       image(r.x + dp(4), r.y + (r.h - k) div 2, glyphIcon(g, c, k))
-  drawLabel(r.x + dp(22), ty, label, c, boldMenus or isDefault)
-  if isDefault and boldMenus:
+  drawLabel(r.x + dp(22), ty, label, c, menuBold() or isDefault)
+  if isDefault and menuBold():
     drawLabel(r.x + dp(22) + 1, ty, label, c, true)   # (all are bold: this one bolder)
   if shortcut.len > 0:
-    text(r.x + r.w - dp(14) - textWidth(shortcut, boldMenus), ty, shortcut, c, boldMenus)
+    text(r.x + r.w - dp(14) - textWidth(shortcut, menuBold()), ty, shortcut, c, menuBold())
   if arrowRight: arrow(r.x + r.w - dp(10), r.y + r.h div 2, dRight, c)
 
 proc overSub(): bool =
@@ -9185,14 +9271,16 @@ proc popupId(key: string): Id = Id(mixId(fnv(key), 0x5f1d0b17'u32))
 
 proc openPopupMenu*(key: string; x, y: int) =
   ## Opens the menu `key` with its top left at `x`, `y` (under a button
-  ## that drops it down); draw it with `popupMenu(key)`.
+  ## that drops it down); draw it with `popupMenu(key)`. (0.99.45) In the newer looks it comes
+  ## six points under `y`, apart from what dropped it -- their menus had touched it, or sat over
+  ## its edge; 3.1's hangs from it.
   let id = popupId(key)
   ui.popup = id
   ui.menuOpen = false
   ui.popupHi = -1
   var st = state(id)
   st.scrollX = globalX(x)
-  st.scrollY = y
+  st.scrollY = y + (if glassLook(): dp(6) else: 0)
   state(id) = st
   ui.redraw = true
 
@@ -9517,9 +9605,10 @@ proc toolFace(r: Rect; pressed, hot: bool; on = false) =
     if pressed: roundRect(pr, rad, withAlpha(th.text, if onDark(): 48 else: 30))
     elif hot: roundRect(pr, rad, withAlpha(th.text, if onDark(): 26 else: 14))
   elif liquidLook():
-    # (0.99.44, Liquid Glass: out of a tool bar a round button of glass; switched on, tinted)
+    # (0.99.44, Liquid Glass: out of a tool bar a round button of glass; switched on, tinted --
+    # 0.99.45: one with a word, wider than it is high, a pill of it: "All saved" was a blob, Jamra)
     let d = min(r.w, r.h)
-    let c = rect(r.x + (r.w - d) div 2, r.y + (r.h - d) div 2, d, d)
+    let c = if r.w > r.h + dp(4): r else: rect(r.x + (r.w - d) div 2, r.y + (r.h - d) div 2, d, d)
     liquidFace(c, float(d) / 2, pressed and not on, hot,
                tint = if on: mixColor(th.window, accentColor(), 0.2) else: Color())
   else: buttonFace(r, pressed, bevel = 1, hot = hot)
@@ -10802,6 +10891,16 @@ proc captionRoomEnd() =
   captionCalled = false
 
 endFrameHooks.add captionRoomEnd
+
+proc systemNavBand() =
+  ## (0.99.45: the band under the system's navigation bar, `MobileStyle.systemNavBar` -- over all,
+  ## as the system's bar is; its buttons follow its color, read from the frame)
+  if mobileStyle.systemNavBar.a != 0 and ui.safe.bottom > 0:
+    pushLayer(LayerTip)
+    fill(rect(0, ui.h - ui.safe.bottom, ui.w, ui.safe.bottom), mobileStyle.systemNavBar)
+    popLayer()
+
+endFrameHooks.add systemNavBand
 
 var phoneCaption = true               # (0.99.38: `setTitleBar`)
 

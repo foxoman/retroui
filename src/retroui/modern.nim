@@ -129,21 +129,27 @@ proc skeletonRows*(count: int; lines = 2; picture = true) =
 
 var lifting: tuple[key: string; r: Rect; at: int; hi: int]   # (the item lifted, where, since when)
 
-proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -1): int =
-  ## A menu for the item drawn at `r` (call it after the item; `key` tells the items apart): a
-  ## finger held on it -- or a right click -- lifts it out of the page, a little bigger, with its
-  ## shadow, the rest dimmed and blurred behind it, and its actions in a card of glass under it
-  ## (over it, near the foot of the screen); the `destructive` one in red. Returns the action
-  ## tapped, once (the menu closing); -1 meanwhile, or when a tap beside it closed it. The same
-  ## actions as the item's swipe ones, first, as the guide asks.
+proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -1;
+               radius = -1.0): int =
+  ## A menu for the item drawn at `r` (call it after the item; `key` tells the items apart -- the
+  ## item's own: a story's id, not the list's name): a finger held on it -- or a right click --
+  ## lifts it out of the page, a little bigger, with its shadow, the rest dimmed and blurred
+  ## behind it, and its actions in a card of glass under it (over it, near the foot of the
+  ## screen); the `destructive` one in red. Returns the action tapped, once (the menu closing); -1
+  ## meanwhile, or when a tap beside it closed it. The same actions as the item's swipe ones,
+  ## first, as the guide asks. `radius` (0.99.45): the item's corners, its outline's (-1: 12 design
+  ## pixels; 0 a square row's). One key for all the rows works too: only the row lifted draws it.
   result = -1
   if lifting.key.len == 0 and canInput() and r.contains(point(ui.mx, ui.my)) and
      clipRect().contains(point(ui.mx, ui.my)):
-    if (ui.touch and longPressed() and ui.mouseDown) or ui.rpressed:
+    if (ui.touch and longPressed() and ui.mouseDown) or finger() and longPressed() and ui.mouseDown or
+       ui.rpressed:
       lifting = (key, intersect(r, clipRect()), ui.now, -1)
       ui.redraw = true
       if ui.rpressed: ui.rpressed = false
   if lifting.key != key: return
+  # (0.99.45: the row lifted alone -- a list's rows given one key each drew it once a row, Jamra)
+  if not r.contains(point(lifting.r.x + lifting.r.w div 2, lifting.r.y + lifting.r.h div 2)): return
   # (modal while it is up, as a dialog: the page under it takes nothing)
   let lid = idOfLabel("liftmenu:", key)
   let wasDialog = ui.curDialog
@@ -168,10 +174,15 @@ proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -
                rect(room.x, item.y, item.x - room.x, item.h),
                rect(item.x + item.w, item.y, room.x + room.w - item.x - item.w, item.h)]:
     if part.w > 0 and part.h > 0:
-      if not glassSolid: backdropBlur(part, max(1, int(float(dp(6)) * e)), dim, 0)
+      # (0.99.45: where a blur costs too much the dimming alone, as it is -- its cheap form had
+      # made the page black on a tablet, Jamra)
+      if not glassSolid and not cheapGlass and not (cheapGlassAuto and blurCostly(part)):
+        backdropBlur(part, max(1, int(float(dp(6)) * e)), dim, 0)
       else: fill(part, dim)
-  softShadow(item, float(dp(12)), max(1, int(10.0 * e)))
-  roundFrame(item, float(dp(12)), 1, withAlpha(white, 120))
+  let rad = if radius < 0: float(dp(12)) else: radius
+  softShadow(item, max(rad, float(dp(4))), max(1, int(10.0 * e)))
+  # (its outline seen on a light page too: the page's ink faint there, white on a dark one)
+  roundFrame(item, rad, 1, if onDark(): withAlpha(white, 120) else: withAlpha(th.text, 40))
   # (its actions in a card under it, or over it when there is no room under)
   let rowH = if fingers(): dp(44) else: CtrlH + dp(8)
   let mw = min(max(dp(220), item.w div 2), room.w - 2 * dp(12))

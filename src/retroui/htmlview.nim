@@ -1179,6 +1179,18 @@ proc drawPage(p: ref LayoutPage; ox, oy: int; clip: Rect; v: ptr ViewState; canC
           let sr = if d.ts.rtl: rect(r.x + r.w - wb, r.y, wb - wa, r.h)
                    else: rect(r.x + wa, r.y, wb - wa, r.h)
           fill(sr, th.select)
+          let j = i + 1
+          if b >= d.text.len and j < p.items.len and (j < sb.item or (j == sb.item and sb.off > 0)) and
+             p.items[j].kind == dkText:
+            # (0.99.45, Jamra: one band a line -- the space to the next word on it chosen too, not
+            # a gap at each)
+            let n = addr p.items[j]
+            let lo = max(d.y + d.h, n.y + n.h)
+            if n.sep < 3 and abs((n.y + n.h) - (d.y + d.h)) <= max(d.h, n.h) div 2:
+              let top = min(d.y, n.y)
+              let gx0 = if d.ts.rtl: int(n.x + n.w) + ox else: r.x + r.w
+              let gx1 = if d.ts.rtl: r.x else: int(n.x) + ox
+              if gx1 > gx0: fill(rect(gx0, int(top) + oy, gx1 - gx0, int(lo - top)), th.select)
           text(r.x, r.y, d.text, c, d.ts)
           pushClip(intersect(clipRect(), sr))
           text(r.x, r.y, d.text, th.selectText, d.ts)
@@ -1459,7 +1471,10 @@ proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil
     beginKeepSides(r)
     discard touchSelectPress(id, page, v, clip, r.x, r.y)
     endKeepSides()
-  let hit = interact(id, r, focusable = false)
+  let chose = v.hasSel
+  # (0.99.45: a block with nothing to click -- no links, not selectable -- takes no press: what it
+  # lies on does, a feed's row)
+  let hit = if selectable or page.links.len > 0: interact(id, r, focusable = false) else: Hit()
   if selectable:
     beginKeepSides(r)
     if canInput() and mouseIn(clip):
@@ -1538,6 +1553,9 @@ proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil
     result.hover = page.links[hoverLink]
     ui.cursor = curHand
     if hit.clicked and not v.moved: result.link = page.links[hoverLink]
+  if hit.clicked and result.link.len == 0 and not v.moved and not v.word and not chose and
+     not v.hasSel:
+    passClick()             # (0.99.45: nothing chosen, no link: a feed row's tap -- Jamra's replies)
   result.wantedImages = page.wanted
   if accessOn:
     accessNode(arTextArea, value = docOf(html, hash(html)).plainText(), id = id, r = r,

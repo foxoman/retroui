@@ -178,7 +178,17 @@ var app = MsixApp(name: "Retro.Test", publisher: certSubject(cert), version: "1.
 app.files.add ("test.exe", signed)
 app.files.add ("data/big file.bin", big)
 app.files.add ("notes/empty.txt", "")
-let package = buildMsix(app, key, cert, timestamper = stamper)
+var package: string
+try: package = buildMsix(app, key, cert, timestamper = stamper)
+except SignError as e:
+  # (0.99.45: this system's openssl stamped the program, then refused the package -- Windows'
+  # runner, now and then, with status 2: the package built unstamped, the refusal said, as above)
+  if "refused" notin e.msg or stamper == nil: raise
+  let (why, _) = execCmdEx(quoteShellCommand([openssl, "ts", "-reply", "-in", t / "r.tsr", "-text"]))
+  echo "(this system's openssl would not stamp the package -- ", e.msg, ": ",
+       why.splitLines.filterIt("Status" in it).join(" ").strip, ")"
+  stamper = nil
+  package = buildMsix(app, key, cert)
 let msixPath = tmp / "test.msix"
 writeFile(msixPath, package)
 

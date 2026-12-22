@@ -40,7 +40,8 @@ from std/strutils import parseBiggestInt, parseInt, startsWith, endsWith, splitL
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core, http, fetch
 from frameprof import profOn, profAddSpan
-import std/monotimes                # (0.99.44: an onDone's time, with threads or without)
+import std/[monotimes, times]       # (0.99.44: an onDone's time, with threads or without -- 0.99.45:
+                                    # its `inNanoseconds` is times', the web's build has no threads)
 when compileOption("threads"):
   import std/[monotimes, times, uri]
   from std/os import nil

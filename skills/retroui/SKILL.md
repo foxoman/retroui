@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.44, the 1.0 candidate: the names it uses are the ones 1.0 keeps
+This skill is for 0.99.45, the 1.0 candidate: the names it uses are the ones 1.0 keeps
 (`tools/skillnames.py` checks each against the kit). This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
@@ -65,7 +65,9 @@ code under its control, `var` lines at the top -- and never write a file it hold
    are the kit's (0.99.32, `retroui/dashboard`): `surfaceCard`, `ringProgress`, `statTile`,
    `legendDot`, `meterBar`, `trendChart`, `busyBar`, `noticeCard`; parts rising in as a page opens
    `risen(i):`, numbers gliding `countUp(v)`; a browser's (`retroui/shellparts`): `sidebar`,
-   `sortableList`, `commandPalette`, `peekWindow`.
+   `sortableList`, `commandPalette`, `peekWindow`. Cells in rows that scroll (posters, channels,
+   tiles) are `for c in visibleCells(n, cellH, cellW, key = "..."): ...` (0.99.45): only those in
+   view made, the arrows and the focus the kit's -- never a grid of `row`s with keys of your own.
 8. The text size is the person's: `setBaseTextSize` for your 100 %, never `setTextScale(100)`.
    Secondary words in `secondaryText()`, not `th.gray`.
 9. **An app at rest draws nothing**: frames only for input and for what moves (`animated`,
