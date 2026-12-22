@@ -1,9 +1,44 @@
 # Looks, text and the window
 
-(Retro Nim UI 0.99.40 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.44 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
-How the app looks: the schemes and the looks (Classic, Glass, Gloss, Harmony), fonts and text
-size, the window's frame, the glass material, pictures drawn as nine-patches.
+How the app looks: the schemes and the looks (Classic, Glass, Gloss, Harmony, Web), fonts and
+text size, the window's frame, the glass material, pictures drawn as nine-patches.
+
+## New in 0.99.44
+
+- A design from a DESIGN.md -- github.com/VoltAgent/awesome-design-md's (Linear, Stripe, Claude,
+  Notion, Apple and a hundred more; getdesign.md browses them) or the person's own --:
+  `useDesignMd(staticRead("DESIGN.md"))` (the Web look in its colors and corners; `RETRO_DESIGN=`
+  to try); `readDesignMd(text)` gives its `colors`, `radius`, `dark` and the `tokens` to change
+  before `useWebTokens`. Its prose is read for the rest: button shapes (`buttonStyle`), shadows
+  (`cardStyle.shadow`), type (`setUiFont`) -- see SKILL.md's "A design the person wants".
+
+- The Glass look is Liquid Glass's now (the default on Android and iOS): capsule buttons of
+  clear glass, the main one of the accent's glass, round icon buttons; a green switch and a
+  slider whose oblong white knob becomes a clear lens while held; a white segment on a gray
+  trough; a gray stepper capsule; glass chips and page dots; gray text boxes. A control of your
+  own: `if liquidLook(): liquidFace(r, float(r.h) / 2, pressed, hot)` (`tint = accentColor()` for
+  the main one), `liquidFill(th.window)` for a quiet track, `liquidChosen(r)` for a chosen part.
+
+- The Web look: `uiLook = lookWeb` (`webLook()`; `flatLook()` too; not `phoneLook()`: dialogs
+  are windows). Every kind of control takes a style of the look's own at each frame's start
+  (`webStyles`) -- an app's own (`buttonStyle = ...`) still wins, and goes back to the look's
+  when the app clears it. Roomier than 3.1 on a desktop (a button 36 high at 14 points).
+- From one color: `useWebAccent(color(232, 155, 60))` (both schemes; `webAccent(c, dark)` the
+  tokens). The color goes on the main button, a chosen row and chip, switches, sliders, progress
+  and the focus ring; the grays lean to its hue as much as it is vivid; the words on it are dark
+  for a bright color. `RETRO_ACCENT=e89b3c ./app` to try.
+- From shadcn/ui's tokens: `useWebTokens(light, dark, radius = 10)` with `WebTokens` (background,
+  foreground, card, popover, primary, secondary, muted, accent, destructive, border, input,
+  ring); `webTokens(wbZinc|wbSlate|wbStone|wbNeutral|wbGray, wcBase|wcBlue|wcGreen|wcOrange|wcRed|
+  wcRose|wcViolet|wcYellow, dark)` the presets; `webScheme(t)` one `Theme`; `webRadius`.
+- `ControlStyle.selectedBorder`: the line round a chosen face (none: `border`). `selectInk()`:
+  the words on a chosen row of any style.
+- Harmony: the main button the words' color (black on light, `mainFace()`/`mainInk()`), the
+  chosen segment a white pill with a soft shadow, a hairline round cards on light. Gloss: rounder
+  (buttons 12, fields 8), a soft shadow, lighter lines and faces.
+- `toHsl`/`fromHsl` live in core.
 
 ## New in 0.99.37 to 0.99.40
 

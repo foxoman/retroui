@@ -600,6 +600,17 @@ else:
   proc webNativeInput*(key: string; e: WebInput) = discard
   proc webNativeAppUrl*(path: string): string = "app://local/" & path.strip(chars = {'/'})
 
+proc webNativeRead*(url, script, ready: string; timeoutMs: int): tuple[answer, error: string] {.gcsafe.} =
+  ## (0.99.44) A page read with no window, for `retroui/webread`'s `webRead` on a desktop: Linux's
+  ## and BSD's WebKitGTK, in an off-screen window; the script's answer as JSON ({"ok": value} or
+  ## {"error": "..."}), or why not. The thread that asks waits.
+  when WebGtk and not androidApp and not defined(wasm):
+    {.cast(gcsafe).}: gtkRead(url, script, ready, timeoutMs)
+  else:
+    discard (url, script, ready, timeoutMs)
+    ("", "a page read with no window is Android's and Linux's (WebKitGTK) for now: a webView in " &
+         "the window (webRun), or httpRequest where the page needs no scripts")
+
 proc webNativeWarm*() =
   ## (0.99.35) The system's engine started now, nothing waited for: WebKitGTK's thread and a web
   ## process (`webkit_web_context_prewarm`), WebView2's environment and its browser process -- what

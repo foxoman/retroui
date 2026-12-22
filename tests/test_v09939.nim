@@ -23,10 +23,12 @@ startApp("v0.99.39", W, H)
 
 proc changes(r: Rect): int =
   ## (along a row near the top of a face, over its glyph: how often a pixel differs from the one
-  ## before -- 3.1's dithering every other pixel, a plain face a few times at its rounded ends)
+  ## before and is the one two before again -- 3.1's dithering every other pixel, a plain face a
+  ## few times at its rounded ends; 0.99.44: Liquid Glass's round face, its rim's light and its
+  ## smooth edge, not counted as a checker)
   let y = r.y + 4
   for x in r.x + 3 ..< r.x + r.w - 3:
-    if px(x, y) != px(x - 1, y): inc result
+    if px(x, y) != px(x - 1, y) and px(x, y) == px(x - 2, y): inc result
 
 block:
   var r: Rect

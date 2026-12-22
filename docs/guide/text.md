@@ -207,6 +207,31 @@ proc tooltip*(text: string)
 Show `text` when the mouse rests on the widget drawn last (never after
 a finger was lifted there).
 
+## marker
+
+Words marked as with a marker pen (0.99.44): a band of color behind their lower two thirds, its ends a little ragged, placed as a label. Its color a yellow by default, softer on a dark window; `marker("41 OMR", goodColor())` another.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![marker, normal](../controls/marker-normal.png) | ![marker, touch screen](../controls/marker-touch-screen.png) | ![marker, dark scheme](../controls/marker-dark-scheme.png) |
+
+```nim
+row:
+  label "Tonight:"
+  marker("sold out")
+  marker("41 OMR", goodColor(), bold = true)
+```
+
+**API**
+
+```nim
+proc marker*(s: string; c = Color(); bold = false)
+```
+
+(0.99.44) Words marked as with a marker pen -- a band of color behind their lower two thirds,
+its ends a little ragged -- placed as a label: `marker("sold out")`, `marker("41 OMR",
+goodColor())`. Its color: a yellow by default, softer on a dark window.
+
 ---
 
 [The guide](../controls.md) · Before: [Layout](layout.md) · Next: [Buttons](buttons.md)

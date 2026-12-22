@@ -130,6 +130,39 @@ RETRO_GPU=cpu|1 RETRO_GPU_API=gl|vulkan` the kit's (`tools/bench.nim`). Since 0.
 program's start, and `tools/benchnative.py` runs it with Dear ImGui (`tools/compare/imgui-list`)
 beside the systems' toolkits -- "Beside the systems' own toolkits" below.
 
+## A benchmark of native GUI kits' scenes (0.99.44)
+
+A chart of One's (onestack.dev/docs/benchmarks) measures it against Rust's and Zig's kits --
+Iced, GPUI, zgui, Rune -- on zortax/gui-bench's scenes: a dashboard of 30 rows (and of 3,000)
+with a chart and a menu, and a list of a million rows. Its scenes, written the kit's way in
+`tools/bench.nim` (`gbhover`, `gbchart`, `gbmenu`, `gbscroll`; the dashboard's rows all in a scroll
+panel, none left out, each lit under the pointer), driven through X11's XTest by `python3
+tools/bench.py --guibench cpu,gl --runs 3`: the pointer onto a row each 100 ms, the chart's switch
+clicked 40 times, the View menu opened by a click and closed by Esc 40 times, the wheel turned 60
+times a second for 10 s; each input's time from the X server's time of it to its frame given to
+the screen (`inputToScreenStats`), the memory (resident) at the end, the processor's share of the
+time. Medians of three runs, on this 2-core VM, Xvfb:
+
+| Scene | The kit, the CPU drawing | The kit, OpenGL (llvmpipe) | One's chart: One / Iced / zgui / Rune / GPUI |
+|---|---|---|---|
+| Row hover, 30-row dashboard | 0.6 ms (95 in 100: 1.7) | 1.8 ms | 15.2 / 16.4 / 21.9 / 36.6 / 70.1 ms |
+| Chart toggle, 30-row dashboard | 0.7 ms (1.8) | 2.1 ms | 25.0 / 35.2 / 40.6 / 34.5 / 76.0 ms |
+| Menu open, 30-row dashboard | 0.3 ms (1.4) | 0.3 ms | 26.8 / 37.8 / 51.0 / 59.5 / 66.8 ms |
+| Chart toggle, 3,000-row dashboard | 1.1 ms (2.4) | 2.5 ms | 32.5 / 38.8 / 69.6 / 48.0 / 158.8 ms |
+| Memory at the end, 30-row dashboard | 17 MB | 108 MB (llvmpipe's own) | 46.7 / 163.6 / 309.4 / 97.2 / 112.3 MB |
+| 1M-row scroll, the processor | 3.3 % (56.7 frames a second) | 12.4 % (162 a second, unpaced) | 9.7 / 13.4 / 32.4 % / Rune stalls at 0.7 frames a second / 10.8 % |
+
+Not the same measure, and the numbers say how far: One's chart is an Apple M2's, each input to
+the glass of a 60 Hz screen through Metal -- the wait for the screen's next refresh, the
+compositor and the display's own time are in it, up to a frame and more; the kit's ends where its
+frame is given to the X server, on a computer with no screen. What the kit does with an input --
+its frame laid out and drawn -- takes under 1.5 ms in every dashboard scene; the rest of an
+input's way to a person's eye is the screen's, the same for every kit on it. While the list
+scrolls, the processor draws a frame each refresh (60 a second on the CPU, the wheel's input
+waiting up to a frame for it: 13.7 ms); on llvmpipe with no screen to wait for, the frames came
+as fast as the inputs and the glides asked (162 a second) -- a GPU with a screen waits for it.
+The memory: the kit's whole process on the CPU; on OpenGL most of it is llvmpipe's.
+
 ## On the GPU (0.99.5)
 
 `python3 tools/bench.py --gpu vulkan,gl --runs 3` on Linux: medians of 3 runs; the time between

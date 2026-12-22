@@ -111,6 +111,7 @@ public class RetroActivity extends NativeActivity {
     gameLoop(getIntent());
     super.onCreate(state);
     pictureInView();
+    watchFold();
     placeActions();
     takeShared(getIntent());
     takeAction(getIntent());
@@ -196,6 +197,64 @@ public class RetroActivity extends NativeActivity {
   static volatile int backOn;
   static volatile float backFar;
   static volatile int backEdge;
+
+  /** (0.99.44) The fold of a foldable across the window -- "state\ttype\tx\ty\tw\th" in the window's
+   *  pixels (state 1 flat, 2 half open; type 1 a fold, 2 a hinge), "" when none: the phone's window
+   *  extensions (androidx.window.extensions, on every foldable's system), asked by reflection --
+   *  no AndroidX in the app. Each change told to the native side, which asks for it then. */
+  static volatile String foldInfo = "";
+
+  void watchFold() {
+    try {
+      Class<?> prov = Class.forName("androidx.window.extensions.WindowExtensionsProvider");
+      Object ext = prov.getMethod("getWindowExtensions").invoke(null);
+      if (ext == null) return;
+      Object comp = ext.getClass().getMethod("getWindowLayoutComponent").invoke(ext);
+      if (comp == null) return;
+      Method add = null;
+      for (Method m : comp.getClass().getMethods()) {
+        Class<?>[] p = m.getParameterTypes();
+        if (m.getName().equals("addWindowLayoutInfoListener") && p.length == 2 && p[1].isInterface()
+            && p[0].isAssignableFrom(RetroActivity.class)) {
+          // (the newer one, a Context and the extensions' own Consumer, first; else the first)
+          if (add == null || p[0] == Context.class) add = m;
+        }
+      }
+      if (add == null) return;
+      final Class<?> consumer = add.getParameterTypes()[1];
+      Object listener = java.lang.reflect.Proxy.newProxyInstance(consumer.getClassLoader(),
+          new Class<?>[] { consumer }, new java.lang.reflect.InvocationHandler() {
+            public Object invoke(Object proxy, Method m, Object[] args) {
+              if (m.getName().equals("accept") && args != null && args.length == 1) foldChanged(args[0]);
+              else if (m.getName().equals("hashCode")) return System.identityHashCode(proxy);
+              else if (m.getName().equals("equals")) return proxy == args[0];
+              return null;
+            }
+          });
+      add.invoke(comp, this, listener);
+    } catch (Throwable t) {
+      // (no window extensions: not a foldable -- or an old one: the window's size alone)
+    }
+  }
+
+  static void foldChanged(Object info) {
+    String now = "";
+    try {
+      java.util.List<?> feats = (java.util.List<?>) info.getClass().getMethod("getDisplayFeatures").invoke(info);
+      for (Object f : feats) {
+        if (!f.getClass().getName().endsWith("FoldingFeature")) continue;
+        android.graphics.Rect b = (android.graphics.Rect) f.getClass().getMethod("getBounds").invoke(f);
+        int state = (Integer) f.getClass().getMethod("getState").invoke(f);
+        int type = (Integer) f.getClass().getMethod("getType").invoke(f);
+        now = state + "\t" + type + "\t" + b.left + "\t" + b.top + "\t" + b.width() + "\t" + b.height();
+        break;
+      }
+    } catch (Throwable t) { }
+    if (!now.equals(foldInfo)) {
+      foldInfo = now;
+      posted();
+    }
+  }
 
   static void backEvent(Object e) {
     try {
@@ -1067,6 +1126,7 @@ public class RetroActivity extends NativeActivity {
 
   private String call(String name, String arg) throws Exception {
     if (name.equals("backNow")) return backOn + "\t" + backFar + "\t" + backEdge;   // (0.99.43)
+    if (name.equals("fold.info")) return foldInfo;                                   // (0.99.44)
     String[] a = arg.split("\t", -1);
     ContentResolver cr = getContentResolver();
     // the other parts (media, printing...): "part.what" goes to the static

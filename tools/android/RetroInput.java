@@ -64,6 +64,21 @@ public class RetroInput extends View {
    *  connection the keyboard has, as a soft keyboard that sends keys does -- tests/android's
    *  device check types a digit so. "1" sent, "0" no keyboard connected. */
   public static String call(Activity a, String what, String[] args) {
+    if (what.equals("reset")) {
+      // (0.99.44) The box's text was set by the app: what the keyboard composed is dropped, not
+      // settled into it as the keys go, and the keyboard starts again on it
+      final Activity act = a;
+      a.runOnUiThread(new Runnable() {
+        public void run() {
+          if (view == null) return;
+          view.composing = "";
+          if (!view.hasFocus()) return;
+          InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
+          if (imm != null) imm.restartInput(view);
+        }
+      });
+      return "1";
+    }
     if (what.equals("sendKey") && args.length > 0) {
       Connection c = last;
       if (c == null) return "0";

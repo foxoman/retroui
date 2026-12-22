@@ -429,7 +429,8 @@ The label's color of a control drawn in style `s`.
 proc styledKnob*(s: ControlStyle; cx, cy, rad: float; down = false)
 ```
 
-A switch's or a slider's round knob in style `s`: a soft shadow, its paint.
+A switch's or a slider's round knob in style `s`: a soft shadow, its paint; (0.99.44) a ring
+of the style's `border` round it when it has one (the Web look's slider: shadcn/ui's).
 
 ```nim
 proc styledField*(r: Rect; enabled = true; focused = false; hot = false): bool
@@ -683,6 +684,128 @@ proc buttonAt*(key: string; r: Rect; label: string; glyph: string; look = blText
 ```
 
 `buttonAt` with a glyph of the icon font as its picture.
+
+## buttonGroup
+
+Buttons joined in one row, each its own action (0.99.44) -- a choice of one is `segmented`: the one clicked, -1 none. Each is reached by Tab; Alt and its letter press it.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![buttonGroup, normal](../controls/buttongroup-normal.png) | ![buttonGroup, touch screen](../controls/buttongroup-touch-screen.png) | ![buttonGroup, dark scheme](../controls/buttongroup-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Pressed | Disabled |
+|---|---|---|
+| ![buttonGroup, keyboard focus](../controls/buttongroup-keyboard-focus.png) | ![buttonGroup, pressed](../controls/buttongroup-pressed.png) | ![buttonGroup, disabled](../controls/buttongroup-disabled.png) |
+
+```nim
+case buttonGroup(["&Copy", "&Paste", "Cu&t"])
+of 0:
+  discard
+else:
+  discard
+```
+
+**API**
+
+```nim
+proc buttonGroup*(labels: openArray[string]; w = 0; enabled = true; key = ""): int
+```
+
+(0.99.44) Buttons joined in one row, each its own action -- Copy, Paste, Cut -- (a choice of
+one is `segmented`): the one clicked, -1 none. `w` its width (0: its labels'). Each is reached
+by Tab, Alt and its letter press it.
+
+## pressable
+
+An area pressed as a whole -- a card, a row of a picture and words -- (0.99.44): whatever its block draws, lit under the pointer, shaded held, reached by Tab, a button to screen readers. `clicked` true when it was clicked or tapped; `beginPressable` and `endPressable` are its two halves.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![pressable, normal](../controls/pressable-normal.png) | ![pressable, touch screen](../controls/pressable-touch-screen.png) | ![pressable, dark scheme](../controls/pressable-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Mouse over | Pressed |
+|---|---|---|
+| ![pressable, keyboard focus](../controls/pressable-keyboard-focus.png) | ![pressable, mouse over](../controls/pressable-mouse-over.png) | ![pressable, pressed](../controls/pressable-pressed.png) |
+
+```nim
+var pressedHotel = 0
+
+var tapped = false
+pressable("hotel", dp(52), tapped):
+  label "Mercure Sohar", bold = true
+  label "Sohar, 41 OMR tonight"
+if tapped:
+  inc pressedHotel
+```
+
+**API**
+
+```nim
+template pressable*(key: string; h: int; clicked: var bool; body: untyped)
+```
+
+(0.99.44) An area pressed as a whole -- whatever `body` draws in it --; `clicked` true when
+it was clicked or tapped:
+
+```nim
+var tapped = false
+pressable("hotel:" & h.id, dp(64), tapped):
+  label h.name, bold = true
+  label h.city
+if tapped: open(h)
+```
+
+```nim
+proc beginPressable*(key: string; h: int; w = 0): Rect
+```
+
+(0.99.44) Starts an area pressed as a whole -- a card, a row of a picture and words --, `h`
+high (`w` 0: the row's width): its place, to draw in. `endPressable` says it was clicked.
+
+```nim
+proc endPressable*(label = ""): bool
+```
+
+(0.99.44) Ends a `beginPressable`: what it holds pressed and lit as a whole -- a shade over
+it held, a lighter one under the pointer --, reached by Tab, a button to screen readers.
+True when it was clicked or tapped.
+
+## themeToggle
+
+The light-or-dark button (0.99.44): a sun, a moon in the dark; a click opens Light, Dark and System -- `mode` 1, 2 and 0. True when it changed; the app shows it with `schemePair(light, dark, followSystem = mode == 0, useDark = mode == 2)`.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![themeToggle, normal](../controls/themetoggle-normal.png) | ![themeToggle, touch screen](../controls/themetoggle-touch-screen.png) | ![themeToggle, dark scheme](../controls/themetoggle-dark-scheme.png) |
+
+```nim
+var themeMode = 0
+
+row:
+  themeToggle(themeMode)
+  label :
+    case themeMode
+    of 1:
+      "Light"
+    of 2:
+      "Dark"
+    else:
+      "As the system"
+```
+
+**API**
+
+```nim
+proc themeToggle*(mode: var int; key = ""): bool {.discardable.}
+```
+
+(0.99.44) The light-or-dark button: a sun (a moon in the dark), a click opens Light, Dark
+and System -- `mode` 1, 2 and 0. True when it changed; the app shows it:
+`schemePair(light, dark, followSystem = mode == 0, useDark = mode == 2)`.
 
 ---
 

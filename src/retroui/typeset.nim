@@ -24,6 +24,7 @@
 ## GSUB, its marks where GPOS puts them.
 
 import std/[tables, unicode, locks, algorithm, monotimes, times, math]
+when compileOption("threads"): import std/[atomics, typedthreads]
 import ttf, arabicdata, unpacking, otshape, lru
 from fontconv import emptyTtf
 
@@ -1418,6 +1419,17 @@ proc glyphIn(id: FaceId; cp: int): int {.inline.} =
     let letter = isolatedOf.getOrDefault(cp, 0)
     if letter != 0: result = face(id).glyphOf(letter)
 
+proc readSystemFont(hit: SystemFontHit; cp: int): (FontBytes, Face) =
+  ## (the file of the system's font `hit` mapped and its face read, when it has letter `cp`: nil
+  ## else -- nothing of the typesetter's own touched, so a thread of its own may do it)
+  let data = try: fontFileBytes(hit.regular) except CatchableError: nil
+  if data == nil or data.size == 0: return (nil, nil)
+  let f = try: parseFace(data, hit.index) except CatchableError: nil
+  if f == nil or f.unitsPerEm <= 0 or f.glyphOf(cp) == 0: return (nil, nil)
+  (data, f)
+
+proc installSystemFont(hit: SystemFontHit; data: FontBytes; f: Face): int
+
 proc openSystemFont(hit: SystemFontHit; cp: int): int =
   ## (the family of the system's font `hit`, opened for letter `cp` -- its file mapped, not
   ## copied --: 0 .. 7, in a free place or the least lately drawn from's; -1 when it cannot be
@@ -1425,10 +1437,15 @@ proc openSystemFont(hit: SystemFontHit; cp: int): int =
   let key = hit.regular & "#" & $hit.index
   for k in 0 .. 7:
     if sysFile[k] == key: return -1
-  let data = try: fontFileBytes(hit.regular) except CatchableError: nil
-  if data.size == 0: return -1
-  let f = try: parseFace(data, hit.index) except CatchableError: nil
-  if f == nil or f.unitsPerEm <= 0 or f.glyphOf(cp) == 0: return -1
+  let (data, f) = readSystemFont(hit, cp)
+  if f == nil: return -1
+  installSystemFont(hit, data, f)
+
+proc installSystemFont(hit: SystemFontHit; data: FontBytes; f: Face): int =
+  ## (a face read -- here or on the lookup's thread -- put in a place of the eight)
+  let key = hit.regular & "#" & $hit.index
+  for k in 0 .. 7:
+    if sysFile[k] == key: return -1
   var k = -1
   for j in 0 .. 7:
     if sysFile[j].len == 0:
@@ -1471,6 +1488,78 @@ proc openSystemFont(hit: SystemFontHit; cp: int): int =
   if evicted and facesChanged != nil: facesChanged()
   k
 
+when compileOption("threads"):
+  # (0.99.44, Ramsa TV's 3: the system's font for a letter found, mapped and read on a thread of
+  # its own -- 21.5 ms of a first frame, Noto Sans Symbols' --; the letter drawn the frame after,
+  # `systemLookTake` putting the face in its place between frames)
+  var
+    sysLookThread: Thread[void]
+    sysLookCp = 0                       # (the letter looked for now: 0 none)
+    sysLookHit: SystemFontHit
+    sysLookData: FontBytes
+    sysLookFace: Face
+    sysLookUs = 0
+    sysLookDone: Atomic[bool]
+    sysSkipped = false                  # (letters asked for while one was looked for: asked again)
+  proc sysLookWork() {.thread.} =
+    {.cast(gcsafe).}:
+      let t0 = getMonoTime()
+      let hit = systemFontFor(sysLookCp)
+      var data: FontBytes = nil
+      var f: Face = nil
+      if hit.regular.len > 0: (data, f) = readSystemFont(hit, sysLookCp)
+      sysLookHit = hit
+      sysLookData = move data
+      sysLookFace = move f
+      sysLookUs = int((getMonoTime() - t0).inMicroseconds)
+      sysLookDone.store(true)
+
+var systemFontsAsync* = compileOption("threads")
+  ## (0.99.44) The system's font for a letter no other font has found and read on a thread of its
+  ## own, the letter drawn the frame after (Ramsa TV's 3: 21.5 ms of a first frame); false: in the
+  ## frame, the letter drawn at once (a picture that must have it the first time -- a test's).
+
+proc systemLookBusy*(): bool =
+  ## (0.99.44) A system's font is being looked for, for a letter: frames go on until it comes.
+  when compileOption("threads"): sysLookCp != 0
+  else: false
+
+proc systemLookTake*(): bool =
+  ## (0.99.44, between frames) The face looked for put in its place, the texts laid out with the
+  ## letter missing laid out again: true when the window should be drawn again.
+  when compileOption("threads"):
+    if sysLookCp == 0 or not sysLookDone.load: return false
+    joinThread(sysLookThread)
+    let cp = sysLookCp
+    sysLookCp = 0
+    let hit = sysLookHit
+    let f = move sysLookFace
+    let data = move sysLookData
+    let blk = int32(cp shr 7)
+    let k = if f != nil: installSystemFont(hit, data, f) else: -1
+    if k < 0:
+      sysAsked[int32(cp)] = 0
+      if sysBlocks.getOrDefault(blk) >= 0: sysBlocks[blk] = sysBlocks.getOrDefault(blk) + 1
+    else:
+      sysBlocks[blk] = -1
+      let r = FaceId(ord(fSys1) + 4 * k)
+      facesMadeUs += sysLookUs
+      if facesMadeNow.len < 16: facesMadeNow.add (r, sysLookUs)
+      sysAsked[int32(cp)] = int8(k + 1)
+      inc sysLetters
+      inc sysTick
+      sysUsed[k] = sysTick
+    # (the texts laid out while it was looked for -- its letter, others asked meanwhile, missing --
+    # laid out again)
+    if k >= 0 or sysSkipped:
+      sysSkipped = false
+      for id in FaceId:
+        runCache[id].clear()
+        rtlCache[id].clear()
+      if facesChanged != nil: facesChanged()
+    true
+  else: false
+
 proc askSystem(base: FaceId; cp: int): (FaceId, int) =
   ## (letter `cp`, which no face of `base`'s chain has, from the system's font that has it --
   ## asked once a letter; the time it took counted as a face's first use)
@@ -1478,6 +1567,16 @@ proc askSystem(base: FaceId; cp: int): (FaceId, int) =
   if sysAsked.getOrDefault(int32(cp), -1) >= 0: return (base, 0)   # (asked: none, or open)
   let blk = int32(cp shr 7)
   if sysBlocks.getOrDefault(blk) >= 2: return (base, 0)
+  when compileOption("threads"):
+    if systemFontsAsync:
+      # (0.99.44: looked for on a thread; this frame the letter as missing, the frame after drawn)
+      if sysLookCp != 0:
+        if cp != sysLookCp: sysSkipped = true
+        return (base, 0)
+      sysLookCp = cp
+      sysLookDone.store(false)
+      createThread(sysLookThread, sysLookWork)
+      return (base, 0)
   let t0 = getMonoTime()
   let hit = systemFontFor(cp)
   let k = if hit.regular.len > 0: openSystemFont(hit, cp) else: -1

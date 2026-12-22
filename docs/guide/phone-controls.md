@@ -581,7 +581,7 @@ it dimmed, as a tablet's did and the glass effect's do everywhere.
 
 ## bottomSheet
 
-A sheet that comes up from the bottom of the window, over the rest, with a handle and a title: filters, options, a short form. Esc, Back, a tap beside it or a drag of its top downward close it.
+A sheet that comes up from the bottom of the window, over the rest, with a handle and a title: filters, options, a short form. Esc, Back, a tap beside it or a drag of its top downward close it -- (0.99.44) it goes with the finger, the page behind lightening in step; let go past a third of its height or flicked down it slides away and closes, else it springs back. `sheetPlace()`: where it is now.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -615,6 +615,13 @@ A sheet that comes up from the bottom of the window while `open`, over the rest 
 with a handle and its `title` at its top: filters, options, a short form. The full width
 on a phone, 560 pixels at most elsewhere. Esc, the phone's Back, a tap beside it or a
 drag of its top downward close it.
+
+```nim
+proc sheetPlace*(): Rect
+```
+
+(0.99.44) Where the sheet drawn last is in the window -- as a finger drags it, where it is
+now: something of the app's kept above it (a toast, a mini player).
 
 ## popover
 

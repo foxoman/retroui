@@ -69,6 +69,10 @@ const
   MaxRows = 5000             ## table rows (in Markdown)
   MaxPicture = 2048          ## a picture is made no bigger than this
   MaxDataUri = 12_000_000    ## bytes of a `data:` picture read
+  WebRoundsInFrame = not androidApp and not defined(wasm) and
+    (defined(linux) or defined(freebsd) or defined(openbsd) or defined(netbsd) or defined(dragonfly))
+    ## (0.99.44: WebKitGTK's page with round corners drawn in the frame, through them -- its view
+    ## put in the window is an X window of square corners)
 
 const
   skipTags = ["head", "script", "style", "template", "iframe", "object", "embed",
@@ -1698,6 +1702,8 @@ type
     muted: int           ## (0.99) `webMute`: 0 not asked, 1 muted, 2 sound back
     sent: string         ## ... with this address
     rect: Rect           ## ... at this place, in screen pixels
+    radius: float        ## (0.99.44) its corners, rounded this much (logical pixels; 0 square)
+    radiusSent: float    ## ... as told to Android's side
     zoomSent: float      ## ... at this zoom
     polledAt: int
     toldSeen: int        ## (0.99.33) the engine's count of changes when it was last taken
@@ -2994,8 +3000,11 @@ proc relayPicture(w: WebState; key: string; page, vis: Rect) =
   if w.frame != nil:
     let s = max(1, pxScale)
     pushClip(vis)
-    drawBitmap(rect(vis.x + w.frameOff.x div s, vis.y + w.frameOff.y div s, (w.frame.w + s - 1) div s,
-                    (w.frame.h + s - 1) div s), w.frame)
+    let fr = rect(vis.x + w.frameOff.x div s, vis.y + w.frameOff.y div s, (w.frame.w + s - 1) div s,
+                  (w.frame.h + s - 1) div s)
+    if w.radius > 0:
+      masked(vis, w.radius): drawBitmap(fr, w.frame)
+    else: drawBitmap(fr, w.frame)
     popClip()
 
 proc framedView(w: WebState; key: string; page, vis: Rect) =
@@ -3019,8 +3028,14 @@ proc framedView(w: WebState; key: string; page, vis: Rect) =
   if e.picture(key, w.frame): w.frameAt = ui.now
   if w.frame != nil:
     pushClip(page)
-    if w.frame.w < pw or w.frame.h < ph: fill(page, th.field)   # (a picture of the size before)
-    drawBitmap(rect(page.x, page.y, (w.frame.w + s - 1) div s, (w.frame.h + s - 1) div s), w.frame)
+    let fr = rect(page.x, page.y, (w.frame.w + s - 1) div s, (w.frame.h + s - 1) div s)
+    if w.radius > 0:
+      masked(page, w.radius):
+        if w.frame.w < pw or w.frame.h < ph: fill(page, th.field)   # (a picture of the size before)
+        drawBitmap(fr, w.frame)
+    else:
+      if w.frame.w < pw or w.frame.h < ph: fill(page, th.field)
+      drawBitmap(fr, w.frame)
     popClip()
   else: webPlaceholder(page, w)
   # (what the user does over it: the page's pixels)
@@ -3117,8 +3132,14 @@ proc keepSet(s: var string; v: string) {.inline.} =
   ## (a text of the kept event set only when it changed: not copied each frame)
   if s != v: s = v
 
+template roundedIf(r: Rect; radius: float; body: untyped) =
+  ## (`body` drawn through `r`'s corners rounded `radius`; as it is when 0)
+  if radius > 0:
+    masked(r, radius): body
+  else: body
+
 proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: string;
-               engine: WebEngine; under: bool; engineName: string; inFrame: bool) =
+               engine: WebEngine; under: bool; engineName: string; inFrame: bool; radius = 0.0) =
   ## (`webView`'s work, its event `w.ev`: the frame's parts emptied, the texts kept)
   wev.progress = 0
   wev.loading = false
@@ -3151,8 +3172,10 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
              elif useSystemWebView and engine != weKit: wmRelay
              elif engine == weSystem and (webNativeAvailable() or (inFrame and webNativeFrames())): wmNative
              else: wmKit
-  # (0.99.42: a run with no window of its own -- RETRO_SNAPSHOT's -- draws its pages in its frame)
-  let framed = (inFrame or headlessFrames) and
+  w.radius = max(0.0, radius)
+  # (0.99.42: a run with no window of its own -- RETRO_SNAPSHOT's -- draws its pages in its frame;
+  # 0.99.44: WebKitGTK's page with round corners, in the frame, drawn through them)
+  let framed = (inFrame or headlessFrames or (w.radius > 0 and WebRoundsInFrame)) and
                ((mode == wmNative and webEngines[eng].e.frames != nil and
                  webEngines[eng].e.frames()) or (mode == wmRelay and relayFrames()))
   if mode != w.mode or (mode == wmNative and eng != w.eng) or framed != w.framed:
@@ -3246,6 +3269,10 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
         w.shown = true
         w.rect = dr
         w.sent = w.asked
+      if w.mode == wmRelay and w.radius != w.radiusSent:
+        # (0.99.44, Ramsa TV's 10: Android's view clipped to its rounded corners)
+        discard systemCall("web.round", key & "\t" & $int(round(w.radius * float(pxScale))))
+        w.radiusSent = w.radius
       if w.framed and w.mode == wmRelay and not w.frameSent:
         # (0.99.19: its copies, once Java has the page)
         # (0.99.21: with Vulkan, the page's own drawing as HardwareBuffers -- Java answers "2"
@@ -3390,57 +3417,60 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
   w.pending.setLen(0)
   wev.progress = 100
   template cur: untyped = w.cur      # (not a copy of it each frame)
-  if cur.startsWith("html:"):
-    if w.kitFor != cur:                # (its HTML and title read when it changed, not each frame)
-      w.kitFor = cur
-      w.kitHtml = cur[5 .. ^1]
-      w.kitTitle = htmlTitle(w.kitHtml)
-    pushFrame(rect(r.x, r.y, r.w, r.h))
-    let ev = htmlView(w.kitHtml, height = r.h, key = keptText(key, "web:" & key))
-    discard popFrame()
-    keepSet(wev.title, w.kitTitle)
-    if ev.link.len > 0:
-      wev.link = ev.link
-      w.follow(ev.link, wev)
-  elif isWeb(cur):
-    webFallback(r, cur, wev)
-    keepSet(wev.title, cur)
-  else:
-    let path = localPath(cur)
-    if path.len == 0 or not fileExists(path):
+  # (0.99.44: its corners rounded, `radius`, the kit's own page drawn through them)
+  roundedIf(r, w.radius):
+    if cur.startsWith("html:"):
+      if w.kitFor != cur:                # (its HTML and title read when it changed, not each frame)
+        w.kitFor = cur
+        w.kitHtml = cur[5 .. ^1]
+        w.kitTitle = htmlTitle(w.kitHtml)
       pushFrame(rect(r.x, r.y, r.w, r.h))
-      discard htmlView("<h3>This page is not there</h3><p>" & htmlEscape(cur) & "</p>",
-                       height = r.h, key = keptText(key, "web:" & key))
+      let ev = htmlView(w.kitHtml, height = r.h, key = keptText(key, "web:" & key))
       discard popFrame()
-    else:
-      let text = w.pageText(path)
-      let ext = path.splitFile.ext.toLowerAscii
-      pushFrame(rect(r.x, r.y, r.w, r.h))
-      var ev: HtmlEvent
-      if ext in [".md", ".markdown"]:
-        let m = markdownView(text, height = r.h, baseDir = path.parentDir,
-                             key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
-        ev.link = m.link
-        wev.title = path.extractFilename
-      elif ext in [".html", ".htm", ".xhtml", ".xht", ""]:
-        ev = htmlView(text, baseDir = path.parentDir, height = r.h,
-                      key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
-        wev.title = htmlTitle(text)
-        if wev.title.len == 0: wev.title = path.extractFilename
-      else:
-        ev = htmlView("<pre>" & htmlEscape(text) & "</pre>", height = r.h,
-                      key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
-        wev.title = path.extractFilename
-      discard popFrame()
+      keepSet(wev.title, w.kitTitle)
       if ev.link.len > 0:
         wev.link = ev.link
         w.follow(ev.link, wev)
+    elif isWeb(cur):
+      webFallback(r, cur, wev)
+      keepSet(wev.title, cur)
+    else:
+      let path = localPath(cur)
+      if path.len == 0 or not fileExists(path):
+        pushFrame(rect(r.x, r.y, r.w, r.h))
+        discard htmlView("<h3>This page is not there</h3><p>" & htmlEscape(cur) & "</p>",
+                         height = r.h, key = keptText(key, "web:" & key))
+        discard popFrame()
+      else:
+        let text = w.pageText(path)
+        let ext = path.splitFile.ext.toLowerAscii
+        pushFrame(rect(r.x, r.y, r.w, r.h))
+        var ev: HtmlEvent
+        if ext in [".md", ".markdown"]:
+          let m = markdownView(text, height = r.h, baseDir = path.parentDir,
+                               key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
+          ev.link = m.link
+          wev.title = path.extractFilename
+        elif ext in [".html", ".htm", ".xhtml", ".xht", ""]:
+          ev = htmlView(text, baseDir = path.parentDir, height = r.h,
+                        key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
+          wev.title = htmlTitle(text)
+          if wev.title.len == 0: wev.title = path.extractFilename
+        else:
+          ev = htmlView("<pre>" & htmlEscape(text) & "</pre>", height = r.h,
+                        key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
+          wev.title = path.extractFilename
+        discard popFrame()
+        if ev.link.len > 0:
+          wev.link = ev.link
+          w.follow(ev.link, wev)
   keepSet(wev.url, w.cur)
   wev.canGoBack = w.history.len > 0
   ui.lastRect = r
 
 proc webView*(url: string; height = -1; key = ""; engine = webEngine;
-              under = false; engineName = webEngineChosen; inFrame = false): lent WebEvent {.discardable.} =
+              under = false; engineName = webEngineChosen; inFrame = false;
+              radius = 0.0): lent WebEvent {.discardable.} =
   ## A web page in the window, `height` pixels high (-1: the room left).
   ## `url` is "https://...", a "file://" address or a path, or "html:" and
   ## the HTML itself; giving another address shows that page. `engine`
@@ -3490,11 +3520,16 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
   ## the page, with `webFramesBySnapshot = true`: about ten pictures a second, the user's presses
   ## and typing given to it as its own events.
   ##
+  ## `radius` (0.99.44): its corners rounded that many logical pixels -- a trailer in a rounded
+  ## card: Android's view clipped to them; WebKitGTK's page drawn in the frame through them (as
+  ## `inFrame`); a page in the frame anywhere. WebView2's and WKWebView's views over the window
+  ## keep square corners (`inFrame` with `webFramesBySnapshot` rounds them).
+  ##
   ## (0.99.21) Its event is kept with the view and given, not made each frame: its address and
   ## title not copied while they stay the same. `let ev {.cursor.} = webView(...)` reads it where
   ## it is kept (where the app changes things before it is done with it, a plain `let` is a copy:
   ## two texts a frame); it holds until the next `webView` of that key.
   let w = webOf(key)
   w.drawnAt = ui.now
-  webViewIn(w, w.ev, url, height, key, engine, under, engineName, inFrame)
+  webViewIn(w, w.ev, url, height, key, engine, under, engineName, inFrame, radius)
   w.ev

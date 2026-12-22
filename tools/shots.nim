@@ -828,6 +828,14 @@ example("tooltip", "tooltip",
   tooltip "Save the document (Ctrl+S)"
 opts(act = acRest)
 
+example("marker", "marker",
+        "Words marked as with a marker pen (0.99.44): a band of color behind their lower two thirds, its ends a little ragged, placed as a label. Its color a yellow by default, softer on a dark window; `marker(\"41 OMR\", goodColor())` another.",
+        360, 60, ["marker"], std3):
+  row:
+    label "Tonight:"
+    marker("sold out")
+    marker("41 OMR", goodColor(), bold = true)
+
 # ======================================================================================================
 # Buttons
 # ======================================================================================================
@@ -1013,6 +1021,38 @@ do:
   if buttonAt("zoom-out", rect(r.x + 42, r.y + 8, 30, 24), "-"): dec mapZoom
   discard buttonAt("layers", rect(r.x + 76, r.y + 8, 30, 24), "", pxPictures, blIconOnly, down = true)
 
+example("buttongroup", "buttonGroup",
+        "Buttons joined in one row, each its own action (0.99.44) -- a choice of one is `segmented`: the one clicked, -1 none. Each is reached by Tab; Alt and its letter press it.",
+        320, 60, ["buttonGroup"], basicNoHover):
+  case buttonGroup(["&Copy", "&Paste", "Cu&t"], enabled = shotEnabled)
+  of 0: discard
+  else: discard
+  aimAt(0.2, 0.5)
+
+example("pressable", "pressable",
+        "An area pressed as a whole -- a card, a row of a picture and words -- (0.99.44): whatever its block draws, lit under the pointer, shaded held, reached by Tab, a button to screen readers. `clicked` true when it was clicked or tapped; `beginPressable` and `endPressable` are its two halves.",
+        320, 90, ["pressable", "beginPressable", "endPressable"], @[ssNormal, ssTouch, ssDark, ssFocused, ssHover, ssPressed]):
+  var pressedHotel = 0
+do:
+  var tapped = false
+  pressable("hotel", dp(52), tapped):
+    label "Mercure Sohar", bold = true
+    label "Sohar, 41 OMR tonight"
+  aim()
+  if tapped: inc pressedHotel
+
+example("themetoggle", "themeToggle",
+        "The light-or-dark button (0.99.44): a sun, a moon in the dark; a click opens Light, Dark and System -- `mode` 1, 2 and 0. True when it changed; the app shows it with `schemePair(light, dark, followSystem = mode == 0, useDark = mode == 2)`.",
+        200, 60, ["themeToggle"], std3):
+  var themeMode = 0
+do:
+  row:
+    themeToggle(themeMode)
+    label (case themeMode
+           of 1: "Light"
+           of 2: "Dark"
+           else: "As the system")
+
 # ======================================================================================================
 # Choices
 # ======================================================================================================
@@ -1195,6 +1235,41 @@ example("terminal", "terminalView (retroui/terminal)",
 do:
   terminalView(term, lines = 7)
   aim()
+
+example("inputgroup", "inputGroup",
+        "A text box with parts in it (0.99.44): `lead` before the text (\"https://\", a glyph), `trail` after it (\".com\", \"OMR\") and a button at its end (`action`). `ev.changed` when the text changed, `ev.acted` when the button was pressed or Enter typed in it.",
+        360, 60, ["inputGroup", "InputGroupEvent"], input4):
+  var siteName = "foxoman"
+do:
+  let ev = inputGroup(siteName, lead = "https://", trail = ".net", action = "Go", enabled = shotEnabled)
+  aimAt(0.4, 0.5)
+  if ev.acted: discard
+
+example("otpedit", "otpEdit",
+        "A one-time code's boxes (0.99.44): a digit each, the next box taken as one is typed, Backspace goes back, a code pasted fills them all; the number keyboard on a phone. True when all are filled. `secret`: dots in place of the digits.",
+        320, 70, ["otpEdit"], input4):
+  var otpCode = "4831"
+do:
+  if otpEdit(otpCode, 6, enabled = shotEnabled): discard
+  aimAt(0.5, 0.5)
+
+example("phoneedit", "phoneEdit, phoneNumber",
+        "A phone number with its country (0.99.44): the country's flag and code in a list, the number typed beside it with the phone keyboard. `phoneNumber(country, number)` the whole number, +968 and its digits; `phoneCountries` the list.",
+        360, 60, ["phoneEdit", "phoneNumber", "phoneCountries"], input4):
+  var phoneCountry = 0
+  var phoneDigits = "9123 4567"
+do:
+  discard phoneEdit(phoneCountry, phoneDigits, enabled = shotEnabled)
+  aimAt(0.7, 0.5)
+
+example("multiselect", "multiSelect",
+        "A choice of several shown as chips (0.99.44): each with an x to take it out; a click on the box opens the list of them all, a check box each. `chosen` the indexes chosen, in the order they were; true when it changed.",
+        360, 60, ["multiSelect"], @[ssNormal, ssTouch, ssDark, ssFocused, ssDisabled, ssOpen]):
+  var wantedExtras = @[0, 2]
+do:
+  discard multiSelect(["Breakfast", "Parking", "Pool", "Late check-out"], wantedExtras,
+                      enabled = shotEnabled)
+  aimAt(0.85, 0.5)
 
 # ======================================================================================================
 # Numbers, dates, colors
@@ -1604,6 +1679,25 @@ do:
       label "Zoom:"
       spin(zoomPct, 10, 400, w = 70)
 
+example("statuspill", "statusDot, statusPill",
+        "A state by its color (0.99.44): `statusDot` a dot and its word -- \"Online\", \"Offline\" --, breathing while `stWorking`; `statusPill` the state in a small pill, its color's pale one behind it, a line of it round it, a dot or a glyph in it. `StatusTone`: neutral, info, good, warning, bad, working.",
+        420, 80, ["statusDot", "statusPill", "StatusTone"], std3):
+  row:
+    statusDot("Online", stGood)
+    statusDot("Away", stWarn)
+    statusDot("Offline", stNeutral)
+  row:
+    statusPill("Step 2/5", stInfo)
+    statusPill("Released", stGood, nfCheck)
+    statusPill("Failed", stBad, nfTimes)
+
+example("steptrack", "stepTrack",
+        "The steps of a task, each in its state (0.99.44) -- a release's install, build, test, scan, deploy --: waiting a ring, at work a ring going round, done a pale green one with a tick, failed a pale red one with a cross, skipped a dash; the line between two the color of the one before it. Under each its name and its note (its time) in mono. The step clicked (one done or failed), -1 none.",
+        520, 110, ["stepTrack", "StepState"], std3):
+  stepTrack(["Install", "Build", "Test", "Scan", "Deploy"],
+            [ssDone, ssDone, ssFailed, ssSkipped, ssWaiting],
+            ["15.0s", "42.3s", "8.1s", "", ""])
+
 # ======================================================================================================
 # Containers
 # ======================================================================================================
@@ -1671,6 +1765,41 @@ do:
 opts(looks = @[look("A wide window", proc () = discard, proc () = discard, w = 640, h = 150),
                look("A phone, one picked", proc () = personOpen = true, proc () = personOpen = false,
                     w = 300, h = 160, touch = true)])
+
+example("hovercard", "hoverCard",
+        "A card about the control drawn just before -- a person, a link, an avatar -- (0.99.44): shown once the pointer has rested on it half a second, kept while the pointer is on it or on the card; on a touch screen while it is held. `beginHoverCard` and `endHoverCard` are its two halves.",
+        320, 170, ["hoverCard", "beginHoverCard", "endHoverCard"], @[ssNormal, ssDark]):
+  link("@foxoman")
+  hoverCard(260, 90):
+    label "Sultan Al Isaiee", bold = true
+    label "Retro Nim UI's maker"
+  aim()
+opts(act = acRest)
+
+example("aspectbox", "aspectBox",
+        "A place as wide as the row that keeps its shape (0.99.44) -- 16 / 9, 4 / 3, 1 --: a picture's, a video's, a map's. `aspectBox(ratio)` gives the place to draw in; `aspectBox(ratio): ...` lays controls out in it.",
+        300, 200, ["aspectBox"], std3):
+  let box = aspectBox(16 / 9, w = dp(260))
+  roundRect(box, float(dp(10)), mixColor(ui.theme.window, ui.theme.text, 0.1))
+  text(box.x + dp(12), box.y + dp(10), "16 : 9", ui.theme.gray)
+
+example("carousel", "carousel",
+        "Slides swiped across (0.99.44) -- a finger's swipe, the arrows at its sides, the dots under it, Left and Right with the focus --; its block draws the one shown, `c.slide`. `beginCarousel` and `endCarousel` are its two halves; `CarouselState` keeps where it is.",
+        360, 220, ["carousel", "beginCarousel", "endCarousel", "CarouselState"], std3):
+  var roomSlides: CarouselState
+  let roomPics = @[samplePicture(320, 160, 0), samplePicture(320, 160, 1), samplePicture(320, 160, 2)]
+do:
+  carousel(roomSlides, roomPics.len, dp(160)):
+    drawBitmapCover(place(0, dp(160), fill = true), roomPics[roomSlides.slide])
+
+example("maskedpicture", "maskedPicture",
+        "A picture cut to a shape (0.99.44): a circle, a squircle, a rounded square, a hexagon, a triangle, a star, a heart, a diamond (`MaskShape`), placed in the layout. A circle's and a rounded one's are drawn as they are; the others' a copy cut once and kept.",
+        420, 80, ["maskedPicture", "MaskShape"], std3):
+  let maskPic = samplePicture(64, 64, 3)
+do:
+  row:
+    for shape in [mkCircle, mkSquircle, mkHexagon, mkStar, mkHeart, mkDiamond]:
+      maskedPicture(maskPic, dp(52), dp(52), shape)
 
 # ======================================================================================================
 # Menus and bars
@@ -1780,6 +1909,21 @@ example("findbar", "findBar, findIn, replaceAllIn",
 do:
   discard findBar(findState)
 opts(reset = proc () = findState.open = true)
+
+example("navmenu", "navMenu, navPanel",
+        "A site's menu across its top (0.99.44): its places, each with a chevron; the pointer on one opens its panel under it (a click on a touch screen; Enter or Space with the focus), kept while the pointer is on the place or the panel; Esc or a click elsewhere closes it. `navMenu` gives the place whose panel is open, -1 none; `navPanel` draws it (`beginNavPanel`, `endNavPanel` its two halves).",
+        440, 190, ["navMenu", "navPanel", "beginNavPanel", "endNavPanel"], @[ssNormal, ssDark]):
+  case navMenu(["Getting started", "Components", "Docs"])
+  of 0:
+    navPanel(380, 110):
+      label "Introduction", bold = true
+      label "Install the kit and make a first app."
+  of 1:
+    navPanel(380, 110):
+      label "Buttons, fields, lists and charts."
+  else: discard
+  aimAt(0.15, 0.5)
+opts(act = acRest)
 
 # ======================================================================================================
 # Dialogs
@@ -2369,8 +2513,8 @@ do:
 opts(settle = 300, reset = proc () = shareOpen = true, looks = phoneLooks)
 
 example("bottomsheet", "bottomSheet",
-        "A sheet that comes up from the bottom of the window, over the rest, with a handle and a title: filters, options, a short form. Esc, Back, a tap beside it or a drag of its top downward close it.",
-        420, 280, ["bottomSheet"], @[ssNormal, ssTouch, ssDark]):
+        "A sheet that comes up from the bottom of the window, over the rest, with a handle and a title: filters, options, a short form. Esc, Back, a tap beside it or a drag of its top downward close it -- (0.99.44) it goes with the finger, the page behind lightening in step; let go past a third of its height or flicked down it slides away and closes, else it springs back. `sheetPlace()`: where it is now.",
+        420, 280, ["bottomSheet", "sheetPlace"], @[ssNormal, ssTouch, ssDark]):
   var filtersOpen = true
   var paidOnly = true
   var filterCups = 2
@@ -3392,7 +3536,7 @@ do:
 
 example("regionmap", "regionShapes: a country's regions",
         "A country's regions in place of the world (0.99.43): `MapState(shapes: regionShapes(\"OM\"))` -- its governorates, states or provinces from Natural Earth (public domain), built in only for the countries the app names, a few KB each. The same values (names or ISO 3166-2 codes), markers and zoom as the world's; `chosen` draws the ones the app has chosen, several at once -- a click gives the region, `toggleChosen` chooses it. With the focus the arrows go from region to region, Enter or Space chooses, Esc lets go; a screen reader reads each by name and value. `showPart(m, wpGcc, alone = true)` shows a part of the world -- the Gulf, the Middle East, Europe (`partCountries`) --, the rest faint; `mapShapes` reads such shapes from bytes of the app's own.",
-        600, 320, ["regionShapes", "mapShapes", "toggleChosen", "showPart", "partCountries"], @[ssNormal, ssDark]):
+        600, 320, ["regionShapes", "mapShapes", "toggleChosen", "showPart", "partCountries", "shapesRings"], @[ssNormal, ssDark]):
   var omanMap = MapState(shapes: regionShapes("OM"))
   var omanChosen = @["OM-MA"]
 do:
@@ -3400,6 +3544,17 @@ do:
                    values = [("Muscat", 120.0), ("Dhofar", 40.0), ("Al Batinah North", 80.0)],
                    legendTitle = "Guests")
   if ev.clicked and ev.code.len > 0: toggleChosen(omanChosen, ev.code)
+
+example("landmap", "landTiles: a map with no network",
+        "Natural Earth's countries (public domain) cut into tiles by the kit (0.99.44): land, sea, coasts, borders and the countries' names, to the street, with no service and no network -- `tileMap`'s zoom, its buttons and scale, markers and shapes over it. `landTiles(\"OM\")` draws the countries it names at 1:10m, their coasts to about a kilometre, built in only for those (a few KB each); the rest of the world at 1:50m. `landStyle(dark = true)` for the night; `landSource` takes outlines of the app's own (`coastFiles`' form). A service's tiles kept for when there is no network: `keepArea` (a dense screen's with `dense = tileDense()`), and `keepProgress` -- the tiles still to come, kept, missing and failed, and why.",
+        600, 320, ["landTiles", "landSource", "landStyle", "coastFiles", "keepProgress", "tileDense"],
+        @[ssNormal, ssDark]):
+  var gulf = TileMapState(lat: 24.1, lon: 57.3, zoom: 6.6)
+do:
+  tileMap(gulf, landTiles("OM", dark = themeIsDark(ui.theme)), height = 300,
+          markers = [MapMarker(lat: 24.3643, lon: 56.7468, label: "Sohar"),
+                     MapMarker(lat: 23.5880, lon: 58.3829, label: "Muscat")])
+opts(settle = 1500)
 
 var
   modelScene = Scene3()
@@ -4158,7 +4313,7 @@ proc themeLook(name: string; t: Theme): Look =
   ## (a look's own schemes in their look)
   let before = Classic
   var lk = lookClassic
-  for l in [lookGlass, lookGloss]:
+  for l in [lookGlass, lookGloss, lookWeb]:
     if t in [lookSchemes(l).light, lookSchemes(l).dark]: lk = l
   look(name, proc () = (ui.theme = t; uiLook = lk), proc () = (ui.theme = before; uiLook = lookClassic))
 
@@ -4340,6 +4495,27 @@ example("schemeeditor", "harmonyScheme, schemeEditor: a scheme from three colour
   var shotScheme = SchemeStarts[0].light
 do:
   schemeEditor(shotScheme, "shot")
+
+proc webLookOf(name: string; dark: bool; accent = Color()): Look =
+  ## (a picture in the Web look: its own scheme, or one made from `accent`)
+  look(name, proc () =
+    if accent.a != 0: useWebAccent(accent)
+    uiLook = lookWeb
+    ui.theme = if dark: webSchemes.dark else: webSchemes.light,
+    proc () =
+      if accent.a != 0: useWebTokens(webTokens(), webTokens(dark = true), 10)
+      uiLook = lookClassic
+      ui.theme = Classic)
+
+example("weblook", "The Web look: one color, or tokens",
+        "`uiLook = lookWeb` (0.99.44): the controls as today's web apps draw theirs -- flat faces, hairlines, round corners, the main button filled, a muted trough with the chosen tab a card in it, a ring round what has the keys -- every kind by a style of the look's own (`webStyles`), so a style the app sets itself (`buttonStyle = ...`) still wins. `useWebAccent(color)` makes the whole look from one color: it on what matters most, the grays warmed or cooled a little toward its hue, the words on it dark or light as it is bright -- `RETRO_ACCENT=e89b3c` tries one on any app. `useWebTokens(light, dark, radius)` takes shadcn/ui's tokens (`WebTokens`: background, foreground, card, primary, muted, border, input, ring...) -- `webTokens(wbZinc, wcViolet)` the presets, any field changed after; `webScheme` one scheme from them.",
+        460, 270, ["useWebAccent", "webAccent", "useWebTokens", "webTokens", "webScheme", "WebTokens",
+                   "WebBase", "WebColor", "webRadius", "webLook"], @[ssNormal]):
+  sampleUi()
+opts(inline = true, looks = @[webLookOf("Web", false), webLookOf("Web, dark", true),
+                              webLookOf("Web, amber", false, color(232, 155, 60)),
+                              webLookOf("Web, amber, dark", true, color(232, 155, 60)),
+                              webLookOf("Web, violet, dark", true, color(124, 58, 237))])
 
 example("statecolors", "The state colours",
         "Good, warning, bad and for your information, in every scheme: the colour itself (text, a tag, a band) and a pale background that text reads on.",
@@ -4554,7 +4730,7 @@ const apiModules = ["widgets", "extras", "business", "morecontrols", "records", 
   "view3d", "htmlview", "markdown", "richedit", "media", "qrcode", "pdfview", "core", "gfx",
   "platform", "files", "textfile", "mediagif", "imaging", "templates", "native", "canvas2d",
   "report", "tilemap", "gltf", "capture", "mediasession", "motion", "forcegraph", "forcelayout", "assistant", "aichat", "aiimage", "modelstore", "devicemodel", "llm", "meaning", "terminal", "mobile", "textengine", "modern", "barcode", "scanner",
-  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves", "dashboard", "shellparts", "mermaid"]
+  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves", "dashboard", "shellparts", "mermaid", "parts"]
   ## Where the API is read from; a name in several is shown from the first
   ## (or as "module.name").
 
@@ -5169,7 +5345,7 @@ proc main() =
     # control keeps colours of its own), a dark scheme with a light page in it, a picture with
     # nothing to see (all of one shade), the frame left asking for more (it never rests). A line
     # each finding: name, look, scheme, what; the counts at the end.)
-    const content = ["herobanner", "tilemap", "canvas", "canvas2d", "canvas2dpainter", "reportview",
+    const content = ["herobanner", "tilemap", "landmap", "canvas", "canvas2d", "canvas2dpainter", "reportview",
                      "pdfview", "sprites", "texture", "appicon", "qrcode", "codesread", "videoview",
                      "clockface", "mobilestyle", "actionsheet", "slidetoconfirm", "schemeeditor"]
       ## (what they show is the app's, not the scheme's: a picture, a map, a page of paper, a code a

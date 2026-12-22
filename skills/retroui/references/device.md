@@ -1,9 +1,19 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.40 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.44 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
+
+## New in 0.99.44
+
+- Foldables: the kit's split views put their divider on the fold, its dialogs and form sheets keep
+  to one side of it -- nothing to do. A layout of your own reads `foldState()` (`posture`:
+  `fpNone`, `fpFlat`, `fpTabletop` held as a laptop, `fpBook` held as a book; `hinge`, logical
+  pixels; `separating`) and `foldHalves()` (top and bottom, or left and right), `foldCrosses(r)`,
+  `clearOfFold(r)`. Android's window extensions say it (a Galaxy Z Fold, a Pixel Fold); elsewhere
+  `fpNone`. Try it anywhere: `RETRO_FOLD=book:600 ./app` (`tabletop:400`, `flat:600`, `:20` a
+  hinge), `simulateFold("book:600")` in a test.
 
 ## New in 0.99.40
 

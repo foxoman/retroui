@@ -325,6 +325,14 @@ proc countryRings*(i: int): seq[seq[(float, float)]] =
       ring.add (float(world.pts[2 * k]), float(world.pts[2 * k + 1]))
     result.add ring
 
+proc shapesRings*(s: MapShapes; i: int): seq[seq[(float, float)]] =
+  ## (0.99.44) Region `i`'s outlines in `s` (`regionShapes`, `mapShapes`): rings of (longitude,
+  ## latitude) in degrees, as `countryRings` gives the world's.
+  let was = cur
+  useShapes(s)
+  try: result = countryRings(i)
+  finally: cur = was
+
 proc countryLabelAt*(i: int): tuple[lon, lat: float] =
   ## Where country `i`'s name goes (longitude, latitude).
   decodeWorld()

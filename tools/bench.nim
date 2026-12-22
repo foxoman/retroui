@@ -45,6 +45,18 @@
 ##              $RETRO_BENCH_VIDEO, a file or an address (`tools/scenesoak.py --scenes video` gives
 ##              it a live HLS stream of its own, made by ffmpeg). Not in "all".
 ##
+## (0.99.44) The scenes of a benchmark of native GUI kits (Iced, GPUI, zgui, Rune and others: a
+## dashboard of 30 or 3,000 rows and a list of a million), written the kit's way -- a menu bar, a
+## switch that shows a chart, the rows in a scroll panel, each lit under the pointer --, driven by
+## `tools/bench.py --guibench` through X11's XTest, the frames as the inputs bring them; F12 ends
+## each. Each input's time to the screen (`inputToScreenStats`), the memory at the end, the
+## processor's share of the time:
+##
+##   gbhover    the pointer onto one row after another
+##   gbchart    the switch clicked: the chart shown and hidden ($RETRO_BENCH_ROWS rows: 30, 3000)
+##   gbmenu     the View menu opened by a click and closed by Esc
+##   gbscroll   a list of 1,000,000 rows (`grid`) scrolled by the wheel 60 times a second
+##
 ## (0.99.4) GPUI Fast's `gpui_perf` showcase's scenes, written the kit's way (32 pixels a frame, as
 ## its runs scroll):
 ##
@@ -185,6 +197,27 @@ var
   cols = @[Column(title: "Time", width: 110), Column(title: "Level", width: 70),
            Column(title: "Message", width: 400)]
   words: seq[string]
+
+const GbScenes = ["gbhover", "gbchart", "gbmenu", "gbscroll"]
+var
+  gbRows = parseInt(getEnv("RETRO_BENCH_ROWS", "30"))
+  gbChart = true
+  gbRowR: seq[Rect]                      # (the rows' places this frame, to say where they are)
+  gbToggleR, gbMenuR: Rect
+  gbSeries = @[newSeq[float](), newSeq[float]()]
+  gbWall0: MonoTime
+  gbGridSel = 0
+for i in 0 ..< 120:
+  gbSeries[0].add 50 + 30 * sin(float(i) / 9)
+  gbSeries[1].add 40 + 20 * cos(float(i) / 13)
+
+proc gbCell(row, col: int; into: var string) =
+  case col
+  of 0:
+    into.add "Row "
+    into.addInt row
+  of 1: into.addInt(row * 7919 mod 100_000)
+  else: into.add(if row mod 3 == 0: "Pending" else: "Done")
 
 var phoneTab, phoneLevel = 0
 var phoneOn = false
@@ -409,7 +442,36 @@ app "Bench", 800, 600:
       sceneCpu0 = cpuSeconds()
       wakeIn(16)
   of 2:
-    if scene == "drag":
+    if scene in GbScenes:
+      # (0.99.44: the frames as the inputs bring them; where to click said once the scene is drawn,
+      # F12 ends it)
+      if frameStarts.len == 1:
+        var where = "bench: " & scene & " ready"
+        if scene == "gbhover":
+          for r in gbRowR: where.add " " & $(r.x + r.w div 2) & "," & $(r.y + r.h div 2)
+        elif scene == "gbchart": where.add " " & $(gbToggleR.x + gbToggleR.w div 2) & "," & $(gbToggleR.y + gbToggleR.h div 2)
+        elif scene == "gbmenu": where.add " " & $(gbMenuR.x + gbMenuR.w div 2) & "," & $(gbMenuR.y + gbMenuR.h div 2)
+        else: where.add " 400,300"
+        echo where
+        stdout.flushFile()
+        sceneCpu0 = cpuSeconds()
+        gbWall0 = getMonoTime()
+      if frameStarts.len < 2: wakeIn(16)
+      frameStarts.add getMonoTime()
+      if ui.key == KeyF12:
+        let st = inputToScreenStats()
+        res["inputs"] = %st.n
+        res["fromSystem"] = %st.fromSystem
+        res["inputMedianMs"] = %st.median
+        res["inputP95Ms"] = %st.p95
+        res["inputMostMs"] = %st.most
+        let wall = max(0.001, (getMonoTime() - gbWall0).inMicroseconds.float / 1e6)
+        res["cpuPct"] = %((cpuSeconds() - sceneCpu0) / wall * 100)
+        res["endKb"] = %memKb("VmRSS")
+        res["rows"] = %(if scene == "gbscroll": 1_000_000 else: gbRows)
+        res["frames"] = %frameStarts.len
+        finish()
+    elif scene == "drag":
       # (0.99.25: the frames as the moves bring them -- none asked for; tools/bench.py told to start)
       if frameStarts.len == 0:
         echo "bench: drag ready"
@@ -483,6 +545,37 @@ app "Bench", 800, 600:
 
   let n = frameStarts.len
   case scene
+  of "gbhover", "gbchart", "gbmenu":
+    # (0.99.44: a dashboard -- a menu bar, a switch that shows a chart, its rows each lit under the
+    # pointer -- the way an app writes one: every row in the panel, none left out)
+    menubar:
+      menu "&File":
+        discard menuItem("&New")
+        discard menuItem("&Open...")
+      menu "&View":
+        discard menuItem("&Compact")
+        discard menuItem("&Chart", checked = gbChart)
+        discard menuItem("&Refresh")
+    let bar = ui.lastRect
+    let wf = labelWidth("&File", false) + dp(16)
+    gbMenuR = rect(bar.x + wf, bar.y, labelWidth("&View", false) + dp(16), min(bar.h, MenuH))
+    toggle("Show the chart", gbChart)
+    gbToggleR = ui.lastRect
+    if gbChart: lineChart(gbSeries, names = ["Sales", "Costs"], h = 150)
+    gbRowR.setLen(0)
+    scrollPanel(remainingH()):
+      for i in 0 ..< gbRows:
+        let r = place(0, dp(20), fill = true)
+        let hot = mouseIn(r)
+        if hot: fill(r, mixColor(ui.theme.window, ui.theme.select, 0.18))
+        var s = "Row "
+        s.addInt i
+        text(r.x + dp(6), r.y + 2, s, ui.theme.text)
+        text(r.x + dp(160), r.y + 2, $(i * 7919 mod 100_000), ui.theme.text)
+        text(r.x + dp(300), r.y + 2, (if i mod 3 == 0: "Pending" else: "Done"), ui.theme.gray)
+        if gbRowR.len < 24 and r.y + r.h < ui.h: gbRowR.add r
+  of "gbscroll":
+    discard grid(cols, 1_000_000, gbCell, gbGridSel, height = -1)
   of "drag":
     # (0.99.25: the list a finger drags -- the system's moves scroll it)
     discard grid(cols, 100_000, logCell, gridSel, height = -1)

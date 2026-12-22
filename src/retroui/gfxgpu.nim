@@ -1039,22 +1039,23 @@ var
   pathPieces, pathSorted: seq[PathPiece]
   pathCells: seq[int32]
   pathRecs: seq[PathTileRec]
-  pathKept: Table[uint64, tuple[recs: seq[PathTileRec]; sheet: bool; frame: int]]
+  pathKept: Table[uint64, tuple[recs: seq[PathTileRec]; sheet: bool; frame: int; x, y: int32]]
     ## (0.99.37: a shape drawn twice -- one that stays --, its tiles kept: drawn again from them and
     ## its records in the atlas; one that changes every frame is new every frame, never kept)
   pathKeptOld: seq[uint64]
 
 const PathTag = 0x50415448'u64     ## (a shape's records' key in the colour atlas: its own, xor this)
 
-proc drawTiles(recs: openArray[PathTileRec]; ex, ey: int32; rc: Rect; col: uint32; alpha: uint8) =
+proc drawTiles(recs: openArray[PathTileRec]; ex, ey: int32; rc: Rect; col: uint32; alpha: uint8;
+               dx = 0'i32; dy = 0'i32) =
   ## (a covered shape's tiles: a rectangle a run, the shader's quad a tile with edges -- its record
-  ## at `ex`, `ey` in the colour atlas)
+  ## at `ex`, `ey` in the colour atlas; `dx`, `dy`: how far the shape moved since they were cut)
   let k = 1'f32 / float32(colorAtlas.size)
   for t in recs:
-    let x0 = float32(t.x)
-    let y0 = float32(t.y)
-    let x1 = float32(t.x + t.w)
-    let y1 = float32(t.y + t.h)
+    let x0 = float32(t.x + dx)
+    let y0 = float32(t.y + dy)
+    let x1 = float32(t.x + dx + t.w)
+    let y1 = float32(t.y + dy + t.h)
     if t.at < 0:
       quad(x0, y0, x1, y1, 0, 0, 0, 0, col, uint8((uint32(alpha) * uint32(t.cov) + 127) div 255), ModeSolid, rc)
     else:
@@ -1080,12 +1081,14 @@ proc coverQuad(c: Cmd; cl, clip: Rect; key: uint64; col: uint32; alpha: uint8): 
   # drawn from them, nothing worked out, nothing sent)
   var hit = false
   pathKept.withValue(key, kept):
+    let dx = int32(rx) - kept.x
+    let dy = int32(ry) - kept.y
     if not kept.sheet:
-      drawTiles(kept.recs, 0, 0, rc, col, alpha)
+      drawTiles(kept.recs, 0, 0, rc, col, alpha, dx, dy)
       hit = true
     else:
       colorAtlas.map.withValue(key xor PathTag, en):
-        drawTiles(kept.recs, en.x, en.y, rc, col, alpha)
+        drawTiles(kept.recs, en.x, en.y, rc, col, alpha, dx, dy)
         hit = true
     if hit: kept.frame = gpuFrame
   if hit:
@@ -1263,7 +1266,7 @@ proc coverQuad(c: Cmd; cl, clip: Rect; key: uint64; col: uint32; alpha: uint8): 
         if v.frame < gpuFrame - 60: pathKeptOld.add kk
       for kk in pathKeptOld: pathKept.del kk
       if pathKept.len >= 2048: pathKept.clear()
-    pathKept[key] = (@pathRecs, scratchPx.len > 0, gpuFrame)
+    pathKept[key] = (@pathRecs, scratchPx.len > 0, gpuFrame, int32(rx), int32(ry))
   noteSeen(key)
   madeShapes.add cl                # (drawn here: never held back the next frame -- it would blink out)
   inc gpuPathsCovered
@@ -1527,11 +1530,18 @@ proc gpuPath(c: Cmd; screen: Rect) =
   let plain = (c.flags and (PathShaded or PathFade)) == 0
   var key = c.h
   if plain:
+    # (0.99.44: keyed without where it is -- its points are hashed from its first, `endPath` -- so
+    # one moved whole pixels, a sheet sliding in or a list the GPU scrolls, is drawn from what was
+    # kept of it: GPUI Fast's path cache. What it covers of its box is in the key.)
     var g = c
     g.color = 0
+    g.r.x = 0
+    g.r.y = 0
+    g.clip = Rect()
     key = cmdHash(g)
     mix(key, c.ch)
-  mixRect(key, cl)
+    mixRect(key, rect(cl.x - c.r.x * pxScale, cl.y - c.r.y * pxScale, cl.w, cl.h))
+  else: mixRect(key, cl)
   mix(key, uint64(pxScale))
   key = (4'u64 shl 56) xor (key shr 8)
   let alpha = if plain and al != 0: uint8(al) else: 255'u8

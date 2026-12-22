@@ -32,7 +32,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.43"
+const RetroVersion* = "0.99.44"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -116,6 +116,8 @@ type
     lineN: int32                  ## (0.99.22) how many lines it measured ...
     lineIn: array[4, int32]       ## ... up to 4 here: a row scrolled into a list makes no seq
     seen: int                    ## last frame it was used
+    held*: uint64                 ## (0.99.44) a text box with the keys: its text as it left it
+                                  ## (hashed), to tell a text set from outside
 
   Metrics* = object
     ## Sizes in logical pixels. Touch screens get bigger targets.
@@ -519,7 +521,7 @@ const
     inactiveTitle: color(0, 0, 0), inactiveTitleText: color(124, 129, 136))
     ## ... and its dark one: black, its cards a dark gray.
   GlossLight* = Theme(
-    window: color(197, 204, 212), text: color(34, 36, 40),
+    window: color(206, 212, 220), text: color(34, 36, 40),
     face: color(244, 245, 247), light: color(255, 255, 255),
     shadow: color(150, 157, 168), frame: color(84, 92, 106),
     select: color(30, 112, 228), selectText: color(255, 255, 255),
@@ -604,6 +606,33 @@ const
     link: color(130, 88, 30), face2: color(198, 204, 178),
     accent: color(98, 106, 78), accentText: color(255, 255, 255))
     ## (0.88) Sage faces on a pale sage window, honey oak to choose with, a deep sage accent.
+  WebLight* = Theme(
+    window: color(255, 255, 255), text: color(9, 9, 11),
+    face: color(244, 244, 245), light: color(255, 255, 255),
+    shadow: color(212, 212, 216), frame: color(228, 228, 231),
+    select: color(24, 24, 27), selectText: color(250, 250, 250),
+    gray: color(113, 113, 122), field: color(255, 255, 255),
+    fieldText: color(9, 9, 11), scroll: color(255, 255, 255),
+    tip: color(24, 24, 27), tipText: color(250, 250, 250),
+    line: color(228, 228, 231), edge: color(228, 228, 231), link: color(24, 24, 27),
+    hover: color(244, 244, 245), face2: color(255, 255, 255),
+    inactiveTitle: color(255, 255, 255), inactiveTitleText: color(113, 113, 122),
+    accent: color(24, 24, 27), accentText: color(250, 250, 250), bad: color(239, 68, 68))
+    ## (0.99.44) For the Web look (`uiLook`): shadcn/ui's zinc -- a white page, near-black words and
+    ## the button that matters most, zinc-100 for what is quiet, zinc-200 lines (`webTokens`).
+  WebDark* = Theme(
+    window: color(9, 9, 11), text: color(250, 250, 250),
+    face: color(39, 39, 42), light: color(63, 63, 70),
+    shadow: color(0, 0, 0), frame: color(39, 39, 42),
+    select: color(250, 250, 250), selectText: color(24, 24, 27),
+    gray: color(161, 161, 170), field: color(9, 9, 11),
+    fieldText: color(250, 250, 250), scroll: color(9, 9, 11),
+    tip: color(250, 250, 250), tipText: color(24, 24, 27),
+    line: color(39, 39, 42), edge: color(39, 39, 42), link: color(250, 250, 250),
+    hover: color(39, 39, 42), face2: color(9, 9, 11),
+    inactiveTitle: color(9, 9, 11), inactiveTitleText: color(161, 161, 170),
+    accent: color(250, 250, 250), accentText: color(24, 24, 27), bad: color(220, 38, 38))
+    ## ... and its dark one: zinc-950, the words and the main button near white.
   builtinThemes* = [(name: "Classic", theme: Classic), (name: "Gray", theme: Gray),
                     (name: "Dark", theme: Dark), (name: "OLED Black", theme: Oled),
                     (name: "Ocean", theme: Ocean),
@@ -625,7 +654,8 @@ const
                     (name: "Gloss Onyx", theme: GlossOnyx), (name: "Cheddar", theme: Cheddar),
                     (name: "Twilight", theme: Twilight), (name: "Tangerine", theme: Tangerine),
                     (name: "Sage", theme: Sage),
-                    (name: "Harmony Light", theme: HarmonyLight), (name: "Harmony Dark", theme: HarmonyDark)]
+                    (name: "Harmony Light", theme: HarmonyLight), (name: "Harmony Dark", theme: HarmonyDark),
+                    (name: "Web Light", theme: WebLight), (name: "Web Dark", theme: WebDark)]
     ## The color schemes that come with the toolkit, by name (new ones go at
     ## the end: settings keep a scheme's number and its name, `keptScheme`).
 
@@ -1065,6 +1095,8 @@ proc smallText*(k: float): float32 =
   ## (Apple's least, the kit's text at 12 and 15), 0.95. For `style(size = ...)`.
   float32(max(k, if fingers(): 11.0 / TouchTextEm else: 10.0 / DesktopTextEm))
 
+var webRoomy = false   ## (the Web look on: its controls' sizes in `fitMetrics`)
+
 proc fitMetrics() =
   ## Every size from the text size: a bigger font makes bigger controls.
   let em = (if ui.baseEm > 0: ui.baseEm
@@ -1078,6 +1110,11 @@ proc fitMetrics() =
     if fingers():
       Metrics(pad: dp(8), gap: dp(8), ctrlH: L + dp(16), editH: L + dp(14),
               itemH: L + dp(12), menuH: L + dp(14), sbW: dp(22))
+    elif webRoomy:
+      # (0.99.44: the Web look roomier, as a web page's controls are -- a button 36 high at 14
+      # points, a field 34, a row 28)
+      Metrics(pad: dp(12), gap: dp(8), ctrlH: L + dp(14), editH: L + dp(12),
+              itemH: max(L + dp(8), dp(26)), menuH: L + dp(10), sbW: dp(14))
     else:
       # (a list's row 20 at 100 % at the least, whatever the font's line: the least a pointer's
       # target is on a desktop, Apple's -- 18 before 0.95)
@@ -1435,6 +1472,30 @@ proc idOf*[T](v: var T; extra = ""): Id =
         return makeId(fnv(extra, 0x5AFE_57AC'u32))
   makeId(fnv(extra, mixId(uint32(a and 0xFFFFFFFF'u64), uint32(a shr 32))))
 
+proc idSeedOf[T](v: var T; extra: string): uint32 =
+  ## (the seed `idOf(v, extra)` makes its id from)
+  when defined(retroSanitized) and not defined(js):
+    if retroInFakeStack(addr v) != 0: return fnv(extra, 0x5AFE_57AC'u32)
+  let a = uint64(cast[uint](addr v))
+  when stackIds:
+    if frameStackTop != 0:
+      var here = 0
+      let h = cast[uint](addr here)
+      if cast[uint](addr v) > h and cast[uint](addr v) < frameStackTop:
+        return fnv(extra, 0x5AFE_57AC'u32)
+  fnv(extra, mixId(uint32(a and 0xFFFFFFFF'u64), uint32(a shr 32)))
+
+proc peekIdOf*[T](v: var T; extra = ""): Id =
+  ## (0.99.44) The id the next widget bound to `v` (with `extra`) gets, taking none: asked before
+  ## it is drawn -- `idOf` asked again is another id.
+  peekId(idSeedOf(v, extra))
+
+proc firstIdOf*[T](v: var T; extra = ""): Id =
+  ## (0.99.44) The id the first widget bound to `v` (with `extra`) gets in the current id scope,
+  ## every frame, before it is drawn or after: `ui.focus == firstIdOf(words, "search")` -- the
+  ## search box drawn for `words` has the keys (Ramsa TV's 8; `hasKeys()` right after it).
+  firstId(idSeedOf(v, extra))
+
 proc keptCopy*[T, O](owner: var O; value: T; extra = ""): var T =
   ## (0.99.42) `value` in a place kept for `owner` -- the variable it stands for -- from frame to
   ## frame: what a widget is bound to when what it edits is of another type. A copy made in the
@@ -1585,6 +1646,18 @@ iterator controlPlaces*(): Rect =
 proc finger*(): bool = ui.fingerDown
   ## The press now (or the last one) is a finger's on a touch screen, not a
   ## mouse's: taps open, drags scroll, a long press is a right click.
+
+proc keyboardForget*() =
+  ## (0.99.44) What the system's keyboard is still composing dropped, not settled into the box
+  ## after: its text was set from outside (Android's keyboard started again on the box).
+  ui.composing.setLen(0)
+  ui.composeCaret = 0
+  when androidApp: discard systemCall("input.reset", "")
+
+proc hasKeys*(): bool = ui.lastId != 0 and ui.focus == ui.lastId
+  ## (0.99.44) The control drawn just before has the keys -- the keyboard's focus: a `searchBar`,
+  ## a text box, a list. Ramsa TV's 8: `idOf(v, "search")` asked a second time in a frame is
+  ## another id, and an app could not ask whether the search bar it drew had them.
 
 proc keyboardWanted*(): bool = ui.prevTakesText
   ## The focused control takes typing: the window asks for the on-screen
@@ -2096,8 +2169,13 @@ var wakeFloorMs*: int
   ## (`retroui/powerwatch`): what moves by itself -- an animation, a fling, a spinner -- at 30
   ## frames a second then; input as quick as ever (0.98).
 
+var wakesAsked: int
+  ## (0.99.44: every `wakeIn` counted, the soonest or not -- a `memo` whose code asked for a frame
+  ## is not kept, though something before it in the frame asked for one as soon)
+
 proc wakeInFrom*(ms: int; file: string; line: int): bool {.discardable.} =
   ## `wakeIn`, told where it was called (for the inspector); true when it is the soonest asked.
+  inc wakesAsked
   let t = ui.now + max(max(1, ms), wakeFloorMs)
   if ui.wakeAt == 0 or t <= ui.wakeAt:
     result = true
@@ -2365,6 +2443,13 @@ type UiLook* = enum
                            ## the same sizes; the quickest of the rounded looks to draw, and the
                            ## easiest to make one's own: its colors are the scheme's
                            ## (`HarmonyLight`, `HarmonyDark`)
+  lookWeb = "web"          ## (0.99.44) as today's web apps draw theirs (shadcn/ui's way): flat faces with
+                           ## a hairline round each, a dark capsule-cornered button that matters
+                           ## most, white fields with a ring when the keys are in them, quiet gray
+                           ## tracks with the chosen part white on them, cards with a soft shadow --
+                           ## the look's colors and corners named by its tokens (`WebTokens`,
+                           ## `useWebTokens`), its controls drawn by its styles, which an app's own
+                           ## win (`buttonStyle`...). `WebLight`, `WebDark`
 
 var uiLook* = when defined(android) or defined(ios): lookGlass else: lookClassic
   ## The look of the controls (`UiLook`): Windows 3.1's (Classic) on a computer, Glass (in
@@ -2442,8 +2527,13 @@ proc glossLook*(): bool {.inline.} =
 proc flatLook*(): bool {.inline.} =
   ## The controls drawn in the Harmony look now (`uiLook`; not with a high-contrast scheme): the
   ## newer looks' shapes (`glassLook`), each face one plain color -- no outline, light, shine or
-  ## shadow, nothing blurred.
-  uiLook == lookHarmony and glassLook()
+  ## shadow, nothing blurred. (0.99.44) The Web look is flat too (`webLook`), its lines its styles'.
+  uiLook in {lookHarmony, lookWeb} and glassLook()
+
+proc webLook*(): bool {.inline.} =
+  ## (0.99.44) The controls drawn in the Web look now (`uiLook`; not with a high-contrast scheme):
+  ## flat (`flatLook`), each kind by the look's own style from the scheme's colors (`webStyles`).
+  uiLook == lookWeb and glassLook()
 
 proc phoneLook*(): bool {.inline.} =
   ## The controls drawn in a look made for phones and tablets now -- Glass, Gloss or Harmony
@@ -2468,6 +2558,167 @@ proc pinstripes(w, h: int) =
     fill(rect(x, 0, sw, h), lite)
     x += period
 
+proc toHsl*(c: Color): tuple[h, s, l: float] =
+  ## Hue 0..360, saturation and luminosity 0..1. (Here from `extras` since 0.99.44: the Web look's
+  ## schemes are made with them, `webAccent`.)
+  let r = c.r.float / 255
+  let g = c.g.float / 255
+  let b = c.b.float / 255
+  let mx = max(r, max(g, b))
+  let mn = min(r, min(g, b))
+  result.l = (mx + mn) / 2
+  let d = mx - mn
+  if d < 1e-9: return
+  result.s = if result.l > 0.5: d / (2 - mx - mn) else: d / (mx + mn)
+  var h = if mx == r: (g - b) / d + (if g < b: 6.0 else: 0.0)
+          elif mx == g: (b - r) / d + 2
+          else: (r - g) / d + 4
+  result.h = h * 60
+
+proc fromHsl*(h, s, l: float): Color =
+  ## The color of hue `h` (0..360), saturation and luminosity `s`, `l` (0..1).
+  proc hue(p, q, t0: float): float =
+    var t = t0
+    if t < 0: t += 1
+    if t > 1: t -= 1
+    if t < 1 / 6: p + (q - p) * 6 * t
+    elif t < 1 / 2: q
+    elif t < 2 / 3: p + (q - p) * (2 / 3 - t) * 6
+    else: p
+  let s = clamp(s, 0.0, 1.0)
+  let l = clamp(l, 0.0, 1.0)
+  if s <= 0:
+    let v = uint8(round(l * 255))
+    return color(v, v, v)
+  let q = if l < 0.5: l * (1 + s) else: l + s - l * s
+  let p = 2 * l - q
+  let hh = (h mod 360) / 360
+  color(uint8(round(hue(p, q, hh + 1 / 3) * 255)), uint8(round(hue(p, q, hh) * 255)),
+        uint8(round(hue(p, q, hh - 1 / 3) * 255)))
+
+type
+  WebTokens* = object
+    ## (0.99.44) The Web look's colors by the names shadcn/ui gives them (its CSS variables): a
+    ## scheme of the look is made from them (`webScheme`, `useWebTokens`). `webTokens` has the
+    ## presets; change any field after.
+    background*, foreground*: Color          ## the page and its words
+    card*, cardForeground*: Color            ## a card's face and words
+    popover*, popoverForeground*: Color      ## menus', popovers' and tooltips' ...
+    primary*, primaryForeground*: Color      ## what matters most: the default button, what is on
+    secondary*, secondaryForeground*: Color  ## a quieter button's face, a badge's
+    muted*, mutedForeground*: Color          ## tracks, quiet faces; quieter words
+    accent*, accentForeground*: Color        ## a row or an item under the pointer, chosen
+    destructive*: Color                      ## what deletes, what failed
+    border*, input*, ring*: Color            ## lines, a field's line, the ring round what has the keys
+  WebBase* = enum
+    ## (0.99.44) shadcn/ui's base colors: the grays a Web scheme is made of.
+    wbZinc = "zinc", wbSlate = "slate", wbStone = "stone", wbNeutral = "neutral", wbGray = "gray"
+  WebColor* = enum
+    ## (0.99.44) ... and the color of what matters most: the base's own (near black, near white in
+    ## the dark), or one of shadcn/ui's.
+    wcBase = "base", wcBlue = "blue", wcGreen = "green", wcOrange = "orange", wcRed = "red",
+    wcRose = "rose", wcViolet = "violet", wcYellow = "yellow"
+
+var
+  webSchemes*: tuple[light, dark: Theme] = (WebLight, WebDark)
+    ## (0.99.44) The Web look's two schemes (`lookSchemes(lookWeb)`), `useWebTokens`'.
+  webRadius* = 10.0
+    ## (0.99.44) The Web look's corners, design pixels (shadcn/ui's --radius: 0.625rem): a button's,
+    ## a field's, a menu's; a card's six more, a sheet's ten more; a badge, a switch, a slider round.
+
+proc webTokens*(base = wbZinc; color = wcBase; dark = false): WebTokens =
+  ## (0.99.44) shadcn/ui's tokens for a base gray and a color, light or dark: `webTokens(wbSlate,
+  ## wcBlue)`. Change a field after (`t.primary = color(...)`), then `useWebTokens`.
+  # (each base's 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950)
+  let g = case base
+    of wbZinc: [color(250, 250, 250), color(244, 244, 245), color(228, 228, 231), color(212, 212, 216),
+                color(161, 161, 170), color(113, 113, 122), color(82, 82, 91), color(63, 63, 70),
+                color(39, 39, 42), color(24, 24, 27), color(9, 9, 11)]
+    of wbSlate: [color(248, 250, 252), color(241, 245, 249), color(226, 232, 240), color(203, 213, 225),
+                 color(148, 163, 184), color(100, 116, 139), color(71, 85, 105), color(51, 65, 85),
+                 color(30, 41, 59), color(15, 23, 42), color(2, 6, 23)]
+    of wbStone: [color(250, 250, 249), color(245, 245, 244), color(231, 229, 228), color(214, 211, 209),
+                 color(168, 162, 158), color(120, 113, 108), color(87, 83, 78), color(68, 64, 60),
+                 color(41, 37, 36), color(28, 25, 23), color(12, 10, 9)]
+    of wbNeutral: [color(250, 250, 250), color(245, 245, 245), color(229, 229, 229), color(212, 212, 212),
+                   color(163, 163, 163), color(115, 115, 115), color(82, 82, 82), color(64, 64, 64),
+                   color(38, 38, 38), color(23, 23, 23), color(10, 10, 10)]
+    of wbGray: [color(249, 250, 251), color(243, 244, 246), color(229, 231, 235), color(209, 213, 219),
+                color(156, 163, 175), color(107, 114, 128), color(75, 85, 99), color(55, 65, 81),
+                color(31, 41, 55), color(17, 24, 39), color(3, 7, 18)]
+  let white = color(255, 255, 255)
+  if not dark:
+    result = WebTokens(background: white, foreground: g[10], card: white, cardForeground: g[10],
+      popover: white, popoverForeground: g[10], primary: g[9], primaryForeground: g[0],
+      secondary: g[1], secondaryForeground: g[9], muted: g[1], mutedForeground: g[5],
+      accent: g[1], accentForeground: g[9], destructive: color(239, 68, 68),
+      border: g[2], input: g[2], ring: g[4])
+  else:
+    result = WebTokens(background: g[10], foreground: g[0], card: g[10], cardForeground: g[0],
+      popover: g[10], popoverForeground: g[0], primary: g[0], primaryForeground: g[9],
+      secondary: g[8], secondaryForeground: g[0], muted: g[8], mutedForeground: g[4],
+      accent: g[8], accentForeground: g[0], destructive: color(220, 38, 38),
+      border: g[8], input: g[8], ring: g[6])
+  # (a color of shadcn/ui's for what matters most: its 600 light, its 500 dark -- yellow's 400)
+  let c = case color
+    of wcBase: Color()
+    of wcBlue: (if dark: color(59, 130, 246) else: color(37, 99, 235))
+    of wcGreen: (if dark: color(34, 197, 94) else: color(22, 163, 74))
+    of wcOrange: (if dark: color(249, 115, 22) else: color(234, 88, 12))
+    of wcRed: (if dark: color(239, 68, 68) else: color(220, 38, 38))
+    of wcRose: (if dark: color(244, 63, 94) else: color(225, 29, 72))
+    of wcViolet: (if dark: color(139, 92, 246) else: color(124, 58, 237))
+    of wcYellow: color(250, 204, 21)
+  if c.a != 0:
+    result.primary = c
+    result.primaryForeground = if color == wcYellow or (dark and color == wcGreen): g[9] else: g[0]
+    result.ring = c
+
+proc webAccent*(accent: Color; dark = false): WebTokens =
+  ## (0.99.44) A whole Web scheme from one color, the only one an app need choose: it on what
+  ## matters most -- the default button, what is on, a chosen row, the ring round what has the
+  ## keys -- with words dark or light on it by how bright it is; the page, the cards, the lines and
+  ## the words gray, warmed or cooled a little toward its hue (as much as it is vivid), so all of it
+  ## belongs together. `useWebAccent` puts its light and dark on.
+  ##
+  ## .. code-block:: nim
+  ##   useWebAccent(color(232, 155, 60))     # amber: warm grays, cream words in the dark
+  let (h, vivid, _) = toHsl(accent)
+  proc g(s, l: float): Color = fromHsl(h, s * vivid, l)
+  proc mix(a, b: Color; t: float): Color =
+    color(uint8(a.r.float + (b.r.float - a.r.float) * t), uint8(a.g.float + (b.g.float - a.g.float) * t),
+          uint8(a.b.float + (b.b.float - a.b.float) * t))
+  let bright = (int(accent.r) * 299 + int(accent.g) * 587 + int(accent.b) * 114) div 1000 > 150
+  if dark:
+    let bg = g(0.08, 0.045)
+    let fg = g(0.45, 0.92)
+    let raised = g(0.11, 0.105)
+    result = WebTokens(background: bg, foreground: fg, card: g(0.10, 0.075), cardForeground: fg,
+      popover: raised, popoverForeground: fg, primary: accent,
+      primaryForeground: (if bright: bg else: g(0.3, 0.98)), secondary: raised, secondaryForeground: fg,
+      muted: raised, mutedForeground: g(0.08, 0.58), accent: mix(raised, fg, 0.06), accentForeground: fg,
+      destructive: color(224, 82, 82), border: mix(bg, fg, 0.12), input: mix(bg, fg, 0.15), ring: accent)
+  else:
+    let fg = g(0.20, 0.07)
+    let muted = g(0.18, 0.94)
+    result = WebTokens(background: g(0.25, 0.975), foreground: fg, card: color(255, 255, 255),
+      cardForeground: fg, popover: color(255, 255, 255), popoverForeground: fg, primary: accent,
+      primaryForeground: (if bright: fg else: color(255, 255, 255)), secondary: muted,
+      secondaryForeground: fg, muted: muted, mutedForeground: g(0.07, 0.42), accent: muted,
+      accentForeground: fg, destructive: color(220, 38, 38), border: g(0.14, 0.885),
+      input: g(0.14, 0.85), ring: accent)
+
+proc webScheme*(t: WebTokens): Theme =
+  ## (0.99.44) A color scheme of the Web look made from its tokens -- a page, its words, its lines,
+  ## what matters most -- for `ui.theme`, `schemePair` or `useWebTokens`.
+  Theme(window: t.background, text: t.foreground, face: t.secondary, light: t.background,
+        shadow: t.input, frame: t.border, select: t.primary, selectText: t.primaryForeground,
+        gray: t.mutedForeground, field: t.background, fieldText: t.foreground, scroll: t.background,
+        tip: t.primary, tipText: t.primaryForeground, line: t.border, edge: t.input, link: t.primary,
+        hover: t.accent, face2: t.card, inactiveTitle: t.background,
+        inactiveTitleText: t.mutedForeground, accent: t.primary, accentText: t.primaryForeground,
+        bad: t.destructive)
+
 proc lookSchemes*(look: UiLook): tuple[light, dark: Theme] =
   ## The color schemes made for `look` (Classic's: Classic and Dark).
   case look
@@ -2475,6 +2726,28 @@ proc lookSchemes*(look: UiLook): tuple[light, dark: Theme] =
   of lookGlass: (GlassLight, GlassDark)
   of lookGloss: (GlossLight, GlossDark)
   of lookHarmony: (HarmonyLight, HarmonyDark)
+  of lookWeb: webSchemes
+
+proc useWebTokens*(light, dark: WebTokens; radius = webRadius) =
+  ## (0.99.44) The Web look's two schemes made from tokens -- `webTokens(wbSlate, wcBlue)` and its
+  ## dark one, any field changed (`t.primary = color(...)`) -- and its corners: `lookSchemes(lookWeb)`
+  ## from now on, the window in the new one at once when it shows one of the look's. Before `app`,
+  ## or when the user picks a color.
+  ##
+  ## .. code-block:: nim
+  ##   uiLook = lookWeb
+  ##   useWebTokens(webTokens(wbZinc, wcViolet), webTokens(wbZinc, wcViolet, dark = true), radius = 8)
+  let was = webSchemes
+  webSchemes = (webScheme(light), webScheme(dark))
+  webRadius = radius
+  if ui.theme == was.light: ui.theme = webSchemes.light
+  elif ui.theme == was.dark: ui.theme = webSchemes.dark
+  ui.force = true
+
+proc useWebAccent*(accent: Color; radius = webRadius) =
+  ## (0.99.44) The Web look in one color: its light and dark schemes made from it (`webAccent`),
+  ## and its corners -- `useWebTokens(webAccent(accent), webAccent(accent, dark = true), radius)`.
+  useWebTokens(webAccent(accent), webAccent(accent, dark = true), radius)
 
 var captionButtons* = cbWin95
   ## The title bars' buttons (`CaptionButtons`). Set it before `startApp`
@@ -7530,13 +7803,21 @@ proc smokeFrame() =
 proc themeFromEnv*() =
   ## `RETRO_THEME` (a built-in theme's name, "OLED Black", or its number; "light" or "dark":
   ## the look's own, `lookSchemes`) overrides the colors chosen: for tests and screenshots.
-  ## `RETRO_LOOK` (classic, glass, gloss, harmony) the look.
+  ## `RETRO_LOOK` (classic, glass, gloss, harmony, web) the look; (0.99.44) `RETRO_ACCENT` (a hex
+  ## color) the Web look's one color (`useWebAccent`).
   case getEnv("RETRO_LOOK").toLowerAscii
   of "classic": uiLook = lookClassic
   of "glass": uiLook = lookGlass
   of "gloss": uiLook = lookGloss
   of "harmony", "flat": uiLook = lookHarmony
+  of "web", "shadcn": uiLook = lookWeb
   else: discard
+  # (0.99.44: `RETRO_ACCENT` -- "e89b3c", "#e89b3c" -- the Web look in that one color, `useWebAccent`)
+  let a = getEnv("RETRO_ACCENT").strip(chars = {'#', ' '})
+  if a.len == 6:
+    try: useWebAccent(color(uint8(parseHexInt(a[0 .. 1])), uint8(parseHexInt(a[2 .. 3])),
+                            uint8(parseHexInt(a[4 .. 5]))))
+    except ValueError: discard
   let t = getEnv("RETRO_THEME")
   if t.len == 0: return
   if cmpIgnoreCase(t, "light") == 0 or cmpIgnoreCase(t, "dark") == 0:
@@ -7717,6 +7998,10 @@ var themeSettle: int        # (0.99.43: frames still drawn whole after a scheme 
 proc frameSetup(main: bool) =
   ## (the frame started, its input in: what the input means, the layout
   ## begun; `main`: the program's own window, else one besides it)
+  # (0.99.44: a system's font found on its thread for a letter: in its place now, the window drawn
+  # again with the letter; frames go on while one is looked for)
+  if typeset.systemLookTake(): ui.force = true
+  if typeset.systemLookBusy(): wakeIn(16)
   # A sideways wheel (a tilted one, a touch pad's fingers, macOS's Shift +
   # the wheel) is Shift + the wheel, as Windows and X11 send that: what
   # scrolls sideways with Shift + the wheel scrolls with it, on every system
@@ -7736,6 +8021,7 @@ proc frameSetup(main: bool) =
   if uiFont() != layoutFont or uiLook != layoutLook:
     layoutFont = uiFont()                  # the font changed: sizes follow it
     layoutLook = uiLook                    # (the look too: Gloss is finger-sized on Android and iOS)
+    webRoomy = uiLook == lookWeb
     fitMetrics()
     ui.force = true
   if main:
@@ -8302,6 +8588,107 @@ proc backGesture*(): tuple[on: bool; progress: float; fromRight: bool] =
       backSeen.right = s.len >= 3 and s[2] == "1"
     (backSeen.on, backSeen.far, backSeen.right)
   else: (false, 0.0, false)
+
+type
+  FoldPosture* = enum
+    ## (0.99.44) How a foldable is held (`foldState`).
+    fpNone,       ## no fold across the window: a phone, a tablet, a foldable shut or flat with none
+    fpFlat,       ## open flat, its fold across the window (a line, nothing between)
+    fpTabletop,   ## half open, the fold across: a laptop's way -- the top half to look at
+    fpBook        ## half open, the fold down the middle: a book's way
+  FoldState* = object
+    ## (0.99.44) The fold of a foldable across the app's window, as the system says it.
+    posture*: FoldPosture
+    hinge*: Rect          ## where it is, logical pixels in the window (a fold's line: 0 wide or high)
+    separating*: bool     ## it parts the window in two -- half open, or a hinge with room between
+
+var
+  foldNow: FoldState
+  foldAsked: JavaAsked
+  foldEnvSeen = false
+  foldEnv = ""
+
+proc readFold(s: string; devToLogical: float): FoldState =
+  ## (Java's "state\ttype\tx\ty\tw\th" in device pixels, or RETRO_FOLD's "book:X[:W]" and
+  ## "tabletop:Y[:H]" in logical ones -- 1 flat, 2 half open; 1 a fold, 2 a hinge)
+  if s.len == 0: return
+  if s.startsWith("book:") or s.startsWith("tabletop:") or s.startsWith("flat:"):
+    let p = s.split(':')
+    let at = (try: parseInt(p[1]) except ValueError: 0)
+    let wide = if p.len > 2: (try: parseInt(p[2]) except ValueError: 0) else: 0
+    case p[0]
+    of "book": return FoldState(posture: fpBook, hinge: rect(at - wide div 2, 0, wide, ui.h), separating: true)
+    of "tabletop": return FoldState(posture: fpTabletop, hinge: rect(0, at - wide div 2, ui.w, wide), separating: true)
+    else: return FoldState(posture: fpFlat, hinge: rect(at, 0, 0, ui.h))
+  let f = s.split('\t')
+  if f.len < 6: return
+  let state = (try: parseInt(f[0]) except ValueError: 0)
+  let kind = (try: parseInt(f[1]) except ValueError: 0)
+  template lg(i: int): int = int(round(float((try: parseInt(f[i]) except ValueError: 0)) / devToLogical))
+  let r = rect(lg(2), lg(3), lg(4), lg(5))
+  let across = r.w >= r.h
+  result.hinge = r
+  result.separating = state == 2 or (kind == 2 and (r.w > 0 and r.h > 0))
+  result.posture = if state == 2: (if across: fpTabletop else: fpBook) else: fpFlat
+
+proc foldState*(): FoldState =
+  ## (0.99.44) The fold of a foldable across the window now -- Android's (its window extensions:
+  ## a Galaxy Z Fold's, a Pixel Fold's, a Mate's), or $RETRO_FOLD's to try an app's layouts on any
+  ## system: "book:600" (a fold down the window 600 pixels in, half open), "tabletop:400",
+  ## "flat:600"; ":20" after it a hinge's width. `fpNone` and an empty `hinge` elsewhere. The kit's
+  ## split views put their divider on it, its dialogs and sheets keep to one side of it.
+  if not foldEnvSeen:
+    foldEnvSeen = true
+    foldEnv = getEnv("RETRO_FOLD")
+  if foldEnv.len > 0: return readFold(foldEnv, 1.0)
+  when androidApp:
+    if askJava(foldAsked, 10_000):
+      let s = systemCall("fold.info", "")
+      foldNow = if s == "\0" or ui.w <= 0: FoldState()
+                else: readFold(s, max(0.25, float(ui.devW) / float(max(1, ui.w))))
+  foldNow
+
+proc simulateFold*(spec: string) =
+  ## (0.99.44) A fold as $RETRO_FOLD says one -- "book:600", "tabletop:400:20" --, for a test or a
+  ## preview of the app's layouts on a foldable; "" none (the system's again).
+  (foldEnvSeen, foldEnv) = (true, spec)
+  ui.force = true
+
+proc foldHalves*(): tuple[a, b: Rect] =
+  ## (0.99.44) The window parted at a fold that parts it (`foldState().separating`): the top and
+  ## the bottom half held as a laptop (`fpTabletop` -- a video's picture above, its controls
+  ## below), the left and the right as a book; else the whole window and an empty one.
+  let f = foldState()
+  let w = rect(0, 0, ui.w, ui.h)
+  if not f.separating or f.posture == fpNone: return (w, Rect())
+  if f.posture == fpTabletop or f.hinge.w >= f.hinge.h:
+    (rect(0, 0, ui.w, max(0, f.hinge.y)), rect(0, f.hinge.y + f.hinge.h, ui.w, max(0, ui.h - f.hinge.y - f.hinge.h)))
+  else:
+    (rect(0, 0, max(0, f.hinge.x), ui.h), rect(f.hinge.x + f.hinge.w, 0, max(0, ui.w - f.hinge.x - f.hinge.w), ui.h))
+
+proc foldCrosses*(r: Rect): bool =
+  ## (0.99.44) A fold that parts the window crosses `r` (`foldState`).
+  let f = foldState()
+  if not f.separating or f.posture == fpNone: return false
+  let h = f.hinge
+  if h.w <= 1: h.x > r.x and h.x < r.x + r.w and h.y < r.y + r.h and h.y + h.h > r.y
+  elif h.h <= 1: h.y > r.y and h.y < r.y + r.h and h.x < r.x + r.w and h.x + h.w > r.x
+  else: intersects(r, h)
+
+proc clearOfFold*(r: Rect): Rect =
+  ## (0.99.44) `r` -- a dialog's, a sheet's, a popup's place -- moved off a fold that parts the
+  ## window, into the half it is most in (centered in it as it was centered), smaller if it must
+  ## be; as it is where nothing parts the window.
+  result = r
+  if not foldCrosses(r): return
+  let (a, b) = foldHalves()
+  let ia = intersect(r, a)
+  let ib = intersect(r, b)
+  let half = if ia.w * ia.h >= ib.w * ib.h: a else: b
+  result.w = min(r.w, half.w - 16)
+  result.h = min(r.h, half.h - 16)
+  result.x = half.x + (half.w - result.w) div 2
+  result.y = half.y + (half.h - result.h) div 2
 
 proc backPressed*(): bool = ui.closeAsked and ui.byBackNow
   ## The close request of this frame is the phone's Back button (not a
@@ -9117,6 +9504,7 @@ type
     mark: RecordMark
     keys0, targets0, nodes0, slots0: int
     wake0: int
+    wakes0: int            # (0.99.44: `wakesAsked` as it began)
     redraw0: bool
     t0: MonoTime           # (0.99.16: its code's start, while the profiler is on: a span "memo: KEY")
   MemoSlot* = tuple[token: uint64; r: Rect; wait: bool]
@@ -9182,6 +9570,10 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
       if e.focus != 0 and e.cues != ui.focusCues: break tryIt
       if ui.active != 0 and ui.active in e.ids: break tryIt
       if ui.popup != 0 and ui.popup in e.ids: break tryIt
+      # (0.99.44: a scroller in it still moving -- its glide, its fling, its snap: its code runs on)
+      if scrollAnims.len > 0:
+        for id in e.ids:
+          if scrolling(id): break tryIt
       if memoSlotHook != nil:
         for s in e.slots:
           if s.wait and memoSlotHook(s.token, s.r, true): break tryIt
@@ -9224,7 +9616,7 @@ proc memoReplayed*(key: string; inputs: Hash): bool =
   memoStack.add MemoOpen(key: key, inputs: inputs, look: look, cell: cell, mark: beginRecording(),
                          keys0: memoKeys.len, targets0: ui.targetsNow.len, nodes0: ui.treeNow.len,
                          slots0: memoSlotsNow.len, t0: profBegin("memo"),
-                         wake0: ui.wakeAt,
+                         wake0: ui.wakeAt, wakes0: wakesAsked,
                          redraw0: ui.redrawNow)
   inc memoRecording
   pushFrame(rect(cell.x, cell.y, cell.w, 0), inPage = true)
@@ -9241,7 +9633,11 @@ proc memoEnd*() =
   var e = MemoEntry(inputs: o.inputs, look: o.look, at: rect(o.cell.x, o.cell.y, o.cell.w, h),
                     frame: ui.frameNo)
   e.rec = endRecording(o.mark)
-  if ui.wakeAt != o.wake0 or (ui.redrawNow and not o.redraw0): e.rec.ok = false
+  # (0.99.44, Ramsa TV's 1: a scroller let go in it -- its glide or snap begun, a frame asked
+  # for as soon as one asked before it -- was kept and drawn as kept: it stopped dead. Any frame
+  # its code asked for, not only the soonest, keeps it from being kept)
+  if ui.wakeAt != o.wake0 or wakesAsked != o.wakes0 or (ui.redrawNow and not o.redraw0):
+    e.rec.ok = false
   # (0.99.16: what its code asked for that had not come: the places drawn now, outside what was
   # kept -- a memo round it notes them too)
   e.slots = memoSlotsNow[o.slots0 ..< memoSlotsNow.len]

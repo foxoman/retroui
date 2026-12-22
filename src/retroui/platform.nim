@@ -10,7 +10,7 @@ when not (androidApp or defined(ios)):
 import uirelays/[services, input]
 import core, gfx
 from ttf import sfntOf, faceInfoData, faceInfo, FontBytes, fontFileBytes, fontFamily, parseFace, size,
-                glyphOf, Face, FaceInfo
+                glyphOf, Face, FaceInfo, fontCacheDir
 from typeset import SystemFontHit, systemFontFor
 when defined(windows): import uirelays/drivers/winimport
 import fontdirs
@@ -275,36 +275,9 @@ proc androidFontFiles(xmls: openArray[string]; dirs: seq[string]): SystemFontFil
     result = androidFontsIn(xml, dirs)
     if result.regular.len > 0: return
 
-proc systemFontFiles*(): SystemFontFiles =
-  ## Where this system's own font is, as its apps' text takes it: Windows' Segoe UI (Tahoma
-  ## before it), macOS's San Francisco (Helvetica Neue before it), iOS's San Francisco, the
-  ## Linux desktop's (GNOME's, KDE's, else fontconfig's "sans-serif"), Android's "sans-serif" --
-  ## Roboto, or the maker's own (HarmonyOS Sans on a Huawei). All "" where none can be read: a
-  ## web page (a browser gives a page no font file), or the files not where they should be.
-  ## A font a phone maker's own settings put on (Samsung's, Xiaomi's) is not among them: an
-  ## app can't read it.
-  when defined(emscripten) or defined(js):
-    discard
-  elif defined(windows):
-    let d = getEnv("WINDIR", "C:\\Windows") / "Fonts"
-    if fileExists(d / "segoeui.ttf"):
-      result = (d / "segoeui.ttf", firstFile([d / "segoeuib.ttf"]), firstFile([d / "segoeuii.ttf"]),
-                firstFile([d / "segoeuiz.ttf"]), false)
-    elif fileExists(d / "tahoma.ttf"):
-      result = (d / "tahoma.ttf", firstFile([d / "tahomabd.ttf"]), "", "", false)
-  elif defined(ios):
-    let f = firstFile(["/System/Library/Fonts/Core/SFUI.ttf", "/System/Library/Fonts/CoreUI/SFUI.ttf",
-                       "/System/Library/Fonts/Core/SFUIText.ttf", "/System/Library/Fonts/CoreUI/SFUIText.ttf"])
-    if f.len > 0: result = (f, "", "", "", true)
-  elif defined(macosx):
-    if fileExists("/System/Library/Fonts/SFNS.ttf"):
-      result = ("/System/Library/Fonts/SFNS.ttf", "", "", "", true)
-    elif fileExists("/System/Library/Fonts/HelveticaNeue.ttc"):
-      result = ("/System/Library/Fonts/HelveticaNeue.ttc", "", "", "", false)
-  elif androidApp:
-    result = androidFontFiles(["/system/etc/font_fallback.xml", "/system/etc/fonts.xml"],
-                              @["/system/fonts", "/product/fonts", "/system/product/fonts"])
-  else:
+when not (defined(emscripten) or defined(js) or defined(wasm) or defined(windows) or
+         defined(macosx) or defined(ios) or androidApp):
+  proc desktopFontFiles(): SystemFontFiles =
     # (Linux and the BSDs: the desktop's font -- GNOME's and its kin's, KDE's --, found by
     # fontconfig; Termux with no fontconfig: Android's)
     proc run(cmd: string): string =
@@ -347,6 +320,71 @@ proc systemFontFiles*(): SystemFontFiles =
                androidFontFiles(["/system/etc/font_fallback.xml", "/system/etc/fonts.xml"],
                                 @["/system/fonts", "/product/fonts", "/system/product/fonts"])
              else: found
+
+  when compileOption("threads"):
+    var fontsLooked: Thread[string]
+    proc lookAgain(kept: string) {.thread.} =
+      ## (beside the app's frames: the desktop's font looked up again, for the next start)
+      let f = desktopFontFiles()
+      try:
+        writeFile(kept & ".part", [f.regular, f.bold, f.italic, f.boldItalic,
+                                   (if f.variable: "1" else: "0")].join("\n"))
+        moveFile(kept & ".part", kept)
+      except CatchableError, OSError: discard
+
+  proc keptFontFiles(): SystemFontFiles =
+    ## (0.99.44: the desktop's font as the last start found it, kept in the fonts' cache -- four
+    ## `fc-match` runs were most of a start's time, 50 ms of 60 -- and looked up again on a thread
+    ## of its own: a font the user changed shows from the next start)
+    when compileOption("threads"):
+      let kept = if fontCacheDir.len > 0: fontCacheDir / "system-font.txt" else: ""
+      if kept.len > 0 and getEnv("RETRO_FONT_LOOKUP") != "1":
+        let l = (try: readFile(kept) except IOError: "").split('\n')
+        if l.len == 5 and l[0].len > 0 and fileExists(l[0]):
+          result = (l[0], l[1], l[2], l[3], l[4] == "1")
+          if not fontsLooked.running: createThread(fontsLooked, lookAgain, kept)
+          return
+      result = desktopFontFiles()
+      if kept.len > 0 and result.regular.len > 0:
+        try:
+          createDir(fontCacheDir)
+          writeFile(kept, [result.regular, result.bold, result.italic, result.boldItalic,
+                           (if result.variable: "1" else: "0")].join("\n"))
+        except CatchableError, OSError: discard
+    else:
+      desktopFontFiles()
+
+proc systemFontFiles*(): SystemFontFiles =
+  ## Where this system's own font is, as its apps' text takes it: Windows' Segoe UI (Tahoma
+  ## before it), macOS's San Francisco (Helvetica Neue before it), iOS's San Francisco, the
+  ## Linux desktop's (GNOME's, KDE's, else fontconfig's "sans-serif"), Android's "sans-serif" --
+  ## Roboto, or the maker's own (HarmonyOS Sans on a Huawei). All "" where none can be read: a
+  ## web page (a browser gives a page no font file), or the files not where they should be.
+  ## A font a phone maker's own settings put on (Samsung's, Xiaomi's) is not among them: an
+  ## app can't read it.
+  when defined(emscripten) or defined(js) or defined(wasm):
+    discard
+  elif defined(windows):
+    let d = getEnv("WINDIR", "C:\\Windows") / "Fonts"
+    if fileExists(d / "segoeui.ttf"):
+      result = (d / "segoeui.ttf", firstFile([d / "segoeuib.ttf"]), firstFile([d / "segoeuii.ttf"]),
+                firstFile([d / "segoeuiz.ttf"]), false)
+    elif fileExists(d / "tahoma.ttf"):
+      result = (d / "tahoma.ttf", firstFile([d / "tahomabd.ttf"]), "", "", false)
+  elif defined(ios):
+    let f = firstFile(["/System/Library/Fonts/Core/SFUI.ttf", "/System/Library/Fonts/CoreUI/SFUI.ttf",
+                       "/System/Library/Fonts/Core/SFUIText.ttf", "/System/Library/Fonts/CoreUI/SFUIText.ttf"])
+    if f.len > 0: result = (f, "", "", "", true)
+  elif defined(macosx):
+    if fileExists("/System/Library/Fonts/SFNS.ttf"):
+      result = ("/System/Library/Fonts/SFNS.ttf", "", "", "", true)
+    elif fileExists("/System/Library/Fonts/HelveticaNeue.ttc"):
+      result = ("/System/Library/Fonts/HelveticaNeue.ttc", "", "", "", false)
+  elif androidApp:
+    result = androidFontFiles(["/system/etc/font_fallback.xml", "/system/etc/fonts.xml"],
+                              @["/system/fonts", "/product/fonts", "/system/product/fonts"])
+  else:
+    keptFontFiles()
 
 # ---- the system's fonts for the letters the others have not (0.99.40) -------------------------------
 
@@ -860,6 +898,7 @@ proc restoreAppearance*(s: Settings) =
   of "glass": uiLook = lookGlass
   of "gloss": uiLook = lookGloss
   of "harmony", "flat": uiLook = lookHarmony
+  of "web": uiLook = lookWeb
   else: discard
   if s.hasKey("look.frosted"): frostedGlass = s.getBool("look.frosted", true)
   if s.hasKey("look.glassfx"): glassEffect = s.getBool("look.glassfx", true)

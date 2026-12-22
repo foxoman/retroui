@@ -399,6 +399,57 @@ proc replaceAllIn*(text: var string; what, with: string; matchCase = false;
 
 Replaces every match; returns how many.
 
+## navMenu, navPanel
+
+A site's menu across its top (0.99.44): its places, each with a chevron; the pointer on one opens its panel under it (a click on a touch screen; Enter or Space with the focus), kept while the pointer is on the place or the panel; Esc or a click elsewhere closes it. `navMenu` gives the place whose panel is open, -1 none; `navPanel` draws it (`beginNavPanel`, `endNavPanel` its two halves).
+
+| Normal | Dark scheme |
+|---|---|
+| ![navMenu, navPanel, normal](../controls/navmenu-normal.png) | ![navMenu, navPanel, dark scheme](../controls/navmenu-dark-scheme.png) |
+
+```nim
+case navMenu(["Getting started", "Components", "Docs"])
+of 0:
+  navPanel(380, 110):
+    label "Introduction", bold = true
+    label "Install the kit and make a first app."
+of 1:
+  navPanel(380, 110):
+    label "Buttons, fields, lists and charts."
+else:
+  discard
+```
+
+**API**
+
+```nim
+proc navMenu*(items: openArray[string]; key = ""): int
+```
+
+(0.99.44) A site's menu across its top: its places, each with a chevron; the pointer on one
+opens its panel under it (a click on a touch screen; with the focus, Enter or Space) and it
+stays while the pointer is on the place or the panel; Esc or a click elsewhere closes it. The
+place whose panel is open, -1 none: draw it with `navPanel`.
+
+```nim
+template navPanel*(w, h: int; body: untyped)
+```
+
+(0.99.44) The panel of the place open in the `navMenu` drawn just before.
+
+```nim
+proc beginNavPanel*(w = 420; h = 200): bool
+```
+
+(0.99.44) Starts the open place's panel of `navMenu` under it: true while it shows -- its
+links and words in it, then `endNavPanel`.
+
+```nim
+proc endNavPanel*()
+```
+
+(0.99.44) Ends a `beginNavPanel`.
+
 ---
 
 [The guide](../controls.md) · Before: [Containers](containers.md) · Next: [Dialogs](dialogs.md)

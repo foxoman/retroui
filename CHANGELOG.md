@@ -1,5 +1,227 @@
 # Changes
 
+## 0.99.44
+
+The Web look -- the controls as today's web apps draw theirs, made from shadcn/ui's tokens or
+from one color --; Harmony after the release card of the video, Gloss with today's edges; the
+parts of web apps the kit had not (a button group, a text box with parts, a one-time code, a
+phone number, several chosen as chips, a hover card, a site's menu, an area pressed as a whole,
+the light-or-dark button, a picture cut to a shape, a marker, a state's dot and pill, a box that
+keeps its shape, slides, the steps of a task); foldables; a start three times quicker.
+
+**The Web look**
+
+- `uiLook = lookWeb` ("Web" in Appearance, `RETRO_LOOK=web`): flat faces, hairlines, round
+  corners, the main button filled, a muted trough with the chosen tab a card in it, a ring round
+  what has the keys -- every kind of control by a style of the look's own (`webStyles`, put at
+  each frame's start). A style the app sets itself (`buttonStyle = ...`, `styleAll`) still wins;
+  the look off, the styles it put go. Its controls are roomier on a desktop, as a web page's
+  are: a button 36 high at 14 points. Dialogs open as windows in it, not pages.
+- `useWebAccent(color)`: the whole look from one color -- it on the main button, a chosen row, a
+  chosen chip, a switch, a slider, a progress bar and the focus ring; the grays warmed or cooled
+  a little toward its hue (as much as it is vivid), so the page, the cards and the words belong
+  with it; the words on it dark or light as it is bright. `webAccent(color, dark)` its tokens.
+  `RETRO_ACCENT=e89b3c` tries one on any app.
+- `useWebTokens(light, dark, radius)`: shadcn/ui's tokens (`WebTokens`: background, foreground,
+  card, popover, primary, secondary, muted, accent, destructive, border, input, ring), its presets
+  `webTokens(wbZinc, wcViolet)` -- five grays, seven colors --, any field changed after;
+  `webScheme(t)` one scheme from them. "Web Light" and "Web Dark" are among `builtinThemes`.
+  `webRadius` (10) the corners: a card's six more, a sheet's ten more, a badge round.
+- `ControlStyle.selectedBorder`: the line round what is chosen -- the main button's its own face,
+  a chosen chip's a stronger tint. `selectInk()` the words on a chosen row, readable on any
+  style's face (a list, a combo's list, a menu, a grid, a tree).
+- `toHsl` and `fromHsl` are in `core` now (from `extras`).
+
+**A design from a DESIGN.md**
+
+- `useDesignMd(text)` (`retroui/designmd`, in `import retroui`): the Web look in the colors and
+  corners of a DESIGN.md -- the format coding agents read, and the collection of them taken from
+  well-known sites, github.com/VoltAgent/awesome-design-md (Linear, Stripe, Claude, Notion and a
+  hundred more). Its YAML's `colors:` -- `canvas`, `ink`, `primary`, `on-primary`, `hairline`, a
+  `surface`, `ink-muted`, `error` and their kin -- become the Web look's tokens, `rounded.md` its
+  corners; its scheme light or dark as its page is, the other made from its `primary`.
+  `readDesignMd(text)` gives what it found (`DesignMd`: name, colors, radius, dark, tokens) to
+  change before `useWebTokens`. `RETRO_DESIGN=DESIGN.md` tries one on any app.
+- The retroui skill names the collection for every app whose look is open, with the way to adopt
+  one: the DESIGN.md beside the app, `useDesignMd`, then its prose by the kit's styles.
+
+**The Glass look as Liquid Glass**
+
+- The Glass look's controls drawn as Liquid Glass after UiUi's (a UIKit-like kit in C++; its
+  sizes, colors and the lift of its knobs studied, none of its code): buttons capsules of
+  regular glass -- a near-white body, its rim lit along the top, a faint line, a soft shadow --,
+  the main button of the accent's glass, a tool button out of a tool bar a round one; a switch
+  green when on (the system's green), the quiet gray off, its knob an oblong white capsule half
+  again as wide as high that swells into a lens of clear glass while held; a slider's thumb the
+  same oblong capsule on a slim track, no ticks; a segmented choice a white capsule on a quiet
+  gray trough, every label the text's color; `quantity` a gray capsule with a short line between
+  "-" and "+", the number before it; `pageDots` on a capsule of glass; chips of glass, a chosen
+  one of the accent's glass; a line's text box the quiet gray, no line round it; a slim progress
+  bar with the percentage after it; the floating tab bar's chosen place a gray pill, its glyph
+  and name in the highlight, the others in the text's color; a chosen row flat. With More
+  contrast asked, each of them has a line round it that shows, as the look's surfaces had.
+- `liquidLook()`, `liquidFace(r, radius, pressed, hot, tint, lift)`, `liquidFill(back)`,
+  `liquidChosen(r)`, `liquidOn()`: the same for a control of the app's own.
+
+**Harmony and Gloss**
+
+- Harmony's main button is the words' color with the window's words on it -- black on a light
+  window, white on a dark one (`mainFace`, `mainInk`); a button beside it has the words' color.
+  The chosen segment is a white pill with a soft shadow in its trough, the others' words softer.
+  A card on a light window has a hairline round it.
+- Gloss keeps iOS 6's shine with today's edges: rounder buttons (12) and fields (8), a soft
+  shadow under a button, its line lighter, its faces lighter; a segmented choice's glass rounder;
+  a light window a touch lighter.
+
+**The parts of web apps** (`retroui/parts`, in `import retroui`)
+
+- `buttonGroup(labels)`: buttons joined in a row, each its own action; the one clicked.
+- `inputGroup(s, lead, trail, action)`: a text box with "https://" before, ".com" after, a Go
+  button at its end (`InputGroupEvent`: changed, acted).
+- `otpEdit(code, digits)`: a one-time code's boxes -- a digit each, Backspace back, a pasted code
+  fills them, the number keyboard on a phone; `secret` dots.
+- `phoneEdit(country, number)`: a phone number with its country's flag and code;
+  `phoneNumber(country, number)` the whole number, `phoneCountries` the list.
+- `multiSelect(options, chosen)`: several chosen, each a chip with its x; a click opens them all
+  with a check box each.
+- `hoverCard(w, h)`: a card about the control before it, shown as the pointer rests on it (held
+  on a touch screen).
+- `navMenu(items)` and `navPanel(w, h)`: a site's menu across its top and the panel of the place
+  the pointer is on.
+- `pressable(key, h, clicked)`: any area pressed as a whole -- lit, shaded, by Tab, a button to
+  a screen reader.
+- `themeToggle(mode)`: the sun-or-moon button with Light, Dark and System.
+- `maskedPicture(pic, w, h, shape)`: a picture cut to a circle, a squircle, a hexagon, a star, a
+  heart... (`MaskShape`).
+- `marker(s)`: words marked as with a marker pen.
+- `statusDot(s, tone)` and `statusPill(s, tone, glyph)`: a state by its color (`StatusTone`).
+- `aspectBox(ratio)`: a place that keeps its shape (16 / 9).
+- `carousel(c, count, h)`: slides by a swipe, the arrows, the dots, Left and Right.
+- `stepTrack(steps, states, notes)`: the steps of a task each in its state -- waiting, at work
+  (a ring going round), done, failed, skipped (`StepState`) -- the line between two the color of
+  the one before; the step clicked.
+
+**Foldables**
+
+- `foldState()`: the fold across the window -- its posture (`fpFlat`, `fpTabletop`, `fpBook`),
+  where it is, whether it parts the window -- from Android's window extensions (a Galaxy Z
+  Fold's, a Pixel Fold's; the APK asks for them, not required); `foldHalves()`, `foldCrosses(r)`,
+  `clearOfFold(r)`.
+- A split view's divider goes on the fold that parts its panes' way; a dialog and a form's sheet
+  keep to the half they are most in.
+- `RETRO_FOLD=book:600`, `tabletop:400`, `flat:600` (`:20` a hinge's width) and
+  `simulateFold(spec)` try an app's layouts on a foldable anywhere.
+
+**A benchmark of native GUI kits' scenes**
+
+- `python3 tools/bench.py --guibench cpu,gl`: zortax/gui-bench's scenes as One's chart measures
+  them against Iced, GPUI, zgui and Rune -- a dashboard of 30 and of 3,000 rows (the pointer onto
+  its rows, its chart shown and hidden, its menu opened), a list of a million rows scrolled by the
+  wheel 60 times a second -- written the kit's way (tools/bench.nim's `gbhover`, `gbchart`,
+  `gbmenu`, `gbscroll`), driven through XTest. Each input's time to its frame given to the screen
+  is under 1.5 ms (0.3 to 1.1, the median) on the CPU, 17 MB of memory at the end; the list
+  scrolls at 3.3 % of the processor (docs/benchmarks.md: the table beside One's chart, and why the
+  two measures are not the same -- One's ends at a 60 Hz screen's glass on an Apple M2).
+
+**Ramsa TV's findings** (2.11 to 2.13 on 0.99.43, a Huawei MatePad's Maleoon 920)
+
+- A scroller in a `memo` let go by the finger glides and snaps on: a memo whose code asked for a
+  frame -- any, not only the soonest one asked in the frame -- is not kept, and one holding a
+  scroller still moving runs its code again (a deck stopped dead between its stops).
+- A variable font's letter, once varied, is kept: a new size or quarter of a pixel no longer
+  works its variation out again (a calligraphic font's title in two new sizes: 141 ms; Roboto's
+  letters at a new size a third quicker here).
+- The system's font for a letter no other font has is found, mapped and read on a thread of its
+  own; the letter is drawn the frame after (21.5 ms of a first frame, Noto Sans Symbols').
+  `systemFontsAsync = false` finds it in the frame, as before.
+- The frame report names what it did not: a GPU pipeline made in the middle of a frame ("gpu: a
+  pipeline made (vpMain, vbOver)" -- 20 to 70 ms of a Maleoon's, the thread waiting on the driver:
+  the sheet's 53 ms "not running" is likely one), and each ended job's onDone and what its work
+  held, let go ("jobs: the onDone of a job of seq[Channel] (search)", "jobs: what a job of
+  string held, let go").
+- `bottomSheet` and `actionSheet` follow the finger: dragged down by the handle or the top, the
+  sheet goes with it and the page behind lightens in step; let go past a third of its height, or
+  flicked down, it slides away and closes (`open` false); otherwise it springs back.
+  `sheetPlace()` says where it is now.
+- `hasKeys()`: the control drawn just before has the keyboard focus -- after a `searchBar`, its
+  search box. `peekIdOf(v, extra)` and `firstIdOf(v, extra)` give a bound control's id without
+  taking another (`idOf` asked again in a frame is another id). `searchBar` now knows its own
+  box's id: its Cancel shows while the box has the keys.
+- A text box with the keys takes a text set from outside: the caret goes to its end, and what
+  the keyboard was still composing is dropped, not written over it as the keys go
+  (`keyboardForget`; Android's keyboard is started again on the box).
+- `webView(..., radius = 14)`: the page's corners rounded -- a trailer in a rounded card. Android
+  clips its view to them; WebKitGTK's page is drawn in the frame through them; the kit's own page
+  too.
+- Input to the glass: the second half (13.9 ms) is the window's images waiting their turn -- three
+  on the Maleoon, shown one a refresh. Pacing the frame's start by the display's timing, to keep
+  one waiting, needs a device to measure: the next release.
+
+**Maps with no network, a page read on Linux** (Rate Monitor's 27 to 31)
+
+- `landTiles()`: a map that needs no service and no network, to the street -- Natural Earth's
+  countries (public domain) cut into tiles by the kit and drawn as a vector tile is: land, sea,
+  coasts and borders, the countries' names. `tileMap` takes it as any source: its zoom to 20, its
+  buttons and scale, markers and shapes over it. A town's hotels on one dot of `mapView` (its
+  nearest 750 km across) are a street apart here. `landTiles("OM")` draws the countries it names
+  at 1:10m -- their coasts to about a kilometre --, built into the app only for those (a few KB
+  each; Canada's 160): `src/retroui/coast/<alpha-2>.bin`, made by tools/gencoast.py.
+  `landStyle(dark)`, `landSource(fine, outlines)` for outlines of the app's own.
+- `webRead` on Linux and BSD: WebKitGTK in an off-screen window on its thread -- the same call
+  and answers as Android's, a closed app's reading tested on the desktop. A run with no X server
+  (a timer's, a script's, a test's) starts an Xvfb of its own where one is installed. A page that
+  does not come says why; `ready` that throws is not ready (as Android's).
+- `keepArea(..., dense = true)` keeps a `hiDpi` source's tiles of twice the pixels, as a dense
+  screen's map reads them (`tileDense()`; both: two calls). Rate Monitor wrote "@2x" into its
+  address and turned `hiDpi` off on both.
+- `keepProgress()`: the kept tiles still to come, kept, missing (the sea at a near zoom) and
+  failed, and why ("HTTP 401": a wrong key no longer fails silently). `loadingTiles` counts a
+  map's own.
+- A kept tile stays as long as it was kept for: its time on the disk is the day it is kept until,
+  so a map of the default week reads an area kept for ten years and does not ask again. A map's
+  tile the service does not answer for is shown from the disk however old, not left out.
+
+**From GPUI Fast** (longbridge/gpui-fast, studied for its ideas; none of its code)
+
+- An oracle check (tests/test_oracle.nim): a window of menus, text boxes, a slider, a switch, a
+  stepper, tabs, a scrolled page, a list of 200 and a grid of 1,000 rows taken through a random
+  history -- clicks, keys, drags and the wheel, 90 steps in Classic, Glass and Web -- and after
+  each step the frame as drawn (only what changed, scrolled views moved) compared with the same
+  frame drawn whole: the frame drawn from scratch is what the kit's shortcuts must give, to the
+  pixel. `ORACLE_SEED`, `ORACLE_STEPS` for other histories, `ORACLE_DUMP=path` the two frames.
+- What it found: a scrolled view's own drawing that reaches a pixel past it (a grid's chosen row,
+  filled from the grid's edge, under its frame) was left behind where the row had been when the
+  view's pixels were moved -- a thin stripe of the old row's color down the grid's left side
+  after the wheel. The tiles at a moved view's edge now count its own drawing there too.
+- A shape's points are hashed from its first point, and where that point is in its box mixed in
+  after: on the GPU a shape moved by whole pixels -- a sheet sliding in, a list the GPU scrolls, a
+  card dragged -- is drawn from the tiles kept where it was (0.99.37's), nothing worked out or sent
+  again (GPUI Fast's path cache, keyed to the first point). The CPU's pixels the same (tested).
+- A part of a frame shown only as far as a place reaches (`clipSpan`, a menu growing out of its
+  button) keeps its text and shapes in its hash, not only where it is.
+
+**0.99.43's CI**
+
+- test_v09943 is in `retroui.nimble`'s list of tests: CI's three parts stopped at once, the test
+  not in the list (tests/runall.sh's check). test_v09944 is there too.
+- test_http's upload told as it goes where the system has libcurl: a 32-bit runner had none, its
+  "libcurl" was the curl command, told at its start and end only.
+
+**A quicker start**
+
+- On Linux the desktop's font is kept in the kit's font cache as the last start found it, and
+  looked up again on a thread of its own for the next start: four `fc-match` runs were 50 ms of a
+  start's 60. The desktop's settings for every app (`systemPrefs`) are kept with the stamps of the
+  files they come from (`systemKept`): a start where they have not changed runs no gsettings.
+  An app's first frame is on the screen 17 to 23 ms after it starts (60 to 75 before), its own
+  drawing 7 ms at 1080p.
+- `-d:x11` (uirelays): the X11 driver alone, no Wayland, terminal or screen driver.
+  `retrokit small app.nim --lean`: no Vulkan, no fonts carried (the system's), on Linux the X11
+  driver alone and what is never called left out -- a first app 1.9 MB (6.2 MB as a usual
+  release build, 4.3 MB `small`). A frame of a page that changes takes 0.6 ms of the processor at
+  720p and at 1080p: 1,600 frames a second could be drawn (144 Hz screens were followed already).
+  The program's own memory is 6.5 MB, 17 MB with the system's libraries and the frame.
+
 ## 0.99.43
 
 Every kind of control drawn the app's way from a few colors (`styleAll`), as Rate Monitor drew

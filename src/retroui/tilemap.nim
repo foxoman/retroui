@@ -35,7 +35,8 @@
 
 import std/[math, strutils, tables, os, hashes, json, times, algorithm, sequtils]
 import gfx, core, widgets, imaging, jpeg, webp, http, mvt, pmtiles, geo
-from mapview import MapMarker
+from mapview import MapMarker, MapShapes, mapShapes, shapesRings, countryRings, countryCount,
+                    countryCodeAt, countryLabelAt, countryNameAt
 from uirelays/input import getTicks
 export MapMarker, LatLon
 when compileOption("threads"):
@@ -372,6 +373,205 @@ proc sourceId(s: TileSource): int =
     h = h !& hash(s.style.background.r) !& hash(s.style.background.g)
   !$h
 
+# ---- the land, with no network (0.99.44) --------------------------------------------------
+#
+# Rate Monitor's 27: a town's hotels on one dot of `mapView` (its nearest, 750 km across) -- a
+# map of the street had to come from a service. Natural Earth's countries (the world's 1:50m,
+# carried by `mapview`; a country the app names at 1:10m, `coast/<code>.bin` by
+# tools/gencoast.py) cut into tiles here, as a vector tile is drawn: land, sea, borders, names.
+
+type LandCountry = object
+  code, name: string
+  lon, lat: float                       # (where its name goes)
+  box: array[4, float]                  # (west, south, east, north)
+  rings: seq[seq[(float, float)]]
+
+var
+  landWorld: seq[LandCountry]           # (the world's: made once, on the app's thread, then read)
+  landFine: array[64, LandCountry]      # (the finer ones the app named: each written once, then read)
+  landFineCount: int
+
+proc landOf(code, name: string; lon, lat: float; rings: sink seq[seq[(float, float)]]): LandCountry =
+  result = LandCountry(code: code, name: name, lon: lon, lat: lat, rings: rings,
+                       box: [1e9, 1e9, -1e9, -1e9])
+  for r in result.rings:
+    for (x, y) in r:
+      result.box[0] = min(result.box[0], x)
+      result.box[1] = min(result.box[1], y)
+      result.box[2] = max(result.box[2], x)
+      result.box[3] = max(result.box[3], y)
+
+proc coastFiles*(fine: string): seq[string] {.compileTime.} =
+  ## (the 1:10m outline of each country `fine` names, read as the app is built)
+  for c in fine.split({',', ' '}):
+    if c.len == 2: result.add staticRead("coast/" & c.toLowerAscii & ".bin")
+
+proc landStyle*(dark = false): VectorStyle =
+  ## (0.99.44) How `landTiles` draws: the sea, the land, the borders and coasts, the countries'
+  ## names -- a paper map's colors, or a night's.
+  let (sea, land, line, text) = if dark: ("#22384c", "#24272a", "#5a5e66", "#c8c8c8")
+                                else: ("#a8cdea", "#f2efe9", "#a89cb0", "#4a4a4a")
+  proc rgbOf(h: string): Color =
+    color(fromHex[int](h[1 .. 2]), fromHex[int](h[3 .. 4]), fromHex[int](h[5 .. 6]))
+  result.background = rgbOf(sea)
+  result.labelHalo = rgbOf(land)
+  result.rules = @[
+    VectorRule(layers: @["land"], fill: rgbOf(land)),
+    VectorRule(layers: @["coast"], line: rgbOf(line), width: 1.2, minWidth: 0.8),
+    VectorRule(layers: @["names"], label: "name", labelSize: 1, labelColor: rgbOf(text), minZoom: 2,
+               maxZoom: 9, priority: 1)]
+
+proc landSource*(fine = ""; outlines: openArray[string] = []; dark = false): TileSource =
+  ## (0.99.44) `landTiles`' source: `outlines` the files `fine`'s countries are read from (as
+  ## `coastFiles` gives them; for a file of the app's own of that form). Its first call reads the
+  ## world's outlines.
+  if landWorld.len == 0:
+    for i in 0 ..< countryCount():
+      let (lon, lat) = countryLabelAt(i)
+      landWorld.add landOf(countryCodeAt(i), countryNameAt(i), lon, lat, countryRings(i))
+  var codes: seq[string]
+  for data in outlines:
+    if data.len < 16 or not data.startsWith("RRG1"): continue
+    # (the file's one region: its name and its code, after "RRG1", the scale and the counts)
+    let nl = int(uint8(data[12]))
+    if data.len < 15 + nl: continue
+    let name = data[13 ..< 13 + nl]
+    let cl = int(uint8(data[13 + nl]))
+    let c = data[14 + nl ..< min(data.len, 14 + nl + cl)].toUpperAscii
+    var have = false
+    for k in 0 ..< landFineCount:
+      if landFine[k].code == c: have = true
+    if not have and landFineCount < landFine.len:
+      var lon, lat = 0.0
+      for w in landWorld:
+        if w.code == c: (lon, lat) = (w.lon, w.lat)
+      landFine[landFineCount] = landOf(c, name, lon, lat, shapesRings(mapShapes(data), 0))
+      inc landFineCount
+    codes.add c
+  result = TileSource(name: "Land", url: "land:" & codes.join(","), attribution: "Natural Earth",
+                      tileSize: 256, maxZoom: 20, format: tfVector, style: landStyle(dark), cacheDays: -1)
+
+template landTiles*(fine: static string = ""; dark = false): TileSource =
+  ## (0.99.44) A map that needs no network, to the street: Natural Earth's countries -- land, sea,
+  ## borders and coasts, their names -- drawn into tiles by the kit, with `tileMap`'s zoom, its
+  ## buttons and scale, markers and shapes over it. `fine` names countries (ISO alpha-2, "OM" or
+  ## "OM,AE") whose 1:10m outline is drawn in place of the world's 1:50m: a coast to about a
+  ## kilometre; built into the app only for those (a few KB each; Canada's 160).
+  ##
+  ## .. code-block:: nim
+  ##   var sohar = TileMapState(lat: 24.36, lon: 56.73, zoom: 12)
+  ##   tileMap(sohar, landTiles("OM"), markers = hotels)
+  landSource(fine, static(coastFiles(fine)), dark)
+
+proc mercOf(lat: float): float {.inline.} =
+  let l = clamp(lat, -85.0511, 85.0511) * PI / 180
+  (1 - ln(tan(PI / 4 + l / 2)) / PI) / 2
+
+proc clipPolygon(pts: seq[(float, float)]; lo, hi: float): seq[(float32, float32)] =
+  ## (a ring cut to the square `lo` .. `hi`, Sutherland and Hodgman's way, closed)
+  var a = pts
+  for edge in 0 .. 3:
+    if a.len == 0: break
+    let v = if edge mod 2 == 0: lo else: hi
+    let ax = edge < 2
+    proc inside(p: (float, float)): bool =
+      let c = if ax: p[0] else: p[1]
+      if edge mod 2 == 0: c >= v else: c <= v
+    proc cross(p, q: (float, float)): (float, float) =
+      let t = if ax: (v - p[0]) / (q[0] - p[0]) else: (v - p[1]) / (q[1] - p[1])
+      if ax: (v, p[1] + (q[1] - p[1]) * t) else: (p[0] + (q[0] - p[0]) * t, v)
+    var b: seq[(float, float)]
+    var prev = a[^1]
+    for cur in a:
+      if inside(cur):
+        if not inside(prev): b.add cross(prev, cur)
+        b.add cur
+      elif inside(prev): b.add cross(prev, cur)
+      prev = cur
+    a = b
+  for p in a: result.add (float32(p[0]), float32(p[1]))
+  if result.len > 0: result.add result[0]
+
+proc clipLines(pts: seq[(float, float)]; lo, hi: float; into: var seq[seq[(float32, float32)]]) =
+  ## (a ring's sides that cross the square `lo` .. `hi`, cut to it -- Liang and Barsky's way --, as
+  ## lines: the square's own sides are no coast)
+  var part: seq[(float32, float32)]
+  for i in 0 ..< pts.len:
+    let p = pts[i]
+    let q = pts[(i + 1) mod pts.len]
+    var t0 = 0.0
+    var t1 = 1.0
+    let dx = q[0] - p[0]
+    let dy = q[1] - p[1]
+    var keep = true
+    for (pp, qq) in [(-dx, p[0] - lo), (dx, hi - p[0]), (-dy, p[1] - lo), (dy, hi - p[1])]:
+      if pp == 0:
+        if qq < 0: keep = false
+      else:
+        let r = qq / pp
+        if pp < 0: t0 = max(t0, r) else: t1 = min(t1, r)
+    if not keep or t0 > t1:
+      if part.len > 1: into.add part
+      part.setLen(0)
+      continue
+    let a = (float32(p[0] + dx * t0), float32(p[1] + dy * t0))
+    let b = (float32(p[0] + dx * t1), float32(p[1] + dy * t1))
+    if part.len == 0 or part[^1] != a:
+      if part.len > 1: into.add part
+      part = @[a]
+    part.add b
+  if part.len > 1: into.add part
+
+proc landTile(z, x, y: int; fine: openArray[int]): MvtTile =
+  ## (the land in tile `z`/`x`/`y`: its countries cut to it, as a vector tile's layers)
+  const E = 4096.0
+  const M = 64.0                         # (a margin: the borders' ends past the tile's side)
+  let n = float(1 shl z)
+  let w0 = float(x) / n * 360 - 180
+  let w1 = float(x + 1) / n * 360 - 180
+  let s1 = arctan(sinh(PI * (1 - 2 * float(y) / n))) * 180 / PI
+  let s0 = arctan(sinh(PI * (1 - 2 * float(y + 1) / n))) * 180 / PI
+  let padLon = (w1 - w0) * 0.05
+  let padLat = (s1 - s0) * 0.05
+  var land = MvtLayer(name: "land", extent: int(E))
+  var coast = MvtLayer(name: "coast", extent: int(E))     # (coasts and borders: lines only)
+  var names = MvtLayer(name: "names", extent: int(E), keys: @["name"])
+  proc put(c: LandCountry) =
+    for shift in [0.0, -360.0, 360.0]:
+      if c.box[0] + shift > w1 + padLon or c.box[2] + shift < w0 - padLon or
+         c.box[1] > s1 + padLat or c.box[3] < s0 - padLat: continue
+      var fill = MvtFeature(kind: mgPolygon)
+      var edge = MvtFeature(kind: mgLine)
+      for r in c.rings:
+        var q = newSeqOfCap[(float, float)](r.len)
+        for (lon, lat) in r:
+          q.add (((lon + shift + 180) / 360 * n - float(x)) * E, (mercOf(lat) * n - float(y)) * E)
+        let cut = clipPolygon(q, -M, E + M)
+        if cut.len > 3: fill.parts.add cut
+        clipLines(q, -M, E + M, edge.parts)
+      if fill.parts.len > 0: land.features.add fill
+      if edge.parts.len > 0: coast.features.add edge
+      let lx = ((c.lon + shift + 180) / 360 * n - float(x)) * E
+      let ly = (mercOf(c.lat) * n - float(y)) * E
+      if lx >= 0 and ly >= 0 and lx < E and ly < E and c.name.len > 0:
+        names.values.add MvtValue(kind: mvString, s: c.name)
+        names.features.add MvtFeature(kind: mgPoint, tags: @[0'u32, uint32(names.values.len - 1)],
+                                      parts: @[@[(float32(lx), float32(ly))]])
+  var fineCodes: seq[string]
+  for k in fine:
+    if k >= 0 and k < landFineCount: fineCodes.add landFine[k].code
+  for c in landWorld:
+    if c.code notin fineCodes: put(c)
+  for k in fine:
+    if k >= 0 and k < landFineCount: put(landFine[k])
+  result = @[land, coast, names]
+
+proc landSlots(url: string): seq[int] =
+  ## (the finer countries a land source names: where each is kept)
+  for c in url[5 .. ^1].split(','):
+    for k in 0 ..< landFineCount:
+      if landFine[k].code == c: result.add k
+
 # ---- the tiles kept --------------------------------------------------------------------
 
 type
@@ -391,6 +591,8 @@ type
     headers: seq[(string, string)]
     z, x, y: int
     vector, flipY: bool
+    land: bool                      # (0.99.44: `landTiles`' -- made here, nothing fetched)
+    fine: seq[int]                  # (... its finer countries)
     style: VectorStyle
     diskDays: int
     google: array[4, string]
@@ -415,7 +617,8 @@ proc cacheRoot(): string =
   getCacheDir() / "retroui" / "tiles"
 
 proc diskPathOf(s: TileSource; z, x, y: int; dense: bool): string =
-  if s.cacheDays < 0 or s.file.len > 0 or s.url.startsWith("file://") or s.url.len == 0: return ""
+  if s.cacheDays < 0 or s.file.len > 0 or s.url.startsWith("file://") or s.url.len == 0 or
+     s.url.startsWith("land:"): return ""
   let ext = if s.format == tfVector: "mvt" else: "tile"
   cacheRoot() / toHex(cast[uint32](sourceId(s))) / $z / $x / ($y & (if dense: "@2x." else: ".") & ext)
 
@@ -455,9 +658,20 @@ proc googleSession(g: array[4, string]): string =
     when compileOption("threads"): release(googleLock)
 
 proc fresh(path: string; days: int): bool =
+  ## (a tile on the disk still good: written less than `days` ago -- or kept by `keepArea`, its
+  ## time the day it is kept until, 0.99.44: a map of a week's tiles never asks again for an area
+  ## kept for ten years)
   try:
-    fileExists(path) and (getTime() - getLastModificationTime(path)).inDays < (if days == 0: 7 else: days)
+    if not fileExists(path): return false
+    let t = getLastModificationTime(path)
+    let now = getTime()
+    t > now or (now - t).inDays < (if days == 0: 7 else: days)
   except OSError: false
+
+proc keepUntil(path: string; days: int) =
+  ## (a tile `keepArea` kept: its time made the day it is kept until)
+  try: setLastModificationTime(path, getTime() + initDuration(days = max(1, days)))
+  except OSError: discard
 
 proc finish(job: TileJob; data: string; d: var TileDone) =
   ## A tile's bytes made a picture (and its labels).
@@ -495,6 +709,14 @@ proc fromFile(job: TileJob): string =
 proc runTile(job: TileJob): TileDone =
   ## Gets a tile (the disk, its file, the network) and draws it.
   result.key = job.key
+  if job.land:
+    if job.key.px == 0: return
+    {.cast(gcsafe).}:
+      let t = landTile(job.z, job.x, job.y, job.fine)
+      result.px = renderMvtPixels(t, job.z, job.key.px, job.style, addr result.labels)
+    result.w = job.key.px
+    result.h = job.key.px
+    return
   var data = ""
   if job.diskPath.len > 0 and fresh(job.diskPath, job.diskDays):
     data = try: readFile(job.diskPath) except IOError, OSError: ""
@@ -517,13 +739,19 @@ proc runTile(job: TileJob): TileDone =
         return
       if r.status != 200:
         result.error = if r.status == 0: r.error else: "HTTP " & $r.status
-        return
-      data = r.body
-      if job.diskPath.len > 0 and data.len > 0:
-        try:
-          createDir(job.diskPath.parentDir)
-          writeFile(job.diskPath, data)
-        except IOError, OSError: discard
+        # (0.99.44: no answer, an old tile on the disk beats none -- a map with no network)
+        if job.key.px > 0 and job.diskPath.len > 0:
+          data = try: readFile(job.diskPath) except IOError, OSError: ""
+        if data.len == 0: return
+        result.error = ""
+      else:
+        data = r.body
+        if job.diskPath.len > 0 and data.len > 0:
+          try:
+            createDir(job.diskPath.parentDir)
+            writeFile(job.diskPath, data)
+            if job.key.px == 0: keepUntil(job.diskPath, job.diskDays)
+          except IOError, OSError: discard
   if job.key.px == 0: return              # (only kept on the disk: `keepArea`)
   finish(job, data, result)
 
@@ -592,7 +820,7 @@ elif defined(wasm):
     fetched: Table[TileKey, string]
 
   proc queueTile(job: sink TileJob) =
-    if job.file.len > 0 or job.url.startsWith("file://") or
+    if job.land or job.file.len > 0 or job.url.startsWith("file://") or
        job.diskPath.len > 0 and fresh(job.diskPath, job.diskDays):
       readyJobs.add job
       return
@@ -656,11 +884,19 @@ proc evict() =
     tileBytes -= tiles[k].bytes
     tiles.del k
 
+var keepCount: tuple[kept, missing, failed: int; error: string]   # (`keepArea`'s, `keepProgress`)
+
 proc collect(): bool =
   ## Finished tiles into the cache; true when any came.
   for d in takeDone():
     pendingKeys.del d.key
-    if d.key.px == 0: continue             # (kept on the disk only)
+    if d.key.px == 0:                      # (kept on the disk only)
+      if d.error.len > 0:
+        inc keepCount.failed
+        keepCount.error = d.error
+      elif d.missing: inc keepCount.missing
+      else: inc keepCount.kept
+      continue
     result = true
     var e = tiles.getOrDefault(d.key)
     if e == nil:
@@ -695,6 +931,11 @@ proc request(s: TileSource; sid, z, x, y, px: int; dense: bool) =
   var job = TileJob(key: key, z: z, x: x, y: y, vector: s.format == tfVector, file: s.file,
                     diskDays: s.cacheDays)
   job.style = s.style
+  if s.url.startsWith("land:"):
+    job.land = true
+    job.fine = landSlots(s.url)
+    queueTile(job)
+    return
   if s.file.len == 0:
     job.url = s.tileUrl(z, x, y, dense)
     job.headers = s.headers
@@ -706,9 +947,14 @@ proc request(s: TileSource; sid, z, x, y, px: int; dense: bool) =
   queueTile(job)
 
 proc loadingTiles*(): int =
-  ## Tiles asked for and not yet come.
+  ## Tiles asked for and not yet come (a map's; `keepProgress` tells `keepArea`'s).
   for k, e in tiles:
     if e.state == tsLoading: inc result
+
+proc tileDense*(): bool =
+  ## (0.99.44) Whether this screen's maps take a service's tiles of twice the pixels (a `hiDpi`
+  ## source's "@2x"): what `keepArea(..., dense = tileDense())` keeps for them.
+  pxScale >= 2 or uiScale() >= 150
 
 proc clearTileCache*(disk = false) =
   ## Forgets the tiles kept in memory (and on the disk with `disk`).
@@ -891,7 +1137,7 @@ proc tileMap*(m: var TileMapState; src: TileSource; height = -1;
   fill(r, if src.format == tfVector: src.style.background else: mixColor(th.face, th.field, 0.5))
   pushClip(r)
   if collect(): ui.redraw = true
-  let dense = pxScale >= 2 or uiScale() >= 150
+  let dense = tileDense()
   var labelsHere: seq[(float, float, float, TileLabel)]     # x, y (screen), the tile's scale
   let zoomNow = m.zoom
   proc drawLayer(s: TileSource; collectLabels: bool) =
@@ -1171,18 +1417,43 @@ proc tilesIn*(south, west, north, east: float; minZoom, maxZoom: int): int =
     let y1 = clamp(int(floor(worldY(south, s))), 0, n - 1)
     result += (x1 - x0 + 1) * (y1 - y0 + 1)
 
-proc keepArea*(src: TileSource; south, west, north, east: float; minZoom, maxZoom: int): string =
+type KeepProgress* = object
+  ## (0.99.44) How `keepArea`'s tiles are coming.
+  waiting*: int        ## asked, not yet come
+  kept*: int           ## come and kept on the disk
+  missing*: int        ## the service has none there (the sea at a near zoom: 404, 204)
+  failed*: int         ## could not be had -- the network, or the service said no (a wrong key)
+  error*: string       ## the last failure's reason ("HTTP 401"; "" none)
+
+proc keepProgress*(): KeepProgress =
+  ## (0.99.44) How the areas `keepArea` asked for are coming: the tiles still to come, those kept,
+  ## missing and failed (and why) since the last `keepArea` that started with none waiting.
+  discard collect()
+  for k in pendingKeys.keys:
+    if k.px == 0: inc result.waiting
+  result.kept = keepCount.kept
+  result.missing = keepCount.missing
+  result.failed = keepCount.failed
+  result.error = keepCount.error
+
+proc keepArea*(src: TileSource; south, west, north, east: float; minZoom, maxZoom: int;
+               dense = false): string =
   ## Fetches an area's tiles into the disk cache, for a map that works
   ## without the network (a car, a kiosk); "" when it was asked, else why
   ## not. OpenStreetMap's own servers do not allow it (their rule):
-  ## take a service that does, or a .pmtiles file of the area.
+  ## take a service that does, or a .pmtiles file of the area. (0.99.44) A tile is kept as long
+  ## as the source's `cacheDays` say (ten years when 0), whatever a map that reads it later says;
+  ## `dense` keeps a `hiDpi` source's tiles of twice the pixels, as a dense screen's map reads
+  ## them (`tileDense()`; both: call it twice); `keepProgress` tells how they come.
   if "tile.openstreetmap.org" in src.url:
     return "OpenStreetMap's tile servers are not for keeping areas (their usage policy)"
-  if src.file.len > 0: return ""
+  if src.file.len > 0 or src.url.startsWith("land:"): return ""
   let n = tilesIn(south, west, north, east, minZoom, maxZoom)
   if n > 50_000: return "too many tiles (" & $n & "): a smaller area or fewer zooms"
+  if keepProgress().waiting == 0: keepCount = (0, 0, 0, "")
   var s = src
   if s.cacheDays <= 0: s.cacheDays = 3650
+  let twice = dense and s.hiDpi
   let sid = sourceId(s)
   for z in minZoom .. maxZoom:
     let nn = 1 shl z
@@ -1190,10 +1461,16 @@ proc keepArea*(src: TileSource; south, west, north, east: float; minZoom, maxZoo
     for x in clamp(int(floor(worldX(west, sc))), 0, nn - 1) .. clamp(int(floor(worldX(east, sc))), 0, nn - 1):
       for y in clamp(int(floor(worldY(north, sc))), 0, nn - 1) .. clamp(int(floor(worldY(south, sc))), 0, nn - 1):
         # (only the bytes kept: px 0 marks a tile not drawn)
-        var job = TileJob(key: (sid, z, x, y, 0), z: z, x: x, y: y, url: s.tileUrl(z, x, y),
+        var job = TileJob(key: (sid, z, x, y, 0), z: z, x: x, y: y, url: s.tileUrl(z, x, y, twice),
                           headers: s.headers & @[("User-Agent", agent())], diskDays: s.cacheDays)
-        job.diskPath = s.diskPathOf(z, x, y, false)
-        if job.diskPath.len > 0 and not fresh(job.diskPath, s.cacheDays):
+        job.diskPath = s.diskPathOf(z, x, y, twice)
+        if job.diskPath.len == 0: continue
+        if fresh(job.diskPath, 7):
+          # (there, and new: kept from now on, not asked again)
+          keepUntil(job.diskPath, s.cacheDays)
+          inc keepCount.kept
+        else:
+          if twice: job.key.x = -1 - x    # (its own key: the plain tile's may be coming too)
           pendingKeys[job.key] = high(int) div 2
           queueTile(job)
   ""

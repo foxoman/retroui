@@ -275,6 +275,59 @@ proc materialFace(r: Rect; rad: float; pressed, hot: bool; sunk = false) =
   roundRect(r, rad, face)
   roundFrame(r, rad, 1, withAlpha(color(255, 255, 255), if dark: 34 else: 170))
 
+proc liquidLook*(): bool {.inline.} =
+  ## (0.99.44) The Glass look's controls drawn as Liquid Glass now -- capsules of clear glass lit
+  ## along their rims, white oblong knobs that swell into lenses while held, quiet gray tracks --:
+  ## the Glass look itself (`modernGlass`), not on the glass material (`onMaterialNow`).
+  modernGlass() and materialDepth == 0
+
+proc liquidFill*(back: Color): Color =
+  ## (0.99.44) Liquid Glass's quiet fill over `back`: a text box's, a switch's track when off, a
+  ## segmented choice's trough, a stepper's -- a gray with a little blue in it, more of it over a
+  ## dark color.
+  mixColor(back, color(118, 118, 128), if lumaOfColor(back) < 128: 0.3 else: 0.13)
+
+proc liquidOn*(): Color =
+  ## (0.99.44) A Liquid Glass switch's color when on: green, a little brighter on a dark window.
+  if lumaOfColor(th.window) < 128: color(48, 209, 88) else: color(52, 199, 89)
+
+proc liquidFace*(r: Rect; radius: float; pressed = false; hot = false; tint = Color(); lift = true) =
+  ## (0.99.44) A control's face of Liquid Glass's regular glass in `r`: a soft shadow under it
+  ## (`lift`), a body of nearly white glass (a veil of white over a dark window), its rim lit
+  ## along its top and a faint line round it; brighter under the pointer and held. `tint`: a face
+  ## of that color with the same rim -- the main button's, a chosen chip's.
+  if r.w <= 0 or r.h <= 0: return
+  let dark = lumaOfColor(th.window) < 128
+  if lift and not pressed:
+    softRoundRect(rect(r.x, r.y + dp(2), r.w, r.h), radius, float(dp(6)),
+                  withAlpha(if tint.a != 0: tint else: color(0, 0, 0), if dark: 80 elif tint.a != 0: 70 else: 26))
+  let body = if tint.a != 0: (if pressed: mixColor(tint, color(255, 255, 255), 0.16)
+                              elif hot: mixColor(tint, color(255, 255, 255), 0.08) else: tint)
+             elif dark: mixColor(th.window, color(255, 255, 255), if pressed: 0.27 elif hot: 0.19 else: 0.14)
+             else: mixColor(th.window, color(255, 255, 255), if pressed: 1.0 elif hot: 0.93 else: 0.82)
+  roundRect(r, radius, body)
+  roundFrame(r, radius, float(if moreContrast: max(1, dp(1)) else: 1),
+             if moreContrast: withAlpha(th.text, if dark: 110 else: 120)   # (more contrast: a line that shows)
+             elif tint.a != 0: withAlpha(color(0, 0, 0), 20)
+             elif dark: withAlpha(color(255, 255, 255), 30) else: withAlpha(color(0, 0, 0), 17))
+  # (the rim's light: its top half, brighter where the light falls)
+  if r.h >= 6:
+    pushClip(intersect(rect(r.x, r.y, r.w, max(2, r.h * 2 div 5)), clipRect()))
+    roundFrame(inset(r, 1), max(0.0, radius - 1), 1,
+               withAlpha(color(255, 255, 255), if tint.a != 0: 80 elif dark: 54 else: 240))
+    popClip()
+
+proc liquidChosen*(r: Rect) =
+  ## (0.99.44) Liquid Glass's chosen part on a track -- a segmented choice's, a tab's: a white
+  ## capsule (a lighter gray on a dark window) with a soft shadow under it.
+  if r.w <= 0 or r.h <= 0: return
+  let dark = lumaOfColor(th.window) < 128
+  let rad = float(r.h) / 2
+  softRoundRect(rect(r.x, r.y + dp(1), r.w, r.h), rad, float(dp(4)), withAlpha(color(0, 0, 0), if dark: 70 else: 30))
+  roundRect(r, rad, if dark: mixColor(th.window, color(255, 255, 255), 0.36) else: color(255, 255, 255))
+  if moreContrast: roundFrame(r, rad, float(max(1, dp(1))), withAlpha(th.text, if dark: 110 else: 120))
+  elif not dark: roundFrame(r, rad, 1, withAlpha(color(0, 0, 0), 10))
+
 proc glossOnyx*(): bool {.inline.} =
   ## Gloss with its black scheme, `GlossOnyx`: its tab bar a floating capsule, its buttons pills.
   uiLook == lookGloss and glassLook() and th.window == GlossOnyx.window and th.select == GlossOnyx.select
@@ -304,6 +357,21 @@ proc flatVeil*(pressed = false; hot = false): Color =
   ## under the pointer and pressed.
   let dark = (int(th.window.r) * 77 + int(th.window.g) * 151 + int(th.window.b) * 28) shr 8 < 128
   withAlpha(th.text, (if dark: 30 else: 15) + (if pressed: (if dark: 26 else: 20) elif hot: 10 else: 0))
+
+proc harmonyMain(): bool {.inline.} =
+  ## (0.99.44: Harmony's button that matters most in the scheme's text -- a near-black capsule, a
+  ## near-white one in the dark, as today's flat apps have it -- where the scheme has no accent of
+  ## its own; the highlight stays what is on, chosen, a switch's)
+  uiLook == lookHarmony and th.accent.a == 0
+
+proc mainFace*(): Color =
+  ## (0.99.44) The face of the button that matters most as the look draws it: `accentColor`; in
+  ## Harmony with no accent in the scheme, the scheme's text.
+  if harmonyMain() and glassLook(): th.text else: accentColor()
+
+proc mainInk*(): Color =
+  ## (0.99.44) ... and its words.
+  if harmonyMain() and glassLook(): th.window else: accentInk()
 
 proc flatInk*(): Color =
   ## Harmony: the color of a label in the highlight -- a button's, a chosen place's: the
@@ -1042,6 +1110,11 @@ proc glassFace*(r: Rect; pressed = false; hot = false; radius = -1.0; ring = Col
   if onMaterialNow():
     materialFace(r, rad, pressed, hot)
     return
+  if liquidLook():
+    # (0.99.44: Liquid Glass's regular glass; the default button's ring kept)
+    liquidFace(r, rad, pressed, hot, lift = shadow)
+    if ring.a != 0: roundFrame(r, rad, float(max(1, dp(1))), ring)
+    return
   # (0.93: shadows, not a line round it -- `liftedFace`; the default button's ring kept)
   let base = if pressed: mixColor(th.face, th.shadow, 0.16)
              elif hot: mixColor(th.face, th.light, if dark: 0.2 else: 0.45)
@@ -1068,6 +1141,11 @@ proc glassWell*(r: Rect; radius = -1.0; back = th.field) =
   if onMaterialNow():
     materialFace(r, rad, false, false, sunk = true)
     return
+  if liquidLook():
+    roundRect(r, rad, liquidFill(back))      # (0.99.44: Liquid Glass's quiet gray, no line --
+    if moreContrast:                         # but with more contrast asked)
+      roundFrame(r, rad, float(max(1, dp(1))), withAlpha(th.text, if onDark(): 110 else: 120))
+    return
   liftedFace(r, back, rad, sunk = true)      # (0.93: cut in by shadows, no line round it)
 
 proc glassAccent*(r: Rect; radius = -1.0) =
@@ -1076,7 +1154,7 @@ proc glassAccent*(r: Rect; radius = -1.0) =
   if r.w <= 0 or r.h <= 0: return
   let rad = if radius < 0: glassRadius(r) else: radius
   let a = accentColor()
-  if onMaterialNow() or flatLook():
+  if onMaterialNow() or flatLook() or liquidLook():   # (0.99.44: Liquid Glass's one color too)
     roundRect(r, rad, a)
     return
   if glossLook():
@@ -1306,21 +1384,25 @@ proc glossButtonFace*(r: Rect; pressed: bool; primary = false; hot = false) =
   ## a gray line round it (darker at its top), a white line inside its top and one under it;
   ## the default one (`primary`) blue, and blue while it is pressed.
   if r.w <= 0 or r.h <= 0: return
-  let rad = float(min(if fingers(): dp(10) else: dp(7), r.h div 2))
-  if r.h >= 8: roundRect(rect(r.x, r.y + 1, r.w, r.h), rad, white)
+  # (0.99.44, Gloss made new: rounder, a soft shadow under it, its line round it lighter -- iOS 6's
+  # gloss kept, its edges today's)
+  let rad = float(min(if fingers(): dp(12) else: dp(9), r.h div 2))
+  if r.h >= 8:
+    roundRect(rect(r.x, r.y + 2, r.w, r.h), rad, withAlpha(black, 16))
+    roundRect(rect(r.x, r.y + 1, r.w, r.h), rad, white)
   let f = inset(r, 1)
   if pressed or primary:
     # (in the scheme's hue: iOS 6's blue in Gloss Light's)
     var stops = tinted(blueStops)
     if pressed:
       for c in stops.mitems: c = mixColor(c, black, 0.12)
-    roundRectShaded(r, rad, mixColor(stops[0], black, 0.45), mixColor(stops[3], black, 0.4))
+    roundRectShaded(r, rad, mixColor(stops[0], black, 0.3), mixColor(stops[3], black, 0.28))
     glossStops(f, max(0.0, rad - 1), stops)
     glossTopShade(f, max(0.0, rad - 1), [90, 30], white)
   else:
-    let (top, foot) = if hot: (color(246, 246, 246), color(226, 226, 226))
-                      else: (color(239, 239, 239), color(219, 219, 219))
-    roundRectShaded(r, rad, color(179, 179, 179), color(186, 186, 186))
+    let (top, foot) = if hot: (color(249, 249, 250), color(231, 232, 234))
+                      else: (color(244, 244, 246), color(225, 226, 229))
+    roundRectShaded(r, rad, color(196, 198, 203), color(202, 204, 209))
     roundRectShaded(f, max(0.0, rad - 1), top, foot)
     glossTopShade(f, max(0.0, rad - 1), [255, 140], white)
 
@@ -1380,8 +1462,9 @@ proc buttonInk*(pressed: bool; enabled = true; primary = false): Color =
   ## and of one pressed; Harmony, the highlight (white on the default button's).
   if not enabled: th.gray
   elif flatLook():
-    # (Harmony: the label in the highlight on its gray pill, white on the highlight's)
-    if primary: accentInk() elif nearColor(th.face, accentColor()): th.text else: flatInk()
+    # (Harmony: the label in the scheme's text on its gray pill, the accent's ink on the main
+    # button's -- 0.99.44: as today's flat apps, the highlight before)
+    if primary: mainInk() else: th.text
   elif buttonBold() and (pressed or primary): white
   elif primary and modernGlass(): white
   elif buttonBold(): color(60, 60, 60)
@@ -1405,7 +1488,8 @@ proc glassTrack*(r: Rect) =
     if onMaterialNow():
       materialFace(r, float(r.h) / 2, false, false, sunk = true)
       return
-    roundRect(r, float(r.h) / 2, mixColor(th.window, th.text, if flatLook(): 0.06 elif onDark(): 0.12 else: 0.07))
+    roundRect(r, float(r.h) / 2, if liquidLook(): liquidFill(th.window)
+                                 else: mixColor(th.window, th.text, if flatLook(): 0.06 elif onDark(): 0.12 else: 0.07))
 
 proc softShadow*(r: Rect; radius: float; depth = 4) =
   ## Glass: the soft shadow of a surface floating over the window -- a menu, a dropped list, a
@@ -1441,6 +1525,8 @@ type
     ink*: Color            ## its label (none: the look's)
     selectedInk*: Color    ## ... on what is chosen (none: the accent's ink)
     border*: Color         ## a line round it (none: no line)
+    selectedBorder*: Color ## (0.99.44) ... round what is chosen (none: `border`) -- the default
+                           ## button's its own face's, a chosen chip's a stronger tint
     borderWidth*: float    ## ... its width, design pixels (0: 1)
     radius*: float         ## its corners, design pixels (0: square; 999: a capsule)
     shadow*: int           ## a soft shadow under it, design pixels deep (0: none)
@@ -1543,8 +1629,9 @@ proc styledFace*(s: ControlStyle; r: Rect; down = false; hot = false; chosen = f
           elif hot: (if s.hover.color.a != 0: s.hover else: shaded(s.face, 0.08))
           else: s.face
   fillPaint(r, rad, if chosen and down: shaded(p, -0.12) else: p)
-  if s.border.a != 0:
-    roundFrame(r, rad, max(1.0, dpf(if s.borderWidth > 0: s.borderWidth else: 1.0)), s.border)
+  let line = if chosen and s.selectedBorder.a != 0: s.selectedBorder else: s.border
+  if line.a != 0:
+    roundFrame(r, rad, max(1.0, dpf(if s.borderWidth > 0: s.borderWidth else: 1.0)), line)
 
 proc styledInk*(s: ControlStyle; chosen = false; enabled = true): Color =
   ## The label's color of a control drawn in style `s`.
@@ -1554,12 +1641,17 @@ proc styledInk*(s: ControlStyle; chosen = false; enabled = true): Color =
   else: th.text
 
 proc styledKnob*(s: ControlStyle; cx, cy, rad: float; down = false) =
-  ## A switch's or a slider's round knob in style `s`: a soft shadow, its paint.
+  ## A switch's or a slider's round knob in style `s`: a soft shadow, its paint; (0.99.44) a ring
+  ## of the style's `border` round it when it has one (the Web look's slider: shadcn/ui's).
   disc(cx, cy + 1, rad + 0.5, withAlpha(color(0, 0, 0), 50))
   let p = if s.knob.color.a != 0: s.knob else: paint(color(255, 255, 255))
   let p2 = if down: shaded(p, -0.08) else: p
-  if p2.to.a == 0: disc(cx, cy, rad, p2.color)
-  else: discShaded(cx, cy, rad, p2.color, p2.to)
+  var rr = rad
+  if s.border.a != 0:
+    disc(cx, cy, rad, s.border)
+    rr = rad - max(1.0, dpf(if s.borderWidth > 0: s.borderWidth else: 1.0))
+  if p2.to.a == 0: disc(cx, cy, rr, p2.color)
+  else: discShaded(cx, cy, rr, p2.color, p2.to)
 
 proc glassPlate*(r: Rect; radius: float; back = th.field; lift = 3) =
   ## Glass: a card standing over the window -- a group of rows, a floating tab bar, a pill of a
@@ -1567,10 +1659,11 @@ proc glassPlate*(r: Rect; radius: float; back = th.field; lift = 3) =
   ## in it, a hairline round it.
   if r.w <= 0 or r.h <= 0: return
   if flatLook():
-    # (a card of one color; a hairline round it only where it is as light as the window)
+    # (a card of one color; a hairline round it where it is as light as the window -- 0.99.44:
+    # Harmony's on a light window always, as today's flat cards have one)
     let (rr, sm) = smoothShape(r, radius)
     roundRect(r, rr, back, sm)
-    if nearColor(back, th.window): roundFrame(r, rr, 1, lookHair(), sm)
+    if nearColor(back, th.window) or not onDark(): roundFrame(r, rr, 1, lookHair(), sm)
     return
   # (its shadows in layers, faintly blue on a light window -- 0.94 -- and the surface's own,
   # `liftedFace`: no line round it)
@@ -1589,6 +1682,9 @@ proc glassBlue*(r: Rect; radius: float; pressed = false; c = Color(); glow = tru
   let base = if pressed: mixColor(c, black, 0.18) else: c
   if onMaterialNow() or flatLook():
     roundRect(r, radius, base)          # (on the glass material, in Harmony: flat, one color)
+    return
+  if liquidLook():
+    liquidFace(r, radius, pressed, tint = c, lift = glow)   # (0.99.44: tinted Liquid Glass)
     return
   if glow and not pressed:
     # (its glow: one soft shape under it, a little down -- 0.93)
@@ -2246,11 +2342,24 @@ proc glassKnob*(k: Rect; down: bool; enabled = true) =
   let kd = min(k.w, k.h)
   let cx = float(k.x) + float(k.w) / 2
   let cy = float(k.y) + float(k.h) / 2
+  let pill = liquidLook()
   if down and enabled and glassFx() and not glassSolid:
-    let w = int(float(k.w) * 1.7)
-    let h = int(float(k.h) * 1.3)
+    # (0.99.44, Liquid Glass: its oblong knob half again as big, a lens)
+    let w = if pill: int(float(max(k.w, int(float(kd) * 1.54))) * 1.5) else: int(float(k.w) * 1.7)
+    let h = if pill: int(float(k.h) * 1.5) else: int(float(k.h) * 1.3)
     let g = rect(int(cx) - w div 2, int(cy) - h div 2, w, h)
     glassSurface(g, float(h) / 2, th.field, lift = 3, clear = true)
+    return
+  if pill:
+    # (0.99.44: Liquid Glass's knob -- an oblong white capsule, half again as wide as high, a soft
+    # shadow under it; a rect wider than high is the knob as it is)
+    let w = if k.w > k.h: k.w else: int(float(kd) * 1.54)
+    let p = rect(int(cx) - w div 2, k.y, w, k.h)
+    let rad = float(p.h) / 2
+    softRoundRect(rect(p.x, p.y + dp(1), p.w, p.h), rad, float(dp(4)), withAlpha(color(0, 0, 0), 46))
+    roundRect(p, rad, if not enabled: mixColor(th.face, th.gray, 0.3)
+                      elif down: color(236, 237, 240) else: color(255, 255, 255))
+    roundFrame(p, rad, 1, withAlpha(color(0, 0, 0), 14))
     return
   if flatLook():
     # (Harmony: white, a hairline round it -- no shadow)
@@ -2357,6 +2466,17 @@ proc pillRadius*(inMenu = false): float =
               elif flatLook(): dp(12) else: dp(10)
   float(max(dp(2), outer - dp(3)))
 
+proc selectInk*(glow = false): Color =
+  ## (0.99.44) The words on a chosen row `selectFill` drew: the highlight's ink, or the style's
+  ## own -- its `selectedInk`, else the darker or lighter of the words and the page, as reads on its
+  ## fill (the Web look's chosen row is a quiet gray, its words the page's).
+  let st = if glow and menuStyle.selected.color.a != 0: menuStyle
+           elif listStyle.styleOn or listStyle.selected.color.a != 0: listStyle
+           else: ControlStyle()
+  if st.selectedInk.a != 0: st.selectedInk
+  elif st.selected.color.a != 0: contrastInk(st.selected.color, th.text, th.window)
+  else: th.selectText
+
 proc selectFill*(r: Rect; glow = false) =
   ## The highlight behind a chosen row -- a menu's item, a list's, an open menu's title: the
   ## scheme's highlight color (Glass: a rounded pill of it, a little in from the row's ends;
@@ -2385,7 +2505,7 @@ proc selectFill*(r: Rect; glow = false) =
     if p.w > 0 and p.h > 0:
       # (its corners its box's less the room round it: `pillRadius`)
       let rr = min(pillRadius(glow), float(p.h) / 2)
-      if flatLook(): roundRect(p, rr, th.select)
+      if flatLook() or liquidLook(): roundRect(p, rr, th.select)   # (0.99.44: Liquid Glass's flat too)
       else:
         if glow and not onMaterialNow():
           softRoundRect(rect(p.x, p.y + dp(1), p.w, p.h), rr, float(dp(8)), withAlpha(th.select, 80))
@@ -2451,13 +2571,13 @@ proc buttonFace*(r: Rect; pressed: bool; t = 1; rounded = true; bevel = 2;
     if primary and (modernGlass() or flatLook()):
       # (Glass's default button: the highlight's blue, glowing, its label white -- as Gloss's
       # is blue; Harmony's the highlight, flat)
-      glassBlue(r, glassRadius(r), pressed, c = if hot and not pressed: mixColor(accentColor(), white, 0.08)
-                                               else: accentColor())
+      glassBlue(r, glassRadius(r), pressed, c = if hot and not pressed: mixColor(mainFace(), white, 0.08)
+                                               else: mainFace())
     elif t >= 2 and r.w > 6 and r.h > 6:
       glassFace(inset(r, 1), pressed, hot, ring = withAlpha(accentColor(), 200))
     else:
       glassFace(r, pressed, hot)
-    pressLight(r, glassRadius(r), lumaOfColor(if primary and (modernGlass() or flatLook()): accentColor()
+    pressLight(r, glassRadius(r), lumaOfColor(if primary and (modernGlass() or flatLook()): mainFace()
                                               else: th.face) > 170)
     return
   var b = r
@@ -2500,7 +2620,7 @@ proc fieldFace*(r: Rect; back: Color; enabled = true; focused = false; hot = fal
   if glossLook():
     # (rounded, cut in: shaded inside along its top; a glow of the highlight while it has the
     # keyboard)
-    let rad = float(min(dp(6), r.h div 2))
+    let rad = float(min(dp(8), r.h div 2))      # (0.99.44: Gloss made new -- rounder)
     if focused and enabled:
       let a = accentColor()
       roundFrame(inset(r, -3), rad + 3, 2, withAlpha(a, 60))
@@ -2525,6 +2645,15 @@ proc fieldFace*(r: Rect; back: Color; enabled = true; focused = false; hot = fal
     else:
       roundRect(r, rr, back, sm)
       roundFrame(r, rr, 1, lookHair(), sm)
+    if focused and enabled: focusHalo(r, rad)
+    return
+  if liquidLook() and small and back == th.field:
+    # (0.99.44, Liquid Glass: a line's box the quiet gray, no line round it; the ring outside it
+    # while it has the keys)
+    let (rr, sm) = smoothShape(r, rad)
+    roundRect(r, rr, if not enabled: mixColor(liquidFill(back), th.window, 0.4)
+                     elif hot and not focused: mixColor(liquidFill(back), th.fieldText, 0.04) else: liquidFill(back), sm)
+    if moreContrast: roundFrame(r, rr, float(max(1, dp(1))), withAlpha(th.text, if dark: 110 else: 120), sm)
     if focused and enabled: focusHalo(r, rad)
     return
   # (Glass, 0.93: no line round it -- a shadow under it, one cut in along its top inside --, a
@@ -3858,13 +3987,106 @@ proc styleAll*(accent: Color; face = Color(); line = Color(); ink = Color(); mut
   scrollStyle = ControlStyle(face: paint(withAlpha(f, 1)), knob: paint(mixColor(th.window, w, 0.32)),
                              hover: paint(mixColor(th.window, w, 0.5)), ink: mu, radius: 999)
 
-proc styleNone*() =
-  ## (0.99.43) Every kind of control back to the look's way (`styleAll` undone).
-  for s in [addr buttonStyle, addr segmentStyle, addr switchStyle, addr sliderStyle, addr fieldStyle,
+template eachStyle(body: untyped) =
+  ## (every kind's app-wide style, `s` a pointer to it, `k` its number)
+  var k {.inject.} = 0
+  for s {.inject.} in [addr buttonStyle, addr segmentStyle, addr switchStyle, addr sliderStyle, addr fieldStyle,
             addr checkStyle, addr toolStyle, addr linkStyle, addr chipStyle, addr cardStyle, addr tabStyle,
             addr listStyle, addr menuStyle, addr progressStyle, addr bubbleStyle, addr sheetStyle, addr tipStyle,
             addr scrollStyle]:
-    s[] = ControlStyle()
+    body
+    inc k
+
+proc styleNone*() =
+  ## (0.99.43) Every kind of control back to the look's way (`styleAll` undone).
+  eachStyle: s[] = ControlStyle()
+
+var
+  webPut: array[18, ControlStyle]   # (0.99.44: the Web look's style of each kind, as it put it)
+  webOwns: array[18, bool]           # (... and the kinds it put: an app's own style it leaves)
+
+proc webStyleOf(k: int): ControlStyle =
+  ## (the Web look's style of a kind -- shadcn/ui's way --, from the scheme of the moment: its page,
+  ## words, quiet face, lines and what matters most, and `webRadius`)
+  let bg = th.window
+  let fg = th.text
+  let card = if th.face2.a != 0: th.face2 else: th.field
+  let muted = th.face
+  let mutedFg = th.gray
+  let line = th.line
+  let input = if th.edge.a != 0: th.edge else: th.line
+  let prim = if th.accent.a != 0: th.accent else: th.select
+  let primFg = if th.accentText.a != 0: th.accentText else: th.selectText
+  let dark = lumaOfColor(bg) < 128
+  let r = webRadius
+  let words = style(bold = true, size = smallText(0.9))
+  case k
+  of 0:   # (a button: shadcn's outline one; the default, the primary -- filled)
+    ControlStyle(face: paint(card), hover: paint(muted), pressed: paint(line), ink: fg, border: input,
+                 radius: r, text: words, selected: paint(prim), selectedInk: primFg, selectedBorder: prim)
+  of 1, 10:   # (a segmented choice, tabs: a muted trough, the chosen one a card in it -- in the dark
+              # a lighter one, where a shadow would not show)
+    ControlStyle(face: paint(muted), selected: paint(if dark: mixColor(muted, fg, 0.12) else: card),
+                 ink: mutedFg, selectedInk: fg, radius: r, shadow: 1, text: words)
+  of 2:   # (a switch: its knob white, the words' color in the dark)
+    ControlStyle(face: paint(if dark: mixColor(bg, fg, 0.2) else: input), selected: paint(prim),
+                 knob: paint(if dark: fg else: color(255, 255, 255)), radius: 999)
+  of 3:   # (a slider: primary/20 under, primary filled, a white knob ringed in it)
+    ControlStyle(face: paint(mixColor(bg, prim, 0.2)), selected: paint(prim), knob: paint(bg), border: prim,
+                 radius: 999)
+  of 4:   # (a text box: a hairline, the ring while it has the keys; in the dark sunk in the page's own
+          # color, lower than a card)
+    ControlStyle(face: paint(if dark: bg else: card), border: input, radius: r,
+                 selected: paint(mixColor(bg, prim, 0.6)), ink: fg)
+  of 5:   # (a check box, a radio button)
+    ControlStyle(face: paint(card), selected: paint(prim), selectedInk: primFg, border: mixColor(input, fg, 0.15),
+                 radius: max(2.0, r / 2), ink: fg)
+  of 6:   # (a tool button: shadcn's ghost one)
+    ControlStyle(face: paint(withAlpha(bg, 1)), hover: paint(muted), pressed: paint(line), selected: paint(muted),
+                 ink: fg, selectedInk: fg, radius: r)
+  of 7:   # (a link)
+    ControlStyle(face: paint(withAlpha(prim, 1)), ink: prim, selectedInk: mixColor(prim, fg, 0.35))
+  of 8:   # (a chip, a tag: a round badge, quiet; chosen, tinted with what matters most, ringed in it)
+    ControlStyle(face: paint(muted), border: line, selected: paint(mixColor(bg, prim, if dark: 0.14 else: 0.12)),
+                 selectedBorder: mixColor(bg, prim, 0.4),
+                 ink: fg, selectedInk: mixColor(prim, fg, if dark: 0.3 else: 0.45), radius: 999,
+                 text: style(bold = true, size = smallText(0.78)))
+  of 9:   # (a card)
+    ControlStyle(face: paint(card), border: line, radius: r + 6, shadow: 1, ink: fg, text: style(bold = true))
+  of 11:  # (a list's chosen row: tinted with what matters most)
+    ControlStyle(face: paint(card), selected: paint(mixColor(bg, prim, if dark: 0.2 else: 0.13)),
+                 selectedInk: fg, radius: max(2.0, r - 2))
+  of 12:  # (a menu)
+    ControlStyle(face: paint(card), border: line, radius: r, shadow: 4, selected: paint(muted))
+  of 13:  # (a progress bar)
+    ControlStyle(face: paint(mixColor(bg, prim, 0.2)), selected: paint(prim), radius: 999, ink: mutedFg)
+  of 14:  # (a message bubble)
+    ControlStyle(face: paint(muted), selected: paint(prim), ink: fg, selectedInk: primFg, radius: r + 6)
+  of 15:  # (a sheet)
+    ControlStyle(face: paint(card), border: line, radius: r + 10)
+  of 16:  # (a tooltip)
+    ControlStyle(face: paint(prim), ink: primFg, radius: max(2.0, r - 2), shadow: 2)
+  else:   # (a scroll bar: thin, its thumb a line's gray)
+    ControlStyle(face: paint(withAlpha(bg, 1)), knob: paint(mixColor(bg, fg, 0.18)), hover: paint(mixColor(bg, fg, 0.32)),
+                 ink: mutedFg, radius: 999)
+
+proc webStyles*() =
+  ## (0.99.44) The Web look's styles put for this frame -- each frame's start does it while the look
+  ## is on: every kind of control drawn its way, from the scheme's colors (`webScheme`) and
+  ## `webRadius`. A kind whose style the app set itself (`buttonStyle = ...`, `styleAll`) keeps the
+  ## app's; the look on no more, the kinds it put go back to the look's way.
+  let on = webLook()
+  eachStyle:
+    if webOwns[k] and s[] != webPut[k]: webOwns[k] = false   # (the app's own since: left to it)
+    if on and (webOwns[k] or not s[].styleOn):
+      webPut[k] = webStyleOf(k)
+      s[] = webPut[k]
+      webOwns[k] = true
+    elif not on and webOwns[k]:
+      s[] = ControlStyle()
+      webOwns[k] = false
+
+beginFrameHooks.add webStyles
 
 # ---- a control of your own -----------------------------------------------------------------------
 
@@ -4964,6 +5186,18 @@ proc entered*(): bool =
   ##   if entered(): runSearch(query)
   enterAt.frame == ui.frameNo and enterAt.n == editsDrawn
 
+proc heldOf(s: string): uint64 =
+  ## (a text box's text as it left it: its length in the high half, its letters hashed in the
+  ## low -- of a long one its first and last 4 KB, a frame's look at it cheap)
+  result = 0xcbf29ce484222325'u64 xor uint64(s.len)
+  template take(i: int) = result = (result xor uint64(ord(s[i]))) * 0x100000001B3'u64
+  if s.len <= 8192:
+    for i in 0 ..< s.len: take(i)
+  else:
+    for i in 0 ..< 4096: take(i)
+    for i in s.len - 4096 ..< s.len: take(i)
+  result = (result and 0xFFFFFFFF'u64) or (uint64(min(s.len, 0x7FFFFFFF)) shl 32) or 1
+
 proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
              allowed: set[char] = {}; right = false; frameless = false;
              wrap = false; readOnly = false; invalid = false): bool =
@@ -5020,6 +5254,16 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     ui.textFocusWanted = false
     ui.focus = id
   let focusBefore = ui.focus
+  # (0.99.44, Ramsa TV's 9: its text set from outside while it has the keys -- a word tapped in
+  # the searches made lately --: the box takes it, the caret at its end, and what the keyboard
+  # was still composing is dropped, not settled over it as the keys go)
+  if ui.focus == id and st.held != 0 and st.held != heldOf(s):
+    if ui.composing.len > 0: keyboardForget()
+    # (a text of another length: the caret at its end; the same length -- the app's own change of
+    # case, a letter put right --: where it was)
+    if int(st.held shr 32) != s.len or st.caret > s.len:
+      st.caret = s.len
+      st.anchor = s.len
   # (0.99.40, Kaff: focused, drawn inert -- a page sliding in --: what is typed waits for it)
   if ui.focus == id and enabled and ui.inertDepth > 0: focusedInert = true
   beginKeepSides(area)           # (the text as it reads, the mouse with it)
@@ -5466,6 +5710,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       let a = runeLenOf(s, clamp(min(st.caret, st.anchor), 0, s.len))
       let b = runeLenOf(s, clamp(max(st.caret, st.anchor), 0, s.len))
       accessText(k, c, a, b)
+  st.held = if ui.focus == id: heldOf(s) else: 0
   swap(state(id), st)
   changed
 
@@ -5679,7 +5924,8 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
           let p = rect(ir.x + dp(3), ir.y + 1, ir.w - 2 * dp(3), ir.h - 2)
           roundRect(p, float(min(dp(6), p.h div 2)), th.gray)
       else: fill(ir, if enabled: th.select else: th.gray)
-      drawItem(ir.x + 2 + (if pillRows: dp(4) else: 0), itemTextY(y), ir.w, items[i], th.selectText, tabs)
+      drawItem(ir.x + 2 + (if pillRows: dp(4) else: 0), itemTextY(y), ir.w, items[i],
+               (if pillRows: selectInk() else: th.selectText), tabs)
       if hit.focused and not pillRows: dots(ir, th.selectText)
     else:
       drawItem(ir.x + 2 + (if pillRows: dp(4) else: 0), itemTextY(y), ir.w, items[i],
@@ -5827,7 +6073,7 @@ proc popupList(id: Id; r: Rect; items: openArray[string]; sel: var int;
       popClip()
     elif gloss:
       # (bold, as a list's rows were; the one chosen with a check mark at its end)
-      let ink = if i == ui.popupHi: th.selectText else: th.fieldText
+      let ink = if i == ui.popupHi: selectInk() else: th.fieldText
       text(ir.x + dp(8), itemTextY(ir.y), tr(items[i]), ink, style(bold = true))
       if i == sel:
         let k = float(max(dp(4), FontH div 4))
@@ -6060,7 +6306,9 @@ proc slider*(v: var int; lo, hi: int; w = 0; ticks = 10;
     let s = sliderStyle
     let tk = dp(6)
     let tr = rect(chan.x - tk div 2, r.y + tht div 2 - tk div 2, chan.w + tk, tk)
-    styledFace(s, tr)
+    var ts = s
+    ts.border = Color()            # (0.99.44: its line is the knob's ring, not the track's)
+    styledFace(ts, tr)
     if enabled and cx > chan.x:
       var fs = s
       fs.shadow = 0
@@ -6113,14 +6361,15 @@ proc slider*(v: var int; lo, hi: int; w = 0; ticks = 10;
     let kd = min(tht, tw + dp(6))
     let knob = rect(cx - kd div 2, r.y + (tht - kd) div 2, kd, kd)
     if glassFx() and ui.active == id and ui.mouseDown: glassKnob(knob, true, enabled)
-    elif onMaterialNow() or flatLook(): glassKnob(knob, hit.down, enabled)   # (white on the material, as a switch's; Harmony's)
+    elif onMaterialNow() or flatLook() or liquidLook():   # (white on the material, as a switch's; Harmony's; 0.99.44: Liquid Glass's oblong one)
+      glassKnob(knob, hit.down, enabled)
     else: glassFace(knob, hit.down, enabled and hovered(thumb), radius = float(kd) / 2)
   else:
     sunken(chan)
     hline(chan.x + 1, chan.y + 1, chan.w - 2, th.frame)
     buttonFace(thumb, hit.down, rounded = false, bevel = 1,
                hot = enabled and hovered(thumb))
-  if ticks > 0:
+  if ticks > 0 and not webLook() and not liquidLook():   # (0.99.44: the Web look's and Liquid Glass's have none)
     for i in 0 .. ticks:
       vline(chan.x + i * travel div ticks, r.y + tht + dp(2), dp(3),
             if enabled: th.text else: th.gray)
@@ -6156,6 +6405,22 @@ proc progress*(value: float; w = 0; showText = true) =
     if ps.border.a != 0: roundFrame(track, rad, max(1.0, dpf(if ps.borderWidth > 0: ps.borderWidth else: 1.0)), ps.border)
     if showText:
       text(track.x + track.w + dp(8), r.y + (r.h - lineHeight(ps.text)) div 2, numBuf, styledInk(ps), ps.text)
+    return
+  if liquidLook():
+    # (0.99.44, Liquid Glass: a slim track of the quiet gray, what is done in the highlight, the
+    # percentage after it)
+    var tw = 0
+    if showText:
+      numBuf.setLen(0)
+      numBuf.addInt int(f * 100.0 + 0.5)
+      numBuf.add '%'
+      tw = textWidth("100%") + dp(8)
+    let bh = dp(6)
+    let track = rect(r.x, r.y + (r.h - bh) div 2, max(bh, r.w - tw), bh)
+    roundRect(track, float(bh) / 2, liquidFill(th.window))
+    let fw = int(float(track.w) * f + 0.5)
+    if fw > 0: roundRect(rect(track.x, track.y, max(bh, fw), bh), float(bh) / 2, accentColor())
+    if showText: text(track.x + track.w + dp(8), r.y + (r.h - FontH) div 2, numBuf, th.gray)
     return
   if glossLook():
     # (Gloss: the thin bar of its time -- a gray track cut in, the blue part lit from above --,
@@ -8636,7 +8901,7 @@ proc itemRow(label, shortcut: string; checked, enabled, arrowRight: bool;
     elif shortcut.len > 0:
       text(r.x + r.w - dp(16) - textWidth(shortcut), ty, shortcut, secondaryText())
     return
-  let c = if not enabled: th.gray elif hi: th.selectText elif gloss: th.fieldText else: th.text
+  let c = if not enabled: th.gray elif hi: selectInk(glow = true) elif gloss: th.fieldText else: th.text
   if gloss and r.y > pm.y + 4 and not hi:
     # (Gloss: a line between rows, as a list in a popover)
     hline(r.x, r.y, r.w, mixColor(th.field, th.fieldText, 0.12))
@@ -9251,6 +9516,12 @@ proc toolFace(r: Rect; pressed, hot: bool; on = false) =
     let rad = float(min(pr.w, pr.h)) / 2
     if pressed: roundRect(pr, rad, withAlpha(th.text, if onDark(): 48 else: 30))
     elif hot: roundRect(pr, rad, withAlpha(th.text, if onDark(): 26 else: 14))
+  elif liquidLook():
+    # (0.99.44, Liquid Glass: out of a tool bar a round button of glass; switched on, tinted)
+    let d = min(r.w, r.h)
+    let c = rect(r.x + (r.w - d) div 2, r.y + (r.h - d) div 2, d, d)
+    liquidFace(c, float(d) / 2, pressed and not on, hot,
+               tint = if on: mixColor(th.window, accentColor(), 0.2) else: Color())
   else: buttonFace(r, pressed, bevel = 1, hot = hot)
 
 # (0.99.39: a tool button switched on -- `down` -- is 3.1's dithering in the Classic look alone; in
@@ -9817,6 +10088,10 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
   var y = ui.winY + (room - h) div 2 + st.scrollY
   x = clamp(x, ui.winX, ui.winX + max(0, ui.w - w))
   y = clamp(y, ui.winY, ui.winY + max(0, room - h))
+  if st.scrollX == 0 and st.scrollY == 0:
+    # (0.99.44: a foldable's fold across it: the dialog in the half it is most in)
+    let off = clearOfFold(rect(x, y, w, h))
+    (x, y) = (off.x, off.y)
   let r = rect(x, y, w, h)
   notePlaced(r)
   let bar = rect(x + 5, y + 5, w - 10, TitleH)

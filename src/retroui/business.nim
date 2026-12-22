@@ -1452,7 +1452,8 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       if glass: roundRect(rect(area.x + dp(3), y, max(rowW, area.w) - dp(6), rowH),
                           min(pillRadius(), float(rowH) / 2), hoverColor())
       else: fill(rect(area.x, y, rowW, rowH), hoverColor())
-    let fg = if selected: th.selectText elif enabled: th.fieldText else: th.gray
+    let fg = if selected: (if glass or listStyle.styleOn: selectInk() else: th.selectText)
+             elif enabled: th.fieldText else: th.gray
     if rhW > 0:
       # the record indicator: the current row's arrow, a pencil while it is edited
       let hr = rect(boxX, y, rhW, rowH)
@@ -1991,7 +1992,7 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
       if selected: selectFill(row)
       elif tc.enabled and hovered(rect(a.x, y, a.w, rh)):
         roundRect(row, min(pillRadius(), float(rh) / 2), hoverColor())
-      let ink = if selected and tc.enabled: th.selectText elif tc.enabled: th.fieldText else: th.gray
+      let ink = if selected and tc.enabled: selectInk() elif tc.enabled: th.fieldText else: th.gray
       if not leaf and hasKids:
         let cx = float(b.x + b.w div 2)
         let cy = float(b.y + b.h div 2)
@@ -2818,6 +2819,15 @@ proc beginSplit*(pos: var int; height: int; vertical = false) =
   let r = place(0, if height < 0: remainingH() else: height, fill = true)
   let total = if vertical: r.h else: r.w
   pos = clamp(pos, 30, max(30, total - 35))
+  # (0.99.44: a foldable half open, its fold across the split: the divider on the fold, each pane
+  # on one side of it -- as a book's two pages)
+  if foldCrosses(r):
+    let f = foldState()
+    let k = if fingers(): dp(10) else: dp(5)
+    if not vertical and f.hinge.h > f.hinge.w:
+      pos = clamp(f.hinge.x + f.hinge.w div 2 - r.x - k div 2, 30, max(30, total - 35))
+    elif vertical and f.hinge.w > f.hinge.h:
+      pos = clamp(f.hinge.y + f.hinge.h div 2 - r.y - k div 2, 30, max(30, total - 35))
   let id = idOf(pos, "split")
   let bar = splitRects(r, pos, vertical).bar
   if canInput():

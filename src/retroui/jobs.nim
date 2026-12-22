@@ -39,6 +39,8 @@ from std/strutils import parseBiggestInt, parseInt, startsWith, endsWith, splitL
                          toLowerAscii, find
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core, http, fetch
+from frameprof import profOn, profAddSpan
+import std/monotimes                # (0.99.44: an onDone's time, with threads or without)
 when compileOption("threads"):
   import std/[monotimes, times, uri]
   from std/os import nil
@@ -86,10 +88,12 @@ type
     ## A piece of work running elsewhere (`job`); nil until one is asked.
 
   Runner = proc () {.closure, gcsafe.}
+  Work = tuple[r: Runner; what: string]   # (0.99.44: what the job is -- its value's type, its key --
+                                          # named in the frame report as it is let go)
 
   Pool = object
-    queue: seq[Runner]          # guarded by lock
-    ran: seq[Runner]            # guarded by lock: let go on the UI thread
+    queue: seq[Work]            # guarded by lock
+    ran: seq[Work]              # guarded by lock: let go on the UI thread
                                 # (their closures were made there: ORC frees
                                 # them where it counted them)
     # UI thread only: the jobs not seen to end yet
@@ -136,7 +140,7 @@ when compileOption("threads"):
 
   proc work() {.thread.} =
     while true:
-      var r: Runner
+      var r: Work
       {.cast(gcsafe).}:
         acquire(lock)
         # (the program ending: what is left in the queue is not started -- it would run into
@@ -146,7 +150,7 @@ when compileOption("threads"):
         pool.queue.delete(0)
         busy.atomicInc
         release(lock)
-      r()
+      r.r()
       {.cast(gcsafe).}:
         acquire(lock)
         pool.ran.add move(r)
@@ -229,13 +233,21 @@ proc checkJobs() {.nimcall.} =
   ## frames while some run)
   when not compileOption("threads"):
     # (no threads: the work asked runs now, on the UI thread)
-    var todo: seq[Runner]
+    var todo: seq[Work]
     swap(todo, pool.queue)
-    for r in todo: r()
+    for r in todo: r.r()
   else:
     if started:
-      var gone: seq[Runner]
-      withLock lock: swap(gone, pool.ran)     # (they go here, at the end of this proc)
+      var gone: seq[Work]
+      withLock lock: swap(gone, pool.ran)
+      # (let go here, each timed: what an ended job's work held -- a list it read, the text it was
+      # made from -- freed on this thread, named in the frame report when it takes a millisecond or
+      # more. Ramsa TV's 5: "jobs ended, their onDone 28.3" said nothing of whose)
+      for g in gone.mitems:
+        let t0 = getMonoTime()
+        g.r = nil
+        let ms = float((getMonoTime() - t0).inNanoseconds) / 1e6
+        if ms >= 1 and profOn: profAddSpan("frame: set up: jobs: what " & g.what & " held, let go", ms, 3)
   var i = 0
   while i < pool.pending.len:
     if pool.pending[i]():
@@ -248,7 +260,7 @@ proc checkJobs() {.nimcall.} =
   else:
     if pool.pending.len > 0: wakeIn(15)
 
-proc submit(r: sink Runner) =
+proc submit(r: sink Runner; what = "a job") =
   if not started:
     started = true
     initLock(lock)
@@ -265,7 +277,7 @@ proc submit(r: sink Runner) =
     beginFrameHooks.add checkJobs
     nameFrameHook(checkJobs, "jobs ended, their onDone")   # (0.99.36: the frame report names it)
   withLock lock:
-    pool.queue.add r
+    pool.queue.add (r, what)
   signal(cond)
   wakeIn(15)
 
@@ -307,6 +319,7 @@ proc job*[T](work: proc (c: JobCtl): T {.closure, gcsafe.};
         found = true
     if not found: keyed.add (key, head)
   let waitMs = max(0, debounce)
+  let what = "a job of " & $T & (if key.len > 0: " (" & key & ")" else: "")
   submit(proc () {.closure, gcsafe.} =
     if waitMs > 0:
       # (the debounce: waited for on the worker, a look every 5 ms -- asked again meanwhile, this
@@ -331,7 +344,7 @@ proc job*[T](work: proc (c: JobCtl): T {.closure, gcsafe.};
     # (told only once the exception is let go here: the UI thread may end
     # the program as soon as it sees the job end)
     head.error = why
-    head.state.store(ord(ended)))
+    head.state.store(ord(ended)), what)
   let j = result
   pool.pending.add (proc (): bool =
     result = j.state in {jsDone, jsFailed, jsCancelled}
@@ -342,7 +355,11 @@ proc job*[T](work: proc (c: JobCtl): T {.closure, gcsafe.};
           if keyed[i].head == addr j.head:
             keyed.delete(i)
             break
-      if j.onDone != nil: j.onDone())
+      if j.onDone != nil:
+        let t0 = getMonoTime()
+        j.onDone()
+        let ms = float((getMonoTime() - t0).inNanoseconds) / 1e6
+        if ms >= 1 and profOn: profAddSpan("frame: set up: jobs: the onDone of " & what, ms, 3))
   ui.redraw = true
 
 proc job*[T](work: proc (): T {.closure, gcsafe.};

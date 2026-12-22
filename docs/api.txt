@@ -960,6 +960,8 @@ module retroui/core
   const TouchTarget
   const TouchTextEm
   const Twilight
+  const WebDark
+  const WebLight
   const builtinThemes
   const retroFrame
   iterator controlPlaces(): Rect
@@ -1026,6 +1028,7 @@ module retroui/core
   proc chooseClassicFrame(on: bool)
   proc classicFrame(): bool
   proc classicFrameWanted(): bool
+  proc clearOfFold(r: Rect): Rect
   proc closeRequested(): bool
   proc color(r: int; g: int; b: int; a = 255): Color
   proc columnFilled(): bool
@@ -1066,6 +1069,7 @@ module retroui/core
   proc fingers(): bool
   proc firstFrameMs(): int
   proc firstId(seed: uint32): Id
+  proc firstIdOf(v: var T; extra = ""): Id
   proc flatLook(): bool
   proc flingHitEnd(id: Id): float
   proc fnv(n: int; h = 2166136261'u32): uint32
@@ -1075,6 +1079,9 @@ module retroui/core
   proc focusFrame(r: Rect)
   proc focusInControls(): bool
   proc focusNext()
+  proc foldCrosses(r: Rect): bool
+  proc foldHalves(): tuple[a, b: Rect]
+  proc foldState(): FoldState
   proc frameBottom(): int
   proc frameCostUs(pct: int): int
   proc framePacingNow(on: bool)
@@ -1087,11 +1094,13 @@ module retroui/core
   proc frameWork(): float
   proc framesHeld(): bool
   proc framesShown(): int
+  proc fromHsl(h: float; s: float; l: float): Color
   proc frontBufferInk(on: bool): bool
   proc glassLook(): bool
   proc globalX(x: int): int
   proc glossLook(): bool
   proc groupEnd(): tuple[cell: Rect, title: string]
+  proc hasKeys(): bool
   proc heldFor(): int
   proc helpMode(): bool
   proc helpText(text: string)
@@ -1120,6 +1129,7 @@ module retroui/core
   proc keptScheme(number: int; name = ""): int
   proc keyHit(k: KeyCode): bool
   proc keyboardFlagsNow(): set[InputFlag]
+  proc keyboardForget()
   proc keyboardRect(): Rect
   proc keyboardUp(): bool
   proc keyboardWanted(): bool
@@ -1191,6 +1201,7 @@ module retroui/core
   proc peekId(label: string): Id
   proc peekId(seed: uint32): Id
   proc peekId(v: var T; extra = ""): Id
+  proc peekIdOf(v: var T; extra = ""): Id
   proc phoneLook(): bool
   proc place(w: int; h: int; fill = false): Rect
   proc plainName(s: string): string
@@ -1256,6 +1267,7 @@ module retroui/core
   proc showStats(on = true)
   proc showsHover(h: Hit): bool
   proc sideways(): bool
+  proc simulateFold(spec: string)
   proc sizeClass(): SizeClass
   proc sizeGrip(): Rect
   proc sizesFromEnv(): string
@@ -1293,6 +1305,7 @@ module retroui/core
   proc themeIsDark(t: Theme): bool
   proc tipShown(): string
   proc toGlassStats(): tuple[n: int, median, p95, most: float]
+  proc toHsl(c: Color): tuple[h, s, l: float]
   proc tr(s: sink string): string
   proc translating(): bool
   proc trn(n: int; one: string; many: string): string
@@ -1305,10 +1318,16 @@ module retroui/core
   proc underHasKeys(): string
   proc underView(key: string; r: Rect)
   proc upright(): bool
+  proc useWebAccent(accent: Color; radius = webRadius)
+  proc useWebTokens(light: WebTokens; dark: WebTokens; radius = webRadius)
   proc viewNode(key: string; r: Rect)
   proc viewsInPicture(): bool
   proc wakeInFrom(ms: int; file: string; line: int): bool
   proc wantSeen(): Rect
+  proc webAccent(accent: Color; dark = false): WebTokens
+  proc webLook(): bool
+  proc webScheme(t: WebTokens): Theme
+  proc webTokens(base = wbZinc; color = wcBase; dark = false): WebTokens
   proc wheelLatched(id: Id; sideways = false): bool
   proc windowDeviceSize(): tuple[w, h: int]
   proc windowsAvailable(): bool
@@ -1359,6 +1378,8 @@ module retroui/core
   type Decimal
   type DragInfo fields: active kind items label glyph source files moveFiles
   type DropState enum: dsNone dsOver dsDropped
+  type FoldPosture enum: fpNone fpFlat fpTabletop fpBook
+  type FoldState fields: posture hinge separating
   type FrameNode fields: id parent kind layer input whole r clip scroll ms label
   type FrameSite
   type FrameVerdict enum: fvUnknown fvSmooth fvDropping fvSlow
@@ -1378,8 +1399,11 @@ module retroui/core
   type SizeClass enum: scCompact scMedium scExpanded
   type SwipeDir enum: sdNone sdLeft sdRight sdUp sdDown
   type Theme fields: window text face light shadow frame select selectText gray field fieldText scroll tip tipText line edge link hover face2 inactiveTitle inactiveTitleText accent accentText good warn bad info goodBack warnBack badBack infoBack
-  type UiLook enum: lookClassic lookGlass lookGloss lookHarmony
-  type WState fields: caret anchor scrollX scrollY aux aux2 buf lines
+  type UiLook enum: lookClassic lookGlass lookGloss lookHarmony lookWeb
+  type WState fields: caret anchor scrollX scrollY aux aux2 buf lines held
+  type WebBase enum: wbZinc wbSlate wbStone wbNeutral wbGray
+  type WebColor enum: wcBase wcBlue wcGreen wcOrange wcRed wcRose wcViolet wcYellow
+  type WebTokens fields: background foreground card cardForeground popover popoverForeground primary primaryForeground secondary secondaryForeground muted mutedForeground accent accentForeground destructive border input ring
   type WindowBoxState
   type WindowFrame enum: wfAsBuilt wfSystem wfClassic
   var accessHiddenLast
@@ -1473,6 +1497,8 @@ module retroui/core
   var wakeRect
   var wakeSite
   var wakeWhat
+  var webRadius
+  var webSchemes
   var whyFrames
   var windowIcon
   var windowPlaceKept
@@ -1581,6 +1607,11 @@ module retroui/db
   type DbKind enum: dkNull dkInt dkFloat dkText dkBlob
   type DbRow
   type DbValue fields: kind i f s
+
+module retroui/designmd
+  proc readDesignMd(text: string): DesignMd
+  proc useDesignMd(text: string; look = true)
+  type DesignMd fields: name colors radius dark tokens
 
 module retroui/designstyles
   proc applyStyle(d: Doc; s: DesignStyle; colors = true; fonts = true): int
@@ -1980,7 +2011,6 @@ module retroui/extras
   proc endSurface()
   proc fab(glyph: string; tip = ""; color = Color()): bool
   proc factList(facts: openArray[(string, string)]; w = 0)
-  proc fromHsl(h: float; s: float; l: float): Color
   proc frostedSurface(): Surface
   proc heading(s: string; level = 1; color = Color())
   proc hexOf(c: Color): string
@@ -2017,7 +2047,6 @@ module retroui/extras
   proc switchAt(id: Id; track: Rect; v: var bool; hit: var Hit; enabled = true): bool
   proc switchSize(): tuple[w, h: int]
   proc timePicker(h: var int; m: var int; enabled = true): bool
-  proc toHsl(c: Color): tuple[h, s, l: float]
   proc toast(msg: string; ms = 3500; glyph = ""; title = "")
   proc toastArea(): Rect
   proc toastShown(): bool
@@ -3388,7 +3417,7 @@ module retroui/htmlview
   proc webSuspended(key: string): bool
   proc webTrust(key: string; origins: openArray[string])
   proc webUserAgent(key: string; agent: string)
-  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false; engineName = webEngineChosen; inFrame = false): lent WebEvent
+  proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false; engineName = webEngineChosen; inFrame = false; radius = 0.0): lent WebEvent
   proc webZoom(key: string; zoom: float)
   type HtmlEvent fields: link hover wantedImages
   type HtmlImageSource
@@ -4052,6 +4081,7 @@ module retroui/mapview
   proc mapView(m: var MapState; height = -1; values: openArray[(string, float)] = []; markers: openArray[MapMarker] = []; routes: openArray[MapRoute] = []; legend = true; legendTitle = ""; countryLabels = true; markerLabels = true; valueText: proc (v: float): string = nil; key = ""; chosen: openArray[string] = []): MapEvent
   proc partCountries(p: WorldPart): seq[string]
   proc resetView(m: var MapState)
+  proc shapesRings(s: MapShapes; i: int): seq[seq[(float, float)]]
   proc showPart(m: var MapState; p: WorldPart; alone = false)
   proc toggleChosen(chosen: var seq[string]; code: string)
   proc zoomTo(m: var MapState; lat: float; lon: float; zoom: float)
@@ -4355,6 +4385,7 @@ module retroui/mobile
   proc settingToggle(title: string; v: var bool; detail = ""; enabled = true): bool
   proc sheetCard(open: bool; h: int; key = ""; aboveKeyboard = true; within = Rect()): tuple[r: Rect, t: float]
   proc sheetFace(r: Rect)
+  proc sheetPlace(): Rect
   proc sheetScrim(t: float; sheet: Rect; key = ""; within = Rect()): bool
   proc sideMenuBack(r: Rect)
   proc sideMenuHeader(title: string)
@@ -4606,6 +4637,7 @@ module retroui/native
   type NativeLib
   type SystemPrefs fields: reduceMotion highContrast reduceTransparency textScale
   type SystemSettingsPage enum: sspMain sspWifi sspBluetooth sspDisplay sspSound sspBattery sspLocation sspStorage sspMemory sspDeveloper sspAppDetails
+  var systemKept
 
 module retroui/nerdicons
   const nerdIconNames
@@ -5175,6 +5207,41 @@ module retroui/parallel
   template parallelChunks(n: int; lo: untyped; hi: untyped; body: untyped)
   template parallelRows(n: int; y: untyped; body: untyped)
   var deviceHot
+
+module retroui/parts
+  const phoneCountries
+  proc aspectBox(ratio: float; w = 0): Rect
+  proc beginCarousel(c: var CarouselState; count: int; h: int; key = ""): Rect
+  proc beginHoverCard(w = 280; h = 120; delayMs = 500): bool
+  proc beginNavPanel(w = 420; h = 200): bool
+  proc beginPressable(key: string; h: int; w = 0): Rect
+  proc buttonGroup(labels: openArray[string]; w = 0; enabled = true; key = ""): int
+  proc endCarousel(c: var CarouselState; count: int)
+  proc endHoverCard()
+  proc endNavPanel()
+  proc endPressable(label = ""): bool
+  proc inputGroup(s: var string; lead = ""; trail = ""; action = ""; placeholder = ""; w = 0; enabled = true; key = ""): InputGroupEvent
+  proc marker(s: string; c = Color(); bold = false)
+  proc maskedPicture(pic: Bitmap; w: int; h: int; shape = mkCircle)
+  proc multiSelect(options: openArray[string]; chosen: var seq[int]; placeholder = "Choose..."; w = 0; enabled = true; key = ""): bool
+  proc navMenu(items: openArray[string]; key = ""): int
+  proc otpEdit(code: var string; digits = 6; enabled = true; key = ""; secret = false): bool
+  proc phoneEdit(country: var int; number: var string; w = 0; enabled = true; key = ""): bool
+  proc phoneNumber(country: int; number: string): string
+  proc statusDot(s: string; tone = stGood)
+  proc statusPill(s: string; tone = stInfo; glyph = "")
+  proc stepTrack(steps: openArray[string]; states: openArray[StepState]; notes: openArray[string] = []; key = ""): int
+  proc themeToggle(mode: var int; key = ""): bool
+  template aspectBox(ratio: float; body: untyped)
+  template carousel(c: var CarouselState; count: int; h: int; body: untyped)
+  template hoverCard(w: int; h: int; body: untyped)
+  template navPanel(w: int; h: int; body: untyped)
+  template pressable(key: string; h: int; clicked: var bool; body: untyped)
+  type CarouselState fields: slide
+  type InputGroupEvent fields: changed acted
+  type MaskShape enum: mkCircle mkSquircle mkRounded mkHexagon mkTriangle mkStar mkHeart mkDiamond
+  type StatusTone enum: stNeutral stInfo stGood stWarn stBad stWorking
+  type StepState enum: ssWaiting ssWorking ssDone ssFailed ssSkipped
 
 module retroui/pathbrush
   const BuiltinBrushes
@@ -8115,6 +8182,7 @@ module retroui/svgimport
 module retroui/switches
   const retroSwitches
   proc set3dOnGpu(on: bool)
+  proc setAccentAtStart(hex: string)
   proc setAngle(on: bool)
   proc setAngleDir(dir: string)
   proc setControlsFor(kind: string)
@@ -8123,7 +8191,9 @@ module retroui/switches
   proc setD3dWarp(on = true)
   proc setDriver(name: string)
   proc setEtc2Textures(on: bool)
+  proc setFoldAtStart(spec: string)
   proc setFontAtStart(face: string)
+  proc setFontLookup(on = true)
   proc setFramePacing(on: bool)
   proc setFrameStats(on = true)
   proc setFrameTimelines(on: bool)
@@ -8665,6 +8735,7 @@ module retroui/tilemap
   proc cartoTiles(style = "light_all"): TileSource
   proc centerOn(m: var TileMapState; lat: float; lon: float; zoom = -1.0)
   proc clearTileCache(disk = false)
+  proc coastFiles(fine: string): seq[string]
   proc esriTiles(service = "World_Street_Map"; token = ""): TileSource
   proc fitBounds(m: var TileMapState; south: float; west: float; north: float; east: float)
   proc fitPoints(m: var TileMapState; points: openArray[LatLon])
@@ -8673,7 +8744,10 @@ module retroui/tilemap
   proc googleMapsPage(key: string; lat: float; lon: float; zoom = 12): string
   proc googleTiles(key: string; mapType = "roadmap"; language = "en-US"; region = "US"): TileSource
   proc hereTiles(key: string; style = "explore.day"): TileSource
-  proc keepArea(src: TileSource; south: float; west: float; north: float; east: float; minZoom: int; maxZoom: int): string
+  proc keepArea(src: TileSource; south: float; west: float; north: float; east: float; minZoom: int; maxZoom: int; dense = false): string
+  proc keepProgress(): KeepProgress
+  proc landSource(fine = ""; outlines: openArray[string] = []; dark = false): TileSource
+  proc landStyle(dark = false): VectorStyle
   proc loadingTiles(): int
   proc mapKitPage(token: string; lat: float; lon: float; zoomMeters = 5000.0): string
   proc mapPointOf(m: TileMapState; src: TileSource; p: LatLon): tuple[x, y: int]
@@ -8692,11 +8766,14 @@ module retroui/tilemap
   proc stadiaTiles(key = ""; style = "alidade_smooth"): TileSource
   proc tencentTiles(): TileSource
   proc tiandituTiles(key: string; layer = "vec"): TileSource
+  proc tileDense(): bool
   proc tileJsonSource(url: string; style = classicStyle()): TileSource
   proc tileMap(m: var TileMapState; src: TileSource; height = -1; markers: openArray[MapMarker] = []; shapes: openArray[MapShape] = []; overlays: openArray[TileSource] = []; showScale = true; showZoom = true; key = ""): TileMapEvent
   proc tileUrl(s: TileSource; z: int; x: int; y: int; dense = false): string
   proc tilesIn(south: float; west: float; north: float; east: float; minZoom: int; maxZoom: int): int
   proc tomTomTiles(key: string; layer = "basic"; style = "main"): TileSource
+  template landTiles(fine: static string = ""; dark = false): TileSource
+  type KeepProgress fields: waiting kept missing failed error
   type MapShape fields: kind points holes radiusM color fill width label
   type MapShapeKind enum: msLine msPolygon msCircle
   type TileFormat enum: tfRaster tfVector
@@ -8857,6 +8934,8 @@ module retroui/typeset
   proc systemFontsUsed(): seq[string]
   proc systemGlyph(cp: int; bold = false; italic = false): (FaceId, int)
   proc systemLettersDrawn(): int
+  proc systemLookBusy(): bool
+  proc systemLookTake(): bool
   proc textIsRtl(s: string): bool
   proc thaiPlace(letter: int; lf: Face; lg: int; mark: int; mf: Face; mg: int; above = 0.0'f32; beforeAm = false): tuple[left, y: float32]
   proc threadFace(id: FaceId): Face
@@ -8875,6 +8954,7 @@ module retroui/typeset
   var facesMadeNow
   var facesMadeUs
   var systemFontFor
+  var systemFontsAsync
 
 module retroui/uirelays/access
   proc accessAnnounce(text: string)
@@ -9623,6 +9703,7 @@ module retroui/webnative
   proc webNativeNav(key: string; what: WebNav)
   proc webNativePermit(key: string; allowed: set[WebPermission])
   proc webNativePicture(key: string; into: var Bitmap): bool
+  proc webNativeRead(url: string; script: string; ready: string; timeoutMs: int): tuple[answer, error: string]
   proc webNativeRun(key: string; js: string)
   proc webNativeShow(key: string; r: Rect; url: string; zoom: float)
   proc webNativeShutdown()
@@ -9843,9 +9924,16 @@ module retroui/widgets
   proc labeledSize(pic: ButtonPic; label: string; look: ButtonLook; minH = CtrlH): (int, int)
   proc liftedFace(r: Rect; face: Color; radius = -1.0; sunk = false; pressed = false; shade = true; lift = true)
   proc lineStart(r: Rect; lineW: int; rtlText: bool): int
+  proc liquidChosen(r: Rect)
+  proc liquidFace(r: Rect; radius: float; pressed = false; hot = false; tint = Color(); lift = true)
+  proc liquidFill(back: Color): Color
+  proc liquidLook(): bool
+  proc liquidOn(): Color
   proc listbox(items: openArray[string]; sel: var int; rows = 6; w = 0; tabs: openArray[int] = []; enabled = true): bool
   proc lookGap(): int
   proc lumaOfColor(c: Color): int
+  proc mainFace(): Color
+  proc mainInk(): Color
   proc marquee(s: string; w = 0; color = Color(); bold = false; speed = 30.0; fade = 0)
   proc marqueeText(r: Rect; s: string; color = Color(); st = TextStyle(); speed = 30.0; pause = 1500; key = ""; fade = 0)
   proc materialBehind(mark: int; r: Rect; radius = -1.0; accent = Color(); show = gsFrosted; lift = -1)
@@ -9907,6 +9995,7 @@ module retroui/widgets
   proc scrubLabel(s: string; v: var int; lo: int; hi: int; step = 1): bool
   proc secondaryText(): Color
   proc selectFill(r: Rect; glow = false)
+  proc selectInk(glow = false): Color
   proc separator()
   proc setDialogPages(how: DialogPages)
   proc setTabLook(look: TabLook)
@@ -9956,6 +10045,7 @@ module retroui/widgets
   proc vscroll(v: var int; lo: int; hi: int; page = 1; h = 0; enabled = true): bool
   proc warnBack(): Color
   proc warnColor(): Color
+  proc webStyles()
   proc windowFrame(r: Rect; border = 5)
   proc withAlpha(c: Color; a: int): Color
   proc wrapLines(s: string; maxW: int; bold = false): seq[string]
@@ -9992,7 +10082,7 @@ module retroui/widgets
   type ButtonPic fields: icon glyph size
   type CaptionMark enum: cmMinimize cmMaximize cmRestore cmClose
   type CheckState enum: csOff csOn csMixed
-  type ControlStyle fields: face hover pressed selected knob ink selectedInk border borderWidth radius shadow text
+  type ControlStyle fields: face hover pressed selected knob ink selectedInk border selectedBorder borderWidth radius shadow text
   type DialogPages enum: dpAuto dpPages dpWindows
   type Dir enum: dUp dDown dLeft dRight
   type Elevation enum: elControl elCard elFloat

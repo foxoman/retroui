@@ -1,6 +1,6 @@
 ---
 name: retroui
-description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim package, github.com/foxoman/retroui): Windows 3.1 style, immediate mode, Windows, macOS, Linux, Android, iOS. Use for any app, form or tool made with retroui, or to fix or package one.
+description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim package, github.com/foxoman/retroui): Windows 3.1 style, immediate mode, Windows, macOS, Linux, Android, iOS. Use for any app, form or tool made with retroui, or to fix or package one, and to give it a design from a DESIGN.md (awesome-design-md).
 ---
 
 # Building apps with Retro Nim UI (`retroui`)
@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.43, the 1.0 candidate: the names it uses are the ones 1.0 keeps
+This skill is for 0.99.44, the 1.0 candidate: the names it uses are the ones 1.0 keeps
 (`tools/skillnames.py` checks each against the kit). This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
@@ -106,6 +106,33 @@ app "Hello", 320, 120:                 # title, width, height, then the frame's 
 with its own loop: `openApp(...)`, `while beginFrame(): ...; endFrame()`, `closeApp()`. Files
 named on the command line: `appArguments()` (none on a phone).
 
+## A design the person wants: awesome-design-md
+
+When the person wants an app to look like a product or a brand -- "like Linear", "like Stripe",
+"Claude's colors", "a design I like" -- start from **github.com/VoltAgent/awesome-design-md**
+(also getdesign.md): DESIGN.md files of well-known sites' design systems (colors, type, corners,
+components), the format coding agents read. Every app made with this skill is offered it: name
+the collection, let the person pick one, and adopt it this way:
+
+1. Take its `design-md/<name>/DESIGN.md` (the person's download, or the raw file from that
+   repository) into the app's folder. Read it whole: its YAML at the top has the tokens, its prose
+   the shapes and the mood.
+2. `useDesignMd(staticRead("DESIGN.md"))` before `app` (retroui/designmd, in `import retroui`):
+   the Web look on, its scheme from the file's `colors:` (`canvas` page, `ink` words, `primary` and
+   `on-primary`, `hairline` lines, a `surface` cards, `ink-muted` quieter words, `error`) and its
+   corners from `rounded.md`; the other scheme (light or dark) made from its `primary`. To try one
+   on any app: `RETRO_DESIGN=DESIGN.md ./app`.
+3. Finish from its prose with the kit's styling, never by drawing controls by hand: a pill button
+   `buttonStyle.radius = 999`, a card's shadow `cardStyle.shadow = 2`, a quieter page
+   `useWebTokens(t, ...)` after `readDesignMd(text).tokens` with a field changed; its display font
+   with `setUiFontFile` only when the person has the font (a brand's own fonts are not the
+   kit's to ship).
+4. A DESIGN.md with no YAML at its top: read its "Color Palette" into `WebTokens` by hand
+   (`useWebTokens`). One color only: `useWebAccent(color)`.
+
+The person can also keep their own DESIGN.md for their brand, in that same format, and use it the
+same way.
+
 ## Three short recipes
 
 **An animated control of your own** -- a place from the layout, a press held past it, its value
@@ -181,7 +208,7 @@ app "Notes", 900, 600:
 | draw controls, lay them out, make a control or a sheet of your own, read files, settings, CSV | `references/controls.md` |
 | load from the network or disk, run work in the background, search as the user types, use the system's calls | `references/async.md` |
 | animate a value, a spring, a timer, write a game | `references/animation-games.md` |
-| change the look, the scheme, fonts, the glass, the wallpaper behind it, draw the user's art (`ninePatch`) | `references/looks.md` |
+| change the look, the scheme, fonts, the glass, the wallpaper behind it, draw the user's art (`ninePatch`); a design from a DESIGN.md (awesome-design-md) | `references/looks.md` |
 | make a phone or tablet app, use links, notifications, media controls, the floating window, the camera, the hardware | `references/device.md` |
 | build for Windows, macOS, Linux, Android, iOS, the web; sign; translate | `references/packaging.md` |
 | make it fast, find where a frame's time or the memory goes, send a speed log | `references/performance.md` |

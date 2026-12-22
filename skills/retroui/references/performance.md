@@ -1,9 +1,35 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.40 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.44 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.44
+
+- The smallest program: `retrokit small app.nim --lean` (no Vulkan, no fonts carried, on Linux the
+  X11 driver alone -- `-d:x11` -- and `--gc-sections`): a first app 1.9 MB. Measured: 0.6 ms of the
+  processor for a frame that changes at 720p or 1080p, the first frame 17-23 ms after the start,
+  6.5 MB of the program's own memory. A 1080p frame drawn on the CPU is 8 MB by itself: "4 MB at
+  1080p" is not a target the CPU's frame can meet.
+- A start on Linux takes the desktop's font and settings from the kit's cache (the font looked up
+  again on a thread; the settings while their files keep their stamps): no `fc-match` or
+  `gsettings` before the first frame. `RETRO_FONT_LOOKUP=1` looks the font up as it starts.
+- Measured against other kits' scenes: `python3 tools/bench.py --guibench cpu,gl` (a 30- and a
+  3,000-row dashboard, a million-row list). An app written as the scene is -- every row in a
+  `scrollPanel`, a plain loop -- answers an input in about a millisecond; a list longer than a
+  few thousand rows still goes in a `grid` (only the rows that show are made).
+- Ramsa TV's: a variable font's letters are varied once and kept (a new size costs its raster
+  alone); the system's font for a letter none of the app's has is read on a thread, the letter a
+  frame late; the report names a GPU pipeline made mid-frame ("gpu: a pipeline made") and each
+  ended job's onDone and what its work held, let go -- a job whose work captured a big text or
+  list shows there: return the list as its value, capture little.
+- On the GPU a shape moved whole pixels (a sheet sliding in, a card dragged) is drawn from what
+  was kept of it where it was. Nothing to change; a shape whose points are worked out at whole or
+  half pixels is found again most often.
+- A change to what the kit draws again, moves or keeps is checked by tests/test_oracle.nim: each
+  frame as drawn the same to the pixel as the frame drawn whole, through a random history. An app
+  of its own can do the same -- run a frame, keep `pixels`, `invalidate()`, run it again, compare.
 
 ## New in 0.99.40
 

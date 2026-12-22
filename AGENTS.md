@@ -565,10 +565,23 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - Control styles (0.99.42, 0.99.43): `ControlStyle` and its `*Style` vars in `widgets.nim` before
   the first control; a control that draws itself asks its kind's style first (`styleOn`,
   `styledFace`, `styledInk`, `styledKnob`, `styledField`, `fillPaint`); `styleAll` sets them all
-  from a few colors, `styleNone` clears them -- a new style goes in both and in the guide's entry.
+  from a few colors, `styleNone` clears them -- a new style goes in both and in the guide's entry,
+  and (0.99.44) in `eachStyle` and the Web look's `webStyleOf` (its index there is its place in
+  `eachStyle`).
+- The Web look (0.99.44): its tokens and schemes in `core.nim` (`WebTokens`, `webTokens`,
+  `webAccent`, `webScheme`, `useWebTokens`, `useWebAccent`, `webRadius`), its styles in
+  `widgets.nim` (`webStyleOf`, `webStyles` in `beginFrameHooks`), its sizes in `fitMetrics`
+  (`webRoomy`); a DESIGN.md's tokens read into them in `designmd.nim` (`readDesignMd`,
+  `useDesignMd`; awesome-design-md's files are read, none kept here). The parts of web apps are `parts.nim`; the fold's API is in `core.nim`
+  (`foldState`, `simulateFold`), Android's side in `RetroActivity.java` (`watchFold`, `fold.info`).
 - Maps (0.99.43): the world's shapes in `worlddata.nim` (tools/genworld.py), a country's regions
   in `src/retroui/regions/<alpha-2>.bin` (tools/genregions.py: Natural Earth's admin-1 through
   mapshaper), read by `regionShapes` with `staticRead` -- only what an app names is linked.
+  (0.99.44) A country's 1:10m outline in `src/retroui/coast/<alpha-2>.bin` (tools/gencoast.py:
+  Natural Earth's admin-0, genregions' file form), read by `landTiles` the same way; the land's
+  tiles are made in `tilemap.nim` (`landTile`: the countries cut to the tile -- polygons by
+  Sutherland-Hodgman, coasts by Liang-Barsky, never the tile's own sides -- as an `MvtTile`, drawn
+  by `renderMvtPixels`) on the tile workers, from data made once on the app's thread.
   `mapview.nim` draws whichever its `MapState.shapes` holds through `cur` (`useShapes`,
   `withShapes`); the public lookups (`countryIndex`...) see the world's.
 - The kit's own glue (0.99.9): Java one module needs, in the APK of the apps that import it alone
@@ -1965,6 +1978,77 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.44 taught** (keep to it):
+  - A look's new faces keep what the system asks of every face: More contrast's line that shows
+    (`moreContrast`) went with Glass's old faces and came back to Liquid Glass's after test_apple
+    said so -- a look remade is checked with the accessibility settings on.
+  - A design the person names comes from awesome-design-md (github.com/VoltAgent/awesome-design-md)
+    through `useDesignMd`; the skill names it for every app whose look is open. Its files' names
+    for colors were counted across the collection before the reader was written (`primary`,
+    `ink`, `canvas`, `hairline` in nine of ten; the rest by their kin), not guessed from one.
+  - A look remade after another kit (Liquid Glass, after UiUi) goes through the look's own
+    primitives -- `glassFace`, `glassWell`, `glassAccent`, `glassTrack`, `glassBlue`, `glassKnob`
+    -- so every control that uses them follows; a control with a shape of its own (the switch's
+    oblong knob, the stepper's one capsule) gets a branch of its own. The kit's own drawing
+    helpers do it (`liquidFace`), the other kit's code is read for its numbers only.
+  - A look made of styles is put where the app has not put its own: the Web look writes each
+    kind's style at the frame's start and remembers what it wrote (`webPut`, `webOwns`); a style
+    that differs from it is the app's and is left alone, and the look off takes back only its own.
+  - One color is enough for a whole look when the rest follows it: the grays leaning to its hue
+    as much as it is vivid, the words on it by its brightness. A gray gives neutral grays (tested).
+  - A start is measured from the process's start to the first frame shown, then traced
+    (`strace -f -tt`): four `fc-match` runs and a `gsettings` run were 50 of 60 ms. An answer the
+    system gives slowly is kept between starts and checked by what it comes from (the settings'
+    files' stamps), or asked again off the frames' thread for the next start.
+  - A target that the drawing itself cannot meet is said with the number that shows it (a 1080p
+    frame on the CPU is 8 MB): what was reached and what was not, both measured, in the changelog.
+  - `fitMetrics` is above the looks in core: what it needs of them is set before it is called
+    (`webRoomy`), not read across the module.
+  - A new enum's values are searched for first across the kit (`grep -rn "\bmsCircle"`): the
+    guide imports every module, and `msCircle` was tilemap's.
+  - A control of the kit's own binds its popover and check boxes to state kept between frames
+    (`multiOpen`), never to a `var` made in the frame -- a debug build says so (0.99.43's check).
+  - Pictures of the guide that change by the date, the disk's room or an animation's phase are
+    put back after a run (`git checkout` of those), measured by how many pixels differ and looked
+    at side by side where it is unclear; a look's restyle changes many, and those stay.
+  - The suite run here in parts names its tests, and so skips tests/runall.sh's check that every
+    test is in `retroui.nimble`'s list: 0.99.43's CI stopped on test_v09943 left out. Before a
+    release, `sh tests/runall.sh` is asked for that check alone (a new test in the nimble list).
+  - A check of how a library behaves is made only where the library is: a 32-bit runner had no
+    libcurl, and the kit's fallback (the curl command) cannot tell an upload as it goes.
+  - A page the web tools may not fetch is opened in the built-in browser when the person asks
+    for it to be studied: its colors and shapes read from the page's computed styles, nothing of
+    its code copied.
+  - A new RETRO_* switch the kit reads gets its proc in `switches.nim` (test_switches): RETRO_ACCENT,
+    RETRO_FOLD and RETRO_FONT_LOOKUP came without one. A compile-time proc (`coastFiles`) is left
+    out of the designer's registry (gendesigner), and `tools/android/build_dex.sh` runs after any
+    change to the Java (test_apk; ANDROID_JAR of API 33 or later).
+  - A part kept between frames (`memo`) is made again while anything in it moves: a frame it asked
+    for is counted, not compared with the soonest asked (`wakesAsked`), and a scroller in it that
+    still moves keeps it running -- an app keeping its scroller outside the memo was the sign.
+  - Work that can wait a frame is done off it when the frame cannot know its cost: the system's
+    font for a letter is looked for on a thread and the letter drawn the frame after; what a
+    font varies is kept, not varied again for each size.
+  - A wait the frame report cannot name is named where it can happen: a GPU pipeline made in the
+    frame, each job's onDone and what its work held -- "not running" with no name sent the app's
+    maker guessing.
+  - A control bound to a variable answers questions about itself without a second `idOf`
+    (`hasKeys()`, `peekIdOf`, `firstIdOf`): asked again, `idOf` is another id by design.
+  - A source made by the kit (the land's tiles) goes through the path a service's tiles take --
+    the same jobs, the same vector drawing, the same labels -- so the map's buttons, scale, zoom
+    and markers work on it unchanged; data the workers read is made once on the app's thread and
+    never changed after (the finer countries in slots written once).
+  - A cache's age belongs to the file, not to the reader: a kept tile's time is the day it is kept
+    until, so whoever reads it later -- a map of a week's tiles -- agrees with whoever kept it.
+  - The frame drawn whole is the specification of every shortcut (tests/test_oracle.nim, after
+    GPUI Fast): a change to what is drawn again, moved or kept runs it, and a new kind of control
+    goes into its window. It found what no picture test had: a scrolled view's own fill a pixel
+    past its edge, left behind when its pixels were moved.
+  - A key for what is kept leaves out where the thing is when what is kept does not depend on it:
+    a shape's points hashed from its first point (`endPath`), its box's place mixed in apart, so
+    the command's own hash still tells every place from another and the GPU's kept tiles are
+    found again for a shape moved whole pixels.
+
 - **What 0.99.43 taught** (keep to it):
   - A look an app built by hand is the kit's to give: Rate Monitor's own button, segment and field
     styles became a `ControlStyle` for every kind of control and `styleAll` from a few colors; a

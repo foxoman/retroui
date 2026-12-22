@@ -24,7 +24,7 @@ MODULES = [
     "mapview", "view3d", "htmlview", "markdown", "richedit", "media",
     "qrcode", "canvas2d", "report", "pdfview", "board", "tilemap",
     "capture", "mediasession", "mobile", "modern", "barcode", "scanner",
-    "shelves", "dashboard", "shellparts", "mermaid",
+    "shelves", "dashboard", "shellparts", "mermaid", "parts",
 ]
 # Not in the list: calendar (there is no calendar.nim: `calendar` is in
 # business), photowidgets (Retro Atelier's own panels, not for other apps),
@@ -50,6 +50,11 @@ NOT_CONTROLS = {
         "withAlpha", "glassHair", "glassRadius", "glassFace", "glassWell", "glassAccent",
         "selectFill", "fieldFace", "glassCard", "glassTrack", "softShadow",
         "styledField",  # (0.99.42: a text field's face in `fieldStyle`, shown with ControlStyle)
+        # (0.99.44) the main button's colors, the words on a chosen row, the Web look's styles put
+        # each frame: drawing helpers, the look's own
+        "mainFace", "mainInk", "selectInk", "webStyles",
+        # (0.99.44) Liquid Glass's drawing helpers -- the Glass look's controls' faces
+        "liquidLook", "liquidFace", "liquidFill", "liquidChosen", "liquidOn",
         "glassPlate", "glassBlue", "modernGlass", "glossShine", "glossOnyx",
         # ... the glass effect's bars at the top: their glass, how far a view under them runs up
         "glassBandFace", "glassBandAbove",
@@ -113,7 +118,7 @@ NOT_CONTROLS = {
         # the switch's drawing (toggle and switchAt are shown)
         "drawSwitch", "drawSpinner", "drawFacts",
         # colors as text and HSL; the custom colors kept in settings
-        "hexOf", "parseHexColor", "toHsl", "fromHsl", "storeCustomColors",
+        "hexOf", "parseHexColor", "storeCustomColors",
         "restoreCustomColors",
         # begin/end halves of expander and card
         "beginExpander", "endExpander", "beginCard", "endCard",

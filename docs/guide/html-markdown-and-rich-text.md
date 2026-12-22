@@ -78,7 +78,8 @@ there (1.0 normal, 0.5 .. 3.0), set by the app.
 
 (0.99.43) `selectable`: its text is chosen as `htmlView`'s -- dragged over with the mouse,
 a word by a double click, Ctrl+C and Ctrl+A --, and by a finger: held on a word, then the
-handles at its ends dragged; a right click or a long press has Copy, Select all and Share.
+handles at its ends dragged; a right click or a long press has Copy, Select all and Share
+(on a touch screen, with `retroui/system` imported).
 One selection at a time in a page: choosing in another block lets this one's go. `key`
 tells apart blocks whose HTML is as long and as tall (the same reply twice).
 
@@ -114,7 +115,8 @@ row([70, 70, -1]):
 
 ```nim
 proc webView*(url: string; height = -1; key = ""; engine = webEngine;
-              under = false; engineName = webEngineChosen; inFrame = false): lent WebEvent {.discardable.}
+              under = false; engineName = webEngineChosen; inFrame = false;
+              radius = 0.0): lent WebEvent {.discardable.}
 ```
 
 A web page in the window, `height` pixels high (-1: the room left).
@@ -165,6 +167,11 @@ nothing hidden --, the presses, the wheel and the keys over it given to it. Wher
 the system's view as without it. On macOS and Windows (0.99.20) by the system's snapshots of
 the page, with `webFramesBySnapshot = true`: about ten pictures a second, the user's presses
 and typing given to it as its own events.
+
+`radius` (0.99.44): its corners rounded that many logical pixels -- a trailer in a rounded
+card: Android's view clipped to them; WebKitGTK's page drawn in the frame through them (as
+`inFrame`); a page in the frame anywhere. WebView2's and WKWebView's views over the window
+keep square corners (`inFrame` with `webFramesBySnapshot` rounds them).
 
 (0.99.21) Its event is kept with the view and given, not made each frame: its address and
 title not copied while they stay the same. `let ev {.cursor.} = webView(...)` reads it where

@@ -165,6 +165,81 @@ proc partCountries*(p: WorldPart): seq[string]
 (0.99.43) The countries of a part of the world (ISO alpha-2) -- Russia left out of Europe and
 Asia, which it would stretch to the other side of the world.
 
+```nim
+proc shapesRings*(s: MapShapes; i: int): seq[seq[(float, float)]]
+```
+
+(0.99.44) Region `i`'s outlines in `s` (`regionShapes`, `mapShapes`): rings of (longitude,
+latitude) in degrees, as `countryRings` gives the world's.
+
+## landTiles: a map with no network
+
+Natural Earth's countries (public domain) cut into tiles by the kit (0.99.44): land, sea, coasts, borders and the countries' names, to the street, with no service and no network -- `tileMap`'s zoom, its buttons and scale, markers and shapes over it. `landTiles("OM")` draws the countries it names at 1:10m, their coasts to about a kilometre, built in only for those (a few KB each); the rest of the world at 1:50m. `landStyle(dark = true)` for the night; `landSource` takes outlines of the app's own (`coastFiles`' form). A service's tiles kept for when there is no network: `keepArea` (a dense screen's with `dense = tileDense()`), and `keepProgress` -- the tiles still to come, kept, missing and failed, and why.
+
+| Normal | Dark scheme |
+|---|---|
+| ![landTiles: a map with no network, normal](../controls/landmap-normal.png) | ![landTiles: a map with no network, dark scheme](../controls/landmap-dark-scheme.png) |
+
+```nim
+var gulf = TileMapState(lat: 24.1, lon: 57.3, zoom: 6.6)
+
+tileMap(gulf, landTiles("OM", dark = themeIsDark(ui.theme)), height = 300, markers = [
+    MapMarker(lat: 24.3643, lon: 56.7468, label: "Sohar"),
+    MapMarker(lat: 23.588, lon: 58.3829, label: "Muscat")])
+```
+
+**API**
+
+```nim
+template landTiles*(fine: static string = ""; dark = false): TileSource
+```
+
+(0.99.44) A map that needs no network, to the street: Natural Earth's countries -- land, sea,
+borders and coasts, their names -- drawn into tiles by the kit, with `tileMap`'s zoom, its
+buttons and scale, markers and shapes over it. `fine` names countries (ISO alpha-2, "OM" or
+"OM,AE") whose 1:10m outline is drawn in place of the world's 1:50m: a coast to about a
+kilometre; built into the app only for those (a few KB each; Canada's 160).
+
+```nim
+var sohar = TileMapState(lat: 24.36, lon: 56.73, zoom: 12)
+tileMap(sohar, landTiles("OM"), markers = hotels)
+```
+
+```nim
+proc landSource*(fine = ""; outlines: openArray[string] = []; dark = false): TileSource
+```
+
+(0.99.44) `landTiles`' source: `outlines` the files `fine`'s countries are read from (as
+`coastFiles` gives them; for a file of the app's own of that form). Its first call reads the
+world's outlines.
+
+```nim
+proc landStyle*(dark = false): VectorStyle
+```
+
+(0.99.44) How `landTiles` draws: the sea, the land, the borders and coasts, the countries'
+names -- a paper map's colors, or a night's.
+
+```nim
+proc coastFiles*(fine: string): seq[string] {.compileTime.}
+```
+
+(the 1:10m outline of each country `fine` names, read as the app is built)
+
+```nim
+proc keepProgress*(): KeepProgress
+```
+
+(0.99.44) How the areas `keepArea` asked for are coming: the tiles still to come, those kept,
+missing and failed (and why) since the last `keepArea` that started with none waiting.
+
+```nim
+proc tileDense*(): bool
+```
+
+(0.99.44) Whether this screen's maps take a service's tiles of twice the pixels (a `hiDpi`
+source's "@2x"): what `keepArea(..., dense = tileDense())` keeps for them.
+
 ## tileMap
 
 A street map from any map service (OpenStreetMap, Google, Azure Maps, Mapbox, HERE, MapTiler, Esri, TomTom, Stadia, AMap, Tencent, Tianditu) or maps of your own (PMTiles, MBTiles, a folder; vector tiles drawn by the kit): dragged, zoomed with the wheel, fingers, keys and its buttons, with markers, lines, areas, circles and routes over it. Places and routes come from `retroui/geo`. The picture is a vector tile of the guide's own.
@@ -243,13 +318,17 @@ proc geoJsonShapes*(text: string; color = Color(); fill = Color()): tuple[shapes
 The lines and areas of a GeoJSON text as shapes, its points as markers.
 
 ```nim
-proc keepArea*(src: TileSource; south, west, north, east: float; minZoom, maxZoom: int): string
+proc keepArea*(src: TileSource; south, west, north, east: float; minZoom, maxZoom: int;
+               dense = false): string
 ```
 
 Fetches an area's tiles into the disk cache, for a map that works
 without the network (a car, a kiosk); "" when it was asked, else why
 not. OpenStreetMap's own servers do not allow it (their rule):
-take a service that does, or a .pmtiles file of the area.
+take a service that does, or a .pmtiles file of the area. (0.99.44) A tile is kept as long
+as the source's `cacheDays` say (ten years when 0), whatever a map that reads it later says;
+`dense` keeps a `hiDpi` source's tiles of twice the pixels, as a dense screen's map reads
+them (`tileDense()`; both: call it twice); `keepProgress` tells how they come.
 
 ```nim
 proc tilesIn*(south, west, north, east: float; minZoom, maxZoom: int): int
@@ -261,7 +340,7 @@ How many tiles an area has from `minZoom` to `maxZoom`.
 proc loadingTiles*(): int
 ```
 
-Tiles asked for and not yet come.
+Tiles asked for and not yet come (a map's; `keepProgress` tells `keepArea`'s).
 
 ```nim
 proc clearTileCache*(disk = false)

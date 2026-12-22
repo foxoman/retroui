@@ -613,6 +613,7 @@ proc clipSpan*(a, b: int; r: Rect) =
       L[][i].r = if r2.w > 0 and r2.h > 0: r2 else: Rect()
     else: L[][i].clip = intersect(L[][i].clip, cr)
     L[][i].h = cmdHash(L[][i])
+    mix(L[][i].h, L[][i].ch)          # (0.99.44: its text or shape too, not only where it is)
     mix(frameHash, L[][i].h)
 
 proc noteState*(v: uint64) =
@@ -1837,6 +1838,16 @@ var smoothCorners* = false
   ## controls drawn with them (a capsule, a card, the Glass look's buttons). Each also takes
   ## `smooth` itself.
 
+proc firstPoint(a: int): (float64, float64) {.inline.} =
+  ## (a path's first point, its points hashed from it: 0 where it is not a number)
+  let x = float64(pathArena[a])
+  let y = float64(pathArena[min(a + 1, pathArena.high)])
+  result = ((if x == x: x else: 0.0), (if y == y: y else: 0.0))
+
+proc anchorOf(x, y: float64; box: Rect): uint64 {.inline.} =
+  ## (where a path's first point is in its box, to the bit: a whole pixel moved, the same)
+  cast[uint64](x - float64(box.x)) xor (cast[uint64](y - float64(box.y)) shl 1)
+
 proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smooth = false;
              soft = 0.0; hollow = false; fade = false; circle = 0.0; hole = 0.0; kind = 0'u8) =
   ## (`bottom`'s alpha not 0: the shape shaded from `c` at its top to `bottom` at its foot;
@@ -1854,6 +1865,10 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smo
   let fused = mirrorW <= 0
   var ph = 0x84222325'u64
   let hi = pathArena.high
+  # (0.99.44: its points from its first, as GPUI Fast keys its paths -- the same shape moved whole
+  # pixels hashed the same, its mask or tiles kept on the GPU found again; where that first point is
+  # in its box mixed in after: with the box in the command's own hash, where it is all the same)
+  let (fx0, fy0) = firstPoint(a)
   var i = a
   while i < pathArena.len:
     let x = pathArena[i]
@@ -1861,8 +1876,8 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smo
       x0 = min(x0, x); x1 = max(x1, x)
       y0 = min(y0, pathArena[i+1]); y1 = max(y1, pathArena[i+1])
     if fused:
-      ph = (ph xor (uint64(cast[uint32](x)) xor
-            (uint64(cast[uint32](pathArena[min(i + 1, hi)])) shl 32))) * 0x100000001B3'u64
+      ph = (ph xor cast[uint64](float64(x) - fx0)) * 0x100000001B3'u64
+      ph = (ph xor cast[uint64](float64(pathArena[min(i + 1, hi)]) - fy0)) * 0x100000001B3'u64
     i += 2
   var bb = rect(int(floor(x0)), int(floor(y0)), int(ceil(x1)) - int(floor(x0)) + 1,
                 int(ceil(y1)) - int(floor(y0)) + 1)
@@ -1900,10 +1915,12 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smo
           size: float32(if (fl and PathCircle) != 0: circle else: max(0.0, round)))
   if not fused:
     ph = 0x84222325'u64
+    let (mx0, my0) = firstPoint(a)
     for k in countup(a, pathArena.high, 2):
-      ph = (ph xor (uint64(cast[uint32](pathArena[k])) xor
-            (uint64(cast[uint32](pathArena[min(k + 1, pathArena.high)])) shl 32))) *
-           0x100000001B3'u64
+      ph = (ph xor cast[uint64](float64(pathArena[k]) - mx0)) * 0x100000001B3'u64
+      ph = (ph xor cast[uint64](float64(pathArena[min(k + 1, pathArena.high)]) - my0)) * 0x100000001B3'u64
+    mix(ph, anchorOf(mx0, my0, layers[curLayer][^1].r))
+  else: mix(ph, anchorOf(fx0, fy0, bb))
   mixLast(ph)
 
 proc pt(x, y: float) {.inline.} =
@@ -5894,8 +5911,12 @@ proc moveScrolled() =
         let ry1 = min(tilesY - 1, (ad.y + ad.h - 1) div BandH)
         for l in 0 ..< MaxLayers:
           for i in 0 ..< layers[l].len:
-            if l == n.layer and i >= n.a and i < n.b: continue
             let cd = cmdDev[l][i]
+            # (0.99.44: the view's own commands count too where they reach out of it -- a chosen
+            # row's fill a pixel past it, under its frame: moved with the rows, its stripe there was
+            # left behind where the row had been; test_oracle's frame drawn whole showed it)
+            if l == n.layer and i >= n.a and i < n.b and cd.x >= ad.x and cd.y >= ad.y and
+               cd.x + cd.w <= ad.x + ad.w and cd.y + cd.h <= ad.y + ad.h: continue
             if not intersects(cd, edge) or cd.w <= 0 or cd.h <= 0: continue
             let hh = layers[l][i].h xor (uint64(l) shl 61)
             let cx0 = max(rx0, cd.x div TileW)

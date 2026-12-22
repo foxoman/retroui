@@ -15,6 +15,7 @@ you ship one. Every license text is in the repository beside the part.
 | Scheherazade New 4.500, Lateef 4.400 (SIL Global, with Reserved Font Names "Scheherazade", "Lateef" and "SIL"), Markazi Text 1.000 (the Markazi Text Project Authors), Regular and Bold each | `src/retroui/fonts/arabic/*.ttf.z` (the fonts as published, packed), `OFL-ScheherazadeNew.txt`, `OFL-Lateef.txt`, `OFL-MarkaziText.txt` | SIL Open Font License 1.1 | `retroui/arabicfonts`: Retro Atelier's Arabic book and text faces (Persian, Urdu, Pashto, Sindhi too) |
 | Handwriting fonts (Architects Daughter, Aref Ruqaa, Caveat, Gochi Hand, Indie Flower, Patrick Hand) | `src/retroui/fonts/hand/`, an `OFL-*.txt` beside each | SIL Open Font License 1.1 | the whiteboard's hand lettering |
 | Natural Earth country outlines (through world-atlas) | `src/retroui/worlddata.nim`, `fonts/LICENSE-NaturalEarth.txt` | public domain (world-atlas: ISC) | the map view's world |
+| Natural Earth 1:10m admin-1 regions and admin-0 countries | `src/retroui/regions/*.bin` (0.99.43), `src/retroui/coast/*.bin` (0.99.44), `fonts/LICENSE-NaturalEarth.txt` | public domain | a country's regions (`regionShapes`), the land map's finer coasts (`landTiles`) |
 | uirelays | `src/retroui/uirelays/`, `LICENSE.md`, my changes in `RETRO.md` | MIT | the drivers' interface |
 | SQLite | `src/retroui/vendor/sqlite/` | public domain | `retroui/db` |
 | wasm3 (Volodymyr Shymanskyy, Steven Massey) | `src/retroui/vendor/wasm3/` (as it came), its `LICENSE` | MIT | `retroui/player`: the Retro Player's WebAssembly interpreter |

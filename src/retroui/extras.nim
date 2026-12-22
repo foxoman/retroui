@@ -517,6 +517,23 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
            if not enabled: mixColor(color(255, 255, 255), th.window, 0.4)
            elif down: mixColor(color(255, 255, 255), th.text, 0.08) else: color(255, 255, 255))
       return
+    if liquidLook():
+      # (0.99.44, Liquid Glass: green when on, a quiet gray off; an oblong white knob two pixels
+      # in -- a lens of clear glass while it is held)
+      let rad = float(track.h) / 2
+      let off = if lumaOfColor(th.window) < 128: mixColor(th.window, color(235, 235, 245), 0.3)
+                else: mixColor(th.window, color(60, 60, 67), 0.3)
+      let g = max(1, dp(2))
+      let kh = max(2, track.h - 2 * g)
+      let kw = min(int(float(kh) * 1.54), track.w * 62 div 100)
+      let lx = if thumbX >= 0: clamp(thumbX, track.x + g, track.x + track.w - g - kw)
+               elif on: track.x + track.w - g - kw else: track.x + g
+      let lit = lx > track.x + g + 1 or on
+      roundRect(track, rad, if lit and enabled: liquidOn() elif lit: mixColor(liquidOn(), th.window, 0.5)
+                            elif enabled: off else: mixColor(off, th.window, 0.5))
+      if moreContrast: roundFrame(track, rad, float(max(1, dp(1))), withAlpha(th.text, 120))
+      glassKnob(rect(lx, track.y + g, kw, kh), down, enabled)
+      return
     if enabled and onPart and modernGlass(): glassBlue(track, float(track.h) / 2, glow = false)
     elif enabled and onPart: glassAccent(track, float(track.h) / 2)
     else: glassWell(track, float(track.h) / 2, mixColor(th.window, th.text, if enabled: 0.14 else: 0.07))
@@ -725,7 +742,7 @@ proc segmentedImpl(options: openArray[string]; bits: var uint64; many: bool; id:
   let glass = glassLook() and not sty.styleOn
   let gloss = glossLook() and not sty.styleOn
   let dark = lumaOfColor(th.window) < 128
-  let grad = float(min(dp(5), r.h div 2))
+  let grad = float(min(if glossLook(): dp(8) else: dp(5), r.h div 2))   # (0.99.44: Gloss's rounder)
   if sty.styleOn: discard
   elif gloss: roundRect(r, grad, if dark: color(0, 0, 0) else: color(128, 128, 128))
   elif glass: glassTrack(r)
@@ -768,21 +785,25 @@ proc segmentedImpl(options: openArray[string]; bits: var uint64; many: bool; id:
       # the pointer)
       let pill = rect(br.x + dp(2), br.y + dp(2), br.w - dp(4) - (if i < options.high: 1 else: 0), br.h - dp(4))
       # (Gloss and Glass: the chosen one in the highlight, its label in the highlight's ink)
-      let inked = down and enabled and (glossLook() or modernGlass())
+      let inked = down and enabled and (glossLook() or modernGlass()) and not liquidLook()
       if down:
-        if inked and modernGlass(): glassBlue(pill, float(pill.h) / 2, glow = false)
+        if liquidLook(): liquidChosen(pill)   # (0.99.44: Liquid Glass's white capsule)
+        elif inked and modernGlass(): glassBlue(pill, float(pill.h) / 2, glow = false)
         elif inked: glassAccent(pill, glassRadius(pill))
         elif flatLook():
-          # (Harmony: a soft pill in the chosen place's color, as a tab bar's chosen place --
-          # 0.99.32: a card's face was lost on a dark scheme's track)
-          roundRect(pill, float(pill.h) / 2, withAlpha(flatChosen(), if dark: 60 else: 36))
+          # (Harmony, 0.99.44: the chosen one a card's pill on the track, a soft shadow under it,
+          # its words the text's -- as today's flat apps; on a dark scheme a lighter gray, a card's
+          # face was lost on its track, 0.99.32)
+          let rad = float(pill.h) / 2
+          if not dark: roundRect(rect(pill.x, pill.y + 1, pill.w, pill.h), rad, withAlpha(color(0, 0, 0), 22))
+          roundRect(pill, rad, if dark: mixColor(th.face, th.text, 0.16) else: th.field)
         else: glassFace(pill, radius = float(pill.h) / 2)
       elif enabled and hovered(pill) and canInput():
         roundRect(pill, glassRadius(pill), withAlpha(th.text, if lumaOfColor(th.window) < 128: 26 else: 14))
       let tw = labelWidth(o, down)
       drawLabel(br.x + (br.w - tw) div 2, br.y + (br.h - FontH) div 2, o,
-                if not enabled: th.gray elif inked: accentInk() elif down and flatLook(): flatChosen()
-                elif down: th.text else: mixColor(th.text, th.window, 0.25), down)
+                if not enabled: th.gray elif inked: accentInk() elif down or liquidLook(): th.text
+                elif flatLook(): mixColor(th.text, th.window, 0.4) else: mixColor(th.text, th.window, 0.25), down)
       if i == cur and hit.focused: focusDots(pill)
       if mnemonicHit(o) and enabled: pick(i)
       x += widths[i]
@@ -1113,6 +1134,11 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
       if not enabled:
         roundRect(r, rad, mixColor(th.window, th.text, if dark: 0.1 else: 0.06))
         fg = mixColor(th.window, th.text, 0.45)
+      elif liquidLook():
+        # (0.99.44, Liquid Glass: a capsule of glass; chosen, of the accent's glass, its words in
+        # the accent's ink)
+        liquidFace(r, rad, hit.down, hit.showsHover, tint = if on: a else: Color(), lift = not on)
+        fg = if on: accentInk() else: th.text
       else:
         let tint = mixColor(th.window, a, if dark: 0.24 else: 0.12)
         let rest = if hit.down: mixColor(th.window, th.text, 0.1)
@@ -1731,43 +1757,6 @@ var customColors*: array[16, Color] = [
   color(255, 255, 255), color(255, 255, 255), color(255, 255, 255), color(255, 255, 255)]
   ## The "Custom colors" of the Color dialog (white until defined; keep them
   ## with `storeCustomColors`).
-
-proc toHsl*(c: Color): tuple[h, s, l: float] =
-  ## Hue 0..360, saturation and luminosity 0..1.
-  let r = c.r.float / 255
-  let g = c.g.float / 255
-  let b = c.b.float / 255
-  let mx = max(r, max(g, b))
-  let mn = min(r, min(g, b))
-  result.l = (mx + mn) / 2
-  let d = mx - mn
-  if d < 1e-9: return
-  result.s = if result.l > 0.5: d / (2 - mx - mn) else: d / (mx + mn)
-  var h = if mx == r: (g - b) / d + (if g < b: 6.0 else: 0.0)
-          elif mx == g: (b - r) / d + 2
-          else: (r - g) / d + 4
-  result.h = h * 60
-
-proc fromHsl*(h, s, l: float): Color =
-  ## The color of hue `h` (0..360), saturation and luminosity `s`, `l` (0..1).
-  proc hue(p, q, t0: float): float =
-    var t = t0
-    if t < 0: t += 1
-    if t > 1: t -= 1
-    if t < 1 / 6: p + (q - p) * 6 * t
-    elif t < 1 / 2: q
-    elif t < 2 / 3: p + (q - p) * (2 / 3 - t) * 6
-    else: p
-  let s = clamp(s, 0.0, 1.0)
-  let l = clamp(l, 0.0, 1.0)
-  if s <= 0:
-    let v = uint8(round(l * 255))
-    return color(v, v, v)
-  let q = if l < 0.5: l * (1 + s) else: l + s - l * s
-  let p = 2 * l - q
-  let hh = (h mod 360) / 360
-  color(uint8(round(hue(p, q, hh + 1 / 3) * 255)), uint8(round(hue(p, q, hh) * 255)),
-        uint8(round(hue(p, q, hh - 1 / 3) * 255)))
 
 var cdlg: tuple[open: bool; key, title: string; c, was: Color; h, s, l: float; done: bool;
                 spectrum: Bitmap; specKey: string; custom: int; alpha: bool; a: int; op: int]
@@ -2817,6 +2806,11 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int;
         let a = accentColor()
         roundRect(pill, pr, mixColor(a, color(0, 0, 0), 0.5))
         glossShine(inset(pill, 1), pr - 1, a, true)
+      elif on and liquidLook():
+        # (0.99.44, Liquid Glass: the chosen one a quiet gray pill, lit at its rim; its glyph and
+        # label in the highlight, the others in the text's color)
+        roundRect(pill, pr, liquidFill(th.field))
+        if fx: glassRim(pill, pr)
       elif on and fx:
         # (the chosen one: the highlight's tint in the glass, its edge lit)
         roundRect(pill, pr, withAlpha(accentColor(), if lumaOfColor(th.window) < 128: 70 else: 40))
@@ -2824,7 +2818,7 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int;
       elif on: roundRect(pill, pr, mixColor(th.field, accentColor(), if lumaOfColor(th.window) < 128: 0.28 else: 0.13))
       elif hit.showsHover: roundRect(pill, pr, withAlpha(th.text, 14))
       c = if on and darkGloss: color(255, 255, 255) elif on: (if lumaOfColor(th.window) < 128: mixColor(accentColor(), color(255, 255, 255), 0.4) else: accentColor())
-          elif darkGloss: color(160, 162, 168) else: th.gray
+          elif darkGloss: color(160, 162, 168) elif liquidLook(): th.text else: th.gray
       lc = c
     elif flat:
       # (Harmony: the chosen place's glyph and name in the accent, darker so it reads, on a soft

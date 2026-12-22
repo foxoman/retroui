@@ -72,6 +72,19 @@ facesChanged = proc () {.nimcall.} =
 
 setFontFallback([ffSystem])
 check fontFallback() == @[ffSystem], "the fallback the app set"
+# (0.99.44, Ramsa TV's 3: the system's font looked for on a thread -- the letter missing in that
+# frame, there the frame after -- then, for the checks after, found at once)
+when compileOption("threads"):
+  let early = shape("Ж", fUser)
+  check early.missing and systemLookBusy(), "the system's font looked for off the frame: missing meanwhile"
+  var waited = 0
+  while not systemLookTake() and waited < 5000:
+    sleep(5)
+    waited += 5
+  let later = shape("Ж", fUser)
+  check later.glyphs.len == 1 and isSystemFallback(later.glyphs[0].face) and not later.missing and
+        not systemLookBusy(), "...the frame after, drawn from it"
+  systemFontsAsync = false
 let ru = shape("Ж", fUser)
 check ru.glyphs.len == 1 and isSystemFallback(ru.glyphs[0].face) and ru.glyphs[0].gid != 0 and not ru.missing,
       "a letter Dastkhat has not (Ж): from the system's font"

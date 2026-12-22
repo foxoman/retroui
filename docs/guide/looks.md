@@ -99,9 +99,13 @@ the window, the fields, the buttons and the highlight (4.5 to 1 or more).
 |---|---|
 | ![Themes: Sage](../controls/themes-sage.png) | ![Themes: Harmony Light](../controls/themes-harmony-light.png) |
 
-| Harmony Dark |
+| Harmony Dark | Web Light |
+|---|---|
+| ![Themes: Harmony Dark](../controls/themes-harmony-dark.png) | ![Themes: Web Light](../controls/themes-web-light.png) |
+
+| Web Dark |
 |---|
-| ![Themes: Harmony Dark](../controls/themes-harmony-dark.png) |
+| ![Themes: Web Dark](../controls/themes-web-dark.png) |
 
 ## A look of your own
 

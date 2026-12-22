@@ -161,6 +161,153 @@ do:
   button("&Message")
 ```
 
+## hoverCard
+
+A card about the control drawn just before -- a person, a link, an avatar -- (0.99.44): shown once the pointer has rested on it half a second, kept while the pointer is on it or on the card; on a touch screen while it is held. `beginHoverCard` and `endHoverCard` are its two halves.
+
+| Normal | Dark scheme |
+|---|---|
+| ![hoverCard, normal](../controls/hovercard-normal.png) | ![hoverCard, dark scheme](../controls/hovercard-dark-scheme.png) |
+
+```nim
+link("@foxoman")
+hoverCard(260, 90):
+  label "Sultan Al Isaiee", bold = true
+  label "Retro Nim UI\'s maker"
+```
+
+**API**
+
+```nim
+template hoverCard*(w, h: int; body: untyped)
+```
+
+(0.99.44) A card about the control drawn just before -- a person's name, a link, an avatar --
+shown while the pointer rests on it (half a second), on a touch screen while it is held:
+
+```nim
+link("@foxoman")
+hoverCard(280, 110):
+  label "Sultan Al Isaiee", bold = true
+  label "Retro Nim UI's maker"
+```
+
+```nim
+proc beginHoverCard*(w = 280; h = 120; delayMs = 500): bool
+```
+
+(0.99.44) Starts a card about the control drawn last (`ui.lastRect`): shown under it once
+the pointer has rested on it `delayMs`, kept while the pointer is on it or on the card, on a
+touch screen held. True while it shows -- draw its content, then `endHoverCard`. See
+`hoverCard`.
+
+```nim
+proc endHoverCard*()
+```
+
+(0.99.44) Ends a `beginHoverCard`.
+
+## aspectBox
+
+A place as wide as the row that keeps its shape (0.99.44) -- 16 / 9, 4 / 3, 1 --: a picture's, a video's, a map's. `aspectBox(ratio)` gives the place to draw in; `aspectBox(ratio): ...` lays controls out in it.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![aspectBox, normal](../controls/aspectbox-normal.png) | ![aspectBox, touch screen](../controls/aspectbox-touch-screen.png) | ![aspectBox, dark scheme](../controls/aspectbox-dark-scheme.png) |
+
+```nim
+let box = aspectBox(16 / 9, w = dp(260))
+roundRect(box, float(dp(10)), mixColor(ui.theme.window, ui.theme.text, 0.1))
+text(box.x + dp(12), box.y + dp(10), "16 : 9", ui.theme.gray)
+```
+
+**API**
+
+```nim
+proc aspectBox*(ratio: float; w = 0): Rect
+```
+
+(0.99.44) A place as wide as the row (or `w`), as high as `ratio` says -- 16 / 9, 4 / 3, 1 --:
+a picture's, a video's, a map's. Draw in it, or `pushFrame` it for controls.
+
+```nim
+template aspectBox*(ratio: float; body: untyped)
+```
+
+(0.99.44) `body` laid out in a place of the row's width that keeps `ratio`.
+
+## carousel
+
+Slides swiped across (0.99.44) -- a finger's swipe, the arrows at its sides, the dots under it, Left and Right with the focus --; its block draws the one shown, `c.slide`. `beginCarousel` and `endCarousel` are its two halves; `CarouselState` keeps where it is.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![carousel, normal](../controls/carousel-normal.png) | ![carousel, touch screen](../controls/carousel-touch-screen.png) | ![carousel, dark scheme](../controls/carousel-dark-scheme.png) |
+
+```nim
+var roomSlides: CarouselState
+let roomPics = @[samplePicture(320, 160, 0), samplePicture(320, 160, 1),
+                 samplePicture(320, 160, 2)]
+
+carousel(roomSlides, roomPics.len, dp(160)):
+  drawBitmapCover(place(0, dp(160), fill = true), roomPics[roomSlides.slide])
+```
+
+**API**
+
+```nim
+template carousel*(c: var CarouselState; count, h: int; body: untyped)
+```
+
+(0.99.44) Slides swiped across -- a finger's swipe, the arrows at its sides, the dots under it,
+Left and Right --, `count` of them `h` high; `body` draws the one shown, `c.slide`:
+
+```nim
+carousel(rooms, photos.len, dp(200)):
+  drawBitmapCover(place(0, dp(200), fill = true), photos[rooms.slide])
+```
+
+```nim
+proc beginCarousel*(c: var CarouselState; count, h: int; key = ""): Rect
+```
+
+(0.99.44) Starts a carousel `h` high of `count` slides: the slide's place to draw it in
+(`c.slide` the one shown). `endCarousel` draws its arrows and dots, takes a finger's swipe
+and the arrow keys.
+
+```nim
+proc endCarousel*(c: var CarouselState; count: int)
+```
+
+(0.99.44) Ends a `beginCarousel`: the arrows at its sides (none on a touch screen), the dots
+under it.
+
+## maskedPicture
+
+A picture cut to a shape (0.99.44): a circle, a squircle, a rounded square, a hexagon, a triangle, a star, a heart, a diamond (`MaskShape`), placed in the layout. A circle's and a rounded one's are drawn as they are; the others' a copy cut once and kept.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![maskedPicture, normal](../controls/maskedpicture-normal.png) | ![maskedPicture, touch screen](../controls/maskedpicture-touch-screen.png) | ![maskedPicture, dark scheme](../controls/maskedpicture-dark-scheme.png) |
+
+```nim
+let maskPic = samplePicture(64, 64, 3)
+
+row:
+  for shape in [mkCircle, mkSquircle, mkHexagon, mkStar, mkHeart, mkDiamond]:
+    maskedPicture(maskPic, dp(52), dp(52), shape)
+```
+
+**API**
+
+```nim
+proc maskedPicture*(pic: Bitmap; w, h: int; shape = mkCircle)
+```
+
+(0.99.44) `pic` drawn `w` x `h` cut to `shape` -- a circle, a squircle, a rounded square, a
+hexagon, a triangle, a star, a heart, a diamond -- placed in the layout. A circle's and a
+rounded one's are drawn as they are; the others' a copy cut once and kept.
+
 ---
 
 [The guide](../controls.md) · Before: [Progress and status](progress-and-status.md) · Next: [Menus and bars](menus-and-bars.md)

@@ -325,6 +325,39 @@ else:
         if d > 2: inc off
       check gpuPathsKept - k0 >= 4 and off <= 4, "shapes that stay drawn again from their tiles kept (" &
             $(gpuPathsKept - k0) & "), the CPU's pixels (" & $off & " off)"
+    block:
+      # (0.99.44: shapes moved whole pixels -- a sheet sliding in, a list the GPU scrolls -- drawn
+      # from the tiles kept where they were: keyed from each one's first point, as GPUI Fast's path
+      # cache; the CPU's pixels where they are now)
+      var slide = 0
+      view = proc () =
+        fill(rect(0, 0, W, H), color(250, 250, 250))
+        var star: seq[(float, float)]
+        for i in 0 ..< 10:
+          let a = float(i) * PI / 5
+          let r = if i mod 2 == 0: 70.0 else: 28.0
+          star.add (float(170 + slide) + round(r * cos(a) * 64) / 64,
+                    float(150 + slide) + round(r * sin(a) * 64) / 64)
+        polygon(star, color(200, 40, 60))
+        polygon([(float(400 + slide) + 0.25, 100.5), (float(520 + slide), 140.75),
+                 (float(420 + slide), 230.0)], color(90, 60, 160))
+      setGpuMode(gmGpu)
+      let k0 = gpuPathsKept
+      for i in 0 ..< 6:
+        slide = i
+        run(1)
+      let g = gpuSnapshot()
+      setGpuMode(gmCpu)
+      invalidate()
+      run(2)
+      let c = pixels
+      var off = 0
+      for i in 0 ..< min(g.len, c.len):
+        var d = 0
+        for sh in [0'u32, 8, 16]: d = max(d, abs(int((g[i] shr sh) and 255) - int((c[i] shr sh) and 255)))
+        if d > 2: inc off
+      check gpuPathsKept - k0 >= 6 and off <= 4, "shapes moved whole pixels drawn from their tiles kept (" &
+            $(gpuPathsKept - k0) & "), the CPU's pixels where they are now (" & $off & " off)"
     gpuPathCover = false
     comparePaths("...and as masks made on the CPU, as before", 0)
     gpuPathCover = true

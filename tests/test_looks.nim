@@ -234,7 +234,7 @@ proc contrast(a, b: Color): float =
   let (x, y) = (lum(a), lum(b))
   (max(x, y) + 0.05) / (min(x, y) + 0.05)
 
-doAssert builtinThemes.len == 39
+doAssert builtinThemes.len == 41          # (0.99.44: Web Light and Web Dark)
 var names: seq[string]
 for (name, t) in builtinThemes:
   doAssert name notin names, name
@@ -289,8 +289,9 @@ for look in [lookGlass, lookGloss, lookHarmony]:
       doAssert corner == win or (glossLook() and corner == stripe),
         $look & ": a button's corner: rounded off, the window under it " & $corner
       doAssert countNear(accentColor(), gc) > 10, $look & ": a check box ticked: in the highlight"
-      # (Gloss's switch: iOS 6's blue in the highlight's hue -- `glossTint`)
-      let on = if glossLook(): glossTint(color(0, 127, 234)) else: accentColor()
+      # (Gloss's switch: iOS 6's blue in the highlight's hue -- `glossTint`; 0.99.44, Liquid
+      # Glass's: the system's green, `liquidOn`)
+      let on = if glossLook(): glossTint(color(0, 127, 234)) elif liquidLook(): liquidOn() else: accentColor()
       doAssert countNear(on, gs) > 20, $look & ": a switch on: in the highlight"
     else:
       doAssert corner != win, "High Contrast: its square, black-edged buttons"

@@ -12,7 +12,7 @@
 ##   nim c --hints:off -d:mingw --cpu:amd64 -o:/tmp/test_http.exe tests/test_http.nim
 ##   RETRO_TEST_SERVER=http://127.0.0.1:18080 WINEDEBUG=-all wine /tmp/test_http.exe
 
-import std/[net, os, strutils, times, typedthreads, nativesockets]
+import std/[net, os, strutils, times, typedthreads, nativesockets, dynlib]
 import retroui/http
 
 # ---- the server ------------------------------------------------------------------------
@@ -131,6 +131,18 @@ proc client(a: tuple[base: string; first: int]) {.thread.} =
     threadOk[i] = r.status == 200 and r.body == body and r.header("x-id") == $i and
                   s.status == 200 and s.body == "slow " & $i
 
+proc curlLibHere(): bool =
+  ## (the system has libcurl, as the kit looks for it: its uploads go a piece at a time)
+  when defined(windows): false
+  else:
+    for name in ["libcurl.so.4", "libcurl.so", "libcurl.4.dylib", "/usr/lib/libcurl.4.dylib",
+                 "libcurl.dylib", "libcurl-gnutls.so.4"]:
+      let lib = loadLib(name)
+      if lib != nil:
+        unloadLib(lib)
+        return true
+    false
+
 proc checks(base, mode: string) =
   let port = base.split(':')[^1]
 
@@ -194,10 +206,13 @@ proc checks(base, mode: string) =
                          true)
     doAssert r.status == 200 and r.header("x-method") == "POST" and r.body == big, mode & ": " & r.error
     doAssert last == big.len and whole == big.len and told >= 2, mode & ": " & $told & " " & $last
-    if mode != "curl command": doAssert told > 4, mode & ": told " & $told   # (as it went)
+    # (0.99.44: libcurl's own where the system has it -- a 32-bit runner had none, and its
+    # "libcurl" was the curl command, told at its start and its end only)
+    let piecewise = mode != "curl command" and (mode != "libcurl" or curlLibHere())
+    if piecewise: doAssert told > 4, mode & ": told " & $told   # (as it went)
     let before = httpUpload("PUT", base & "/echo", path, onSent = proc (sent, total: int64): bool = false)
     doAssert before.status == 0 and before.error == "stopped", mode & ": " & before.error
-    if mode != "curl command":       # (on its way: where it is sent a piece at a time)
+    if piecewise:       # (on its way: where it is sent a piece at a time)
       let stopped = httpUpload("PUT", base & "/echo", path,
                                onSent = proc (sent, total: int64): bool = sent == 0)
       doAssert stopped.status == 0 and stopped.error == "stopped", mode & ": " & stopped.error

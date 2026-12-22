@@ -120,6 +120,8 @@ type
     gposPairs: seq[int]                ## GPOS: the pair adjustment subtables of its kerning
     gposRead: bool                     ## (`gposPairs` looked for)
     kernMemo: Table[uint32, int16]     ## pairs looked up in GPOS
+    varKept: Table[int32, Outline]     ## (0.99.44) a variable font's glyphs as varied here, kept:
+                                       ## a new size or quarter of a pixel does not vary them again
     ascii: array[128, uint16]          ## glyph of each ASCII character
     zones: seq[tuple[lo, hi: float32]] ## vertical alignment zones
     fixedAdvance*: int                 ## > 0: every glyph this wide
@@ -2253,16 +2255,25 @@ proc varGlyph(f: Face; g, depth: int; o: var Outline; ph, ph0: var array[4, (flo
 
 proc varOutline(f: Face; g: int; o: var Outline; m: array[6, float32]) =
   ## Glyph `g`'s contours at this face's axis values, moved left as much
-  ## as the variation moved its left phantom point, transformed by `m`.
+  ## as the variation moved its left phantom point, transformed by `m`. (0.99.44, Ramsa TV's 2:
+  ## kept once varied -- a calligraphic variable font's letter was varied again for each size and
+  ## each quarter of a pixel it was drawn at: a title in two new sizes, 141 ms of a frame)
+  let base = o.pts.len
+  f.varKept.withValue(int32(g), kept):
+    for p in kept.pts:
+      o.pts.add Point(x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5], on: p.on)
+    for e in kept.ends: o.ends.add base + e
+    return
   var mine: Outline
   var ph, ph0: array[4, (float32, float32)]
   f.varGlyph(g, 0, mine, ph, ph0)
   let shift = ph0[0][0] - ph[0][0]
-  let base = o.pts.len
+  for p in mine.pts.mitems: p.x += shift
   for p in mine.pts:
-    let x = p.x + shift
-    o.pts.add Point(x: m[0] * x + m[2] * p.y + m[4], y: m[1] * x + m[3] * p.y + m[5], on: p.on)
+    o.pts.add Point(x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5], on: p.on)
   for e in mine.ends: o.ends.add base + e
+  if f.varKept.len >= 4096: f.varKept.clear()      # (a font's whole alphabet and more; then afresh)
+  f.varKept[int32(g)] = move mine
 
 proc varAdvance(f: Face; g: int): int =
   ## Glyph `g`'s advance at this face's axis values: HVAR's, else the

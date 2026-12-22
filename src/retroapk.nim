@@ -2835,6 +2835,11 @@ proc main() =
         sAttr("authorities", 0x01010018, id & ".files"),
         bAttr("exported", 0x01010010, false),
         bAttr("grantUriPermissions", 0x0101001b, true)])])
+  # (0.99.44: a foldable's window extensions -- where its fold is, how it is held -- loaded into the
+  # app where the system has them; nothing elsewhere: required false)
+  app.kids.add XNode(name: "uses-library", attrs: @[
+    sAttr("name", 0x01010003, "androidx.window.extensions"),
+    bAttr("required", 0x0101028e, false)])
   if background:
     # the background check: a job only the system may start (JobScheduler);
     # kept across reboots (RECEIVE_BOOT_COMPLETED), with a network

@@ -133,7 +133,9 @@ is in `docs/uirelays-pr.md`.
   ext-background-effect-v1, else KWin's org_kde_kwin_blur).
   `-d:wayland` builds it alone; a Linux build has it with X11 and picks
   one as it starts (`backend.useWayland`: `RETRO_DRIVER`, else a Wayland
-  session without an X display).
+  session without an X display). (0.99.44) `-d:x11` builds the X11 driver
+  alone -- no Wayland, terminal or screen driver: a smaller program
+  (`retrokit small --lean`).
 - `drivers/fb_driver.nim` -- a screen with no windowing system: DRM/KMS (a
   dumb buffer in the connector's mode) or the framebuffer device, drawn
   from a shadow buffer (`pixbuf.nim`) with a software cursor; input read

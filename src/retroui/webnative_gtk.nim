@@ -7,7 +7,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[locks, dynlib, os, osproc, streams, tables, exitprocs]
+import std/[locks, dynlib, os, osproc, streams, tables, exitprocs, times]
 from std/unicode import runes, toUTF8
 from std/posix import exitnow
 import uirelays/drivers/x11_driver
@@ -641,6 +641,21 @@ proc onBlur(win, event, data: pointer): cint {.cdecl, gcsafe.} =
 proc connect(inst: pointer; signal: string; handler: pointer) =
   discard g_signal_connect_data(inst, signal.cstring, cast[GCallback](handler), nil, nil, 0)
 
+const ReadMark = '\1'    # (0.99.44: the first letter of a page `webRead` makes: no window, no pictures)
+
+proc onLoadFailed(wv: pointer; event: cint; uri: cstring; error, data: pointer): cint {.cdecl, gcsafe.} =
+  ## (0.99.44) A read's page that did not come: why, told to the thread that waits for it (as
+  ## Android's `onReceivedError`, for the page asked for itself -- not a part of it, not a load
+  ## stopped for another).
+  {.cast(gcsafe).}:
+    let key = gtkKeyOf.getOrDefault(wv)
+    if key.len == 0 or key[0] != ReadMark or error == nil: return 0
+    let e = cast[ptr tuple[domain: uint32; code: cint; message: cstring]](error)
+    if e.code == 302: return 0                     # (WEBKIT_NETWORK_ERROR_CANCELLED: another load)
+    let why = if e.message == nil: "the page did not come" else: $e.message
+    shared(key): it.notes.add "\2fail" & why
+  0
+
 var gtkAsleep: Table[string, pointer]   # (GTK's thread only) a page asleep: its session state
 
 proc canSleep(): bool =
@@ -844,7 +859,7 @@ proc onDamage(win, event, data: pointer): cint {.cdecl, gcsafe.} =
   ## (a framed page's window was drawn into: its picture taken once GTK is done drawing)
   {.cast(gcsafe).}:
     let key = gtkKeyOf.getOrDefault(win)
-    if key.len > 0 and key notin gtkCapture:
+    if key.len > 0 and key[0] != ReadMark and key notin gtkCapture:
       if gtkCapture.len == 0: discard g_idle_add(capturePages, nil)
       gtkCapture.add key
   0
@@ -1040,6 +1055,7 @@ proc makeView(c: GtkCmd): GtkView =
               "load-changed"]:
       connect(v.wv, s, onChange)
     connect(v.wv, "decide-policy", onPolicy)
+    if c.key.len > 0 and c.key[0] == ReadMark: connect(v.wv, "load-failed", onLoadFailed)
     connect(v.wv, "permission-request", onPermission)
     connect(v.wv, "button-press-event", onPress)
     connect(v.wv, "key-press-event", onKey)            # (0.99.33: the app's shortcuts kept for it)
@@ -1387,6 +1403,58 @@ proc webNativePicture*(key: string; into: var Bitmap): bool =
 proc webNativeInput*(key: string; e: WebInput) =
   ## (0.99.19) What the user did to the framed page `key`, given to it as GTK's events.
   if gtkState == 2: send GtkCmd(kind: gcInput, key: key, input: e)
+
+var gtkReads = 0     # (under the lock, 0.99.44) the pages `webRead` made: each one's key
+
+proc gtkRead(url, script, ready: string; timeoutMs: int): tuple[answer, error: string] =
+  ## (0.99.44) `webRead` here: the page in an off-screen window of its own (an X server is all it
+  ## needs -- the run's own Xvfb where there is none, as `webNativeFrames`'), `ready` asked every half
+  ## second once it has loaded, `script` run, what it gave posted back as JSON; the page let go.
+  ## The thread that asks waits; GTK's own does the work.
+  {.cast(gcsafe).}:
+    if not displayKnown or not displayOn:
+      displayKnown = true
+      displayOn = getEnv("DISPLAY").len > 0 or ownXServer()
+    if not displayOn: return ("", "no X server for WebKitGTK (Xvfb is not installed)")
+    if not gtkStarted() or not framesLoaded():
+      return ("", "WebKitGTK is not there (libwebkit2gtk-4.1 or 4.0)")
+    var key: string
+    withLock gtkLock:
+      inc gtkReads
+      key = ReadMark & "read" & $gtkReads
+    send GtkCmd(kind: gcFrame, key: key, w: 1280, h: 900, text: url, zoom: 1.0)
+    # (as Android's: `ready` that throws is not ready; the script's value or its error as JSON)
+    let js = "(function(){if(window.__retroRead)return;try{if(!(" &
+             (if ready.len > 0: ready else: "true") & "))return;}catch(e){return;}" &
+             "window.__retroRead=1;var m;try{m=JSON.stringify({ok:(0,eval)(" & escapeJson(script) &
+             ")});}catch(e){m=JSON.stringify({error:String(e)});}retro.post('\u0002read'+m);})()"
+    let start = epochTime()
+    var asked = -1.0
+    result = ("", "took longer than " & $(timeoutMs div 1000) & " s")
+    block waiting:
+      while (epochTime() - start) * 1000 < float(timeoutMs):
+        sleep(40)
+        var notes: seq[string]
+        var progress = 0
+        withLock gtkLock:
+          if gtkShared.hasKey(key):
+            progress = gtkShared[key].progress
+            swap(notes, gtkShared[key].notes)
+        for n in notes:
+          if n.startsWith("\2fail"):
+            result = ("", n[5 .. ^1])
+            break waiting
+          if n.startsWith("\2read"):
+            result = (n[5 .. ^1], "")
+            break waiting
+        if progress >= 100 and epochTime() - asked >= 0.5:
+          asked = epochTime()
+          send GtkCmd(kind: gcRun, key: key, text: js)
+      if ready.len > 0: result = ("", "not ready in time")
+    send GtkCmd(kind: gcClose, key: key)
+    withLock gtkLock:
+      gtkShared.del key
+      gtkFrames.del key
 
 proc webNativeSnap*(key: string) =
   ## A picture of the page as it is on the screen now (WebKit's): in a

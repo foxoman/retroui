@@ -30,7 +30,19 @@ the app starts).
 ```sh
 nim c -r -d:release -d:useMalloc app.nim     # build and run on this computer (or: retrokit run app.nim)
 retrokit small app.nim                       # the smallest: --opt:size, LTO, stripped
+retrokit small app.nim --lean                # ... and no Vulkan, no fonts carried, X11 alone (0.99.44)
 ```
+
+**The least program** (0.99.44): `retrokit small app.nim --lean` adds `-d:useOpenGl` (no
+Vulkan: OpenGL's frames, or the CPU's), `-d:retroFonts=none` (the system's fonts, none carried)
+and, on Linux, `-d:x11` (uirelays: the X11 driver alone -- no Wayland, terminal or screen driver)
+and `--gc-sections` (what is never called left out). A first app is 1.9 MB so (6.2 MB as a usual
+release build, 4.3 MB `small`). What it does not leave out: the screen readers' AT-SPI and the
+drawing core. Measured on a two-core VM (Xvfb, the CPU drawing): a frame of a page that changes
+takes 0.6 ms of the processor at 720p and at 1080p; the first frame is on the screen 17 to 23 ms
+after the start (the desktop's font and settings kept from the start before, 0.99.44), its own
+drawing 7 ms at 1080p; the program's own memory 6.5 MB, 17 MB with the system's libraries and the
+frame in shared memory (a 1080p frame alone is 8 MB).
 
 The photo engine's hottest loops (`retroui/simd`: the layers mixed,
 the tables looked up, blurs, resampling) and the kit's own
@@ -231,7 +243,9 @@ shows the page.
   libwebkit2gtk-4.1-0` (Debian, Ubuntu), `dnf install webkit2gtk4.1`
   (Fedora), `pacman -S webkit2gtk-4.1` (Arch), the BSDs' `webkit2-gtk`
   package; 4.0 does too. GTK runs in a thread of its own, its window put
-  inside the app's.
+  inside the app's. (0.99.44) `webRead` -- a page read with no window -- uses it too, in an
+  off-screen window: a run with no X server (a timer's, a script's, CI's) starts an Xvfb of its
+  own where `Xvfb` is installed (`apt install xvfb`).
 - Termux, on Termux:X11: `pkg install x11-repo && pkg install
   webkit2gtk-4.1`.
 - Windows 10 and 11: WebView2, the Edge engine Windows keeps up to date.
@@ -1039,6 +1053,10 @@ Device Platform, on Google Cloud); the job moves there before then.
   2.4 names it (`name_u12__...`) and as 2.2 did (`name__...`). The app asks the user
   the first time the feature is used (Android 6 and later), and goes on
   without it when the answer is no.
+- **Foldables** (0.99.44): the manifest asks for the system's window extensions
+  (`androidx.window.extensions`, not required -- a phone without them installs the app as
+  before); the activity reads a foldable's fold from them by reflection, no library added, and
+  tells the app as it changes (`foldState`).
 - **Built for Android's emulator:** `nimble emuapks` (x86_64, debuggable);
   `sh tests/android/apps.sh build/apps/list.txt` opens each with and
   without its permissions, turns the screen both ways, puts it away and
@@ -1729,7 +1747,11 @@ starts.
 | `RETRO_TOUCH=1`, `RETRO_CONTROLS=touch` / `desktop` / `auto` | as on a touch screen; the controls' sizes only (`setTouchScreen`, `setControlSizes`) |
 | `RETRO_SCROLL=ios` / `android` / `desktop` | scrolling as that system's: a flick's slowing, a pull past an end (`scrollFeel = platformScrollFeel(...)`, 0.99.4) |
 | `RETRO_THEME=Dark` | a built-in theme; `light` or `dark`: the look's own colors (`ui.theme`) |
-| `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss` or `harmony` (`uiLook`) |
+| `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss`, `harmony` or (0.99.44) `web` (`uiLook`) |
+| `RETRO_ACCENT=e89b3c` | (0.99.44) the Web look made from that one color (`useWebAccent`; `setAccentAtStart`) |
+| `RETRO_DESIGN=DESIGN.md` | (0.99.44) the Web look in a DESIGN.md's colors and corners -- awesome-design-md's (`useDesignMd`) |
+| `RETRO_FOLD=book:600` | (0.99.44) a foldable's fold across the window: `book:X`, `tabletop:Y`, `flat:X`; `:20` after it a hinge's width (`foldState`, `simulateFold`; `setFoldAtStart`) |
+| `RETRO_FONT_LOOKUP=1` | (0.99.44) the desktop's font looked up as the app starts, not taken from the font cache (`setFontLookup`) |
 | `RETRO_TEXT=sharp` / `sharp-bgr` | letters drawn in the screen's color strips (`setSubpixelText`) |
 | `RETRO_WINDOW=1` | on a screen with no window manager (Termux:X11): the app as a window of its own size, on a desktop the kit draws |
 | `RETRO_WINDOW_STATE=FILE` | where the window's place and size are kept (`retrokit run --watch`) |

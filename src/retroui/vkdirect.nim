@@ -382,7 +382,11 @@ proc vdPipe(p: VdProg; b: VdBlend; rgba: bool; bgra = false; turn = 0): VkObj =
   var x: VdPipeBuild
   x.vdFill(p, b, rgba, bgra, turn)
   if x.info.renderPass == 0: return             # (none yet for a window's B, G, R, A image: 0)
+  # (0.99.44, Ramsa TV's 4: named in the frame report -- a pipeline not in the cache is 20 to 70 ms
+  # of a Maleoon's, the thread waiting on the driver's compiler: "not running", in no system call)
+  let t0 = profBegin("gpu: a pipeline made")
   if gf.createGraphicsPipelines(vk.dev, vdCache, 1, addr x.info, nil, addr result) != 0: result = 0
+  profEnd("gpu: a pipeline made (" & $p & ", " & $b & ")", t0)
   if result != 0:
     vdPipes[x.key] = result
     vdCacheDirty = true

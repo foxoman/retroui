@@ -752,7 +752,7 @@ proc flatLook*(): bool {.inline.}
 
 The controls drawn in the Harmony look now (`uiLook`; not with a high-contrast scheme): the
 newer looks' shapes (`glassLook`), each face one plain color -- no outline, light, shine or
-shadow, nothing blurred.
+shadow, nothing blurred. (0.99.44) The Web look is flat too (`webLook`), its lines its styles'.
 
 ```nim
 proc flatVeil*(pressed = false; hot = false): Color

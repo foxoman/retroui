@@ -306,6 +306,68 @@ proc statusSep*()
 
 The etched line between two parts of a status bar.
 
+## statusDot, statusPill
+
+A state by its color (0.99.44): `statusDot` a dot and its word -- "Online", "Offline" --, breathing while `stWorking`; `statusPill` the state in a small pill, its color's pale one behind it, a line of it round it, a dot or a glyph in it. `StatusTone`: neutral, info, good, warning, bad, working.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![statusDot, statusPill, normal](../controls/statuspill-normal.png) | ![statusDot, statusPill, touch screen](../controls/statuspill-touch-screen.png) | ![statusDot, statusPill, dark scheme](../controls/statuspill-dark-scheme.png) |
+
+```nim
+row:
+  statusDot("Online", stGood)
+  statusDot("Away", stWarn)
+  statusDot("Offline", stNeutral)
+row:
+  statusPill("Step 2/5", stInfo)
+  statusPill("Released", stGood, nfCheck)
+  statusPill("Failed", stBad, nfTimes)
+```
+
+**API**
+
+```nim
+proc statusDot*(s: string; tone = stGood)
+```
+
+(0.99.44) A dot of the state's color and its word -- "Online", "Busy", "Offline" --; while
+working (`stWorking`) the dot breathes.
+
+```nim
+proc statusPill*(s: string; tone = stInfo; glyph = "")
+```
+
+(0.99.44) A state in a small pill -- "Step 2/5", "Failed", "Released" --: its color's pale one
+behind it, a line of it round it, a dot (or `glyph`: `nfCheck`, `nfTimes`) and the words in it.
+
+## stepTrack
+
+The steps of a task, each in its state (0.99.44) -- a release's install, build, test, scan, deploy --: waiting a ring, at work a ring going round, done a pale green one with a tick, failed a pale red one with a cross, skipped a dash; the line between two the color of the one before it. Under each its name and its note (its time) in mono. The step clicked (one done or failed), -1 none.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![stepTrack, normal](../controls/steptrack-normal.png) | ![stepTrack, touch screen](../controls/steptrack-touch-screen.png) | ![stepTrack, dark scheme](../controls/steptrack-dark-scheme.png) |
+
+```nim
+stepTrack(["Install", "Build", "Test", "Scan", "Deploy"],
+          [ssDone, ssDone, ssFailed, ssSkipped, ssWaiting],
+          ["15.0s", "42.3s", "8.1s", "", ""])
+```
+
+**API**
+
+```nim
+proc stepTrack*(steps: openArray[string]; states: openArray[StepState]; notes: openArray[string] = [];
+                key = ""): int {.discardable.}
+```
+
+(0.99.44) The steps of a task -- a release's install, build, test, scan, deploy -- each in its
+state: waiting a ring, at work a ring going round, done a pale green one with a tick, failed a
+pale red one with a cross, skipped a dash; the line between two the color of the one before
+it. Under each its name, and its note (its time: "15.0s"), in mono. The step clicked (one done
+or failed), -1 none.
+
 ---
 
 [The guide](../controls.md) · Before: [Lists and data](lists-and-data.md) · Next: [Containers](containers.md)

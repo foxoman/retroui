@@ -40,6 +40,9 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_SCROLL", "setScrollAs", "at once"),
   ("RETRO_THEME", "setThemeAtStart", "the window opens"),
   ("RETRO_LOOK", "setLookAtStart", "the window opens"),
+  ("RETRO_ACCENT", "setAccentAtStart", "the window opens"),
+  ("RETRO_FOLD", "setFoldAtStart", "the window opens"),
+  ("RETRO_FONT_LOOKUP", "setFontLookup", "the program starts"),
   ("RETRO_TEXT", "setSubpixelText", "at once"),
   ("RETRO_FONT", "setFontAtStart", "the window opens"),
   ("RETRO_LANG", "setPseudoText", "the window opens"),
@@ -146,7 +149,15 @@ proc setScrollAs*(system: string) = setSwitch("RETRO_SCROLL", system)
 proc setThemeAtStart*(theme: string) = setSwitch("RETRO_THEME", theme)
   ## The theme the app starts in ("Dark"; "light", "dark": the look's own).
 proc setLookAtStart*(look: string) = setSwitch("RETRO_LOOK", look)
-  ## The look the app starts in: "classic", "glass", "gloss", "harmony".
+  ## The look the app starts in: "classic", "glass", "gloss", "harmony", "web".
+proc setAccentAtStart*(hex: string) = setSwitch("RETRO_ACCENT", hex)
+  ## (0.99.44) The Web look made from one color as the app starts ("e89b3c": `useWebAccent`).
+proc setFoldAtStart*(spec: string) = setSwitch("RETRO_FOLD", spec)
+  ## (0.99.44) A foldable's fold tried on any screen: "book:600", "book:600:20", "tabletop:400"
+  ## (`simulateFold`).
+proc setFontLookup*(on = true) = onOff("RETRO_FONT_LOOKUP", on, "", "1")
+  ## (0.99.44, Linux) The desktop's font looked up as the app starts, not taken from the kit's
+  ## font cache as the last start found it.
 proc setFontAtStart*(face: string) = setSwitch("RETRO_FONT", face)
   ## The font the app starts in: "system", "sans", "serif", "mono".
 proc setPseudoText*(on = true) = onOff("RETRO_LANG", on, "", "pseudo")

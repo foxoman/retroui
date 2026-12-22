@@ -318,10 +318,12 @@ block:
   run(3)
   check flag, "a copy somewhere else each frame: its click taken"
 
-# a page read with no window: Android's; here it says so -- a value's text from its JSON
+# a page read with no window: Android's (0.99.44: and Linux's, WebKitGTK -- test_webreadgtk); where
+# it is not there it says so -- a value's text from its JSON
 block:
   let r = webRead("data:text/html,<p>42</p>", "document.body.textContent")
-  check not r.ok and r.error.len > 0, "webRead here: not there, said why"
+  check (r.ok and r.text == "42") or (not r.ok and r.error.len > 0),
+        "webRead here: the page's answer, or not there and why"
   check WebRead(ok: true, value: "\"28.000\"").text == "28.000" and WebRead(ok: true, value: "42").text == "42",
         "a read value's text"
 

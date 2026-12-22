@@ -108,6 +108,7 @@ retrokit -- start, check and build Retro Nim UI apps
                       every save); retroapk's options (--id:...) go with it
       anything else goes to the Nim compiler (-d:..., --opt:...)
   retrokit small APP.nim       the smallest build: optimized for size, stripped
+                               (--lean: no Vulkan, no fonts carried, X11 alone on Linux)
   retrokit fast APP.nim [--pgo] [--seconds:N] [--native] [options]
       the fastest build (0.97): optimized for speed as one program (LTO; thin
       in Termux); --pgo: built once to learn, run N seconds (12) as people
@@ -1561,7 +1562,18 @@ proc main() =
     quit build(app[0], rest.filterIt(it != app[0]), true)
   of "small":
     if args.len < 2: quit usage
-    let code = build(args[1], @["--opt:size", "-d:lto", "--passL:-s"] & args[2 .. ^1], false)
+    var flags = @["--opt:size", "-d:lto", "--passL:-s"]
+    var rest: seq[string]
+    for a in args[2 .. ^1]:
+      if a == "--lean":
+        # (0.99.44: the least -- no Vulkan, no fonts carried (the system's), on Linux the X11
+        # driver alone and what is never called left out: a first app 1.8 MB, not 4.3)
+        flags.add ["-d:useOpenGl", "-d:retroFonts=none"]
+        when defined(linux):
+          flags.add ["-d:x11", "--passC:-ffunction-sections", "--passC:-fdata-sections",
+                     "--passL:-Wl,--gc-sections"]
+      else: rest.add a
+    let code = build(args[1], flags & rest, false)
     let exe = args[1].changeFileExt(ExeExt)
     if code == 0 and fileExists(exe):
       echo exe, ": ", getFileSize(exe) div 1024, " KB"

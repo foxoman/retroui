@@ -632,6 +632,142 @@ The text of row `row` of the screen as it is shown, its cells from left to right
 with right-to-left letters (Arabic, Hebrew) in the order it is read (`bidi`), else as
 `text`.
 
+## inputGroup
+
+A text box with parts in it (0.99.44): `lead` before the text ("https://", a glyph), `trail` after it (".com", "OMR") and a button at its end (`action`). `ev.changed` when the text changed, `ev.acted` when the button was pressed or Enter typed in it.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![inputGroup, normal](../controls/inputgroup-normal.png) | ![inputGroup, touch screen](../controls/inputgroup-touch-screen.png) | ![inputGroup, dark scheme](../controls/inputgroup-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Disabled |
+|---|---|
+| ![inputGroup, keyboard focus](../controls/inputgroup-keyboard-focus.png) | ![inputGroup, disabled](../controls/inputgroup-disabled.png) |
+
+```nim
+var siteName = "foxoman"
+
+let ev = inputGroup(siteName, lead = "https://", trail = ".net", action = "Go",
+                    )
+if ev.acted:
+  discard
+```
+
+**API**
+
+```nim
+proc inputGroup*(s: var string; lead = ""; trail = ""; action = ""; placeholder = ""; w = 0;
+                 enabled = true; key = ""): InputGroupEvent {.discardable.}
+```
+
+(0.99.44) A text box with parts in it: `lead` before the text ("https://", a glyph `nfSearch`),
+`trail` after it (".com", "OMR"), and a button at its end (`action`: "Go", a glyph). The text
+typed is `s`. `w` its width (0: the row's).
+
+## otpEdit
+
+A one-time code's boxes (0.99.44): a digit each, the next box taken as one is typed, Backspace goes back, a code pasted fills them all; the number keyboard on a phone. True when all are filled. `secret`: dots in place of the digits.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![otpEdit, normal](../controls/otpedit-normal.png) | ![otpEdit, touch screen](../controls/otpedit-touch-screen.png) | ![otpEdit, dark scheme](../controls/otpedit-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Disabled |
+|---|---|
+| ![otpEdit, keyboard focus](../controls/otpedit-keyboard-focus.png) | ![otpEdit, disabled](../controls/otpedit-disabled.png) |
+
+```nim
+var otpCode = "4831"
+
+if otpEdit(otpCode, 6):
+  discard
+```
+
+**API**
+
+```nim
+proc otpEdit*(code: var string; digits = 6; enabled = true; key = ""; secret = false): bool {.discardable.}
+```
+
+(0.99.44) A one-time code's boxes, `digits` of them: digits typed fill them in turn (a code
+pasted, all at once), Backspace takes the last back; a phone's keyboard of digits comes up.
+True when the code was just completed -- `code.len == digits` -- so the app checks it then.
+`secret` shows dots.
+
+## phoneEdit, phoneNumber
+
+A phone number with its country (0.99.44): the country's flag and code in a list, the number typed beside it with the phone keyboard. `phoneNumber(country, number)` the whole number, +968 and its digits; `phoneCountries` the list.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![phoneEdit, phoneNumber, normal](../controls/phoneedit-normal.png) | ![phoneEdit, phoneNumber, touch screen](../controls/phoneedit-touch-screen.png) | ![phoneEdit, phoneNumber, dark scheme](../controls/phoneedit-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Disabled |
+|---|---|
+| ![phoneEdit, phoneNumber, keyboard focus](../controls/phoneedit-keyboard-focus.png) | ![phoneEdit, phoneNumber, disabled](../controls/phoneedit-disabled.png) |
+
+```nim
+var phoneCountry = 0
+var phoneDigits = "9123 4567"
+
+discard phoneEdit(phoneCountry, phoneDigits)
+```
+
+**API**
+
+```nim
+proc phoneEdit*(country: var int; number: var string; w = 0; enabled = true; key = ""): bool {.discardable.}
+```
+
+(0.99.44) A phone number with its country: the country picked from a list of them by its
+code ("+968 OM"), the number typed after it, a phone's keyboard for it. True when either
+changed. The whole number: `phoneNumber(country, number)`.
+
+```nim
+proc phoneNumber*(country: int; number: string): string
+```
+
+(0.99.44) The whole number of a `phoneEdit` -- its country's code and the digits typed:
+"+96891234567".
+
+## multiSelect
+
+A choice of several shown as chips (0.99.44): each with an x to take it out; a click on the box opens the list of them all, a check box each. `chosen` the indexes chosen, in the order they were; true when it changed.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![multiSelect, normal](../controls/multiselect-normal.png) | ![multiSelect, touch screen](../controls/multiselect-touch-screen.png) | ![multiSelect, dark scheme](../controls/multiselect-dark-scheme.png) |
+
+More states:
+
+| Keyboard focus | Disabled | Clicked / open |
+|---|---|---|
+| ![multiSelect, keyboard focus](../controls/multiselect-keyboard-focus.png) | ![multiSelect, disabled](../controls/multiselect-disabled.png) | ![multiSelect, clicked / open](../controls/multiselect-clicked-open.png) |
+
+```nim
+var wantedExtras = @[0, 2]
+
+discard multiSelect(["Breakfast", "Parking", "Pool", "Late check-out"],
+                    wantedExtras)
+```
+
+**API**
+
+```nim
+proc multiSelect*(options: openArray[string]; chosen: var seq[int]; placeholder = "Choose...";
+                  w = 0; enabled = true; key = ""): bool {.discardable.}
+```
+
+(0.99.44) A box of the options chosen, each a chip with an x to take it out; a click on the
+box opens the list of them all, a check box each. `chosen` the indexes chosen, in the
+order they were. True when it changed.
+
 ---
 
 [The guide](../controls.md) · Before: [Choices](choices.md) · Next: [Numbers, dates, colors](numbers-dates-colors.md)

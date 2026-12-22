@@ -492,6 +492,25 @@ public final class RetroWeb {
   static final HashMap<String, Web> webs = new HashMap<String, Web>();
   /** The app's script for every page of a view, run as each page starts ("web.script"). */
   static final HashMap<String, String> starts = new HashMap<String, String>();
+  /** (0.99.44) Each page's corners, rounded this many pixels ("web.round"): kept for when it is made. */
+  static final HashMap<String, Integer> rounds = new HashMap<String, Integer>();
+
+  /** (0.99.44) The page's corners rounded `px` pixels, its view clipped to them (0: square) -- a
+   *  trailer in a rounded card. */
+  static void roundOf(Web w, final int px) {
+    if (Build.VERSION.SDK_INT < 21 || w.root == null) return;
+    if (px <= 0) {
+      w.root.setClipToOutline(false);
+      return;
+    }
+    w.root.setOutlineProvider(new android.view.ViewOutlineProvider() {
+      @Override
+      public void getOutline(View v, android.graphics.Outline o) {
+        o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), px);
+      }
+    });
+    w.root.setClipToOutline(true);
+  }
   // (0.99.32) each page's own settings ("web.set": ua, desktop, dark), kept to be put on it each
   // time it is made; a page let go of (asleep): its history and place ("web.suspend")
   static final HashMap<String, HashMap<String, String>> settings = new HashMap<String, HashMap<String, String>>();
@@ -1017,6 +1036,9 @@ public final class RetroWeb {
     RetroActivity.onBackOfView(root, new Runnable() { public void run() { root.back(); } });
     nw.root.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                                                     ViewGroup.LayoutParams.MATCH_PARENT));
+    Integer round;
+    synchronized (rounds) { round = rounds.get(key); }
+    if (round != null && round > 0) roundOf(nw, round);
     WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
         WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -1116,6 +1138,20 @@ public final class RetroWeb {
       StringBuilder j = new StringBuilder(a.length > 1 ? a[1] : "");
       for (int i = 2; i < a.length; i++) j.append('\t').append(a[i]);
       synchronized (starts) { starts.put(key, j.toString()); }
+      return "";
+    }
+    if (what.equals("round")) {
+      int px = 0;
+      try { px = a.length > 1 ? Math.max(0, Integer.parseInt(a[1].trim())) : 0; } catch (Throwable t) { }
+      final int r = px;
+      synchronized (rounds) { rounds.put(key, r); }
+      act.runOnUiThread(new Runnable() {
+        public void run() {
+          Web w;
+          synchronized (webs) { w = webs.get(key); }
+          if (w != null && !w.gone) roundOf(w, r);
+        }
+      });
       return "";
     }
     if (what.equals("block")) {

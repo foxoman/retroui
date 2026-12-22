@@ -383,7 +383,7 @@ for k in 1 .. 6:
   move(W div 2, top + k * 30)
   run(1)
 up(W div 2, top + 180)
-run(3)
+run(20)                    # (0.99.44: it slides away, then closes)
 doAssert not bottomOpen, "dragged down: closed"
 bottomOpen = true
 run(40)

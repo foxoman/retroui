@@ -12,8 +12,8 @@ package and its module are called `retroui`: `nimble install retroui`, `import r
 **Every platform, a look for each.** On a computer an app comes up in
 Windows 3.1's look (Classic); on a phone or a tablet (Android, iOS) in iOS 6's
 glossy look (Gloss), light or dark as the phone is. Neither is the only one:
-four looks -- Classic, Glass, Gloss and the flat Harmony -- go with any of 39 color
-schemes, and the user picks them in the app's Appearance settings
+five looks -- Classic, Glass, Gloss, the flat Harmony and (0.99.44) Web -- go with any of 41
+color schemes, and the user picks them in the app's Appearance settings
 (`appearanceSettings`), the developer with `uiLook` and `theme`. The phone
 controls take the scheme's colors -- their bars, the status bar over them,
 the tab bar, the side menu -- and an app gives them colors and sizes of its own
@@ -322,6 +322,15 @@ of frosted glass over the page, its sheets and alerts white or smoked glass
 as the scheme is. On Android and iOS -- the default there since 0.95 --: touch sizes on
 a tablet too, dialogs as pages.
 
+(0.99.44) Its controls are Liquid Glass's: buttons capsules of clear glass lit along their rims
+(the main one of the accent's glass), icon buttons round; a switch green when on with an oblong
+white knob that swells into a lens of clear glass while it is held, a slider's thumb the same on
+a slim track; a segmented choice a white capsule on a quiet gray trough, a stepper a gray capsule
+with "-" and "+", the page dots on a glass platter, chips of glass, text boxes the quiet gray, a
+slim progress bar; the tab bar's chosen place a gray pill, its glyph and name in the highlight.
+`liquidLook()`, `liquidFace`, `liquidFill`, `liquidChosen` and `liquidOn` draw a control of your
+own so.
+
 **The modern glass effect.** In Glass, `glassEffect` (on by default; "Glass
 effect" in Appearance, kept with the look) makes it glass everywhere, as
 2026's phones draw it: the tab bar is a capsule of glass floating over the
@@ -409,8 +418,8 @@ its names since 0.99.20: `lookMatte`, `MatteLight` and `MatteDark` are `lookGlas
 
 **Harmony.** A flat look, at the same sizes again, and the quickest of the rounded ones to
 draw. `lookHarmony` gives every face one plain color -- no outline, light, shine or shadow,
-nothing blurred: buttons are gray pills with their labels in the highlight (the default one is
-the highlight, its label white), fields and tracks a veil of the text's color over whatever is
+nothing blurred: buttons are gray pills with their labels in the text's color (0.99.44: the
+default one the text's color, its label the window's -- black on a light window), fields and tracks a veil of the text's color over whatever is
 under them, groups and tables white cards on a light gray window (a card on a card a shade
 grayer), a switch, a check box and a radio button the highlight when on and a ring when off, a
 chosen row a pale wash of the highlight, a page's bar the window's own color with Back an arrow
@@ -420,6 +429,23 @@ menus and dialogs round cards with a hairline round them. It has a light and a d
 your own asks `flatLook()` and draws with `flatVeil()`, `flatCard()` and `flatInk()`. It redraws a window
 of controls in about the time the 3.1 look takes and is quicker than it when only a part
 changes (docs/benchmarks.md).
+
+**Web.** (0.99.44) The controls as today's web apps draw theirs -- shadcn/ui's way: flat faces
+with a hairline, round corners, the main button filled, a muted trough with the chosen tab a card
+in it, a ring round what has the keys, the sizes of a web page's controls. `lookWeb` puts a style
+of its own on every kind of control each frame, so a style the app sets itself (`buttonStyle`,
+`styleAll`) still wins. One color makes all of it -- `useWebAccent(color(232, 155, 60))`: the
+grays lean to its hue, the words on it are dark or light as it is bright -- or shadcn/ui's tokens
+do (`useWebTokens(webTokens(wbSlate, wcBlue), webTokens(wbSlate, wcBlue, dark = true))`, any
+token changed). `RETRO_LOOK=web RETRO_ACCENT=e89b3c ./app` tries it on any app.
+
+**A design from a DESIGN.md.** (0.99.44) The design systems of well-known products, written as
+DESIGN.md files for coding agents -- github.com/VoltAgent/awesome-design-md has Linear's,
+Stripe's, Claude's, Notion's and a hundred more -- are the Web look's in one call:
+`useDesignMd(staticRead("DESIGN.md"))` takes its colors (`canvas`, `ink`, `primary`, `hairline`,
+a `surface`...) and its corners, light or dark as it is, the other scheme made from its primary;
+`readDesignMd` hands them over to change first. `RETRO_DESIGN=DESIGN.md ./app` tries one. The
+retroui skill offers the collection whenever an app's look is open.
 
 **Surfaces: frosted glass, shadows, masks.** `surface frostedSurface(): ...`
 is a panel of frosted glass over whatever is under it -- a photo, a map --
@@ -1272,12 +1298,22 @@ app "Notes", 420, 300:
   Back), `keepKitState`, a network picture tried again and drawn the app's way while it comes,
   `sharedFolder`; `regionShapes("OM")` -- a country's regions as a map --, `chosen` regions,
   the arrows from region to region, a node each for a screen reader, `showPart(m, wpGcc)`;
-  `webRead` -- a page read with no window on Android, in a background check too --; a widget bound
+  `webRead` -- a page read with no window on Android, in a background check too (0.99.44: and on
+  Linux, WebKitGTK) --; a widget bound
   to a copy made in the frame keeps its id in every build. Jamra's: `htmlBlock(selectable = true)`
   (the mouse, a finger held on a word and its handles, Copy, Select all, Share; `htmlView` by a
   finger too), `Feed.held`, the system's light or dark followed as the app comes back and as
   Android's night mode changes. On the web: a finger on a tablet whose browser says it has no
   touch screen scrolls, and the keyboard comes up for a text box on phones and tablets.
+- **The Web look, the parts of web apps, foldables** (0.99.44): `lookWeb` draws every control as
+  today's web apps do, from shadcn/ui's tokens (`useWebTokens`, `webTokens(wbZinc, wcViolet)`)
+  or from one color (`useWebAccent`, `RETRO_ACCENT`), an app's own style still winning; Harmony's
+  black main button and white segment, Gloss with today's edges; `retroui/parts` --
+  `buttonGroup`, `inputGroup`, `otpEdit`, `phoneEdit`, `multiSelect`, `hoverCard`, `navMenu`,
+  `pressable`, `themeToggle`, `maskedPicture`, `marker`, `statusDot`, `statusPill`, `aspectBox`,
+  `carousel`, `stepTrack` --; `foldState`, a split's divider on a foldable's fold and dialogs
+  beside it (`RETRO_FOLD` to try); a start three times quicker on Linux, `retrokit small
+  --lean` for a small program; gui-bench's scenes measured (`tools/bench.py --guibench`).
 - **0.99.40's CI on Android** (0.99.41): `homePressed` told on Android 15 and 16 too (the app
   started, not only focused); the launcher check's notification listener named right; the
   WebView's typing check's field fills its view -- the tap had landed under it.
@@ -2659,6 +2695,12 @@ app "Deliveries", 1000, 700:
   shows each service's attribution, as each asks. OpenStreetMap's own
   servers are for light use: `keepArea` (tiles for offline use) refuses
   them; a business app takes a service with a key, or its own tiles.
+  (0.99.44) A kept area stays as long as it was kept for; `keepArea(..., dense = true)` keeps a
+  dense screen's tiles; `keepProgress()` tells what is still to come and what failed, and why.
+- (0.99.44) A map with no service and no network: `landTiles()` -- Natural Earth's countries cut
+  into tiles by the kit, land, sea, coasts, borders and names, to the street;
+  `landTiles("OM")` draws the countries it names at 1:10m (a few KB each, built in only for
+  those).
 - Apple's maps and Google's JavaScript map are not tiles another program
   may draw: `mapKitPage` and `googleMapsPage` make a page of theirs for
   `webView`.
@@ -5368,6 +5410,10 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09935` | 0.99.35: `keptAsk` (asked when due, kept, taken once, appended), many dots as one command the pixels of each drawn alone (the CPU's and the GPU's), a fill under an opaque picture rounded by the shader (CPU and GPU the same pixels), `roundedOnce` made once, a bar clipped to its place under which a page still moves |
 | `test_v09936` | 0.99.36: clusters (a family of emoji, flags, skin tones, marks) never cut by `ellipsize` or `ellipsizeMiddle`; a spinner and a shimmer drawn again by the time alone, the app's code not run, as a whole frame would; a long animation through one picture (one texture on the GPU); the GPU's overdraw cut, its batches joined and shapes covered by its shader, each the CPU's pixels (OpenGL, OpenGL ES 2, Vulkan) |
 | `test_v09937` | 0.99.37: FreeSans's symbols (a ✓ with no FreeSerif); tab stops; a colour's bounce that never overshoots; streamed text fading in; knobs kept and a code change winning; a slow frame's time its thread did not run; the judder of a page that moves; `gpuDescription` kept; a frosted glass's passes not waited for (OpenGL, Vulkan) and what is left made while nothing moves; a lens's dispersion, the GPU's pixels the CPU's; a slow 3D view drawn at half size while it turns; the last frame shown at the next start; a hidden window's frame given back and drawn whole when shown; `joinText` with no allocation in 30 frames (test_hlslcompile: the kit's DXBC taken as made; test_v09936: shapes that stay drawn again from their kept tiles; test_macreal: the window on the screen as drawn, by `drawRect:` and by the IOSurfaces) |
+| `test_landkeep` | 0.99.44 (Rate Monitor's 27, 29-31): `landTiles` -- the sea and the land where they are, Sohar to the street with every tile come and nothing fetched, Oman's 1:10m coast in place of the world's --; `keepArea` keeping a dense screen's tiles and then the plain ones, `keepProgress`'s counts and a wrong key's "HTTP 401", a kept tile's time the day it is kept until, a map reading kept tiles with none asked again, an old tile shown when the service is down (a tile server of the test's own) |
+| `test_webreadgtk` | 0.99.44 (Rate Monitor's 28): `webRead` over WebKitGTK with no window and no X server (the run's own Xvfb): a value a script puts on the page once ready, an object as JSON, the script's error, never ready, a `ready` that throws, a page that did not come, a read from a thread of the app's own; skipped where WebKitGTK is not there |
+| `test_oracle` | 0.99.44 (after GPUI Fast): the frame as drawn -- only what changed, scrolled views moved -- the same to the pixel as the frame drawn whole, after each step of a random history (clicks, keys, drags, the wheel) in a window of menus, text boxes, a slider, a switch, a stepper, tabs, a scrolled page, a list and a grid of 1,000 rows, in Classic, Glass and Web; `ORACLE_SEED`, `ORACLE_STEPS`, `ORACLE_DUMP=path` |
+| `test_v09944` | 0.99.44 (Ramsa TV's too: a deck let go in a memo glides on to its stop, a search bar's `hasKeys`, a word set from outside while the box has the keys taken and the keyboard's composed one dropped, a bottom sheet dragged by its top -- with the finger, the page behind lighter, springing back, sliding away past a third or flicked --, a web view's rounded corners): a DESIGN.md's tokens, corners and scheme read and put on (`useDesignMd`), Liquid Glass's green switch; the Web look's styles put on every kind, its corners and its sizes, an app's own style kept and the look's taken back; a scheme from one color (its words dark on a bright color, light on a deep one, warm grays for amber, neutral for a gray), shadcn/ui's presets, `RETRO_ACCENT`; Harmony's black main button; a button group's clicks, a one-time code typed whole, a text box's group acting on Enter, several chosen kept; a book's and a laptop's fold, its halves, a dialog moved off it, a split's divider on it |
 | `test_gridrange`, `test_calendarmore` | a grid's frozen columns and its range of cells (Shift, a drag, Ctrl+A, Ctrl+C as tab-separated text); calendars of several months, days that cannot be picked, the months' and the years' views |
 | `test_newcontrols` | 0.99.35's controls: `toggleGroup`, `segmented`, `copyButton`, `avatarGroup`, `keyCaps`, `descriptionList`, `drawer` from each edge, stepped lines and a pie's gaps, theme files read and written |
 | `test_lspclient` | a language server (tests/lsp/fakelsp.nim) started, sent the text, its diagnostics, completion and hover taken in; `codeEdit`'s squiggles and list |

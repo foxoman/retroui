@@ -24,6 +24,15 @@ run 5 times (taking turns), the medians written to docs/benchmarks.md.
                                        0.99.28: each frame's newest input
                                        too, and with RETRO_LATE_START=1 the
                                        frames begun late)
+    python3 tools/bench.py --guibench [cpu,gl] [--runs N]
+                                      (0.99.44, Linux: a benchmark of native GUI
+                                       kits' scenes -- a dashboard of 30 and
+                                       3,000 rows: the pointer onto rows, a
+                                       chart shown and hidden, a menu opened;
+                                       a list of a million rows scrolled by the
+                                       wheel 60 times a second -- through XTest:
+                                       each input's time to the screen, the
+                                       memory at the end, the processor's share)
     python3 tools/bench.py --compare REF [--check] [--json FILE]
                                       (this tree against git's REF -- HEAD~1,
                                        a branch, a tag -- built and run in turn
@@ -412,6 +421,154 @@ def finger(display, ready, x, y, moves, step, hz):
     x11.XCloseDisplay(d)
 
 
+def window_origin(x11, d):
+    """(0.99.44) Where the bench's window is on the X screen: the biggest window under the root."""
+    import ctypes
+    root = x11.XDefaultRootWindow(d)
+    r, p, kids, n = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.POINTER(ctypes.c_ulong)(), ctypes.c_uint()
+    if not x11.XQueryTree(d, ctypes.c_ulong(root), ctypes.byref(r), ctypes.byref(p), ctypes.byref(kids),
+                          ctypes.byref(n)):
+        return 0, 0
+    best, at = 0, (0, 0)
+    for i in range(n.value):
+        attrs = (ctypes.c_int * 64)()        # (XWindowAttributes: x, y, width, height first)
+        if x11.XGetWindowAttributes(d, ctypes.c_ulong(kids[i]), attrs):
+            if attrs[2] * attrs[3] > best:
+                best, at = attrs[2] * attrs[3], (attrs[0], attrs[1])
+    return at
+
+
+def gb_drive(display, scene, targets, ready, done):
+    """(0.99.44) The inputs of a gui-bench scene through XTest, once `ready` is set: the pointer
+    onto rows, the switch clicked, the menu opened and closed, the wheel turned 60 times a second;
+    F12 at the end."""
+    import ctypes
+    x11 = ctypes.CDLL("libX11.so.6")
+    xt = ctypes.CDLL("libXtst.so.6")
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XDefaultRootWindow.restype = ctypes.c_ulong
+    x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+    x11.XQueryTree.argtypes = [ctypes.c_void_p, ctypes.c_ulong] + [ctypes.c_void_p] * 4
+    x11.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+    x11.XStringToKeysym.restype = ctypes.c_ulong
+    x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    d = ctypes.c_void_p(x11.XOpenDisplay(display.encode()))
+    if not d:
+        return
+    ready.wait(120)
+    ox, oy = window_origin(x11, d)
+    pts = [tuple(int(v) for v in t.split(",")) for t in targets]
+    def move(x, y):
+        xt.XTestFakeMotionEvent(d, -1, ox + x, oy + y, 0)
+        x11.XFlush(d)
+    def button(b, down):
+        xt.XTestFakeButtonEvent(d, b, 1 if down else 0, 0)
+        x11.XFlush(d)
+    def key(name):
+        code = x11.XKeysymToKeycode(d, x11.XStringToKeysym(name.encode()))
+        xt.XTestFakeKeyEvent(d, code, 1, 0)
+        x11.XFlush(d)
+        time.sleep(0.02)
+        xt.XTestFakeKeyEvent(d, code, 0, 0)
+        x11.XFlush(d)
+    time.sleep(0.5)
+    if scene == "gbhover":
+        for i in range(96):                       # (a row each 100 ms)
+            move(*pts[(i * 7) % len(pts)])
+            time.sleep(0.1)
+    elif scene == "gbchart":
+        move(*pts[0])
+        time.sleep(0.2)
+        for _ in range(40):
+            button(1, True)
+            time.sleep(0.05)
+            button(1, False)
+            time.sleep(0.25)
+    elif scene == "gbmenu":
+        for _ in range(40):
+            move(*pts[0])
+            button(1, True)
+            time.sleep(0.05)
+            button(1, False)
+            time.sleep(0.2)
+            key("Escape")
+            time.sleep(0.2)
+    else:
+        move(*pts[0])
+        t = time.monotonic()
+        for _ in range(600):                      # (10 s of the wheel, 60 a second)
+            t += 1 / 60
+            time.sleep(max(0.0, t - time.monotonic()))
+            button(5, True)
+            button(5, False)
+    time.sleep(0.3)
+    key("F12")
+    done.set()
+    x11.XCloseDisplay(d)
+
+
+GB_SCENES = [("gbhover", 30, "Row hover latency, 30-row dashboard"),
+             ("gbchart", 30, "Chart toggle latency, 30-row dashboard"),
+             ("gbmenu", 30, "Menu open latency, 30-row dashboard"),
+             ("gbchart", 3000, "Chart toggle latency, 3,000-row dashboard"),
+             ("gbscroll", 0, "1M-row scroll, 60 Hz")]
+
+
+def guibench(runs, apis):
+    """(0.99.44) The scenes of a benchmark of native GUI kits -- a dashboard of 30 and 3,000 rows,
+    a list of a million -- each `runs` times on each of `apis` (cpu, gl): each input's time to the
+    screen, the memory at the end, the processor's share while the list scrolls."""
+    import threading
+    os.makedirs(OUT, exist_ok=True)
+    exe = exe_name("bench-gui")
+    build(ROOT, exe)
+    env = dict(os.environ)
+    xvfb = screen(env)
+    res = {}
+    try:
+        for _ in range(runs):
+            for a in apis:
+                for scene, rows, _title in GB_SCENES:
+                    e = dict(env, RETRO_BENCH=scene, RETRO_BENCH_OUT="", RETRO_BENCH_REST="300",
+                             RETRO_BENCH_ROWS=str(rows or 30))
+                    if a != "cpu":
+                        e.update(RETRO_GPU="1", RETRO_GPU_API=a)
+                    p = subprocess.Popen([exe], env=e, stdout=subprocess.PIPE, text=True)
+                    ready, done = threading.Event(), threading.Event()
+                    targets = []
+                    f = threading.Thread(target=gb_drive, args=(e["DISPLAY"], scene, targets, ready, done))
+                    f.start()
+                    out = []
+                    for line in p.stdout:
+                        out.append(line)
+                        if " ready" in line and line.startswith("bench: gb"):
+                            targets.extend(line.split()[3:])
+                            ready.set()
+                    p.wait(300)
+                    ready.set()
+                    f.join()
+                    got = [json.loads(l) for l in out if l.startswith("{")]
+                    if got:
+                        res.setdefault((a, scene, rows), []).append(got[-1])
+    finally:
+        if xvfb:
+            xvfb.terminate()
+    lines = ["| Scene | Drawn by | Inputs | Median to the screen | 95 in 100 | Longest | Memory at the end | Processor | Frames a second |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for a in apis:
+        for scene, rows, title in GB_SCENES:
+            rs = res.get((a, scene, rows), [])
+            if not rs:
+                lines.append("| %s | %s | no result | | | | | | |" % (title, a))
+                continue
+            m = lambda k: statistics.median(r.get(k, 0) for r in rs)
+            lines.append("| %s | %s | %d | %.1f ms | %.1f ms | %.1f ms | %.1f MB | %.1f %% | %.1f |" % (
+                title, rs[-1].get("renderer", a), m("inputs"), m("inputMedianMs"), m("inputP95Ms"),
+                m("inputMostMs"), m("endKb") / 1024, m("cpuPct"), m("fps")))
+    print("\n".join(lines))
+    return lines
+
+
 def latency(apis, runs):
     """(0.99.25) The drag scene on each of `apis` (cpu, gl, vulkan), `runs` times: what an input
     costs to reach the screen."""
@@ -462,6 +619,12 @@ def latency(apis, runs):
 
 def main():
     runs = 5
+    if "--guibench" in sys.argv:
+        i = sys.argv.index("--guibench")
+        apis = sys.argv[i + 1].split(",") if i + 1 < len(sys.argv) and not sys.argv[i + 1].startswith("-") \
+            else ["cpu"]
+        guibench(int(sys.argv[sys.argv.index("--runs") + 1]) if "--runs" in sys.argv else 3, apis)
+        return
     if "--latency" in sys.argv:
         i = sys.argv.index("--latency")
         apis = sys.argv[i + 1].split(",") if i + 1 < len(sys.argv) and not sys.argv[i + 1].startswith("-") \

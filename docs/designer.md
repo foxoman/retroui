@@ -73,8 +73,11 @@ designer with other packages is built once more, beside the first.
 (`schemeEditor` is the Colors tab); 0.99.35's -- `toggleGroup`, a calendar of two months, a grid's
 range of cells, `descriptionList`, `avatarGroup`, `drawer`, a stepped chart -- too; 0.99.37's
 `streamingText` and 0.99.38's Mermaid diagram (`mermaid`, a flowchart drawn by the kit), 0.99.39's
-class diagram (a state, class or entity diagram is the same `mermaid`): 255 examples. 0.99.38's controls' new options are in the Property Editor: a tool button's `checked`,
-`settingButtons`' `chosen`, `swipeActions`.
+class diagram (a state, class or entity diagram is the same `mermaid`): 255 examples; (0.99.44) the
+parts of web apps (`retroui/parts`) -- `buttonGroup`, `inputGroup`, `otpEdit`, `phoneEdit`,
+`multiSelect`, `hoverCard`, `navMenu`, `pressable`, `themeToggle`, `maskedPicture`, `marker`,
+`statusPill`, `aspectBox`, `carousel`, `stepTrack` --: 271. 0.99.38's controls' new options are in
+the Property Editor: a tool button's `checked`, `settingButtons`' `chosen`, `swipeActions`.
 - **The window being designed** (middle): the file's window in its 3.1
   frame. The **Page** list has every window of the file and, under each
   one, its dialogs; **Look** shows it on a touch screen, in the dark

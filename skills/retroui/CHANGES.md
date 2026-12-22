@@ -3,6 +3,54 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.44 (the Web look, Liquid Glass, the parts of web apps, foldables)
+
+- A design the person names ("like Linear", "Stripe's") comes from awesome-design-md
+  (github.com/VoltAgent/awesome-design-md): its DESIGN.md beside the app,
+  `useDesignMd(staticRead("DESIGN.md"))` before `app`, the rest from its prose with the kit's
+  styles. Offer the collection whenever an app's look is open.
+
+- The Glass look draws Liquid Glass now; a control of the app's own drawn in it matches with
+  `liquidLook()` and `liquidFace(r, radius, pressed, hot, tint)` -- drop a hand-drawn white pill
+  or blue gradient there.
+
+- A window drawn as a web app: `uiLook = lookWeb` before `app` (`RETRO_LOOK=web` to try). One
+  color makes all of it: `useWebAccent(color(232, 155, 60))` -- the grays follow its hue, the
+  words on it follow its brightness; `RETRO_ACCENT=e89b3c` tries one. shadcn/ui's tokens instead:
+  `var t = webTokens(wbSlate, wcBlue); t.ring = color(...)`, then `useWebTokens(t,
+  webTokens(wbSlate, wcBlue, dark = true), radius = 10)`. A style the app sets itself still wins
+  over the look's: set `buttonStyle` only for what should differ, never all of them by hand.
+- Don't make by hand what is now a part (`retroui/parts`, in `import retroui`): `buttonGroup`,
+  `inputGroup(s, lead = "https://", trail = ".com", action = "Go")`, `otpEdit(code, 6)`,
+  `phoneEdit(country, number)` and `phoneNumber`, `multiSelect(options, chosen)`, `hoverCard(w,
+  h): ...` after a control, `navMenu(items)` + `navPanel(w, h): ...`, `pressable(key, h,
+  clicked): ...` for a card pressed as a whole, `themeToggle(mode)`, `maskedPicture(pic, w, h,
+  mkSquircle)`, `marker(s)`, `statusDot`, `statusPill(s, stGood, nfCheck)`, `aspectBox(16 / 9)`,
+  `carousel(c, count, h): ...`, `stepTrack(steps, states, notes)` for a task's steps (a release's
+  pipeline: `ssDone`, `ssWorking`, `ssFailed`, `ssSkipped`, `ssWaiting`).
+- Ramsa TV's: keep a scroller inside its `memo` -- it runs on while the scroller moves, no
+  frame number in the memo's key. `bottomSheet` and `actionSheet` follow a finger by
+  themselves. After a `searchBar`, `hasKeys()` says whether its box has the keyboard (not
+  `idOf(words, "search")`: asked again it is another id; `firstIdOf(words, "search")` is the
+  box's). Set a search box's text from outside whenever: the box takes it, no waiting for it
+  to let go. `webView(..., radius = float(dp(14)))` for a page in a rounded card. A title in
+  new sizes of a variable font costs less now; `warmText` still makes them ahead.
+- A map of a town with no network: `tileMap(m, landTiles("OM"))`, not `mapView` (750 km at its
+  nearest) or a `tileMap` with an empty source and `countryRings` drawn by hand -- the map's
+  scale and zoom buttons come back. `keepArea(..., dense = tileDense())` for a dense screen's
+  tiles, `keepProgress()` for a bar and a failure's reason; a kept area no longer goes stale
+  after a week. `webRead` runs on Linux too: test a background check's reading on the desktop.
+- An app that keeps drawing between frames (`memo`, a picture made once) checks it as the kit's
+  tests/test_oracle.nim does: after a step, `pixels` kept, `invalidate()`, the frame run again --
+  the two the same to the pixel.
+- Foldables need nothing: split views put their divider on the fold, dialogs keep beside it. A
+  layout of your own: `let f = foldState(); if f.posture == fpTabletop: (let (top, bottom) =
+  foldHalves(); ...)`. Try it anywhere: `RETRO_FOLD=book:600 ./app`, or `simulateFold("book:600")`
+  in a test.
+- Harmony's main button is black on a light window now (`mainFace()`, `mainInk()` for a control
+  of your own that matches it).
+- A small program: `retrokit small app.nim --lean`.
+
 ## 0.99.43 (a style for every control, regions as maps, DartNative's ideas)
 
 - An app's own look for every kind of control from a few colors, at each frame's start after

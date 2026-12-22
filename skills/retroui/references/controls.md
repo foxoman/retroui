@@ -1,10 +1,42 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.40 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.44 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.44
+
+The parts of web apps (`retroui/parts`, in `import retroui`) -- use them, don't draw them:
+
+```nim
+case buttonGroup(["&Copy", "&Paste", "Cu&t"])        # joined buttons: the one clicked, -1 none
+of 0: copy()
+else: discard
+let ev = inputGroup(site, lead = "https://", trail = ".com", action = "Go")
+if ev.acted: open(site)                               # the button, or Enter in the box
+if otpEdit(code, 6): verify(code)                     # true when every box is filled
+phoneEdit(country, number)                            # phoneNumber(country, number): "+968..."
+multiSelect(["Breakfast", "Parking", "Pool"], wanted) # wanted: seq[int], in the order chosen
+link("@foxoman")
+hoverCard(260, 90):                                   # about the control just drawn
+  label "Sultan Al Isaiee", bold = true
+case navMenu(["Docs", "Components"])                  # the place whose panel is open
+of 0: navPanel(380, 120): label "Introduction"
+else: discard
+var tapped = false
+pressable("hotel:" & id, dp(56), tapped):            # a card pressed as a whole
+  label name, bold = true
+themeToggle(mode)                                     # 0 system, 1 light, 2 dark
+maskedPicture(avatar, dp(48), dp(48), mkSquircle)     # mkCircle, mkStar, mkHeart...
+marker("sold out")
+statusDot("Online", stGood); statusPill("Failed", stBad, nfTimes)
+let box = aspectBox(16 / 9)                           # a place that keeps its shape
+carousel(slides, pics.len, dp(180)):                  # slides: CarouselState
+  drawBitmapCover(place(0, dp(180), fill = true), pics[slides.slide])
+stepTrack(["Build", "Test", "Deploy"], [ssDone, ssWorking, ssWaiting], ["42.3s", "", ""])
+```
 
 ## New in 0.99.40
 
@@ -447,6 +479,19 @@ panel; `skeletonRows(n)` while loading; `liftMenu(ui.lastRect, key, actions)` af
 work saved by itself: `var items = restoreState("items", defaults)` and `keepState("items",
 items)` in the frame -- no Save on a phone. `retroui/modern` has `largeTitle`, `skeletonRows`,
 `liftMenu`, `growing`.
+
+**Sheets and search (0.99.44):** a `bottomSheet` or `actionSheet` drags down with a finger,
+springs back or closes by itself -- draw no handle of your own; `sheetPlace()` is where it is now
+(something kept above it). `searchBar(words)` then `if hasKeys(): ...` (its box has the
+keyboard); a word picked from a list goes straight into `words`, even while the box has the keys.
+`webView(url, height = h, radius = float(dp(14)))` puts a page in a rounded card.
+
+**A map with no network** (0.99.44, `import retroui/tilemap`): `tileMap(m, landTiles("OM"), markers =
+hotels)` -- the world's countries drawn by the kit to the street, Oman's coast at 1:10m. Use it,
+not `mapView`, when places are a town apart (`mapView` stops at 750 km across), and not a
+`tileMap` with an empty source and the country's rings drawn by hand. A service's area kept for
+offline: `keepArea(src, s, w, n, e, 10, 16, dense = tileDense())`, then `keepProgress()` each
+frame for a progress bar and a failure's reason.
 
 **A street map with a route** (`import retroui/[tilemap, geo]`):
 

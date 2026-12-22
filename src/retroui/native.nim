@@ -750,6 +750,11 @@ proc batteryLevelRead(): int =
       -1
 
 var darkCache: tuple[at: float; v: bool] = (-100.0, false)
+var systemKept* = ""
+  ## (0.99.44) Where the system's settings for every app (`systemPrefs`) are kept between starts,
+  ## with the stamps of the desktop's files they were read from: `app` sets it, in the kit's cache.
+  ## A start where those files have not changed takes them from it (GNOME's: no gsettings run).
+  ## "": asked each start.
 when not defined(windows) and not defined(macosx) and not defined(ios) and not defined(wasm) and
      not androidApp:
   var darkAsk: Process
@@ -1191,6 +1196,15 @@ proc askedPrefs(): SystemPrefs =
                    "gsettings get " & scaleKey & " text-scaling-factor || echo; " &
                    "gsettings get org.gnome.desktop.a11y.interface high-contrast || echo; " &
                    fontKey & " || echo"
+        # (0.99.44: the answers kept with the stamps of the files they come from -- `systemKept`:
+        # a start with nothing changed runs no gsettings, 15 ms of it)
+        let key = desk & " " & $prefsStamp & "\n"
+        proc keep(o: string) =
+          if systemKept.len > 0:
+            try:
+              createDir(systemKept.parentDir)
+              writeFile(systemKept, key & o)
+            except CatchableError, OSError: discard
         if findExe("gsettings").len == 0 and findExe("xfconf-query").len == 0: discard
         elif prefsAsk != nil:
           # (asked before: taken when it has come)
@@ -1199,9 +1213,16 @@ proc askedPrefs(): SystemPrefs =
           prefsAsk.close()
           prefsAsk = nil
           p = prefsOfGnome(o)
+          keep(o)
         elif prefsCache.at < 0:
-          # (the first time: waited for, the app starts with them)
-          p = prefsOfGnome(execCmdEx("sh -c " & quoteShell(keys)).output)
+          # (the first time: waited for, the app starts with them -- or the kept ones)
+          let k = if systemKept.len > 0: (try: readFile(systemKept) except IOError: "") else: ""
+          if k.startsWith(key):
+            p = prefsOfGnome(k[key.len .. ^1])
+          else:
+            let o = execCmdEx("sh -c " & quoteShell(keys)).output
+            p = prefsOfGnome(o)
+            keep(o)
         else:
           prefsAsk = startProcess("/bin/sh", args = ["-c", keys])
           return prefsCache.v

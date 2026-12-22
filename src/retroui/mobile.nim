@@ -803,15 +803,18 @@ proc quantity*(v: var int; lo, hi: int; step = 1; w = 0; enabled = true; label =
   ## + and -, Page Up and Down (ten steps), Home and End; the mouse wheel over it. `lo` and
   ## `hi` bound it; `label`: the name a screen reader says. True when `v` changed.
   let gloss = glossLook()
+  let liquid = liquidLook()
+  let piece = gloss or liquid        # (- and + in one piece after the number)
   let bh = if gloss and fingers(): dp(29) else: CtrlH
-  let bw = if gloss: max(bh * 3 div 2, dp(40)) else: max(bh, dp(30))
+  let bw = if piece: max(bh * 3 div 2, dp(40)) else: max(bh, dp(30))
   let vw = max(textWidth($lo), textWidth($hi)) + dp(18)
   let r = place(if w > 0: w else: 2 * bw + vw, bh)
   let id = if label.len > 0: idOfLabel("quantity:", label) else: idOf(v, "quantity")
-  # (Gloss: the number, then the stepper of its time -- - and + in one piece)
-  let minus = if gloss: rect(r.x + r.w - 2 * bw, r.y, bw, r.h) else: rect(r.x, r.y, bw, r.h)
+  # (Gloss: the number, then the stepper of its time -- - and + in one piece; 0.99.44, Liquid
+  # Glass: a capsule of the quiet gray, a short line between its halves)
+  let minus = if piece: rect(r.x + r.w - 2 * bw, r.y, bw, r.h) else: rect(r.x, r.y, bw, r.h)
   let plus = rect(r.x + r.w - bw, r.y, bw, r.h)
-  let mid = if gloss: rect(r.x, r.y, r.w - 2 * bw, r.h) else: rect(minus.x + minus.w, r.y, r.w - 2 * bw, r.h)
+  let mid = if piece: rect(r.x, r.y, r.w - 2 * bw, r.h) else: rect(minus.x + minus.w, r.y, r.w - 2 * bw, r.h)
   let hm = interact(id + 1, minus, focusable = false, enabled = enabled and v > lo)
   let hp = interact(id + 2, plus, focusable = false, enabled = enabled and v < hi)
   let hit = interact(id, r, enabled = enabled, whole = true)
@@ -877,6 +880,21 @@ proc quantity*(v: var int; lo, hi: int; step = 1; w = 0; enabled = true; label =
                 elif dark: white else: color(70, 72, 78)
       if not dark: sign(b.x + b.w div 2, b.y + b.h div 2 + 1, size + dp(2), plusSign, withAlpha(white, 200))
       sign(b.x + b.w div 2, b.y + b.h div 2, size + dp(2), plusSign, ink)
+  elif liquid:
+    let s = rect(minus.x, r.y, 2 * bw, r.h)
+    let rad = float(s.h) / 2
+    roundRect(s, rad, liquidFill(th.window))
+    if moreContrast: roundFrame(s, rad, float(max(1, dp(1))), withAlpha(th.text, 120))
+    for (b, hh) in [(minus, hm), (plus, hp)]:
+      if hh.down:
+        pushClip(b)
+        roundRect(s, rad, withAlpha(th.text, 20))
+        popClip()
+    fill(rect(plus.x, s.y + dp(4) + s.h div 5, max(1, dp(1)), max(1, s.h - 2 * (dp(4) + s.h div 5))),
+         mixColor(th.window, th.text, 0.3))
+    for (b, plusSign, on) in [(minus, false, v > lo), (plus, true, v < hi)]:
+      sign(b.x + b.w div 2, b.y + b.h div 2, size + dp(2), plusSign,
+           if enabled and on: th.text else: mixColor(th.text, th.window, 0.7))
   else:
     for (b, hh, plusSign, on) in [(minus, hm, false, v > lo), (plus, hp, true, v < hi)]:
       buttonFace(b, hh.down, 1, hot = enabled and on and hh.hover)
@@ -937,10 +955,16 @@ proc pageDots*(page: var int; pages: int; enabled = true; label = "Page"): bool 
     page = np
     result = true
   let cur = if not enabled: th.gray
+            elif liquidLook(): th.text
             elif glassLook() and not glossLook(): accentText()
             else: th.text
   let other = mixColor(th.text, th.window, if enabled: 0.72 else: 0.82)
   let cy = float(r.y + h div 2)
+  if liquidLook():
+    # (0.99.44, Liquid Glass: the dots on a capsule of glass, the one shown the text's color)
+    let ph = min(h, d + dp(14))
+    let plat = rect(x0 - dp(6), r.y + (h - ph) div 2, gap * pages + dp(12), ph)
+    liquidFace(plat, float(ph) / 2)
   for i in 0 ..< pages:
     let cx = float(x0 + gap * i + gap div 2)
     if glossLook():
@@ -1217,6 +1241,9 @@ type
 var
   drawerAt: DrawerEdge                                 # (the edge of the drawer begun now)
   sheetSeen: Table[Id, int]                            # (the frame each was drawn last: one just opened slides in)
+  sheetMotion: Table[Id, tuple[lastY, lastT: int; vel: float; fromY, t0: int; closing: bool]]
+    # (0.99.44: a bottom sheet dragged by a finger -- its speed as it goes; let go, it springs back
+    # or slides away from `fromY`, since `t0`)
   sheets: seq[tuple[id: Id; was: Id; r: Rect; round: float]]   # (those being drawn, one in another)
   sheetRect: Rect                                      # (where the one begun last is: its caller draws its face)
 
@@ -1254,6 +1281,7 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
   if sheetSeen.getOrDefault(id, -10) < ui.frameNo - 1:
     st.aux2 = ui.now
     st.scrollY = 0
+    sheetMotion.del id
   sheetSeen[id] = ui.frameNo
   let was = ui.curDialog
   ui.curDialog = id
@@ -1296,8 +1324,11 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
   of skMiddle: discard
   of skForm:
     # (a phone's: the whole screen; a tablet's and a desktop's: a sheet in the middle -- both
-    # sliding up from below)
+    # sliding up from below; 0.99.44: a foldable's fold across it, in the half it is most in)
     if fullForm: y = room.y
+    elif foldCrosses(rect(x, y, w, h)):
+      let off = clearOfFold(rect(x, y, w, h))
+      (x, y) = (off.x, off.y)
     if smoothScrolling and ui.now - st.aux2 < 260:
       let t = 1.0 - (ui.now - st.aux2) / 260
       y += int(float(room.y + room.h - y) * t * t * t)
@@ -1356,8 +1387,11 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
         x += (if bg.fromRight: -1 else: 1) * int(float(dp(24)) * p)
   let r = rect(x, y, w, h)
   if kind != skPopover:
-    # (what is behind it, dimmed: Gloss as iOS 6 dimmed it, by half)
-    fill(room, withAlpha(black, if glossLook(): 128 elif onDarkWindow(): 120 else: 80))
+    # (what is behind it, dimmed: Gloss as iOS 6 dimmed it, by half; 0.99.44: a bottom sheet
+    # dragged down lightens it in step)
+    let dim = if glossLook(): 128 elif onDarkWindow(): 120 else: 80
+    let k = if kind == skBottom and st.scrollY > 0: max(0.0, 1 - st.scrollY / max(1, h)) else: 1.0
+    fill(room, withAlpha(black, max(1, int(float(dim) * k))))
   notePlaced(r)
   # Esc, Back, a press outside close it; a bottom one's top drags it down
   if canInput():
@@ -1368,17 +1402,49 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
     elif ui.pressed and not mouseIn(r) and takeAnyPress():
       if tapCloses: open = false
     elif kind == skBottom:
-      let grab = rect(r.x, r.y, r.w, max(handleH + titleH, dp(12)))
+      # (0.99.44, Ramsa TV's 7: dragged down by its handle or its top it goes with the finger, the
+      # page behind lightening in step; let go past a third of its height or flicked down it slides
+      # away and closes, else it springs back -- an action sheet's top as a bottom sheet's)
+      let grab = rect(r.x, r.y, r.w, max(handleH + titleH, dp(28)))
+      var mo = sheetMotion.getOrDefault(id)
       if takePressIn(grab):
         ui.active = id
         ui.dragsActive = true
         st.anchor = ui.my - st.scrollY
+        mo = (ui.my, ui.now, 0.0, 0, 0, false)
       if ui.active == id:
-        if ui.mouseDown: st.scrollY = max(0, ui.my - st.anchor)
+        if ui.mouseDown:
+          st.scrollY = max(0, ui.my - st.anchor)
+          let dt = ui.now - mo.lastT
+          if dt > 0:
+            mo.vel = mo.vel * 0.4 + 0.6 * float(ui.my - mo.lastY) / float(dt)
+            mo.lastY = ui.my
+            mo.lastT = ui.now
         else:
-          if st.scrollY > h div 3: open = false
-          st.scrollY = 0
           ui.active = 0
+          # (a flick: faster than a thousand design pixels a second as it was let go)
+          let flicked = mo.vel > dpf(1.0) and ui.now - mo.lastT < 120 and st.scrollY > dp(8)
+          let away = st.scrollY > h div 3 or flicked
+          if not smoothScrolling:
+            if away: open = false
+            st.scrollY = 0
+          elif st.scrollY > 0 or away:
+            mo.fromY = st.scrollY
+            mo.t0 = max(1, ui.now)
+            mo.closing = away
+      if mo.t0 != 0 and ui.active != id:
+        let dur = if mo.closing: 180 else: 240
+        let t = clamp(float(ui.now - mo.t0) / float(dur), 0.0, 1.0)
+        let e = 1 - (1 - t) * (1 - t) * (1 - t)
+        st.scrollY = if mo.closing: mo.fromY + int(float(h + dp(24) - mo.fromY) * e)
+                     else: int(float(mo.fromY) * (1 - e))
+        if t >= 1:
+          if mo.closing: open = false
+          st.scrollY = 0
+          mo.t0 = 0
+        else: wakeIn(16)
+      if mo.t0 != 0 or ui.active == id: sheetMotion[id] = mo
+      else: sheetMotion.del id
   if not open:
     popLayer()
     ui.curDialog = was
@@ -1742,6 +1808,10 @@ proc sheetFace*(r: Rect) =
     fill(rect(fr.x + 3, fr.y + 3, fr.w, fr.h), withAlpha(black, 70))
     fill(fr, th.window)
     box(fr, th.frame)
+
+proc sheetPlace*(): Rect = sheetRect
+  ## (0.99.44) Where the sheet drawn last is in the window -- as a finger drags it, where it is
+  ## now: something of the app's kept above it (a toast, a mini player).
 
 proc beginBottomSheet*(open: var bool; title: string; width = 560): bool =
   ## Starts a bottom sheet (see `bottomSheet`): true while it is `open`.
@@ -3218,7 +3288,7 @@ proc appearanceRows(): bool =
             else: ""):
     # (the controls' look, in whatever scheme: Windows 3.1's, or frosted glass)
     var lk = ord(uiLook)
-    if settingCombo("Look", ["Classic (Windows 3.1)", "Glass", "Gloss", "Harmony (flat)"], lk):
+    if settingCombo("Look", ["Classic (Windows 3.1)", "Glass", "Gloss", "Harmony (flat)", "Web"], lk):
       let was = uiLook
       uiLook = UiLook(lk)
       # (a look picked with a scheme of before, or with another look's own: its own colors with
@@ -3515,7 +3585,7 @@ proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool 
   let cell = place(0, h, fill = true)
   let full = bleed(cell)
   let r = rect(full.x, cell.y, full.w, h)
-  let boxId = idOf(s, "search")
+  let boxId = peekIdOf(s, "search")     # (0.99.44: the search box's own, not one more of it)
   let showCancel = cancel.len > 0 and (ui.focus == boxId or s.len > 0)
   let gloss = glossLook()
   # (right under the glass effect's navigation bar: glass with it, the bars' glass one band)
@@ -3573,6 +3643,7 @@ proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool 
     ui.blockers.add whole
     glassBand.r = rect(band.x, band.y, band.w, whole.y + whole.h - band.y)
   ui.lastRect = cell
+  ui.lastId = boxId          # (0.99.44: `hasKeys()` after it -- its search box's, not Cancel's)
 
 # ---- an action bar -------------------------------------------------------------------------------
 

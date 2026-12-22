@@ -15,6 +15,9 @@
 ## `business`        grids (with cell kinds), trees, dates, numbers, forms
 ## `extras`          switches, chips, cards, banners, settings rows, phone parts
 ## `morecontrols`    range slider, menu and split buttons, tags, autocomplete, knob, accordion
+## `parts`           (0.99.44) button group, input group, one-time code, phone, multi-select, hover card,
+##                   site menu, pressable, light-or-dark, masked picture, marker, status, carousel, step track
+## `designmd`        (0.99.44) a design from a DESIGN.md -- awesome-design-md's -- as the Web look
 ## `records`         masked fields, record navigator, property and tree grids, wizards
 ## `desktop`         MDI windows, find and replace, hot keys, the About box
 ## `toolcustom`      Customize Toolbar: the user picks a tool bar's buttons
@@ -106,11 +109,11 @@ export core, widgets, business, extras, markdown, mermaid, icons, nerdicons, pix
 import retroui/[records, desktop, planning, view3d, mapview, htmlview, native, media,
                 report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect,
                 drive, undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile,
-                modern, nif, persist, appstate, powerwatch, dashboard, shellparts, envread]
+                modern, nif, persist, appstate, powerwatch, dashboard, shellparts, envread, parts, designmd]
 export records, desktop, planning, view3d, mapview, htmlview, native, media,
        report, pdf, templates, canvas2d, morecontrols, dock, toolcustom, inspect, drive,
        undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile, modern, nif,
-       persist, appstate, powerwatch, dashboard, shellparts, envread
+       persist, appstate, powerwatch, dashboard, shellparts, envread, parts, designmd
 
 when defined(macosx) and not defined(ios):
   import retroui/macmenu       # (the menus in the system's menu bar)
@@ -330,7 +333,12 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   core.captionStyle = captionStyle
   if not caption: setTitleBar(false)
   if fontCacheDir.len == 0: fontCacheDir = cacheFolder("retro-fonts")   # (CFF fonts made once: 0.97)
+  if systemKept.len == 0: systemKept = fontCacheDir / "system-prefs.txt"  # (0.99.44)
   startApp(title, w, h, theme, zoom)
+  # (0.99.44: `RETRO_DESIGN=DESIGN.md` -- a design from a DESIGN.md tried on the app, `useDesignMd`)
+  let designFile = getEnv("RETRO_DESIGN")
+  if designFile.len > 0 and fileExists(designFile):
+    try: useDesignMd(readFile(designFile)) except IOError: discard
   # (the system's settings for every app: less movement, larger text --
   # what the user chose in the app's own look, below, comes over them)
   let sp = systemPrefs()

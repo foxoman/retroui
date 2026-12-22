@@ -589,6 +589,8 @@ var
             name = e["name"]
             if e["type"] not in ("skProc", "skTemplate", "skFunc"):
                 continue
+            if "compileTime" in (e.get("code") or ""):
+                continue        # (0.99.44: run as the app is built -- `coastFiles` --, not on a form)
             if mod == "core":
                 if name not in CORE:
                     continue
