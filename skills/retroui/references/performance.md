@@ -1,9 +1,18 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.46 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.47 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.47
+
+- `setLowLatency(true)`: the late start and the glass's pace each try themselves on the person's own
+  inputs, by the screen's times, and stop where they do not help. Read "frames begun late" and "frames
+  paced by the glass" in the report: "tried", "on" or "off", the time both ways. One alone:
+  `setLateStart(true)`, `setGlassPace(true)`; from a menu `lateStartNow`, `glassPaceNow`.
+- A program holds only what it uses: a module's hook goes in with its first call. Keep to it in your
+  own modules: no `beginFrameHooks.add` at a module's top level.
 
 ## New in 0.99.45
 

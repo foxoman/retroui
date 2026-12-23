@@ -1146,7 +1146,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 
 ## Before you change anything
 
-1. Read `README.md`, the top of `CHANGELOG.md` and the module you touch
+1. Read `docs/everyday.md`, the top of `CHANGELOG.md` and the module you touch
    (every exported symbol has a `##` doc comment).
 2. Build what you touch and run its tests:
    `nim c -r --hints:off tests/test_<name>.nim`; the whole suite is
@@ -1986,6 +1986,41 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.47 taught** (keep to it):
+  - A part that should make something quicker proves it on the device: it is tried on some of the
+    inputs and left on the others, the screen's own times compared (`retroui/pacing`), and it turns
+    itself off where it does not help. "Low latency" made a tablet slower for two releases, and no
+    test here could have known.
+  - What the kit holds goes in with its first use, never at a module's top level: a hook set there
+    (`beginFrameHooks.add`, `rasterTurned = ...`) links its whole module into every program.
+    `why.py`'s way finds them: a symbol build, the relocations, who keeps whom (`retrokit small
+    --why`). A driver's exit hook that names a table keeps the driver: put it behind a pointer made
+    with the first use.
+  - A number for memory is the program's own (Private_Dirty after `sync`), beside the resident one: a
+    freshly written binary counts as dirty, and shared libraries are not the app's.
+  - A panel clips at its own place in every look. "A little more so that the shadow shows" is a row
+    over the bar above it in somebody's app; what runs up under a bar is asked for by the bar
+    (`barFoot`).
+  - A small mark (`badge`, `statusPill`) takes its cell's place and draws at its own width: a form's
+    field and a fixed row cell are as wide as the row. Every new one is looked at in a `form`.
+  - One tone from one accent: a look that mixes the app's accent with a color of its own gives mud
+    for half the accents. Every look is tried with three (its own, an amber, a navy;
+    `tests/test_inks.nim`).
+  - A width is scaled once. `row`, `dialog` and `form` take design pixels, a control's `w =` the
+    screen's (`dp(60)`): the wrong one is right on a PC and wrong on a tablet of 200 % -- two hundred
+    places in the examples and the guide, and every message box, for many releases
+    (`tools/scalecheck.py`). `python3 tools/twosizes.py ./app` lays the picture at 200 % beside the
+    one at 100 %, halved: what is not the same is a fault. Every example is looked at so.
+  - A frame of the app's own is the system's as far as it goes: Windows keeps the borders and the
+    snapping, a Mac its three buttons; the kit draws only what is not there (`FrameRelays.setUnified`,
+    `titleRoom`). What is empty on a bar is found at the frame's end: a press nobody took.
+  - An id that two calls share in a frame is `Id(fnv(...))`: `makeId` and `idOfLabel` number a label
+    asked for twice.
+  - A permission is named where it is asked, as a constant (`spCamera`): `retroapk` reads the
+    compiled code, and a variable would bring every part's permission into the APK.
+  - Docs grow by a line a release until nobody reads them. A release's notes go in the CHANGELOG and
+    the skill's CHANGES; the README, llms.txt and the manual say what **is**, with no version numbers,
+    and are cut when something is added.
 - **What 0.99.46 taught** (keep to it):
   - A look that copies a system's is checked against the system's own picture: the same page drawn
     by both at the same size, put side by side, colors read off by the pixel. Numbers from a page
@@ -2841,7 +2876,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `references/*.md` by topic -- controls, async, animation-games, looks, device, packaging,
   performance, troubleshooting, nim-rules --, each ending with a "Common mistakes" table
   (mistake | what happens | fix) and itself in five lines; `CHANGES.md`, what changed for app
-  writers, newest first; the copy for an assistant's account is the folder zipped as `retroui.skill`), this file, `README.md`, `CHANGELOG.md` (the top section),
+  writers, newest first; the copy for an assistant's account is the folder zipped as `retroui.skill`), this file, `README.md` (the start page: short, no version numbers), `docs/manual/` (0.99.47: the
+  README's long parts, a page a subject; a new test's line in `safety-and-tests.md`), `docs/everyday.md`
+  (an everyday call; `tests/test_everyday.nim` uses each), `docs/modules.md` (a new module), `CHANGELOG.md` (the top section),
   `BUILDING.md` (builds), `docs/controls.md` (controls), `docs/hig.md`
   (behaviour the guidelines cover), `docs/syntax.md`
   (when the syntax or what a form draws changes: run

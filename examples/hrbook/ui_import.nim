@@ -103,7 +103,7 @@ proc importPage() =
     importSheet = clamp(importSheet, 0, idx.high)
     row:
       label "Sheet:"
-      combo(names, importSheet, w = 300)
+      combo(names, importSheet, w = dp(300))
       let s = importPlan.sheets[idx[importSheet]]
       label("Header on row " & $(s.headerRow + 1) &
             (if s.headerRow > 0: " (above it: a title)" else: ""), color = ui.theme.gray)

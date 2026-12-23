@@ -38,7 +38,7 @@ rippleEffect.cpu = proc (u, v: float32; p: openArray[float32]): uint32 {.nimcall
 
 app "Shader FX", 420, 320:
   label "Rings drawn by the GPU's own shader -- or the processor's proc:"
-  let r = place(360, 200)
+  let r = place(dp(360), dp(200))
   let t = Tints[tint][1]
   drawEffect(r, rippleEffect, [float32(speed), t[0], t[1], t[2], 0.8], input = under)
   row([60, -1]):

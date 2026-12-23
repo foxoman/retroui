@@ -228,8 +228,7 @@ both). Called by the control that has the focus, after `interact`.
 
 The names screen readers read are how the inspector (F12; `RETRO_INSPECT=1`)
 shows the controls, how a program uses an app from outside
-(`RETRO_DRIVE=PORT`, `retrokit drive PORT click OK`; README, "The inspector
-and the driver") and how a test finds them without coordinates:
+(`RETRO_DRIVE=PORT`, `retrokit drive PORT click OK`; [the manual](../manual/inspector-and-driver.md)) and how a test finds them without coordinates:
 
 ```nim
 accessKeep = true                                   # the last frame's tree in accessLast

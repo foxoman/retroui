@@ -9,6 +9,9 @@
 ##   INKS_ONLY=gloss INKS_CONTROL=searchBox build/test_inks    (one look, one control)
 ##   INKS_ALL=1                                                  (every fault listed, not the first 40)
 ##   INKS_TOUCH=1                                                (as a finger's screen draws them)
+##   INKS_TOUCH=auto                                             (a finger, a desktop's sizes)
+##   INKS_LANG=ar                                                (in Arabic, from right to left)
+##   INKS_TEXT=150                                               (the person's text half as large again)
 ##
 ## A control new in the kit is added to `controls` below. The guide's examples are looked at whole,
 ## every look and scheme, by `tools/shots.nim`: SHOTS_INKS (their words, as here), SHOTS_AUDIT (a
@@ -20,6 +23,7 @@ import std/[os, strutils, tables]
 import retroui
 import retroui/[mobile, business, morecontrols, extras, parts, records, desktop, nerdicons, pixelicons]
 import retroui/gfx
+import retroui/[lang_ar, threadrow]
 import harness, inkfaults
 
 when not defined(retroInkCheck):
@@ -56,6 +60,7 @@ var
   hi = 70
   well = color(30, 120, 200)
   tri = csMixed
+  price = 12.5
 
 const three = ["Day", "Week", "Month"]
 
@@ -137,6 +142,18 @@ let controls: seq[Control] = @[
       label "Inside"),
   ("listbox", proc () = discard listbox(three, sel, rows = 3)),
   ("navMenu", proc () = discard navMenu(["Docs", "Components"])),
+  # (0.99.47)
+  ("threadRow", proc () =
+    discard threadRow("thread", 1, 0'u32, replies = 2):
+      label("Ada", bold = true)
+      label("Booked for Friday")),
+  ("banner", proc () = discard banner("You are offline", bkWarning, ["Retry"])),
+  ("numberEdit", proc () = discard numberEdit(price)),
+  ("autocomplete", proc () = discard autocomplete(words, three)),
+  ("statCard", proc () = statCard(nfHome, "Orders", "1,204", "+12 %")),
+  ("noticeCard", proc () = noticeCard(nfDownload, "Update ready", "Version 2.0")),
+  ("tableRow", proc () = discard tableRow("Account", "Sultan", taChevron)),
+  ("inputField", proc () = discard inputField("E-mail", words, error = "Not an address")),
 ]
 
 type Place = enum
@@ -185,18 +202,53 @@ let schemes: seq[Scheme] = @[
 
 let onlyLook = getEnv("INKS_ONLY")
 let onlyControl = getEnv("INKS_CONTROL")
-let touch = getEnv("INKS_TOUCH") == "1"
-if touch: ui.touch = true
+# (0.99.47: `auto`, a touch screen with a desktop's sizes, as a laptop's -- RETRO_TOUCH=1 with
+# RETRO_CONTROLS=auto)
+let touch = getEnv("INKS_TOUCH")
+if touch == "1": setTouchScreen()
+elif touch == "auto":
+  setTouchScreen()
+  setControlSizes(csAuto)
 
-var frames, linesRead, bad = 0
+# (0.99.47: the same frames in Arabic, from right to left -- the controls' own words too --, and with
+# the text a person asked larger: what fits in English at 100 % is not cut there)
+if getEnv("INKS_LANG") == "ar":
+  setUiLanguage("ar", @toolkitArabic, @{"Al Noor Trading": "\u0627\u0644\u0646\u0648\u0631 \u0644\u0644\u062A\u062C\u0627\u0631\u0629",
+    "Day": "\u064A\u0648\u0645", "Week": "\u0623\u0633\u0628\u0648\u0639", "Month": "\u0634\u0647\u0631", "Paid": "\u0645\u062F\u0641\u0648\u0639",
+    "Docs": "\u0627\u0644\u0645\u0633\u062A\u0646\u062F\u0627\u062A", "Send": "\u0625\u0631\u0633\u0627\u0644", "Sort": "\u062A\u0631\u062A\u064A\u0628",
+    "Released": "\u0635\u062F\u0631", "Start": "\u0627\u0628\u062F\u0623"})
+let bigger = getEnv("INKS_TEXT")
+if bigger.len > 0: setTextScale(parseInt(bigger))
+
+# (0.99.47, Jamra: the look's own accent, and each control alone, on the bar and in a chosen row in an
+# app's own too -- an amber one, a dark one: Gloss's parts in three tones of one accent showed only so)
+const accents = [("", Color()), (" amber", color(200, 81, 25)), (" navy", color(20, 34, 82))]
+
+var frames, linesRead, bad, wordsRead, narrow = 0
 var told: CountTable[string]
-for s in schemes:
-  if onlyLook.len > 0 and s.name != onlyLook: continue
+for own in schemes:
+ for (tint, accent) in accents:
+  if onlyLook.len > 0 and own.name != onlyLook: continue
+  if tint.len > 0 and own.look == lookClassic: continue
+  var s = own
+  s.name.add tint
   uiLook = s.look
   ui.theme = s.theme
+  if tint.len > 0:
+    let dark = lumaOfColor(s.theme.window) < 128
+    let a = if dark and lumaOfColor(accent) < 60: mixColor(accent, color(255, 255, 255), 0.45) else: accent
+    ui.theme.accent = a
+    ui.theme.select = a
+    ui.theme.selectText = contrastInk(a, color(255, 255, 255), color(0, 0, 0))
+    ui.theme.accentText = ui.theme.selectText
+  if s.look == lookLumen:
+    if tint.len > 0: useLumenAccent(accent) else: lumenSchemes = (LumenLight, LumenDark)
+    ui.theme = if s.name.startsWith("lumen dark"): lumenSchemes.dark else: lumenSchemes.light
   for p in Place:
+    if tint.len > 0 and p notin {plAlone, plBar, plFeed}: continue
     for c in controls:
       if onlyControl.len > 0 and onlyControl notin c.name: continue
+      if p == plBar and c.name == "inputField": continue     # (three lines of a form: not a bar's)
       ui.focus = 0
       let (pp, cc) = (p, c)
       view = proc () = drawIn(pp, cc)
@@ -205,6 +257,14 @@ for s in schemes:
       let (n, faults) = inkFaults(pixels, W, H, proc () = (invalidate(); run(1)),
                                   onGlossBar = s.look == lookGloss and p == plBar)
       linesRead += n
+      let (rn, tight) = roomFaults(proc () = (invalidate(); run(1)))
+      wordsRead += rn
+      for f in tight:
+        inc narrow
+        told.inc(c.name & " " & $p & ": room")
+        if narrow <= 40 or getEnv("INKS_ALL") == "1":
+          echo "ROOM   ", s.name, ", ", c.name, ", ", p, ": \"", f.s, "\" ", f.left, " from its face's start, ", f.right,
+               " from its end (", f.r, " in ", f.face, ")"
       for f in faults:
         inc bad
         told.inc(c.name & " " & $p)
@@ -212,8 +272,9 @@ for s in schemes:
           echo "FAULT  ", s.name, ", ", c.name, ", ", p, ": \"", f.s, "\" ", formatFloat(f.ratio, ffDecimal, 1),
                " to 1 (", f.ink, " on ", f.face, ")"
 
-echo "test_inks: ", frames, " frames, ", linesRead, " lines of words read, ", bad, " that do not read"
-if bad > 0:
+echo "test_inks: ", frames, " frames, ", linesRead, " lines of words read, ", bad, " that do not read; ",
+     wordsRead, " on a rounded face, ", narrow, " too near its edge"
+if bad + narrow > 0:
   told.sort()
   for k, n in told: echo "  ", n, "  ", k
   quit 1

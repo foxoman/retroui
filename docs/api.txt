@@ -9,7 +9,8 @@ module retroui
   proc followSystemColors()
   proc homeWidgetPicture(key: string; w: int; h: int; draw: proc () {.closure.}): bool
   proc keepLook(name: string)
-  proc openApp(title: string; w: int; h: int; theme = ui.theme; frame = wfAsBuilt; userFrame = true; gpu = gpuMode(); zoom = 0; scale = 0; font = uiFont(); id = ""; icon = ""; look = ""; resizable = true; version = ""; captionIcon = false; captionAlign = caCenter; captionStyle = TextStyle(); caption = true)
+  proc neverStopped(): bool
+  proc openApp(title: string; w: int; h: int; theme = ui.theme; frame = wfAsBuilt; userFrame = true; gpu = gpuMode(); zoom = 0; scale = 0; font = uiFont(); id = ""; icon = ""; look = ""; resizable = true; version = ""; captionIcon = false; captionAlign = caCenter; captionStyle = TextStyle(); caption = true; unifiedOn = core.unifiedOn)
   proc schemePair(light: Theme; dark: Theme; followSystem = true; useDark = false)
   proc setLook(look: UiLook)
   proc setLook(look: UiLook; dark: bool)
@@ -133,6 +134,19 @@ module retroui/aivector
   proc vectorSystem(kind: VectorKind; colors: openArray[uint32] = []): string
   type VectorAsk fields: open words kind inColors busy
   type VectorKind enum: vkSubject vkScene vkIcon vkPattern
+
+module retroui/allow
+  proc askCamera()
+  proc askMicrophone()
+  proc askNotifications()
+  proc askPlace()
+  proc cameraAllowed(): PersonalAllowed
+  proc microphoneAllowed(): PersonalAllowed
+  proc notificationsAllowed(): PersonalAllowed
+  proc placeAllowed(): PersonalAllowed
+  template askSystem(part: static SystemPart)
+  template systemAllowed(part: static SystemPart): PersonalAllowed
+  type SystemPart enum: spNotifications spCamera spMicrophone spPlace spContacts spCalendar spPhotos
 
 module retroui/angle
   proc angleError(): string
@@ -968,8 +982,10 @@ module retroui/core
   const Twilight
   const WebDark
   const WebLight
+  const builtLooks
   const builtinThemes
   const retroFrame
+  const retroLooks
   const retroWithout
   iterator controlPlaces(): Rect
   iterator widgetStates(): (Id, WState)
@@ -1006,7 +1022,7 @@ module retroui/core
   proc backPressed(): bool
   proc barSpring(tail: int)
   proc barTail(): int
-  proc barToTop(gap: int)
+  proc barToTop(gap: int; inPanes = false)
   proc bareWindow(): bool
   proc barsBottom(): int
   proc beginArea(id: Id)
@@ -1030,11 +1046,13 @@ module retroui/core
   proc canClassicFrame(): bool
   proc canHover(): bool
   proc canInput(): bool
+  proc canUnifiedTitleBar(): bool
   proc cancelClose()
   proc cancelDrag()
   proc captionTitleStyle(): TextStyle
   proc cellRoom(): int
   proc chooseClassicFrame(on: bool)
+  proc chooseWindowFrame(f: WindowFrame)
   proc classicFrame(): bool
   proc classicFrameWanted(): bool
   proc clearOfFold(r: Rect): Rect
@@ -1055,7 +1073,6 @@ module retroui/core
   proc dropPoint(): Point
   proc dropTarget(r: Rect; kind = ""; enabled = true): DropState
   proc droppedFiles(): seq[string]
-  proc due(p: var GlassPace; refreshMs: float): bool
   proc easeOut(t: float): float
   proc easedSince(start: int; ms: int; delay = 0): float
   proc endArea()
@@ -1104,15 +1121,14 @@ module retroui/core
   proc frameWork(): float
   proc framesHeld(): bool
   proc framesShown(): int
-  proc framesWaiting(q: float; least: float; refreshMs: float): int
   proc fromHsl(h: float; s: float; l: float): Color
   proc frontBufferInk(on: bool): bool
   proc glassLook(): bool
+  proc glassPaceNow(on: bool)
   proc globalX(x: int): int
   proc glossLook(): bool
   proc groupEnd(): tuple[cell: Rect, title: string]
   proc hasKeys(): bool
-  proc held(p: var GlassPace; at: MonoTime)
   proc heldFor(): int
   proc helpMode(): bool
   proc helpText(text: string)
@@ -1126,6 +1142,7 @@ module retroui/core
   proc idOfLabel(kind: string; label: string; more = ""): Id
   proc idScope(): uint32
   proc inColumn(): bool
+  proc inTitlePlace(y: int): bool
   proc inWindow(): bool
   proc inputToGlassStats(): tuple[n: int, median, p95, most: float]
   proc inputToScreenMs(): tuple[last, lately: float]
@@ -1190,11 +1207,11 @@ module retroui/core
   proc mouseForward(): bool
   proc mouseIn(r: Rect): bool
   proc nameFrameHook(hook: proc () {.nimcall.}; name: string)
+  proc narrowColumn(left: int; right: int)
   proc newestInputStats(): tuple[n: int, median, p95, most: float]
   proc nodeBegin(kind: NodeKind; id: Id; r: Rect; label = "")
   proc nodeEnd(h = -1)
   proc nodeScroll(y: int)
-  proc note(p: var GlassPace; q: float; given: MonoTime)
   proc noteFault(where: string; msg: string)
   proc noteLookChanged()
   proc noteMainScroll(area: Rect; was: int; now: int)
@@ -1280,6 +1297,8 @@ module retroui/core
   proc setTouchScreen(on = true)
   proc setUiLanguage(lang: string; tables: varargs[seq[(string, string)]])
   proc setUiScale(percent: int)
+  proc setUnifiedTitleBar(on: bool)
+  proc setWindowFrame(f: WindowFrame)
   proc setZoom(n: int)
   proc shiftContent(dy: int)
   proc shortcutText(s: string): string
@@ -1324,6 +1343,9 @@ module retroui/core
   proc themeIndex(): int
   proc themeIsDark(t: Theme): bool
   proc tipShown(): string
+  proc titleBarInk(): Color
+  proc titleBarRoom(bar: Rect; ink = Color()): tuple[left, right: int]
+  proc titleStripLeast(): int
   proc toGlassStats(): tuple[n: int, median, p95, most: float]
   proc toHsl(c: Color): tuple[h, s, l: float]
   proc tr(s: sink string): string
@@ -1337,12 +1359,15 @@ module retroui/core
   proc underFocus(key: string)
   proc underHasKeys(): string
   proc underView(key: string; r: Rect)
+  proc unifiedFrameEnds()
+  proc unifiedTitleBar(): bool
   proc upright(): bool
   proc useLumenAccent(accent: Color)
   proc useWebAccent(accent: Color; radius = webRadius)
   proc useWebTokens(light: WebTokens; dark: WebTokens; radius = webRadius)
   proc viewNode(key: string; r: Rect)
   proc viewsInPicture(): bool
+  proc viewsLaid(): int
   proc wakeInFrom(ms: int; file: string; line: int): bool
   proc wantSeen(): Rect
   proc webAccent(accent: Color; dark = false): WebTokens
@@ -1351,6 +1376,7 @@ module retroui/core
   proc webTokens(base = wbZinc; color = wcBase; dark = false): WebTokens
   proc wheelLatched(id: Id; sideways = false): bool
   proc windowDeviceSize(): tuple[w, h: int]
+  proc windowFrame(): WindowFrame
   proc windowsAvailable(): bool
   proc zoomLevel(): int
   template CardPad(): int
@@ -1377,6 +1403,8 @@ module retroui/core
   template guarded(where: string; body: untyped)
   template inert(body: untyped)
   template keptText(key: typed; body: untyped): untyped
+  template lateHeld(): int
+  template lateMissed(): int
   template memo(key: string; inputs: typed; body: untyped)
   template offscreen(w: int; h: int; body: untyped): Bitmap
   template padded(n: int; body: untyped)
@@ -1395,8 +1423,9 @@ module retroui/core
   type CaptionAlign enum: caCenter caLeft
   type CaptionButtons enum: cbWin95 cbWin31
   type ControlSizes enum: csAuto csDesktop csTouch
-  type Ctx fields: running frameNo w h theme m captionLeft touch sizes k paused hidden safe title ownCaption captionH ownFrame frameBorder pageY pageMax pageOn pageView blockers pageX pageMaxX mx my mouseDown pressed released rpressed rmouseDown pressUsed mpressed menuKey mouseMoved active31 clicks wheel wheelX wheelUsed doubleClick doubleClickId dragsActive panX panY panFrom panUsed panOwner panAlong key mods keyUp keysHeld keyUsed typed mnemonic composing composeCaret now dt hot active focus lastId lastRect focusRect focusMoved focusByKeys focusCues takesEnter prevTakesEnter takesText keyboard keyboardEnter nextKeyboard editsText textFocusWanted textFocusInDialog wakeAt redrawNow spaceDown lastFault rtl pen pressure pinch pinchX pinchY panDX panDY gesturing tilt azimuth twist eraser barY bottom floatInset floatTaken prevBottom winX winY inertDepth measuring placed inputLayer popup popupRect popupRectNow popupOwner popupHi menuOpen dialogTop dialogTopNow curDialog tip keyTip keyTipRect cursor popupRect2Now popupOpened altTapped overlay overlayNow overlayLayer overlayLayerNow overlayOwner drag
+  type Ctx fields: running frameNo w h theme m captionLeft touch sizes k paused hidden safe title ownCaption captionH ownFrame frameBorder unified titleH titleL titleR pageY pageMax pageOn pageView blockers pageX pageMaxX mx my mouseDown pressed released rpressed rmouseDown pressUsed mpressed menuKey mouseMoved active31 clicks wheel wheelX wheelUsed doubleClick doubleClickId dragsActive panX panY panFrom panUsed panOwner panAlong key mods keyUp keysHeld keyUsed typed mnemonic composing composeCaret now dt hot active focus lastId lastRect focusRect focusMoved focusByKeys focusCues takesEnter prevTakesEnter takesText keyboard keyboardEnter nextKeyboard editsText textFocusWanted textFocusInDialog wakeAt redrawNow spaceDown lastFault rtl pen pressure pinch pinchX pinchY panDX panDY gesturing tilt azimuth twist eraser barY bottom floatInset floatTaken prevBottom winX winY inertDepth measuring placed inputLayer popup popupRect popupRectNow popupOwner popupHi menuOpen dialogTop dialogTopNow curDialog tip keyTip keyTipRect cursor popupRect2Now popupOpened altTapped overlay overlayNow overlayLayer overlayLayerNow overlayOwner drag
   type Decimal
+  type DesktopSystem enum: dsMacos dsWindows dsLinux
   type DragInfo fields: active kind items label glyph source files moveFiles
   type DropState enum: dsNone dsOver dsDropped
   type FoldPosture enum: fpNone fpFlat fpTabletop fpBook
@@ -1404,7 +1433,6 @@ module retroui/core
   type FrameNode fields: id parent kind layer input whole r clip scroll ms label
   type FrameSite
   type FrameVerdict enum: fvUnknown fvSmooth fvDropping fvSlow
-  type GlassPace fields: least holds
   type Hit fields: hover down clicked focused dragging x y startX startY held sideways dx swiped
   type IconStyle enum: isAuto isPixel isLine
   type Id
@@ -1427,7 +1455,7 @@ module retroui/core
   type WebColor enum: wcBase wcBlue wcGreen wcOrange wcRed wcRose wcViolet wcYellow
   type WebTokens fields: background foreground card cardForeground popover popoverForeground primary primaryForeground secondary secondaryForeground muted mutedForeground accent accentForeground destructive border input ring
   type WindowBoxState
-  type WindowFrame enum: wfAsBuilt wfSystem wfClassic
+  type WindowFrame enum: wfAsBuilt wfSystem wfClassic wfUnified
   var accessHiddenLast
   var accessKeep
   var accessLast
@@ -1482,8 +1510,7 @@ module retroui/core
   var inputAs
   var lastPresentMs
   var lastPress
-  var lateHeld
-  var lateMissed
+  var lateStart
   var lateStartOn
   var lumenSchemes
   var macTextKeys
@@ -1520,6 +1547,8 @@ module retroui/core
   var uiLook
   var underForward
   var underForward2
+  var unifiedButtonsRoom
+  var unifiedOn
   var userFrameChoice
   var wakeFloorMs
   var wakeRect
@@ -4092,6 +4121,19 @@ module retroui/mailauth
   type SenderState enum: senderUnknown senderVerified senderUnverified senderFailed
   type TxtLookup
 
+module retroui/mailimport
+  iterator importMail(path: string; progress: ImportProgress = nil; codepage = ""): ImportedMail
+  iterator readMbox(path: string): string
+  proc addMboxMessage(f: File; raw: string)
+  proc emlFileName(raw: string): string
+  proc importKind(path: string): string
+  proc oeStoreFolders(): seq[string]
+  proc readEml(path: string): ImportedMail
+  proc writeEml(path: string; raw: string)
+  proc writeMbox(path: string; raws: openArray[string])
+  type ImportProgress
+  type ImportedMail fields: folder raw read flagged replied date
+
 module retroui/mailsafety
   proc cleanMail(html: string): MailSafety
   proc isTracker(src: string; width = ""; height = ""; style = ""): bool
@@ -4406,6 +4448,11 @@ module retroui/mime
   type OutMail fields: fromAddr to cc bcc replyTo subject text html inReplyTo references messageId attachments date extraHeaders
 
 module retroui/mobile
+  converter pressed(h: FeedRowHit): bool
+  converter pressed(h: SwipeArea): bool
+  converter pressed(h: SwipeCommit): bool
+  converter pressed(h: SwipeHit): bool
+  converter pressed(h: TableHit): bool
   macro feedRow(args: varargs[untyped]): untyped
   proc actionBar(actions: openArray[(string, string)]; back = ""; signature = -1): int
   proc actionSheet(open: var bool; title: string; actions: openArray[string]; destructive = -1; cancel = "Cancel"; message = ""; anchor = Rect()): int
@@ -4416,8 +4463,9 @@ module retroui/mobile
   proc beginAppBar(key = ""; tools = false)
   proc beginBottomSheet(open: var bool; title: string; width = 560): bool
   proc beginDrawer(open: var bool; edge = deRight; size = 320; title = ""): bool
-  proc beginFeedRow(key: string; selected = false; read = false; trailing = ""; leading = ""; menu: openArray[string] = []; destructive = -1; enabled = true; label = ""; plain = false; trailColor = Color(); leadColor = Color())
+  proc beginFeedRow(key: string; selected = false; read = false; trailing = ""; leading = ""; menu: openArray[string] = []; destructive = -1; enabled = true; label = ""; plain = false; trailColor = Color(); leadColor = Color(); unread = false)
   proc beginModalSheet(open: var bool; title: string; cancel = "Cancel"; done = "Done"; doneEnabled = true; width = 540): bool
+  proc beginPaneSheet(open: var bool; key: string; gap = 28; solid = false): bool
   proc beginPopover(open: var bool; anchor: Rect; width = 280): bool
   proc beginSideMenu(open: var bool; width = 280): bool
   proc beginTableGroup(header = ""; footer = ""; editing = false; reorder = false)
@@ -4436,6 +4484,7 @@ module retroui/mobile
   proc endDrawer()
   proc endFeedRow(): FeedRowHit
   proc endModalSheet(open: var bool): SheetAnswer
+  proc endPaneSheet()
   proc endPopover()
   proc endSideMenu()
   proc endTableGroup()
@@ -4446,6 +4495,8 @@ module retroui/mobile
   proc navBar(title: string; back = ""; action = ""; enabled = true; done = false; menu = false; cancel = ""; actionEnabled = true): NavPick
   proc navRail(labels: openArray[string]; sel: var int; glyphs: openArray[string]; w = 0; badges: openArray[string] = []; key = "navrail"; transition = ptNone): bool
   proc pageDots(page: var int; pages: int; enabled = true; label = "Page"): bool
+  proc paneSheetAt(): float
+  proc paneSheetUnder(open: bool; key: string): bool
   proc quantity(v: var int; lo: int; hi: int; step = 1; w = 0; enabled = true; label = ""): bool
   proc ratingStars(v: var int; stars = 5; size = 0; enabled = true): bool
   proc roundButton(kind: RoundKind; label = ""; enabled = true): bool
@@ -4489,6 +4540,7 @@ module retroui/mobile
   template drawer(open: var bool; edge: DrawerEdge; size: int; body: untyped)
   template editTableGroup(header: string; editing: bool; body: untyped)
   template modalSheet(open: var bool; title: string; body: untyped): SheetAnswer
+  template paneSheet(open: var bool; key: string; page: untyped; sheet: untyped)
   template popover(open: var bool; anchor: Rect; width: int; body: untyped)
   template sideMenu(open: var bool; width: int; body: untyped)
   template tableGroup(header: string; body: untyped)
@@ -4559,6 +4611,7 @@ module retroui/modern
   proc skeletonBlock(w: int; h: int; round = false)
   proc skeletonRows(count: int; lines = 2; picture = true)
   template growing(key: string; src: Rect; body: untyped)
+  var barSays
   var largeSeen
 
 module retroui/morecontrols
@@ -4720,7 +4773,7 @@ module retroui/native
   type JArg
   type JObject
   type NativeLib
-  type SystemPrefs fields: reduceMotion highContrast reduceTransparency textScale
+  type SystemPrefs fields: reduceMotion highContrast reduceTransparency textScale titleButtons
   type SystemSettingsPage enum: sspMain sspWifi sspBluetooth sspDisplay sspSound sspBattery sspLocation sspStorage sspMemory sspDeveloper sspAppDetails
   var systemKept
 
@@ -5118,6 +5171,7 @@ module retroui/nnet
 module retroui/notify
   proc badgeCount(): int
   proc clearNotification(tag = "")
+  proc iconProgress(value: float): bool
   proc notificationActions(): seq[tuple[tag, action: string]]
   proc notificationsShown(): seq[string]
   proc notify(title: string; body: string; app = ""; icon = ""; tag = ""; actions: openArray[string] = []; progress = -1.0; ongoing = false; silent = false; inPlace = false; channel = ""): bool
@@ -5263,6 +5317,24 @@ module retroui/otshape
   proc shape(f: Face; cps: openArray[int]; rtl: bool; script = ""; lang = ""; features: openArray[Feature] = []): seq[ShapedGlyph]
   type Feature
   type ShapedGlyph fields: gid cluster xAdv yAdv xOff yOff fromMark
+
+module retroui/pacing
+  proc again(s: var LateStart)
+  proc cost(s: var LateStart; us: int64)
+  proc costUs(s: LateStart; pct: int): int
+  proc due(p: var GlassPace; refreshMs: float): bool
+  proc framesWaiting(q: float; least: float; refreshMs: float): int
+  proc held(p: var GlassPace; at: MonoTime)
+  proc leadUs(s: LateStart): int
+  proc note(p: var GlassPace; q: float; given: MonoTime)
+  proc now(s: LateStart): bool
+  proc onGlass(s: var LateStart; inputMs: float; spanMs: float; refreshMs: float; late: bool)
+  proc pressed(s: var LateStart; glassTold: bool)
+  proc times(s: LateStart): tuple[withIt, without: float]
+  proc workEnded(s: var LateStart; afterDueNs: int64; glassTold: bool)
+  type GlassPace fields: least before after holds verdict
+  type LateStart fields: held missed verdict
+  type Proven enum: pvTrying pvKept pvGivenUp
 
 module retroui/pages
   proc atHome(p: PageStack): bool
@@ -8432,6 +8504,11 @@ module retroui/system
   type PlaceState enum: psNone psWaiting psDenied psOk
   type SharedIn fields: text files origins
 
+module retroui/systemall
+  const systemFeatures
+  proc systemHas(f: SystemFeature): bool
+  type SystemFeature enum: sfNotify sfNotifyButtons sfNotifyAt sfBadge sfIconProgress sfShare sfHaptic sfPlace sfSpeech sfOpenAtLogin sfAttention sfTray sfLinks sfOneCopy sfUnlock sfMotion sfFileTypes sfBackground sfService sfDesktopKeys sfContacts sfCalendar sfPhotos
+
 module retroui/systemfiles
   proc adoptSystemFile(path: string; origin: string)
   proc copyToShared(file: string; folder = sfPictures; name = ""): string
@@ -8801,6 +8878,13 @@ module retroui/textwidgets
   proc glyphPicker(family: string; style: string; picked: var FontGlyph; h = 0; cell = 0): bool
   proc noteFontUsed(family: string)
   var recentFonts
+
+module retroui/threadrow
+  macro threadRow(args: varargs[untyped]): untyped
+  proc beginThreadRow(key: string; depth: int; lines = 0'u32; replies = 0; folded = false; tint = Color(); plain = false; step = 20)
+  proc endThreadRow(): ThreadHit
+  proc threadLines(depths: openArray[int]): seq[uint32]
+  type ThreadHit fields: fold held r
 
 module retroui/threed
   proc defaultThreeD(k: ThreeDKind): ThreeD
@@ -9417,11 +9501,14 @@ module retroui/uirelays/screen
   var windowsRelays
 
 module retroui/uirelays/services
+  const standardTitleButtons
   proc activateApp(token = ""): bool
+  proc appDrawsButtons(): bool
   proc askJava(a: var JavaAsked; everyMs = 5000): bool
   proc canDragFilesOut(): bool
   proc canDrawFrame(): bool
   proc canFrameMenuItem(): bool
+  proc canUnifyTitle(): bool
   proc dataDir(app: string): string
   proc filesOfUriList(text: string): seq[string]
   proc folderName(name: string): string
@@ -9450,16 +9537,22 @@ module retroui/uirelays/services
   proc startWindowResize(edge: WindowPart; keyboard = false): bool
   proc storageAccess(): bool
   proc systemCall(name: string; arg: string): string
+  proc systemKeepsBorders(): bool
+  proc titleButtonsOf(layout: string): TitleButtons
+  proc titleButtonsRoom(barH: int): tuple[left, right: int]
+  proc unifyTitle(on: bool): bool
   proc uriListOfFiles(paths: openArray[string]): string
   proc windowActive(): bool
   proc windowFullScreen(): bool
   proc windowMaximized(): bool
   type DragOutResult enum: drNone drCancelled drCopied drMoved drBack
   type FileDragRelays fields: dragOut
-  type FrameRelays fields: setSystemFrame dragWindow setMaximized maximized setFullScreen active menuItem menuItemChosen setResizable
+  type FrameRelays fields: setSystemFrame dragWindow setMaximized maximized setFullScreen active menuItem menuItemChosen setUnified titleRoom setResizable
   type JavaAsked
   type KeptPlace fields: found x y w h
   type SystemRelays fields: dataDir openUrl platform openFile places storageAccess requestStorageAccess memoryWarning heatLevel decodeImage minimize activate call javaPosted nativeKeyOf webChanged
+  type TitleButton enum: tbNone tbMinimize tbMaximize tbClose
+  type TitleButtons
   type WindowPart enum: wpClient wpCaption wpLeft wpRight wpTop wpBottom wpTopLeft wpTopRight wpBottomLeft wpBottomRight wpMaxButton
   var fileDragRelays
   var frameRelays
@@ -9947,6 +10040,7 @@ module retroui/widgets
   proc fadingEdges(): bool
   proc fieldFace(r: Rect; back: Color; enabled = true; focused = false; hot = false)
   proc fieldFrame(r: Rect; enabled = true)
+  proc fieldInk(): Color
   proc fieldRadius(r: Rect): float
   proc fillPaint(r: Rect; radius: float; p: Paint)
   proc flatCard(nested = false): Color
@@ -10218,6 +10312,7 @@ module retroui/widgets
   type TabLook enum: tlDocument tlPalette
   type TabStripEvent fields: selected closed added dropOn menu tornOff moved
   type VisibleCell fields: i r hit
+  var barFoot
   var boldMenus
   var bubbleStyle
   var buttonStyle
@@ -10242,6 +10337,7 @@ module retroui/widgets
   var menuWalked
   var menubarHooks
   var mobileStyle
+  var paneCovered
   var progressStyle
   var scrollStyle
   var segmentStyle
@@ -10251,6 +10347,7 @@ module retroui/widgets
   var tabLook
   var tabStyle
   var tipStyle
+  var titleButtons
   var toolStyle
   var toolbarLook
 

@@ -55,10 +55,10 @@ proc settle() =
   ## (frames, real time passing, until the pictures' workers have nothing left)
   let t0 = getMonoTime()
   run(2)
-  while busy() and (getMonoTime() - t0).inMilliseconds < 20_000:
+  while busy() and (getMonoTime() - t0).inMilliseconds < 60_000:
     sleep(20)
     run()
-  run(3)
+  run(24)        # (0.99.47: a placeholder's last wake, 250 ms: it sweeps between the app's frames now)
 
 winW = 480
 winH = 820

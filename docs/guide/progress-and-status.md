@@ -287,7 +287,7 @@ statusRow:
     label "Page 3 of 12"
     statusSep()
     label "Zoom:"
-    spin(zoomPct, 10, 400, w = 70)
+    spin(zoomPct, 10, 400, w = dp(70))
 ```
 
 **API**

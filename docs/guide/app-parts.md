@@ -8,7 +8,7 @@ settings page and the parts of a phone app.
 
 ## toolbar, toolButton, toolSeparator, toolSpace
 
-A tool bar of small buttons; those that do not fit go into a "more" menu. `down` shows a button held in. `checked` (0.99.38) shows a set state -- its `checkedGlyph` (a filled star for an outlined one) in the accent's colour, or `tint`'s; a screen reader hears it pressed. `toolSeparator()` is a gap between groups, `toolSeparator(line = true)` an etched line in it; `toolSpace(20)` is room of your own, and `toolSpace()` all the room the bar has left -- what follows it is at the bar's right end. Its buttons are one stop of Tab, as in Windows: the arrows go along them, Home and End to the ends, Space or Enter presses the one lit (any run of tool buttons is so: a palette's tools); a window starts at its first box, not at its tool bar. F6 goes to it from the other parts of the window.
+A tool bar of small buttons; those that do not fit go into a "more" menu. `down` shows a button held in. `checked` (0.99.38) shows a set state -- its `checkedGlyph` (a filled star for an outlined one) in the accent's colour, or `tint`'s, on a clear face of its own in every look (0.99.47); a screen reader hears it pressed. `toolSeparator()` is a gap between groups, `toolSeparator(line = true)` an etched line in it; `toolSpace(20)` is room of your own, and `toolSpace()` all the room the bar has left -- what follows it is at the bar's right end. Its buttons are one stop of Tab, as in Windows: the arrows go along them, Home and End to the ends, Space or Enter presses the one lit (any run of tool buttons is so: a palette's tools); a window starts at its first box, not at its tool bar. F6 goes to it from the other parts of the window.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -56,8 +56,9 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
 
 A tool bar button showing a short text, or an icon of the icon font
 (`toolButton(nfCopy, "Copy", size = 1.3)`). (0.99.38) `tint`: its text's or glyph's colour;
-`checked`: a state set -- a story saved, a filter on -- shown by its glyph and colour, not
-pressed in as `down` is: `checkedGlyph` in place of `caption` (the same button, its focus
+`checked`: a state set -- a story saved, a filter on -- on the look's face of what is on
+(0.99.47: the accent's; its glyph's colour alone before, little to who does not see the
+colour), `checkedGlyph` in place of `caption` (the same button, its focus
 kept as it changes), in `tint` or the accent's colour, a screen reader told it is on
 (Jamra's bookmark: `toolButton(nfBookmark, "Save", checked = saved, checkedGlyph =
 nfBookmarkCheck)`).
@@ -1077,8 +1078,6 @@ Labels and their values in one to ten columns, a row at a time (0.99.35): an ite
 | ![descriptionList, normal](../controls/descriptionlist-normal.png) | ![descriptionList, touch screen](../controls/descriptionlist-touch-screen.png) | ![descriptionList, dark scheme](../controls/descriptionlist-dark-scheme.png) |
 
 ```nim
-discard
-
 descriptionList({"Name": "Sultan Al Isaiee", "Town": "Muscat",
                  "Plan": "Business",
                  "Address": "Way 3021, building 14, Al Khuwair"}, columns = 3,
@@ -1109,8 +1108,6 @@ People overlapping in a row, the rest a "+3" (`avatarGroup`, the one clicked); a
 | ![avatarGroup, badge, badgeDot, keyCaps, copyButton, normal](../controls/avatargroup-normal.png) | ![avatarGroup, badge, badgeDot, keyCaps, copyButton, touch screen](../controls/avatargroup-touch-screen.png) | ![avatarGroup, badge, badgeDot, keyCaps, copyButton, dark scheme](../controls/avatargroup-dark-scheme.png) |
 
 ```nim
-discard
-
 row:
   discard avatarGroup(["Sultan Al Isaiee", "Maryam Ali", "Ahmed Said",
                        "Huda Salim", "Khalid Omar", "Noor Hamed", "Salim Nasser"],

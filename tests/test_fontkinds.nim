@@ -7,7 +7,7 @@
 ## tools/genlegacy.py; FreeSerif and FreeMono, GPL with the font exception), and what a font
 ## folder learns of each without reading it.
 
-import std/os
+import std/[os, times]
 import retroui/[ttf, otshape, fontconv, textengine]
 
 let dir = currentSourcePath().parentDir / "data" / "fonts"
@@ -155,3 +155,29 @@ block mappedFromTheDisk:
   check notFont, "a file that is not a font: FontError"
 
 echo "test_fontkinds: ", passed, " passed"
+
+block countsPastTheEnd:
+  # (0.99.47, from the nightly's fuzzers: a character map that says it has two thousand million
+  # ranges in a file with room for one -- read to the end it has, at once)
+  proc be(v: int64; n: int): string =
+    for i in countdown(n - 1, 0): result.add char((v shr (8 * i)) and 255)
+  let good = readFile(currentSourcePath().parentDir.parentDir / "src" / "retroui" / "fonts" / "FreeSerif.ttf")
+  for kind in [12, 13]:
+    var s = good
+    while s.len mod 4 != 0: s.add '\0'
+    let at = s.len
+    s.add be(0, 2) & be(1, 2) & be(3, 2) & be(10, 2) & be(12, 4)
+    s.add be(kind, 2) & be(0, 2) & be(28, 4) & be(0, 4) & be(0x7FFF_FFFF, 4)
+    s.add be(0x41, 4) & be(0x41, 4) & be(5, 4)
+    let tables = ord(s[4]) shl 8 or ord(s[5])
+    for i in 0 ..< tables:
+      let e = 12 + 16 * i
+      if s[e ..< e + 4] == "cmap":
+        s[e + 8 ..< e + 12] = be(at, 4)
+        s[e + 12 ..< e + 16] = be(s.len - at, 4)
+    let t0 = epochTime()
+    let f = parseFace(s)
+    var found = 0
+    for cp in 0x20 .. 0x2FFF: (if f.glyphOf(cp) != 0: inc found)
+    check f.glyphOf(0x41) == 5 and found <= 1, "cmap " & $kind & ": the one range there is, " & $found & " letters"
+    check epochTime() - t0 < 1.0, "cmap " & $kind & ": no longer than its file"

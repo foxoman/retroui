@@ -1,10 +1,32 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.46 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.47 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.47
+
+- `if tableRow("Account"): ...`, `if swipeRow("Note", ["Delete"]): ...`: a row in an `if` is its
+  press, as a button's; its other parts by name (`let h = tableRow(...)`, `h.info`).
+- A thread: `let lines = threadLines(depths)` as the replies change; then for each row
+
+```nim
+let h = threadRow($r.id, depths[i], lines[i], replies = r.answers, folded = r.folded):
+  label(r.by, bold = true)
+  if not r.folded: htmlBlock(r.html, selectable = true)
+if h.fold: fold = i                       # (the app leaves the folded answers out, after the loop)
+if h.held: openPopupMenu("reply", ui.mx, ui.my)
+```
+
+- A page over one pane: `paneSheet(webOpen, "web"):` the pane's own page, `do:` what is in the card;
+  the other pane stays in use.
+  A `webView` in it once `paneSheetAt() >= 1` (it has stopped moving).
+- `feedRow(id, unread = true): ...`: a dot before it. `toolButton("Bold", checked = bold)`: on.
+- `badge` and `statusPill` keep their own width in a `field` or a fixed cell; a `button` fills it --
+  put it in a `row:` to keep its own.
+- A panel, a list, a grid stops at its own place under any bar of yours: no clip of your own.
 
 ## New in 0.99.46
 
@@ -243,7 +265,7 @@ stepTrack(["Build", "Test", "Deploy"], [ssDone, ssWorking, ssWaiting], ["42.3s",
 - A browser's parts (`retroui/shellparts`): `sidebar(open, width): body` (in a `row([0, -1])`),
   `sortableList(rows, sel, closable = true)` (sections, folders, dragged into order),
   `commandPalette(open, query, items)` (-2: what is typed), `peekWindow(open, expanded, title):
-  body`. Two panes: `split(pos, -1): a do: b`.
+  body`. Two panes: `split(pos, -1, 160, 240): a do: b` (the least of each).
 - `segmented` in a `tableGroup` fills the row; `row([-1, 0]): space(0); button("OK")` puts OK at
   the end; a bottom sheet's content is inset as a table row's words.
 
@@ -794,7 +816,7 @@ costs what its visible rows cost.
   nfWifi, selected = place == 5): ...` -- opened by `navBar(title, menu = true) == npBack`
   at a place's first page; on a tablet the same items down the left, `sideMenuBack(r)`
   under them; or a navigation rail, `navRail(["Home", "Search"], place, [nfHome,
-  nfSearch], badges = ["", "3"])` in a `row([dp(84), -1])` beside the page), and rows in
+  nfSearch], badges = ["", "3"])` in a `row([84, -1])` beside the page), and rows in
   groups as a phone's settings:
   `tableGroup(header, footer): tableRow(title, detail, taChevron, glyph, subtitle,
   picture = cover, tint = color, selected = shownBeside)` (a `TableHit`: `clicked`, `info`), `tableSwitch`,

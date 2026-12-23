@@ -1,9 +1,28 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.44 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.47 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
+
+## New in 0.99.47
+
+- One import for the system: `import retroui, retroui/systemall`. Is it here: `systemHas(sfShare)`
+  (`sfNotify`, `sfBadge`, `sfIconProgress`, `sfTray`, `sfHaptic`, `sfUnlock`, `sfService`...). May I:
+
+```nim
+case systemAllowed(spCamera)             # spNotifications, spMicrophone, spPlace, spContacts,
+of paYes: cameraView("scan")             #   spCalendar, spPhotos; quick, every frame
+of paAsk:
+  if button("&Use the camera"): askSystem(spCamera)       # the system's question, once
+of paNo:
+  label "The camera is off for this app."
+  if button("&Settings"): discard openSettings("app")      # only there can it be changed
+of paNone: label "No camera here."
+```
+
+- Name the part itself, never a variable: `retroapk` adds the permission of the parts it finds.
+- `iconProgress(0.42)`, `iconProgress(-1)`: long work on the taskbar's button, the dock's icon.
 
 ## New in 0.99.44
 
@@ -219,7 +238,7 @@ Values with every version kept cheaply (undo of a big document, last frame's sta
 `CssFlexAlign`; `LayoutDoc`, `LayoutPage`; `PBox`; the photo engine's `LayerEffect`,
 `StrokeCap`, `StrokeJoin`.
 
-**The system's features** (`import retroui/system`; docs/system.md has
+**The system's features** (`import retroui/systemall`; docs/system.md has
 every system's answer and what the app declares): `notify`, `setBadge`,
 `share`, `haptic`, `vibrate`, `location` (every frame while needed:
 `psWaiting` until the first fix), `speak`, `setOpenAtLogin`,

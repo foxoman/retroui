@@ -1706,7 +1706,7 @@ proc paneBody(p: int) =
   if t.special == spFolder and detailsLeft:
     # (the details at the left, as a Web page)
     let before = webW
-    split(webW, -1):
+    split(webW, -1, 120, 240):
       detailsPane(t)
     do:
       folderBody(p, t)
@@ -3363,7 +3363,7 @@ proc content() =
       do:
         preview()
   if tree:
-    split(treeW, -1):
+    split(treeW, -1, 120, 300):
       treePane()
     do:
       main()

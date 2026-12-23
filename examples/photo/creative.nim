@@ -252,7 +252,7 @@ proc controlPointsDialog() =
   dialog(cpd.open, "Control Points", 720):
     paragraph("Click the photo to put a point on it: it changes the colors like the one under it, near it -- " &
               "a face, the sky, a wall -- with no mask to paint. Drag a point to move it.", color = ui.theme.gray)
-    row([cpd.base.w + 4, -1]):
+    rowPx([cpd.base.w + 4, -1]):
       col:
         let r = place(cpd.base.w + 2, cpd.base.h + 2)
         let id = idOf("cppreview")
@@ -402,7 +402,7 @@ proc looksGalleryDialog() =
   dialog(lg.open, "Looks Gallery", 960):
     paragraph("Click a look to put it on; the looks go one over another, each changed with its own sliders. " &
               "Keep the ones you like as a recipe.", color = ui.theme.gray)
-    row([dp(250), lg.base.w + 6, -1]):
+    rowPx([dp(250), lg.base.w + 6, -1]):
       col:
         beginScroll(dp(420), "lglooks")
         for k in Look:
@@ -522,7 +522,7 @@ proc luminosityMasksDialog() =
     paragraph("Masks made of the picture's own light: Lights 1 the light half, each next one only the lighter " &
               "part of it; Darks the same for the shadows; Midtones what neither holds; the zones a band of " &
               "light each. Select with one, mask a layer with it or keep it as a channel.", color = ui.theme.gray)
-    row([dp(380), -1]):
+    row([380, -1]):
       col:
         for (k, n) in [(lmLights, "Lights"), (lmDarks, "Darks"), (lmMidtones, "Midtones")]:
           row([80, 44, 44, 44, 44, 44]):

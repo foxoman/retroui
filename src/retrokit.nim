@@ -114,6 +114,10 @@ retrokit -- start, check and build Retro Nim UI apps
         --why          what takes the room in it: each of the kit's modules, the
                        app's, Nim's, C's, in KB, what brought each in and how to
                        leave it out (0.99.46; Linux, Termux, Windows with MinGW)
+  retrokit tiny APP.nim [--looks:classic,harmony]
+      the least the kit can be (0.99.47): what small --lean leaves out, and drawn by
+      the processor alone, the icon font only where the app names an icon, only the
+      looks asked for; Clang and LLD make it smaller still (--why too)
   retrokit fast APP.nim [--pgo] [--seconds:N] [--native] [options]
       the fastest build (0.97): optimized for speed as one program (LTO; thin
       in Termux); --pgo: built once to learn, run N seconds (12) as people
@@ -571,6 +575,85 @@ proc build(app: string; extra: openArray[string]; run: bool): int =
   result = p.waitForExit()
   p.close()
   buildEnded(cache)
+
+# ---- the tiny build (0.99.47) ----------------------------------------------------------------------
+
+proc ownFiles*(app: string): seq[string] =
+  ## (0.99.47) The app's own files: `app` and what it imports or includes that lies beside it or
+  ## below (`import data/store`, `import pages/[home, settings]`), in turn.
+  var todo = @[app]
+  while todo.len > 0:
+    let f = todo.pop()
+    if f in result or not fileExists(f): continue
+    result.add f
+    var group = ""                             # (an import over several lines, its brackets open)
+    for raw in lines(f):
+      var l = raw.strip
+      if group.len == 0:
+        if l.startsWith("from "): l = l[5 .. ^1].split(" import ")[0]
+        elif l.startsWith("import "): l = l[7 .. ^1]
+        elif l.startsWith("include "): l = l[8 .. ^1]
+        else: continue
+      l = (group & l).split('#')[0].split(" except ")[0]
+      if l.count('[') > l.count(']') or l.endsWith(","):
+        group = l
+        continue
+      group = ""
+      var lead = ""
+      var name = ""
+      var inside = false
+      template take() =
+        let n = name.strip(chars = {' ', '"'}).split(" as ")[0]
+        if n.len > 0: todo.add f.parentDir / (lead & n).addFileExt("nim")
+        name = ""
+      for c in l:
+        case c
+        of '[': (lead = name.strip; name = ""; inside = true)
+        of ']': (take(); inside = false; lead = "")
+        of ',': take()
+        else: name.add c
+      take()
+
+proc tinyUses*(app: string): tuple[icons, pixels: bool] =
+  ## (whether the app's own files name an icon: `nf...` of the icon font, `px...` of the pixel art)
+  for f in ownFiles(app):
+    let s = readFile(f)
+    for i in 0 ..< s.len - 3:
+      if s[i] in {'n', 'p'} and s[i + 2] in {'A' .. 'Z'} and (i == 0 or s[i - 1] notin IdentChars):
+        if s[i + 1] == 'f' and s[i] == 'n': result.icons = true
+        elif s[i + 1] == 'x' and s[i] == 'p': result.pixels = true
+
+proc tinyFlags*(app: string; looks = ""): seq[string] =
+  ## The compiler's flags of `retrokit tiny`: what `small --lean` has, and `-d:retroTiny` -- the
+  ## processor draws, no renderer of a GPU's in it --, the icons only where the app names one, only
+  ## the `looks` asked for, a Defect ending the program (`--panics:on`), and, on Linux with Clang and
+  ## LLD, one program optimized for size with equal code kept once.
+  result = @["--opt:size", "--panics:on", "--warning:UnreachableCode:off", "-d:retroTiny", "-d:retroLean", "-d:useOpenGl",
+             "-d:retroFonts=none", "--passL:-s"]
+  let uses = tinyUses(app)
+  if uses.icons: result.add "-d:retroIcons"
+  if uses.pixels: result.add "-d:retroPixelIcons"
+  if looks.len > 0: result.add "-d:retroLooks=" & looks
+  when defined(linux) or defined(bsd):
+    # (at a fixed address: no relocations to carry, and none written over its data as it starts)
+    result.add ["-d:x11", "--passC:-fno-pie", "--passL:-no-pie", "--passC:-ffunction-sections", "--passC:-fdata-sections",
+                "--passC:-fno-asynchronous-unwind-tables", "--passC:-fno-unwind-tables", "--passC:-fno-ident",
+                "--passL:-Wl,--gc-sections", "--passL:-Wl,--build-id=none", "--passL:-Wl,-z,norelro"]
+    if findExe("clang").len > 0 and findExe("ld.lld").len > 0:
+      result.add ["--cc:clang", "--passC:-Oz", "--passC:-flto", "--passC:-fmerge-all-constants",
+                  "--passL:-Oz", "--passL:-flto", "--passL:-fuse-ld=lld", "--passL:-Wl,--icf=all", "--passL:-Wl,-O2"]
+    else: result.add "-d:lto"
+  elif defined(macosx): result.add ["--passC:-Oz", "-d:lto", "--passL:-Wl,-dead_strip"]
+  else: result.add ["-d:lto", "--passC:-ffunction-sections", "--passC:-fdata-sections", "--passL:-Wl,--gc-sections"]
+
+proc tinyNotes(app, looks: string): seq[string] =
+  let uses = tinyUses(app)
+  result.add "drawn by the processor; no crash screen, no pictures of a fault"
+  if not uses.icons: result.add "no icon font: the app names none (nf...); -d:retroIcons puts it in"
+  when defined(linux) or defined(bsd):
+    if findExe("clang").len == 0 or findExe("ld.lld").len == 0:
+      result.add "a third smaller again with Clang and LLD (apt install clang lld)"
+  if looks.len == 0: result.add "every look is in it; --looks:classic (harmony, lumen...) keeps those alone"
 
 # ---- small --why: what each module adds (0.99.46) --------------------------------------------
 
@@ -1692,8 +1775,19 @@ proc driveCmd(args: seq[string]): int =
     0
   else: one(words)
 
+proc appFirst*(args: seq[string]): seq[string] =
+  ## (0.99.47) `retrokit small --lean app.nim`: the app right after the command, wherever it was
+  ## written, as `retrokit small app.nim --lean`.
+  result = args
+  if args.len > 2 and args[1].startsWith("-"):
+    for i in 2 .. args.high:
+      if args[i].endsWith(".nim") and not args[i].startsWith("-"):
+        result.delete(i)
+        result.insert(args[i], 1)
+        return
+
 proc main() =
-  let args = commandLineParams()
+  let args = appFirst(commandLineParams())
   if args.len == 0 or args[0] in ["-h", "--help", "help"]:
     echo usage
     return
@@ -1728,20 +1822,39 @@ proc main() =
       if hotWanted: quit hotRun(app[0], rest.filterIt(it != app[0]))
     if watching: quit watchRun(app[0], rest.filterIt(it != app[0]))
     quit build(app[0], rest.filterIt(it != app[0]), true)
+  of "tiny":
+    if args.len < 2 or not fileExists(args[1]): quit usage
+    var looks = ""
+    var why = false
+    var rest: seq[string]
+    for a in args[2 .. ^1]:
+      if a.startsWith("--looks:") or a.startsWith("--look:"): looks = a[a.find(':') + 1 .. ^1]
+      elif a == "--why": why = true
+      else: rest.add a
+    let flags = tinyFlags(args[1], looks)
+    if why: quit whyBuild(args[1], flags & rest)
+    let code = build(args[1], flags & rest, false)
+    let exe = args[1].changeFileExt(ExeExt)
+    if code == 0 and fileExists(exe):
+      echo exe, ": ", getFileSize(exe) div 1024, " KB"
+      for n in tinyNotes(args[1], looks): echo "  ", n
+    quit code
   of "small":
     if args.len < 2: quit usage
     var flags = @["--opt:size", "-d:lto", "--passL:-s"]
+    when defined(linux) or defined(bsd):
+      # (0.99.47: what is never called left out in every small build, not a lean one's alone)
+      flags.add ["--passC:-ffunction-sections", "--passC:-fdata-sections", "--passL:-Wl,--gc-sections"]
     var rest: seq[string]
     var why = false
     for a in args[2 .. ^1]:
       if a == "--lean":
         # (0.99.44: the least -- no Vulkan, no fonts carried (the system's), on Linux the X11
-        # driver alone and what is never called left out: a first app 1.8 MB, not 4.3)
+        # driver alone and what is never called left out: a first app 2.3 MB, not 4.4)
         flags.add ["-d:useOpenGl", "-d:retroFonts=none", "-d:retroLean"]   # (0.99.45: no inspector,
                                                                             # no script driver)
         when defined(linux):
-          flags.add ["-d:x11", "--passC:-ffunction-sections", "--passC:-fdata-sections",
-                     "--passL:-Wl,--gc-sections"]
+          flags.add "-d:x11"
       elif a == "--why": why = true
       else: rest.add a
     if why: quit whyBuild(args[1], flags & rest)

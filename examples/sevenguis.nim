@@ -95,7 +95,7 @@ proc flightTask() =
   let ok2 = parseDay(returns, d2)
   let canBook = ok1 and (flightKind == 0 or (ok2 and d2 >= d1))
   accessName "Flight"
-  combo(["one-way flight", "return flight"], flightKind, w = 220)
+  combo(["one-way flight", "return flight"], flightKind, w = dp(220))
   accessName "Flight out"
   edit departs, w = 220, invalid = not ok1
   accessName "Flight back"

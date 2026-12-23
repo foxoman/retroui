@@ -844,7 +844,7 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     let bk = hash(mk.open) !& hash(mk.status) !& hash(status) !& hash(t.loading) !& hash(t.shown) !&
              hash(t.asked) !& hash(native) !& hash(shBlockAds in shields) !& hash(adsHere) !&
              hash(t.blocked + t.kept) !& hash(t.progress) !& hash(FontH) !& hash(findCurrent) !&
-             hash(findTotal) !& hash(finder.open)
+             hash(findTotal) !& hash(finder.open) !& hash(isCompact())
     if bk != barOf or barWs.len == 0:
       barOf = bk
       barFirst = if mk.open and mk.status.len > 0: mk.status
@@ -855,26 +855,27 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
                  elif not native: "No web engine here: pages on the web open in your browser"
                  else: "Document: Done"
       barParts.setLen(0)
-      if native and shBlockAds in shields:
+      if native and not isCompact() and shBlockAds in shields:
         barParts.add(if adsHere: "Ads allowed" else: pxFilter & " " & $(t.blocked + t.kept) & " blocked")
       barParts.add(if isSecure(t.shown): pxKey & " Secure" else: pxWarning & " Not secure")
       barParts.add(if t.loading: $t.progress & "%" else: "Ready")
       barWs = @[-1]
       for _ in barParts: barWs.add [0, 0]
-      barWs.add [0, 0, 0, textWidth("300%")]
+      if not isCompact(): barWs.add [0, 0, 0, textWidth("300%")]
     statusRow:
-      row(barWs):
+      rowPx(barWs):
         label barFirst
         for i in 0 ..< barParts.len:
           statusSep()
           label barParts[i]
-        statusSep()
-        label "&Zoom:"
-        zoomPct = int(round(t.zoom * 100))
-        if slider(zoomPct, 50, 300, w = dp(100), ticks = 0, enabled = native):
-          setZoom(zoomPct / 100)
-        tooltip("Ctrl and +, - or 0")
-        label keptText(zoomPct, $zoomPct & "%")
+        if not isCompact():                 # (a phone: no room for it; two fingers zoom the page)
+          statusSep()
+          label "&Zoom:"
+          zoomPct = int(round(t.zoom * 100))
+          if slider(zoomPct, 50, 300, w = dp(100), ticks = 0, enabled = native):
+            setZoom(zoomPct / 100)
+          tooltip("Ctrl and +, - or 0")
+          label keptText(zoomPct, $zoomPct & "%")
 
   # the page (its picture instead, while it is marked up)
   if mk.open: markupView(mk)
@@ -1096,7 +1097,7 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     tabs(prefTab, ["General", "Appearance", "Security", "Network"], sameHeight = true):
       case prefTab
       of 0:
-        form dp(110):
+        form 110:
           field "&Home page:":
             row([-1, 0]):
               edit homeEdit

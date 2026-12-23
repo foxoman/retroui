@@ -21,6 +21,7 @@ type
 
 const
   TrailUs = 32_000'i64        # (the way fitted: its last 32 ms)
+  LongTrailUs = 56_000'i64    # (... or its last three places, on a screen that says 60 of them a second: 0.99.47)
   StaleUs = 24_000'i64        # (a last place older than this: the finger stopped)
   MostAheadUs = 16_000'i64    # (never further past the last place than this)
   MostPixels = 64.0           # (... nor this far)
@@ -43,8 +44,9 @@ proc add*(f: var FingerTrail; us: int64; x, y: float) =
 
 proc predict*(f: FingerTrail; nowUs, aheadUs: int64): tuple[ok: bool; x, y: float] =
   ## Where the finger will be `aheadUs` after `nowUs`: ok false where it cannot be said -- fewer
-  ## than three places in the last 32 ms, the last one older than 24 ms, the finger turning back or
-  ## slowing to a third.
+  ## than three places in the last 56 ms, the last one older than 24 ms, the finger turning back or
+  ## slowing to a third. (0.99.47: three places in 32 ms were asked for; a touch screen read 60 times
+  ## a second gives two, and nothing was ever ahead on one.)
   let m = min(f.n, f.t.len)
   if m < 3: return
   let last = (f.n - 1) mod f.t.len
@@ -56,7 +58,7 @@ proc predict*(f: FingerTrail; nowUs, aheadUs: int64): tuple[ok: bool; x, y: floa
   for j in 0 ..< m:
     let i = (f.n - 1 - j) mod f.t.len
     let dt = float(f.t[i] - t1)            # (<= 0: before the last)
-    if -dt > float(TrailUs): break
+    if -dt > float(LongTrailUs) or (k >= 3 and -dt > float(TrailUs)): break
     st += dt
     sx += f.x[i]
     sy += f.y[i]
@@ -97,4 +99,7 @@ when isMainModule:
   doAssert not f.predict(32_000 + 30_000, 8_000).ok
   f.add(40_000, 20, 100)
   doAssert not f.predict(40_000, 8_000).ok
+  var slow: FingerTrail                   # (a screen read 60 times a second)
+  for i in 0 .. 4: slow.add(int64(i) * 16_667, float(i * 16), 100)
+  doAssert slow.predict(66_668, 8_000).ok
   echo "predict ok"

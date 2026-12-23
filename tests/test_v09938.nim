@@ -98,14 +98,15 @@ block:
     for xx in r.x ..< r.x + r.w:
       if px(xx, yy) == 0: inc inkBefore
   click(r, dx = r.w div 2); run(2)
-  var accentInk = 0
-  let a = accentColor()
-  let ac = (uint32(a.r) shl 16) or (uint32(a.g) shl 8) or uint32(a.b)
+  # (0.99.47: on 3.1's dithered face of what is on, its glyph black on it -- the accent's color alone
+  # was not seen without color, Jamra)
+  var ink, light = 0
   for yy in r.y ..< r.y + r.h:
     for xx in r.x ..< r.x + r.w:
-      if px(xx, yy) == ac: inc accentInk
-  check saved and accentInk > 0, "a tool button checked: its other glyph in the accent's colour (" &
-        $accentInk & " pixels; " & $inkBefore & " black before)"
+      if px(xx, yy) == 0: inc ink
+      elif px(xx, yy) == 0xFFFFFF: inc light
+  check saved and ink > 0 and light > r.w * r.h div 4, "a tool button checked: its other glyph on the face of what is on (" &
+        $ink & " black, " & $light & " light of " & $(r.w * r.h) & "; " & $inkBefore & " black before)"
   discard before
 
 block:

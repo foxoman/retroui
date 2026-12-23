@@ -88,8 +88,13 @@ if [ "${1:-}" != "quick" ]; then
   echo "the tests" >&2
   for f in tests/test_*.nim; do
     t=$(basename "$f" .nim)
-    # (test_noalloc counts allocations: built as nimble test builds it)
-    case $t in test_noalloc) check "$t" "$f" -d:nimAllocStats;; *) check "$t" "$f";; esac
+    # (built with what tests/runall.sh gives them)
+    case $t in
+      test_noalloc) check "$t" "$f" -d:nimAllocStats ;;
+      test_inks) check "$t" "$f" -d:retroInkCheck ;;
+      test_appfontonly) check "$t" "$f" -d:retroFonts=none -d:retroAppFontDastkhat ;;
+      *) check "$t" "$f" ;;
+    esac
   done
 fi
 sort -u $out/*.found | sed 's/^[^:]*: //' | sort -u > $out/all.txt

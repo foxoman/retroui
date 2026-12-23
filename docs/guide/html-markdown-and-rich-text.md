@@ -81,7 +81,8 @@ there (1.0 normal, 0.5 .. 3.0), set by the app.
 (0.99.43) `selectable`: its text is chosen as `htmlView`'s -- dragged over with the mouse,
 a word by a double click, Ctrl+C and Ctrl+A --, and by a finger: held on a word, then the
 handles at its ends dragged; a right click or a long press has Copy, Select all and Share
-(on a touch screen, with `retroui/system` imported).
+(on a touch screen, with `retroui/system` imported). (0.99.47) A right click with nothing of it
+chosen is left to what the text lies on: a row's own menu (`feedRow`'s, `takeHold`).
 (0.99.46) `selected`, `selection` and `picked` of the event say what is chosen and which of the
 app's own items (`menu`) was picked for it:
 
@@ -119,7 +120,7 @@ A web page in the window. With the system's engine (`engine = weSystem`; the def
 ```nim
 let ev = webView("html:<title>Order 1042</title><h3>Order 1042</h3>" &
     "<p>Ready to <b>ship</b> on Sunday.</p><ul><li>12 chairs<li>2 tables</ul>",
-                 height = 150, key = "order", engine = weSystem)
+                 height = dp(150), key = "order", engine = weSystem)
 row([70, 70, -1]):
   if button("&Back", enabled = ev.canGoBack):
     webGoBack("order")

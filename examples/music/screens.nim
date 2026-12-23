@@ -1475,7 +1475,7 @@ proc musicView*() =
   else:
     if not ui.touch:
       statusbar(if message.len > 0: message elif localActive and currentPath().len > 0: currentSong().title
-                elif signedIn(): "Spotify: signed in" else: "",
+                elif signedIn(): "Spotify: signed in" else: "Nothing playing",
                 if playback.device.name.len > 0: "Playing on " & playback.device.name else: "")
     splitView()
   dialogs()

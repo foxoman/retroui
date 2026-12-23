@@ -40,7 +40,7 @@ proc glyphWords(g: string): string {.nimcall.} =
       result = tr(result)
       return
 
-glyphName = glyphWords
+when not defined(retroTiny): glyphName = glyphWords
 
 const CaretBlinkFor* = 10_000
   ## How long a caret blinks after it last moved, in milliseconds; then it
@@ -264,7 +264,7 @@ proc glassHair*(): Color =
 proc modernGlass*(): bool {.inline.} =
   ## The controls drawn in the Glass look itself now -- not Gloss, which shares its
   ## shapes (`glassLook`).
-  uiLook == lookGlass and glassLook()
+  lookGlass in builtLooks and uiLook == lookGlass and glassLook()
 
 var materialDepth* = 0
   ## (inside `onMaterial`: the controls drawn on the glass material)
@@ -826,7 +826,8 @@ proc textInset*(r: Rect): int =
   ## How far in from its side a line of text box `r` starts its text (and its hint): in a phone
   ## look's capsule a third of its height (0.93), else a few pixels.
   if lumenLook(): dp(11)                      # (0.99.46: WinUI's padding and line)
-  elif not glassLook() or glossLook() or r.h > EditH + dp(10): 3
+  elif not glassLook(): 3
+  elif glossLook() or r.h > EditH + dp(10): dp(8)          # (0.99.47: 3 from a rounded edge before)
   else: max(3, max((r.h - FontH) div 2, r.h div 3))
 
 proc capPad*(r: Rect): int =
@@ -865,37 +866,50 @@ proc hsvColor(h, s, v: float): Color =
   Color(r: uint8(clamp(int((r + m) * 255 + 0.5), 0, 255)), g: uint8(clamp(int((g + m) * 255 + 0.5), 0, 255)),
         b: uint8(clamp(int((b + m) * 255 + 0.5), 0, 255)), a: 255)
 
+proc glossOwnAccent(): bool =
+  # (the accent is Gloss Light's or Gloss Dark's: iOS 6's blues as they were)
+  let a = accentColor()
+  for t in [GlossLight.select, GlossDark.select]:
+    if a.r == t.r and a.g == t.g and a.b == t.b: return true
+  false
+
+proc glossAs(s, v: float; from0: Color): Color =
+  ## (0.99.47) One of iOS 6's blues (`s` as colored, `v` as bright; `from0` its luma to keep under)
+  ## in the scheme's accent. The strong ones -- a chosen row, a chosen segment, the switch, the
+  ## alert -- are the accent itself, lighter or darker by as much as they were beside iOS 6's blue,
+  ## one tone on one screen (a brick accent had a chosen row in orange, a switch in red: the blues'
+  ## own saturation and their few degrees of hue are too much in another hue); the pale ones and the
+  ## steel ones take its hue, grayed as it is.
+  let (h, sa, va) = hsvOf(accentColor())
+  let strong = clamp((s - 0.55) / 0.3, 0.0, 1.0)
+  # (how colored the scheme's accent is: a grayish one grays them, a near-black one too)
+  let k = clamp(sa / 0.6, 0.0, 1.0) * clamp(va / 0.3, 0.0, 1.0)
+  let s1 = s * (k + (min(1.0, sa) - k) * strong)
+  let v1 = min(1.0, v * (1 + (va / 0.91 - 1) * strong))
+  result = hsvColor(h, s1, v1)
+  # (as light as the blue would be: a green or a yellow as bright as the blue reads lighter --
+  # darker, so a hue looks as deep as Gloss's blue, and white words read on it)
+  let want = min(255, lumaOfColor(from0) * 4 div 3)
+  let got = lumaOfColor(result)
+  if got > want and got > 0: result = hsvColor(h, s1, v1 * float(want) / float(got))
+
 proc glossTone*(s, v: float): Color =
   ## Gloss: a color of the scheme's own hue -- its accent's (`accentColor`) --, `s` as colored
   ## as iOS 6's blue parts were (less in a scheme whose accent is grayish), `v` as bright. Every
   ## part of Gloss that was steel blue or blue takes its color from here: the bars, the chosen
   ## row, the default button, the switch, the slider, the alert, the popover -- so a scheme's
-  ## accent colors them all (Gloss Light's own: the blue of then).
-  let (h, sa, va) = hsvOf(accentColor())
-  # (how colored the scheme's accent is: a grayish one grays them, a near-black one too)
-  let k = clamp(sa / 0.6, 0.0, 1.0) * clamp(va / 0.3, 0.0, 1.0)
-  result = hsvColor(h, s * k, v)
-  # (as light as the blue would be: a green or a yellow as bright as the blue reads lighter --
-  # darker, so a hue looks as deep as Gloss's blue)
-  let want = min(255, lumaOfColor(hsvColor(215, s * k, v)) * 4 div 3)
-  let got = lumaOfColor(result)
-  if got > want and got > 0: result = hsvColor(h, s * k, v * float(want) / float(got))
+  ## accent colors them all (Gloss Light's own: the blue of then; 0.99.47: another accent's strong
+  ## parts are the accent itself, `s` and `v` only shading it).
+  let blue = hsvColor(hsvOf(accentColor()).h, s, v)
+  if glossOwnAccent(): blue else: glossAs(s, v, hsvColor(215, s, v))
 
 proc glossTint*(c: Color): Color =
   ## Gloss: one of iOS 6's colors -- drawn then in its blue, Gloss Light's highlight's hue -- in
   ## the scheme's own hue, as `glossTone` colors Gloss's parts: in Gloss Light the very color, in
   ## a green scheme the same steel in green, grayed in a grayish one. Its alpha kept.
-  let (ah, sa, va) = hsvOf(accentColor())
-  let k = clamp(sa / 0.6, 0.0, 1.0) * clamp(va / 0.3, 0.0, 1.0)
-  let shift = ah - hsvOf(GlossLight.select).h
-  if abs(shift) < 0.5 and k > 0.999: return c
-  let (h, s, v) = hsvOf(c)
-  result = hsvColor(h + shift, s * k, v)
-  # (as light as the color was: a green or a yellow as bright reads lighter -- darker, as
-  # `glossTone` does)
-  let want = min(255, lumaOfColor(c) * 4 div 3)
-  let got = lumaOfColor(result)
-  if got > want and got > 0: result = hsvColor(h + shift, s * k, v * float(want) / float(got))
+  if glossOwnAccent(): return c
+  let (_, s, v) = hsvOf(c)
+  result = glossAs(s, v, c)
   result.a = c.a
 
 proc towards(a, b: Color; t: float): Color =
@@ -1701,8 +1715,8 @@ var
   fieldStyle*: ControlStyle
     ## (0.99.42) text fields -- `edit`, `combo`, `searchBox`, `datePicker` -- app-wide: `face` the
     ## field's fill, `hover` under the pointer, `border` and `borderWidth` its line, `radius`, a
-    ## `shadow`, `selected` the ring while it has the keys (none: the highlight); its text stays
-    ## the scheme's `fieldText`. A `menuButton` and a `splitButton` take `buttonStyle`.
+    ## `shadow`, `selected` the ring while it has the keys (none: the highlight); its words in
+    ## `ink`, else the scheme's `fieldText` where it reads on `face` (0.99.47). A `menuButton` and a `splitButton` take `buttonStyle`.
   checkStyle*: ControlStyle
     ## (0.99.43) check boxes and radio buttons: `face` the box off, `selected` on, `selectedInk`
     ## the tick or the dot (none: the accent's ink), `border` its line (none: a faint one of the
@@ -1909,7 +1923,7 @@ proc lumenAcrylic(): bool {.inline.} = frostedGlass and not glassSolid and not c
 proc frostAlpha(): uint8 = (if onDark(): 208 else: 196)
   ## (how much of a frosted face's color is over the blur)
 
-proc glassFx*(): bool {.inline.} = uiLook == lookGlass and glassLook() and glassEffect
+proc glassFx*(): bool {.inline.} = lookGlass in builtLooks and uiLook == lookGlass and glassLook() and glassEffect
   ## The modern glass effect drawn now (`glassEffect`, in the Glass look).
 
 var glassLight* = 0.28
@@ -2536,6 +2550,11 @@ proc glassKnob*(k: Rect; down: bool; enabled = true) =
   disc(cx, cy, float(kd) / 2 - 0.5,
        if enabled: (if down: color(232, 234, 238) else: color(255, 255, 255)) else: mixColor(th.face, th.gray, 0.3))
 
+var paneCovered*: tuple[r: Rect; frame: int]
+  ## (0.99.47) The pane a `paneSheet`'s card is over, this frame: it doesn't scroll under it.
+var barFoot*: tuple[y, frame: int]
+  ## (0.99.47) Where the last bar's face ends (`navBar`, `appBar`): a page that scrolls under it is
+  ## cut there.
 var glassBand*: tuple[r: Rect; frame: int]
   ## (the glass effect's bars at the top of the window -- `navBar`, a `searchBar` under it --
   ## drawn this `frame` over `r`: a plain panel starting under them runs on up under the glass,
@@ -4099,11 +4118,14 @@ proc buttonWidth*(label: string): int =
   ## How wide `button(label)` is.
   max(dp(72), labelWidth(label, buttonBold()) + dp(24))
 
+var styledAt: tuple[r: Rect; frame: int]      # (the field's face drawn last in `fieldStyle`, `fieldInkAt`)
+
 proc styledField*(r: Rect; enabled = true; focused = false; hot = false): bool =
   ## (0.99.42) A text field's face at `r` drawn in `fieldStyle`; false when that is off (the look
   ## draws it).
   let s = fieldStyle
   if not s.styleOn: return false
+  styledAt = (r, ui.frameNo)
   styledFace(s, r, hot = enabled and hot and not focused)
   let rad = styleRadius(s, r)
   if not enabled: roundRect(r, rad, withAlpha(th.gray, 70))
@@ -4111,6 +4133,19 @@ proc styledField*(r: Rect; enabled = true; focused = false; hot = false): bool =
     roundFrame(r, rad, max(1.0, dpf(if s.borderWidth > 0: s.borderWidth else: 1.0)) + 1.0,
                if s.selected.color.a != 0: s.selected.color else: accentColor())
   true
+
+proc fieldInk*(): Color =
+  ## (0.99.47) The color of the words in a text field: the scheme's, or in `fieldStyle` its `ink`, else
+  ## the one that reads on its face -- cream fields in a dark scheme had white words on them.
+  if not fieldStyle.styleOn: th.fieldText
+  elif fieldStyle.ink.a != 0: fieldStyle.ink
+  else: inkOver(fieldStyle.face.color, th.fieldText)
+
+proc fieldInkAt(area: Rect): Color =
+  ## (the words of a text box at `area`: with no frame of its own on another widget's face, that one's)
+  if not fieldStyle.styleOn or styledAt.frame == ui.frameNo and
+     styledAt.r.contains(point(area.x + area.w div 2, area.y + area.h div 2)): fieldInk()
+  else: th.fieldText
 
 proc styleAll*(accent: Color; face = Color(); line = Color(); ink = Color(); muted = Color();
                radius = 9.0; bold = true) =
@@ -4319,6 +4354,13 @@ proc schemeOn*(face: Color): Theme =
   if th.accent != mine.accent or th.select != mine.select:
     (result.accent, result.accentText, result.select, result.selectText) =
       (th.accent, th.accentText, th.select, th.selectText)
+    # (0.99.47: as deep, or as light, as reads there: a dark scheme's pale tint of the app's accent
+    # was 1.9 to 1 on a white card)
+    for (c, words) in [(addr result.accent, addr result.accentText), (addr result.select, addr result.selectText)]:
+      let deep = readsOn(c[], face)
+      if deep != c[]:
+        c[] = deep
+        words[] = contrastInk(deep, color(255, 255, 255), color(1, 1, 1))
 
 proc beginOwnFace(ink, face: Color): Theme =
   ## (`withInk`: the scheme before it, for `endOwnFace`)
@@ -4391,7 +4433,9 @@ template dressed(accent: bool; st: TextStyle; body: untyped) =
   ## (`body` in the accent's colours and in the text style `st`)
   let dressedTheme = ui.theme
   let dressedMain = accentMain
-  accentMain = accent and (buttonBold() or glossOnyx())
+  # (0.99.47, Rate Monitor: where the look's or the app's style draws the button -- the Web look, Lumen,
+  # `buttonStyle` -- its own fill of what is chosen: the scheme's colors made anew did not reach it)
+  accentMain = accent and (buttonBold() or glossOnyx() or buttonStyle.styleOn)
   if accent and not accentMain: ui.theme = accentTheme()
   try:
     withTextStyle(st):
@@ -4730,6 +4774,19 @@ proc radio*(label: string; v: var int; value: int;
 
 # ---- scroll bars --------------------------------------------------------------
 
+proc thinArrow(x, y: float; d: Dir; c: Color) =
+  ## (0.99.47: the newer looks' arrow: two thin strokes, 7 across)
+  let k = dpf(3.5)
+  let h = k * 0.55
+  let t = max(1.2, dpf(1.4))
+  let (ax, ay, tx, ty) = case d
+    of dUp: (k, 0.0, 0.0, -h)
+    of dDown: (k, 0.0, 0.0, h)
+    of dLeft: (0.0, k, -h, 0.0)
+    of dRight: (0.0, k, h, 0.0)
+  thickLine(x - ax - tx, y - ay - ty, x + tx, y + ty, t, c)
+  thickLine(x + tx, y + ty, x + ax - tx, y + ay - ty, t, c)
+
 proc scrollbarAt*(id: Id; r: Rect; vert: bool; v: var int; lo, hi, page: int;
                   enabled = true; step = 1): bool =
   ## A scroll bar at `r` (for widgets that scroll their own content): its
@@ -4795,7 +4852,8 @@ proc scrollbarAt*(id: Id; r: Rect; vert: bool; v: var int; lo, hi, page: int;
     let ink = if ss.ink.a != 0: ss.ink else: mixColor(th.window, th.text, 0.5)
     let ac = if can: ink else: mixColor(ink, th.window, 0.55)
     for i, d in [(if vert: dUp else: dLeft), (if vert: dDown else: dRight)]:
-      arrow(rects[i].x + rects[i].w div 2, rects[i].y + rects[i].h div 2, d, ac, max(3, dp(3)))
+      if not (can and (hovered(r) or ui.active in ids)): break        # (0.99.47: none at rest)
+      thinArrow(float(rects[i].x + rects[i].w div 2) + 0.5, float(rects[i].y + rects[i].h div 2) + 0.5, d, ac)
     if thumbOn:
       let hot = hovered(thumb) or ui.active == ids[4]
       let slim = max(4, a * (if hot: 9 else: 6) div 16)
@@ -4823,13 +4881,19 @@ proc scrollbarAt*(id: Id; r: Rect; vert: bool; v: var int; lo, hi, page: int;
   if glassLook():
     fill(r, mixColor(th.window, th.scroll, 0.6))
     let ac = if can: mixColor(th.window, th.text, 0.5) else: mixColor(th.window, th.text, 0.22)
+    # (0.99.47, Jamra: 3.1's small triangles were left at its ends in the flat looks -- there none
+    # at rest, a thin chevron at each while the pointer is on the bar)
+    let quiet = flatLook() or liquidLook()
     for i, d in [(if vert: dUp else: dLeft), (if vert: dDown else: dRight)]:
+      if quiet and not (can and (hovered(r) or ui.active in ids)): break
       let pr = ui.active == ids[i] and ui.mouseDown and mouseIn(rects[i])
       if pr or (can and hovered(rects[i])):
         let c = min(rects[i].w, rects[i].h) - 4
         roundRect(rect(rects[i].x + (rects[i].w - c) div 2, rects[i].y + (rects[i].h - c) div 2, c, c),
                   float(c) / 2, withAlpha(th.text, if pr: 46 else: 22))
-      arrow(rects[i].x + rects[i].w div 2, rects[i].y + rects[i].h div 2, d, ac, max(3, dp(3)))
+      let (cx, cy) = (rects[i].x + rects[i].w div 2, rects[i].y + rects[i].h div 2)
+      if quiet: thinArrow(float(cx) + 0.5, float(cy) + 0.5, d, ac)
+      else: arrow(cx, cy, d, ac, max(3, dp(3)))
     if thumbOn:
       let hot = hovered(thumb) or ui.active == ids[4]
       let slim = max(4, a * (if hot: 9 else: 6) div 16)
@@ -5220,9 +5284,11 @@ proc wrappedLines*(s: string; maxW: int; st = TextStyle(); most = 0): seq[string
     if most > 0 and result.len >= most: break
     result.add s[l.a ..< l.b]
 
-proc editTextWidth*(w: int): int = max(FontH, w - SbW - 8)
+proc editTextWidth*(w: int): int =
   ## (0.99.40) The width a multi-line text box `w` pixels wide wraps its text at -- its scroll bar's
   ## room, its frame and its margins off: `wrappedLines(s, editTextWidth(w))` are its lines.
+  let cp = if glassLook(): textInset(rect(0, 0, w, 4 * EditH)) - 3 else: 0
+  max(FontH, w - SbW - 8 - 2 * cp)
 
 var editHeights = initLru[(Hash, int, Hash), tuple[s: string; h: int]](64)
 
@@ -5529,10 +5595,15 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   ui.nextKeyboard.set = false
   var st: WState
   swap(st, state(id))         # (taken out and put back: no copy of its text)
-  let barW = if multi: SbW else: 0
+  # (0.99.47: one without a frame -- a composer's -- has its scroll bar, and the room for it, only when
+  # its text is taller: in a box one line high it was two arrows on each other)
+  var barW = if multi: SbW else: 0
+  if multi and frameless and s.len < 8192:
+    shownLines(editLines, id, s, if wrap and not pass: max(FontH, r.w - 8) else: 0, multi)
+    if editLines.len * FontH <= r.h - 4: barW = 0
   let area = rect(r.x, r.y, r.w - barW, r.h)
   # (a line in a phone look's capsule: its text as far in from the ends as from the top, 0.93)
-  let cp = if multi or frameless: 0 else: textInset(area) - 3
+  let cp = if frameless or (multi and not glassLook()): 0 else: textInset(area) - 3
   let inner = if cp > 0: rect(area.x + 1 + cp, area.y + 1, area.w - 2 - 2 * cp, area.h - 2)
               else: inset(area, 1)
   var tx = inner.x + 2
@@ -5553,8 +5624,9 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   let maxOff = if multi: max(0, vl.len * FontH - viewH) else: 0
   if multi:
     var sy = clamp(st.scrollY, 0, maxOff)
-    scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true, sy,
-                 maxOff, max(FontH, viewH - FontH), FontH, enabled)
+    if barW > 0:
+      scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true, sy,
+                   maxOff, max(FontH, viewH - FontH), FontH, enabled)
     if enabled:
       scrollWheel(id, sy, maxOff, r, 3 * FontH)
       scrollPan(id, sy, maxOff, r)
@@ -5875,7 +5947,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       roundFrame(area, rr, float(max(1, dp(1))) * (if phoneLook(): 1.5 else: 1.0), InvalidRed, sm)
     else: box(area, InvalidRed)
   pushClip(inset(inner, 1))
-  let fg = if enabled: th.fieldText else: th.gray
+  let ink = fieldInkAt(area)
+  let fg = if enabled: ink else: th.gray
   let selA = min(st.caret, st.anchor)
   let selB = max(st.caret, st.anchor)
   let firstLine = if multi: clamp(st.scrollY div FontH, 0, vl.high) else: 0
@@ -5945,10 +6018,10 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     let cw = textWidth(ui.composing)
     pushClip(inset(inner, 1))
     fill(rect(cx, cy, cw + 3, FontH), th.field)
-    text(cx + 1, cy, ui.composing, th.fieldText)
-    hline(cx + 1, cy + FontH - 1, max(1, cw), th.fieldText)
+    text(cx + 1, cy, ui.composing, ink)
+    hline(cx + 1, cy + FontH - 1, max(1, cw), ink)
     let kx = cx + 1 + textWidth(ui.composing[0 ..< clamp(ui.composeCaret, 0, ui.composing.len)])
-    vline(kx, cy, FontH - 1, th.fieldText)
+    vline(kx, cy, FontH - 1, ink)
     popClip()
   if gripsWanted():
     # (on top of what is around: the dots reach out of the box)
@@ -6225,6 +6298,8 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
   let top = off div ItemH
   let glass = glassLook()
   let pillRows = glass or listStyle.styleOn    # (the chosen row a pill, the words in from it)
+  # (0.99.47: 8 from the pill's end, 3 of it before)
+  let wordX = 2 + (if lumenLook(): dp(14) elif pillRows: dp(10) else: 0)
   for i in top ..< min(n, top + vis + 2):
     let y = r.y + 1 + i * ItemH - off
     let ir = rect(area.x + 1, y, area.w - 2, ItemH)
@@ -6243,11 +6318,11 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
           let p = rect(ir.x + dp(3), ir.y + 1, ir.w - 2 * dp(3), ir.h - 2)
           roundRect(p, float(min(dp(6), p.h div 2)), th.gray)
       else: fill(ir, if enabled: th.select else: th.gray)
-      drawItem(ir.x + 2 + (if lumenLook(): dp(14) elif pillRows: dp(4) else: 0), itemTextY(y), ir.w, items[i],
+      drawItem(ir.x + wordX, itemTextY(y), ir.w, items[i],
                (if pillRows: selectInk() else: th.selectText), tabs)
       if hit.focused and not pillRows: dots(ir, th.selectText)
     else:
-      drawItem(ir.x + 2 + (if lumenLook(): dp(14) elif pillRows: dp(4) else: 0), itemTextY(y), ir.w, items[i],
+      drawItem(ir.x + wordX, itemTextY(y), ir.w, items[i],
                if enabled: th.fieldText else: th.gray, tabs)
   if hit.focused and (sel < 0 or sel >= n):
     dots(rect(area.x + 1, r.y + 1, area.w - 2, ItemH), th.fieldText)
@@ -6617,13 +6692,17 @@ proc combo*(items: openArray[string]; sel: var int; w = 0;
     # end -- 0.93)
     let tx = r.x + (if lumenLook(): dp(12) else: max(dp(6), textInset(r)))
     let cap = if phoneLook() and not glossLook(): min(r.h div 2, r.w div 4) else: 0
+    # (0.99.47: cut short with "..." before its chevron: in a box narrower than its words Lumen's ran
+    # under it)
+    let room = r.x + r.w - (if lumenLook(): dp(30) else: SbW + dp(2)) - tx
     pushClip(rect(tx - 2, r.y, r.w - SbW - (tx - 2 - r.x), r.h))
-    text(tx, ty, s, if enabled: th.fieldText else: th.gray)
+    if textWidth(s) <= room: text(tx, ty, s, if enabled: fieldInk() else: th.gray)
+    else: text(tx, ty, ellipsizeKept(s, max(dp(8), room))[], if enabled: fieldInk() else: th.gray)
     popClip()
     let cx = if cap > 0: float(r.x + r.w - cap) else: float(btn.x + btn.w div 2)
     let cy = float(r.y + r.h div 2)
     let k = float(max(3, min(btn.w, r.h) div 5))
-    let ink = if enabled: mixColor(th.fieldText, th.field, 0.25) else: th.gray
+    let ink = if enabled: mixColor(fieldInk(), th.field, 0.25) else: th.gray
     if lumenLook(): lumenChevron(float(r.x + r.w) - dpf(19.5), cy + dpf(0.5), if enabled: secondaryText() else: th.gray)
     else:
       thickLine(cx - k, cy - k / 2, cx, cy + k / 2, 1.6, ink)
@@ -6638,7 +6717,7 @@ proc combo*(items: openArray[string]; sel: var int; w = 0;
       text(field.x + 4, ty, s, th.selectText)
       dots(tr, th.selectText)
     else:
-      text(field.x + 4, ty, s, if enabled: th.fieldText else: th.gray)
+      text(field.x + 4, ty, s, if enabled: fieldInk() else: th.gray)
     let pressedBtn = open
     buttonFace(btn, pressedBtn, rounded = false, bevel = 1,
                hot = enabled and hovered(r))
@@ -8572,6 +8651,18 @@ proc beginPanel*(height = -1; key = ""; plain = false; scrollBy = 0) =
   # (a plain panel right under the glass effect's bars: it runs on up under them -- its content
   # where it was, what scrolls up showing through the glass)
   var clip = inner
+  # (0.99.47, Jamra: cut at its own place where something is above it or below it -- a finger's Pad
+  # is twice the gap, and rows were drawn over a bar's words --, half the gap past it at rest, for a
+  # focus ring; under a bar (`navBar`, `appBar`) up to its foot; at the window's own edges as far as
+  # they are)
+  if plain:
+    let past = min(Pad - 1, Gap div 2)
+    if r.y - Pad > ui.barY + 1:
+      let top = if barFoot.frame == ui.frameNo and barFoot.y in r.y - Pad .. r.y: barFoot.y
+                elif y > 0: r.y
+                else: r.y - past
+      clip = rect(clip.x, top, clip.w, clip.y + clip.h - top)
+    if r.y + r.h < ui.bottom - Pad - 2: clip.h = r.y + r.h + past - clip.y
   let mark = cmdMark()                       # (what is under it: its edges fade into that)
   let up = if plain: glassBandAbove(inner) else: 0
   if up > 0: clip = rect(inner.x, inner.y - up, inner.w, inner.h + up)
@@ -8600,7 +8691,13 @@ proc endPanel*() =
   let (id, inner, _, reveal, glide, underX, mark) = panelStack.pop()
   # (its content's commands noted: only scrolled by the next frame, its pixels are moved, 0.97)
   var flatC: Color
-  noteScrolled(inner, panelOffsets.pop(), mark, flatUnder(inner, flatC, mark, holes = true), panelClips.pop())
+  let clip = panelClips.pop()
+  noteScrolled(inner, panelOffsets.pop(), mark, flatUnder(inner, flatC, mark, holes = true), clip)
+  # (0.99.47: where it is cut at its top -- its edge's line, its bar, its thumb start there)
+  var seen = inner
+  if underX < 0:
+    seen.y = clamp(clip.y, inner.y, inner.y + Pad)
+    seen.h = clamp(clip.y + clip.h, inner.y + inner.h - Pad, inner.y + inner.h) - seen.y
   let underBand = underX >= 0      # (it runs on up under the glass effect's bars at `underX`)
   # (down to the window's foot, under glass floating over it -- Glass's tab bar --: room to
   # scroll its end out from under it)
@@ -8618,7 +8715,7 @@ proc endPanel*() =
     elif scrollTarget(id, y) != goal: scrollTo(id, y, goal, maxY)
   var thumbHeld = false
   if maxY > 0 and overlayBars() and maxY > 2 * inner.h:
-    thumbHeld = fastScroll(id + 41, inner, y, maxY)       # (a long page: its fast-scroll thumb)
+    thumbHeld = fastScroll(id + 41, seen, y, maxY)       # (a long page: its fast-scroll thumb)
   if maxY > 0 and not thumbHeld:
     scrollWheel(id, y, maxY, inner, 3 * ItemH)
     scrollPan(id, y, maxY, inner)
@@ -8643,10 +8740,10 @@ proc endPanel*() =
     let bar = if overlayBars(): 0 else: SbW
     scrollFade(rect(own.x, own.y, own.w - bar, own.h), y, maxY, under, top = not underBand)
   if maxY > 0:
-    if overlayBars(): scrollHint(id + 43, inner, y, maxY, line = maxY <= 2 * inner.h,
+    if overlayBars(): scrollHint(id + 43, seen, y, maxY, line = maxY <= 2 * inner.h,
                                  edge = not underBand and not faded)
     else:
-      scrollBarFor(id + 9, id, rect(inner.x + inner.w - SbW, inner.y, SbW, inner.h), true,
+      scrollBarFor(id + 9, id, rect(inner.x + inner.w - SbW, seen.y, SbW, seen.h), true,
                    y, maxY, max(ItemH, inner.h - ItemH), ItemH)
   if underBand and y > 0: glassUnderNow(underX)     # (the bars' glass shows it)
   let over = ord(maxY > 0)
@@ -9039,6 +9136,10 @@ var
     ## (the menu bar's menus shown by the system -- a Mac's menu bar at the top of the screen,
     ## retroui/macmenu --: true while they are, and the window draws no bar of its own)
   barElsewhere: bool                # (this frame's menu bar is so)
+  barH0: int                        # (0.99.47: how high it is now...
+  barLead: int                      # ... how far down its menus start on it -- higher than one row
+                                    # in the title bar's place --, and what the window's buttons
+  barEnds: tuple[left, right: int]  # take of its first row, `titleBarRoom`)
 
 proc beginMenubar*() =
   ## Starts the menu bar (see `menubar`).
@@ -9053,7 +9154,11 @@ proc beginMenubar*() =
   pushLayer(LayerBase)              # above the scrolled content, unclipped
   # (as many rows as its menus took last frame: on a phone they wrap)
   let barRows = barRowsOf[inWindow()]
-  let r = rect(ui.winX, ui.barY, ui.w, MenuH * barRows)
+  barH0 = MenuH * barRows
+  if inTitlePlace(ui.barY): barH0 = max(barH0, titleStripLeast())
+  barLead = (barH0 - MenuH * barRows) div 2
+  let r = rect(ui.winX, ui.barY, ui.w, barH0)
+  barEnds = titleBarRoom(r, if glossLook(): white else: th.text)     # (Gloss: its bar's words white)
   if glossLook():
     # (Gloss: a bar lit from above in the scheme's hue, as a tool bar was then)
     glossBarFill(r)
@@ -9066,13 +9171,13 @@ proc beginMenubar*() =
     fill(r, th.window)
     hline(ui.winX, r.y + r.h, ui.w, th.edge)
   notePlaced(rect(r.x, r.y, r.w, r.h + 1))
-  barX = ui.winX + ui.safe.left
+  barX = ui.winX + ui.safe.left + barEnds.left
   barRow = 0
   barIds.setLen(0)
   menuSwitch = 0
   # (finger-sized: room under the bar, so a menu and the control under it are not a finger's
   # mistake apart -- 8 points at least, as the touch tours ask; 0.98)
-  shiftContent(MenuH * barRows + 1 + (if fingers(): dp(4) else: 0))
+  shiftContent(barH0 + 1 + (if fingers(): dp(4) else: 0))
   if accessOn: accessBegin(arMenuBar, "", r)
   walkDepth = 0
   walkPath.setLen(0)
@@ -9087,10 +9192,20 @@ proc endMenubar*() =
     barElsewhere = false
     return
   if accessOn: accessEnd()
+  if barRow == 0 and inTitlePlace(ui.barY):
+    # (0.99.47: the window's title between the menus and its buttons, in the bar's middle where
+    # there is room for it there)
+    let x0 = barX + dp(12)
+    let room = ui.winX + ui.w - ui.safe.right - barEnds.right - dp(12) - x0
+    if room >= dp(48) and ui.title.len > 0:
+      let t = ellipsizeKept(ui.title, room)
+      let tw = textWidth(t[])
+      text(clamp(ui.winX + (ui.w - tw) div 2, x0, x0 + room - tw), ui.barY + (barH0 - FontH) div 2,
+           t[], if glossLook(): withAlpha(white, 210) else: hereMuted())
   popLayer()
   walkDepth = 0
   if menubarHooks.after != nil: menubarHooks.after()
-  ui.barY += MenuH * barRowsOf[inWindow()] + 1 + (if fingers(): dp(4) else: 0)   # (a tool bar under it too)
+  ui.barY += barH0 + 1 + (if fingers(): dp(4) else: 0)   # (a tool bar under it too)
   if barRow + 1 != barRowsOf[inWindow()]:
     barRowsOf[inWindow()] = barRow + 1   # (the rows its menus took: the bar that tall next frame)
     ui.redraw = true
@@ -9373,11 +9488,12 @@ proc beginMenu*(title: string): bool =
     return true
   let id = idOfLabel("menu:", title)
   let tw = labelWidth(title, menuBold()) + dp(16)
-  if barX + tw > ui.winX + ui.w - ui.safe.right and barX > ui.winX + ui.safe.left:
+  if barX + tw > ui.winX + ui.w - ui.safe.right - (if barRow == 0: barEnds.right else: 0) and
+     barX > ui.winX + ui.safe.left + (if barRow == 0: barEnds.left else: 0):
     # (no room left on this row: the next one -- a phone's narrow screen)
     barX = ui.winX + ui.safe.left
     inc barRow
-  let tr = rect(barX, ui.barY + barRow * MenuH, tw, MenuH)
+  let tr = rect(barX, ui.barY + barLead + barRow * MenuH, tw, MenuH)
   notePlaced(tr)
   barX += tr.w
   barIds.add id
@@ -10114,12 +10230,15 @@ proc beginToolbar*() =
   ## Starts the tool bar (see `toolbar`).
   pushLayer(LayerBase)
   tbar.h = ToolH
+  if inTitlePlace(ui.barY): tbar.h = max(tbar.h, titleStripLeast())
   let r = rect(ui.winX, ui.barY, ui.w, tbar.h)
+  let ends = titleBarRoom(r, th.text)       # (0.99.47: the window's buttons on it, `wfUnified`)
   notePlaced(r)
   barFace(r)
   hline(ui.winX, r.y, ui.w, th.light)
   hline(ui.winX, r.y + r.h - 1, ui.w, th.shadow)
-  pushRow(rect(ui.winX + ui.safe.left + 6, r.y + 3, ui.w - ui.safe.left - 12, tbar.h - 6),
+  pushRow(rect(ui.winX + ui.safe.left + 6 + ends.left, r.y + 3,
+               ui.w - ui.safe.left - 12 - ends.left - ends.right, tbar.h - 6),
           tbar.h - 6)
   shiftContent(tbar.h)
   if accessOn: accessBegin(arToolBar, "", r)
@@ -10285,6 +10404,47 @@ proc toolFaceColor(): Color =
   elif liquidLook(): (if onDark(): mixColor(hereFace(), white, 0.14) else: mixColor(hereFace(), white, 0.7))
   else: th.face
 
+proc toolOnFace(r: Rect; held, hot: bool): Color =
+  ## (0.99.47: the face of a tool button whose `checked` is on, and the ink its glyph or its word
+  ## takes: clear without its color too, in every look -- Jamra drew a ring of its own round it.
+  ## 3.1: its dithering; Gloss: the blue of what is chosen; Glass: glass of the accent; Harmony: a
+  ## capsule of it; the Web look: tinted, a line of it round; Lumen: filled with it, WinUI's toggle)
+  let sp = toolStyleNow()
+  let acc = accentColor()
+  if sp != nil and not (webLook() and looksOwn(sp)):
+    toolFace(r, held, hot, on = true)
+    return if sp.selectedInk.a != 0 and sp.selected.color.a != 0: sp.selectedInk else: readsOn(acc, toolFaceColor())
+  if webLook() or (flatLook() and not lumenLook()):
+    let face = mixColor(hereFace(), acc, (if webLook(): 0.12 elif onDark(): 0.34 else: 0.18) + (if held: 0.12 elif hot: 0.05 else: 0.0))
+    let rad = if sp != nil: styleRadius(sp[], r) else: float(min(r.w, r.h)) / 2
+    roundRect(r, rad, face)
+    if webLook(): roundFrame(r, rad, max(1.0, dpf(1.0)), mixColor(face, acc, 0.6))
+    return readsOn(acc, face)
+  if glossLook():
+    buttonFace(r, true, bevel = 1, hot = hot)
+    let f = inset(r, max(1, dp(1)))
+    glossBlue(f, max(0.0, glassRadius(r) - 1))
+    if held: roundRect(f, max(0.0, glassRadius(r) - 1), withAlpha(black, 60))
+    return white
+  if liquidLook() and not tbar.on:
+    let d = min(r.w, r.h)
+    let c = if r.w > r.h + dp(4): r else: rect(r.x + (r.w - d) div 2, r.y + (r.h - d) div 2, d, d)
+    let face = mixColor(th.window, acc, if onDark(): 0.42 else: 0.24)
+    liquidFace(c, float(d) / 2, held, hot, tint = face)
+    return readsOn(acc, face)
+  toolFace(r, held, hot, on = true)
+  if not glassLook():
+    if not held: checker(inset(r, 2), th.light)   # (3.1's, switched on)
+    return th.text
+  readsOn(acc, mixColor(toolFaceColor(), acc, 0.2))
+
+proc toolWordRoom(caption: string): int =
+  ## (0.99.47: the room beside a tool button's caption, both sides together: a word's in the newer
+  ## looks 8 from each end of its rounded face, a glyph's as it was)
+  if not glassLook() or caption.len == 0: return dp(10)
+  let r = int(caption.runeAt(0))
+  if r in 0xE000 .. 0xF8FF or r >= 0xF0000 or r < 0x30: dp(10) else: dp(16)
+
 # (0.99.39: a tool button switched on -- `down` -- is 3.1's dithering in the Classic look alone; in
 # the newer looks the look's own pressed face says it, in a tool bar or out of one: Jamra's round
 # Harmony button in a row had the dithered square over its face)
@@ -10325,17 +10485,19 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
                  checkedGlyph = ""): bool {.discardable.} =
   ## A tool bar button showing a short text, or an icon of the icon font
   ## (`toolButton(nfCopy, "Copy", size = 1.3)`). (0.99.38) `tint`: its text's or glyph's colour;
-  ## `checked`: a state set -- a story saved, a filter on -- shown by its glyph and colour, not
-  ## pressed in as `down` is: `checkedGlyph` in place of `caption` (the same button, its focus
+  ## `checked`: a state set -- a story saved, a filter on -- on the look's face of what is on
+  ## (0.99.47: the accent's; its glyph's colour alone before, little to who does not see the
+  ## colour), `checkedGlyph` in place of `caption` (the same button, its focus
   ## kept as it changes), in `tint` or the accent's colour, a screen reader told it is on
   ## (Jamra's bookmark: `toolButton(nfBookmark, "Save", checked = saved, checkedGlyph =
   ## nfBookmarkCheck)`).
   let st = style(bold = bold, size = size)
   let shown = if checked and checkedGlyph.len > 0: checkedGlyph else: tr(caption)
   let tw = textWidth(shown, st)
-  if overflows(max(CtrlH + 1, tw + dp(10)), "tool:", caption, tip, caption, tip, enabled, down,
+  let need = max(CtrlH + 1, tw + toolWordRoom(shown))
+  if overflows(need, "tool:", caption, tip, caption, tip, enabled, down or checked,
                result): return
-  let r = place(max(CtrlH + 1, tw + dp(10)), if tbar.on: tbar.h - 6 else: CtrlH - 1)
+  let r = place(need, if tbar.on: tbar.h - 6 else: CtrlH - 1)
   let id = idOfLabel("tool:", caption, tip)
   let lit = toolRun(id, r, enabled)
   var hit = interact(id, r, focusable = false, enabled = enabled)
@@ -10344,8 +10506,11 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
   if accessOn:
     runNode(accessNode(if down or checked: arToggleButton else: arButton, (if tip.len > 0: tip else: caption),
                        states = offWhen(enabled) + (if down or checked: {asPressed} else: {})), lit)
-  let pr = hit.down or down
-  toolFace(r, hit.down, enabled and hovered(r), on = down)
+  let isOn = checked and not down
+  let pr = hit.down or down or (isOn and not glassLook())
+  var onInk = Color()
+  if isOn: onInk = toolOnFace(r, hit.down, enabled and hovered(r))
+  else: toolFace(r, hit.down, enabled and hovered(r), on = down)
   let styled = toolStyleNow() != nil
   if down and not hit.down and not glassLook() and not styled:
     checker(inset(r, 2), th.light)   # (switched on: dithered, 3.1 alone)
@@ -10353,11 +10518,7 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
   let sp = toolStyleNow()
   let ink = if not enabled: th.gray
             elif tint.a != 0: tint
-            elif checked:
-              # (0.99.46: the accent as its face reads it -- the look's own style's ink is for a face
-              # filled with the accent, `down`: white on white in Lumen)
-              (if sp != nil and not looksOwn(sp) and sp.selectedInk.a != 0: sp.selectedInk
-               else: readsOn(accentColor(), toolFaceColor()))
+            elif isOn: onInk
             elif glossLook() and sp == nil and pr: buttonInk(true)     # (0.99.46: white on the blue of one switched on)
             elif sp != nil and down and sp.selectedInk.a != 0: sp.selectedInk
             elif sp != nil and sp.ink.a != 0: sp.ink
@@ -10419,9 +10580,9 @@ proc labeledSize*(pic: ButtonPic; label: string; look: ButtonLook; minH = CtrlH)
   let tw = labelWidth(label)
   case look
   of blIconOnly: (max(minH + 1, pw + dp(10)), max(minH, ph + dp(6)))
-  of blTextOnly: (max(minH + 1, tw + dp(14)), minH)
+  of blTextOnly: (max(minH + 1, tw + (if glassLook(): dp(20) else: dp(14))), minH)      # (0.99.47: 10 from its rounded ends)
   of blTextBelow: (max(max(pw, tw) + dp(14), dp(50)), max(minH, ph + FontH + dp(8)))
-  of blTextBeside, blDefault: (pw + dp(5) + tw + dp(14), max(minH, ph + dp(6)))
+  of blTextBeside, blDefault: (pw + dp(5) + tw + (if glassLook(): dp(20) else: dp(14)), max(minH, ph + dp(6)))
 
 proc drawLabeled*(r: Rect; pic: ButtonPic; label: string; look: ButtonLook; enabled, pressed: bool;
                   ink = Color()) =
@@ -10478,10 +10639,13 @@ proc picButton(label: string; pic: ButtonPic; look: ButtonLook; isDefault, enabl
       hit.clicked = true
     if mnemonicHit(label): hit.clicked = true
   let thick = enabled and (hit.focused or (isDefault and not ui.prevTakesEnter))
+  # (0.99.47, Rate Monitor: one in the accent filled as one of words alone is -- in the Web look and in
+  # Lumen it had the plain outline)
+  let main = enabled and (isDefault or accentMain)
   if buttonStyle.styleOn:
-    styledFace(buttonStyle, r, hit.down, enabled and hovered(r), chosen = isDefault)
+    styledFace(buttonStyle, r, hit.down, enabled and hovered(r), chosen = main)
     drawLabeled(inset(r, 2), pic, label, lk, enabled, false,
-                ink = styledPicInk(buttonStyle, isDefault, hit.down, enabled and hovered(r), enabled))
+                ink = styledPicInk(buttonStyle, main, hit.down, enabled and hovered(r), enabled))
   else:
     # (0.99.46: the default one, and Gloss's in the accent, the main button's face, as a plain one's)
     let primary = enabled and (isDefault or accentMain) and glassLook()
@@ -10500,7 +10664,10 @@ proc button*(label: string; pic: ButtonPic; look = blTextBeside; isDefault = fal
   ## only, the text below the icon, or beside it. True when clicked.
   ## `accent` and `style` as the plain button's: the picture of the icon
   ## font grows with the label.
-  dressed(accent, style):
+  # (0.99.47: bold where one of words alone is)
+  let st = if style == TextStyle() and look != blIconOnly and
+              (buttonBold() or (flatLook() and not lumenLook())): TextStyle(bold: true, size: 1.0) else: style
+  dressed(accent, st):
     result = picButton(label, pic, look, isDefault, enabled, w, h)
 
 proc barButton*(pic: ButtonPic; label: string; tip = ""; down = false; enabled = true;
@@ -11072,7 +11239,8 @@ proc endDialog*() =
     else: inc k
 
 template dialog*(open: var bool; title: string; width: int; body: untyped) =
-  ## A modal dialog, `width` pixels wide, shown while `open` is true. Esc,
+  ## A modal dialog, `width` design pixels wide (520, not `dp(520)`; no wider
+  ## than its window), shown while `open` is true. Esc,
   ## the close button (`captionButtons`) and the control-menu box close it;
   ## drag it by its title. Work that
   ## takes a while in it (its OK) is named by its title in the box that
@@ -11217,7 +11385,9 @@ proc msgBoxOf(open: var bool; title, msg: string; buttons: openArray[string]; ic
   let tw = msgMeasured
   let bw = buttons.len * dp(72) + (buttons.len - 1) * Gap
   let inner = max(tw + (if icon == miNone: 0 else: dp(48)), bw) + 8
-  let w = min(inner + 2 * Pad + 10, ui.w - 16)
+  # (0.99.47: a dialog's width is design pixels: what was measured on the screen, unscaled -- a box was
+  # twice as wide as its words on a tablet of 200 %)
+  let w = int(ceil(float(min(inner + 2 * Pad + 10, ui.w - 16)) / dpf(1.0)))
   let was = open
   # (the last button is Cancel, Close or OK -- read in place: "&Cancel" is "cancel")
   proc plainIs(b, word: string): bool =
@@ -11310,6 +11480,27 @@ proc frameLayout*(): FrameLayout =
     right -= h
   result.minimize = rect(right - h, b, h, h)
 
+proc edgePart(x, y, b, c: int): FramePart =
+  ## (the part of a sizing border `b` wide at `x`, `y`, its corners reaching `c` along it)
+  if b <= 0 or not resizable() or x < 0 or y < 0 or x >= ui.w or y >= ui.h: return fpNone
+  let left = x < b
+  let right = x >= ui.w - b
+  let top = y < b
+  let bottom = y >= ui.h - b
+  if not (left or right or top or bottom): return fpNone
+  let nearL = x < c
+  let nearR = x >= ui.w - c
+  let nearT = y < c
+  let nearB = y >= ui.h - c
+  if nearT and nearL: fpTopLeft
+  elif nearT and nearR: fpTopRight
+  elif nearB and nearL: fpBottomLeft
+  elif nearB and nearR: fpBottomRight
+  elif left: fpLeft
+  elif right: fpRight
+  elif top: fpTop
+  else: fpBottom
+
 proc framePartAt*(x, y: int): FramePart =
   ## Which part of the 3.1 frame is at `x`, `y` (`fpNone`: the content, or
   ## no such frame). A corner's part reaches as far along the border as
@@ -11324,26 +11515,7 @@ proc framePartAt*(x, y: int): FramePart =
   if rect(f.caption.x, f.caption.y, f.caption.w, ui.captionH).contains(p): return fpCaption
   # (the size grip sizes the window as the corner does)
   if sizeGrip().contains(p): return fpBottomRight
-  let b = f.border
-  if b <= 0 or not resizable() or x < 0 or y < 0 or x >= ui.w or y >= ui.h: return fpNone
-  let left = x < b
-  let right = x >= ui.w - b
-  let top = y < b
-  let bottom = y >= ui.h - b
-  if not (left or right or top or bottom): return fpNone
-  let c = f.corner
-  let nearL = x < c
-  let nearR = x >= ui.w - c
-  let nearT = y < c
-  let nearB = y >= ui.h - c
-  if nearT and nearL: fpTopLeft
-  elif nearT and nearR: fpTopRight
-  elif nearB and nearL: fpBottomLeft
-  elif nearB and nearR: fpBottomRight
-  elif left: fpLeft
-  elif right: fpRight
-  elif top: fpTop
-  else: fpBottom
+  edgePart(x, y, f.border, f.corner)
 
 proc onScreen(p: FramePart): FramePart =
   ## (a part as the system sees it: right to left, the window is drawn
@@ -11373,12 +11545,15 @@ proc systemPart*(p: FramePart): WindowPart =
   of fpBottomRight: wpBottomRight
   else: wpClient
 
+proc unifiedPartAt(x, y: int): WindowPart
+
 proc classicPartAt(x, y: int): WindowPart =
   ## (`windowPartAt` for the drivers whose system asks where the frame is
   ## before a press comes: the part of the 3.1 frame at `x`, `y` in the
   ## window's pixels; none while a menu is open, which a press closes. The
   ## maximize button is `wpMaxButton`: Windows 11 shows its snap layouts
   ## over it, and the press still comes here)
+  if ui.unified and ui.popup == 0: return unifiedPartAt(x, y)
   if not ui.ownFrame or ui.captionH == 0 or ui.popup != 0: return wpClient
   let z = max(1, zoomLevel())
   let lx = x div z
@@ -11457,7 +11632,7 @@ proc captionPicture(want: int): Bitmap =
   captionPic = (b, want, windowIcon.len)
   b
 
-proc captionTitle(left, right, y, h: int; fg: Color) =
+proc captionTitle(left, right, y, h: int; fg: Color; atLeft = false) =
   ## (a title bar's icon and title between `left` and `right`: centred, or
   ## at the left -- `captionAlign`, `captionIcon`, `captionStyle`)
   let st = captionTitleStyle()
@@ -11472,12 +11647,275 @@ proc captionTitle(left, right, y, h: int; fg: Color) =
   let t = ellipsize(ui.title, room, st)
   let tw = textWidth(t, st)
   let whole = tw + (if ps > 0: ps + dp(6) else: 0)
-  var x = if captionAlign == caLeft: x0 + dp(6)
+  var x = if captionAlign == caLeft or atLeft: x0 + dp(6)
           else: x0 + max(dp(4), (right - x0 - whole) div 2)
   if ps > 0:
     drawBitmap(rect(x, y + (h - ps) div 2, ps, ps), pic)
     x += ps + dp(6)
   text(x, y + (h - lineHeight(st)) div 2, t, fg, st)
+
+# ---- the app's own bar in the title bar's place (0.99.47) -----------------------------------------
+#
+# `wfUnified`: the window has no title bar of the system's; the first bar of the app's at its top --
+# a menu bar, a tool bar, `navBar`, `appBar`, one that calls `titleBarRoom` -- is it, with the
+# window's buttons on it (a Mac's own, else drawn here), and where there is none, a plain one here.
+
+export TitleButton, TitleButtons, standardTitleButtons, titleButtonsOf
+
+var titleButtons* = standardTitleButtons
+  ## (0.99.47) The buttons of a unified title bar where the kit draws them (Windows, Linux; a Mac's
+  ## are its own): the desktop's order at the app's start -- GNOME's, Cinnamon's and MATE's setting --,
+  ## the standard one elsewhere. An app sets its own after `openApp`, or none.
+
+const UnifiedMenuId = Id(0x31f2a7d5'u32)      # the window's menu
+
+var
+  unifiedRan = -1             # the frame `unifiedCaption` last ran in
+  unifiedHeld = tbNone        # the button the mouse went down on
+  unifiedMenuAt: Point
+  unifiedMenuAsked = false    # (a right click as the last frame ended: the menu opens with this one)
+
+proc titleButtonW(): int =
+  ## (how wide a window's button is: Windows' 46, a round one's cell, 3.1's square)
+  result = if uiLook == lookClassic: min(ui.titleH, MenuH + dp(4))
+           elif platformName() == "windows": dp(46)
+           else: dp(36)
+  if fingers(): result = max(result, dp(44))
+
+iterator titleButtonPlaces(): tuple[b: TitleButton; r: Rect] =
+  let w = titleButtonW()
+  # (Windows' go down 48 at most from the top; the others stand in the bar's middle)
+  let h = if uiLook == lookClassic: w elif platformName() == "windows": min(ui.titleH, dp(48)) else: ui.titleH
+  let y = if uiLook == lookClassic: (ui.titleH - h) div 2 else: 0
+  var x = 0
+  for b in titleButtons.atStart:
+    if b != tbNone and (b != tbMaximize or resizable()):
+      yield (b, rect(x, y, w, h))
+      x += w
+  x = ui.w
+  for i in countdown(2, 0):
+    let b = titleButtons.atEnd[i]
+    if b != tbNone and (b != tbMaximize or resizable()):
+      x -= w
+      yield (b, rect(x, y, w, h))
+
+proc titleButtonRoom(): tuple[left, right: int] =
+  for (b, r) in titleButtonPlaces():
+    if r.x < ui.w div 2: result.left = max(result.left, r.x + r.w)
+    else: result.right = max(result.right, ui.w - r.x)
+  # (a round button's cell ends in air already, Windows' and 3.1's do not)
+  if result.left > 0: result.left += dp(4)
+  if result.right > 0: result.right += dp(4)
+
+unifiedButtonsRoom = titleButtonRoom
+
+proc titleButtonAt(x, y: int): TitleButton =
+  if appDrawsButtons() and not windowFullScreen():
+    for (b, r) in titleButtonPlaces():
+      if r.contains(point(x, y)): return b
+  tbNone
+
+proc unifiedEdgeAt(x, y: int): FramePart =
+  ## (where the window is sized by, over the app's content: a few pixels inside its edges, for it
+  ## has no frame round it -- none where the system keeps its own, maximized or full screen)
+  if systemKeepsBorders() or windowMaximized() or windowFullScreen(): fpNone
+  else: edgePart(x, y, dp(4), dp(14))
+
+proc unifiedPartAt(x, y: int): WindowPart =
+  ## (`windowPartAt` of a unified window: the maximize button, for Windows 11's snap layouts, and
+  ## the top edge, the one the system does not have)
+  if windowFullScreen(): return wpClient
+  let z = max(1, zoomLevel())
+  let lx = x div z
+  let ly = y div z
+  case titleButtonAt(if ui.rtl: ui.w - 1 - lx else: lx, ly)
+  of tbMaximize: wpMaxButton
+  of tbMinimize, tbClose: wpClient
+  of tbNone:
+    if ly < dp(4) and resizable() and not windowMaximized():
+      if lx < dp(8): wpTopLeft elif lx >= ui.w - dp(8): wpTopRight else: wpTop
+    else: wpClient
+
+proc openWindowMenu(x, y: int) =
+  unifiedMenuAt = point(x, y)
+  ui.popup = UnifiedMenuId
+  ui.menuOpen = false
+  ui.popupHi = -1
+  ui.redraw = true
+
+proc drawTitleButton(b: TitleButton; r: Rect; maxed: bool; ink: Color) =
+  let over = ui.popup == 0 and canHover() and r.contains(point(ui.mx, ui.my)) and
+             (unifiedHeld in {tbNone, b})
+  let down = unifiedHeld == b and r.contains(point(ui.mx, ui.my)) and ui.mouseDown
+  let mark = case b
+             of tbMinimize: cmMinimize
+             of tbMaximize: (if maxed: cmRestore else: cmMaximize)
+             else: cmClose
+  if uiLook == lookClassic:
+    box(r, th.frame)
+    captionButton(inset(r, 1), down)
+    captionMark(inset(r, 1), mark, down)
+    return
+  let ink = if windowActive() or over: ink else: withAlpha(ink, int(ink.a) * 55 div 100)
+  var fg = ink
+  var c = r
+  if platformName() == "windows":
+    if over or down:
+      if b == tbClose:
+        fill(r, if down: color(196, 43, 28, 230) else: color(196, 43, 28))
+        fg = white
+      else: fill(r, withAlpha(ink, if down: 16 else: 26))
+  else:
+    # (a round one, its face a veil, as the desktops of today have them)
+    let d = min(dp(24), r.h - dp(4))
+    c = rect(r.x + (r.w - d) div 2, r.y + (r.h - d) div 2, d, d)
+    roundRect(c, float(d) / 2, withAlpha(ink, if down: 64 elif over: 44 else: 24))
+  # its mark: lines of one weight on whole pixels, 10 across (a round one's 8)
+  let s = if platformName() == "windows": dp(10) else: dp(8)
+  let x = c.x + (c.w - s) div 2
+  let y = c.y + (c.h - s) div 2
+  let t = max(1, dp(1))
+  template frame4(q: Rect) =
+    fill(rect(q.x, q.y, q.w, t), fg)
+    fill(rect(q.x, q.y + q.h - t, q.w, t), fg)
+    fill(rect(q.x, q.y + t, t, q.h - 2 * t), fg)
+    fill(rect(q.x + q.w - t, q.y + t, t, q.h - 2 * t), fg)
+  case mark
+  of cmMinimize: fill(rect(x, y + (if platformName() == "windows": s div 2 else: s - 2 * t), s, t), fg)
+  of cmMaximize: frame4(rect(x, y, s, s))
+  of cmRestore:
+    let o = max(2, dp(2))
+    frame4(rect(x, y + o, s - o, s - o))
+    fill(rect(x + o, y, s - o, t), fg)
+    fill(rect(x + s - t, y + t, t, s - o - t), fg)
+  else:
+    let (fx, fy, fs) = (float(x), float(y), float(s))
+    thickLine(fx, fy, fx + fs, fy + fs, max(1.1, dpf(1.1)), fg)
+    thickLine(fx + fs, fy, fx, fy + fs, max(1.1, dpf(1.1)), fg)
+
+proc unifiedCaption() =
+  ## (as a unified window's frame begins, before the app's own controls: a press on the window's
+  ## buttons and on its edges is taken; its menu; the title bar the kit draws when the app has no
+  ## bar at the top)
+  unifiedRan = ui.frameNo
+  if windowFullScreen(): return
+  if unifiedMenuAsked:
+    unifiedMenuAsked = false
+    openWindowMenu(unifiedMenuAt.x, unifiedMenuAt.y)
+  let maxed = windowMaximized()
+  let free = ui.popup == 0
+  let over = titleButtonAt(ui.mx, ui.my)
+  let edge = if over == tbNone: unifiedEdgeAt(ui.mx, ui.my) else: fpNone
+  if ui.pressed and not ui.pressUsed and free and (over != tbNone or edge != fpNone):
+    ui.pressUsed = true
+    if over != tbNone:
+      unifiedHeld = over
+      ui.redraw = true
+    else: startWindowResize(systemPart(edge))
+  if unifiedHeld != tbNone and (ui.released or not ui.mouseDown):
+    if ui.released and over == unifiedHeld:
+      case over
+      of tbMinimize: minimizeApp()
+      of tbClose: requestClose()
+      else: maximizeWindow(not maxed)
+    unifiedHeld = tbNone
+    ui.redraw = true
+  if not systemKeepsBorders() and not ui.keyUsed and AltPressed in ui.mods:
+    # (where the system's frame is gone with its keys: Alt+Space its menu, Alt+F4 closes)
+    if ui.key == KeySpace:
+      ui.keyUsed = true
+      if ui.popup == UnifiedMenuId: ui.popup = 0 else: openWindowMenu(dp(4), ui.titleH)
+    elif ui.key == KeyF4 and not defined(windows):
+      ui.keyUsed = true
+      requestClose()
+  if free and ui.active == 0 and not ui.mouseDown:
+    let c = frameCursor(edge)
+    if c != curDefault: ui.cursor = c
+    if canHover():
+      case over
+      of tbMinimize: ui.tip = "Minimize"
+      of tbMaximize: ui.tip = if maxed: "Restore" else: "Maximize"
+      of tbClose: ui.tip = "Close"
+      of tbNone: discard
+  # (nothing under them answers the mouse)
+  if appDrawsButtons():
+    for (b, r) in titleButtonPlaces(): ui.blockers.add r
+  if ui.captionH > 0:
+    # (no bar of the app's at its top: a title bar in the look)
+    pushLayer(LayerBase)
+    let cap = rect(0, ui.safe.top, ui.w, ui.captionH)
+    let lit = ui.active31 and windowActive()
+    if uiLook == lookClassic:
+      titleBar(cap, lit)
+      hline(0, cap.y + cap.h - 1, ui.w, th.frame)
+    else:
+      titleBar(cap, true)
+      if modernGlass(): hline(0, cap.y + cap.h - 1, ui.w, glassHair())
+    let fg = titleColors(lit or uiLook != lookClassic).fg
+    var (x0, x1) = (ui.titleL, ui.w - ui.titleR)
+    if captionAlign == caCenter and platformName() != "windows":
+      # (in the window's middle where the title fits there, else between the buttons)
+      let side = max(ui.titleL, ui.titleR)
+      if ui.w - 2 * side - dp(16) >= textWidth(ui.title, captionTitleStyle()):
+        (x0, x1) = (side, ui.w - side)
+    captionTitle(x0, x1, cap.y, cap.h, fg, atLeft = platformName() == "windows")
+    if accessOn: accessNode(arHeading, ui.title, r = cap)
+    popLayer()
+  # the window's menu: a right click on an empty part of the bar, Alt+Space
+  if ui.popup == UnifiedMenuId and beginPopupMenu(UnifiedMenuId, unifiedMenuAt.x, unifiedMenuAt.y):
+    let sizes = resizable()
+    if menuItem("&Restore", enabled = maxed): maximizeWindow(false)
+    if menuItem("&Move", enabled = not maxed): startWindowMove(keyboard = true)
+    if menuItem("&Size", enabled = sizes and not maxed): startWindowResize(wpBottomRight, keyboard = true)
+    if menuItem("Mi&nimize"): minimizeApp()
+    if menuItem("Ma&ximize", enabled = sizes and not maxed): maximizeWindow(true)
+    menuSeparator()
+    # (the user's choice, kept for the app: `userFrameChoice`)
+    if userFrameChoice and canClassicFrame() and menuItem("System &Title Bar"): chooseWindowFrame(wfSystem)
+    if menuItem("&Close", "Alt+F4"): requestClose()
+    endMenu()
+
+proc overDialog(p: Point): bool =
+  ## (a dialog, a sheet or a float covers the bar there)
+  if ui.dialogTop != 0 and ui.inputLayer != LayerBase: return true
+  for r in ui.blockers:
+    if r.contains(p) and not (r.y <= 0 and r.h <= ui.titleH + dp(8)): return true    # (the bar itself)
+
+proc unifiedEnd() =
+  ## (as its frame ends: a press the app's bar left alone moves the window, a double click
+  ## maximizes it, a right click opens the window's menu; its buttons, over the bar; the hairline
+  ## round a window that has no frame of the system's)
+  if not ui.unified: return
+  # (an app whose own loop does not call `captionBar`)
+  if unifiedRan != ui.frameNo: unifiedCaption()
+  unifiedFrameEnds()
+  if windowFullScreen(): return
+  let maxed = windowMaximized()
+  let p = point(ui.mx, ui.my)
+  if ui.popup == 0 and rect(0, 0, ui.w, ui.titleH).contains(p) and titleButtonAt(ui.mx, ui.my) == tbNone and
+     (ui.pressed and not ui.pressUsed or ui.rpressed) and not overDialog(p):
+    if ui.rpressed:
+      unifiedMenuAt = p
+      unifiedMenuAsked = true
+      ui.redraw = true
+    else:
+      ui.pressUsed = true
+      if ui.clicks >= 2 and resizable(): maximizeWindow(not maxed)
+      elif ui.clicks < 2: startWindowMove()
+  pushLayer(LayerDialog)
+  if appDrawsButtons():
+    let said = titleBarInk()
+    let ink = if said.a != 0: said else: titleColors(true).fg
+    for (b, r) in titleButtonPlaces():
+      drawTitleButton(b, r, maxed, ink)
+      if accessOn:
+        accessNode(arButton, (case b
+                              of tbMinimize: "Minimize"
+                              of tbClose: "Close"
+                              else: (if maxed: "Restore" else: "Maximize")),
+                   id = Id(uint32(UnifiedMenuId) + uint32(ord(b))), r = r)
+  if not systemKeepsBorders() and not maxed: box(rect(0, 0, ui.w, ui.h), withAlpha(th.text, 70))
+  popLayer()
 
 proc classicCaption() =
   ## (the 3.1 frame's title bar: drawn first in the frame, so its presses
@@ -11621,6 +12059,7 @@ proc classicFrameEnd() =
     if c != curDefault: ui.cursor = c
 
 endFrameHooks.add classicFrameEnd
+endFrameHooks.add unifiedEnd
 
 # ---- the title bar on phones ---------------------------------------------------
 
@@ -11676,6 +12115,9 @@ proc captionBar*() =
   if ui.ownFrame:
     captionCalled = true
     if ui.captionH > 0: classicCaption()
+    return
+  if ui.unified:
+    unifiedCaption()
     return
   if not phoneCaption:
     # (0.99.38: no title bar of the kit's -- as an app that never calls it: no room for one from

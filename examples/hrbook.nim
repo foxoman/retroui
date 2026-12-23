@@ -230,7 +230,7 @@ proc shell() =
   if portrait:
     panel: page()
   else:
-    split(navW, -1):
+    split(navW, -1, 120, 320):
       let before = section
       navTree()
       if section != before: current = -1        # (a place picked in the tree)

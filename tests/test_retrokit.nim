@@ -92,6 +92,30 @@ let lldMap = """
 """
 doAssert sizesInMap(lldMap) == @[(module: "retroui/core", code: 0x400, data: 0x80)]
 
+doAssert appFirst(@["small", "--lean", "app.nim", "--why"]) == @["small", "app.nim", "--lean", "--why"]
+doAssert appFirst(@["run", "app.nim", "--watch"]) == @["run", "app.nim", "--watch"]
+doAssert appFirst(@["new", "myapp"]) == @["new", "myapp"]
+
+# retrokit tiny (0.99.47): what an app's own files name goes in, and nothing for a neighbour's
+block tiny:
+  let d = dir / "tiny"
+  createDir(d / "pages")
+  writeFile(d / "app.nim", "import std/os, retroui\nimport pages/[home,\n              more], data\nlet nfa = 1\n")
+  writeFile(d / "data.nim", "var expx = 2\n")
+  writeFile(d / "pages" / "home.nim", "include part\n")
+  writeFile(d / "pages" / "more.nim", "import ../data as store\n")
+  writeFile(d / "pages" / "part.nim", "label nfHome\n")
+  writeFile(d / "other.nim", "button pxCopy\n")            # (beside it, not of it)
+  var own: seq[string]
+  for f in ownFiles(d / "app.nim"): own.add f.extractFilename
+  for f in ["app.nim", "home.nim", "more.nim", "part.nim", "data.nim"]: doAssert f in own, f & " in " & $own
+  doAssert "other.nim" notin own, $own
+  doAssert tinyUses(d / "app.nim") == (icons: true, pixels: false)
+  doAssert tinyUses(d / "data.nim") == (icons: false, pixels: false)
+  let flags = tinyFlags(d / "app.nim", "classic,web")
+  doAssert "-d:retroTiny" in flags and "-d:retroIcons" in flags and "-d:retroLooks=classic,web" in flags
+  doAssert "-d:retroPixelIcons" notin flags
+
 removeDir(dir)
 removeDir(elsewhere)
 echo "test_retrokit: ok"

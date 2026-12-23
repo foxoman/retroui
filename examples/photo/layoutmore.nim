@@ -218,7 +218,7 @@ proc impositionView(b: Book) =
   let cw = dp(62)
   let ch = max(dp(30), cw * b.setup.h div max(1, b.setup.w))
   for n, (l, r, _) in spreads:
-    row([dp(110), cw, cw]):
+    rowPx([dp(110), cw, cw]):
       label(tr("Sheet ") & $(n div 2 + 1) & (if n mod 2 == 0: tr(", front") else: tr(", back")))
       for p in [l, r]:
         let pr = place(cw, ch)

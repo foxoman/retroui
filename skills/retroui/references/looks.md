@@ -155,8 +155,8 @@ themselves; an app's own important control: `glassButton(label, prominent = true
 
 - A look of your own is the kit's controls with options, not controls
   drawn again (docs/customizing.md; `examples/bmi.nim`):
-  `button("Save", accent = true, style = style(bold = true, size = 1.3), h = 42)`,
-  `spin(n, 0, 99, w = 110, h = 44, style = style(size = 1.5))` (`edit`,
+  `button("Save", accent = true, style = style(bold = true, size = 1.3), h = dp(42))`,
+  `spin(n, 0, 99, w = dp(110), h = dp(44), style = style(size = 1.5))` (`edit`,
   `intEdit`, `numberEdit` too), `group "Title", glCaption: ...`,
   `radio("Metric", unit, 0, boxed = true)`, `withTheme(t): ...`,
   `withTextStyle(style(size = 1.2)): ...`, `gauge(title, v, lo, hi, bands)`
@@ -202,6 +202,12 @@ themselves; an app's own important control: `glassButton(label, prominent = true
   the user choose (theme, font, text size, Sharp text, window frame,
   title bar buttons) and
   `look = "myapp"` keeps it.
+- The window's frame: `frame = wfUnified` puts the app's own first bar (`menubar`, `toolbar`,
+  `navBar`, `appBar`) in the title bar's place with the window's buttons on it, on macOS, Windows
+  and Linux (`unifiedOn = {dsMacos, dsWindows}`: only there); `setUnifiedTitleBar(on)` while it
+  runs. An empty part of the bar moves the window. A bar drawn by hand: `let room =
+  titleBarRoom(bar)`, its controls between `room.left` and `room.right`. `wfClassic` is 3.1's frame,
+  `wfSystem` the system's; the default is the system's, and the user may switch.
 
 - Arabic and right-to-left text work everywhere (joined, bidi);
   `setRightToLeft(true)` (or `setUiLanguage("ar")`) mirrors the interface -- captions on

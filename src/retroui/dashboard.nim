@@ -253,6 +253,9 @@ proc beginSurfaceCard*(title = ""; pad = -1; corner = -1.0; tint = Color(); onTa
               titleSt)
   let access = accessOn
   if access: accessBegin(if onTap: arButton else: arGroup, title, r, id)
+  # (0.99.47: what is in it stands on the card, not on the bar or the chosen row the card is on)
+  if tint.a >= 128 and contrastOf(ui.theme.text, tint) < 3.5: beginInk(isControl, inkOver(tint), tint)
+  else: beginInk(isWindow)
   cards.add CardOpen(id: id, cell: cell, r: r, title: tr, hit: hit, pad: p, access: access)
   pushFrame(rect(r.x + p, r.y + p + titleH, r.w - 2 * p, 0), inPage = true)
 
@@ -261,6 +264,7 @@ proc endSurfaceCard*(): Hit {.discardable.} =
   if cards.len == 0: return
   let used = popFrame()
   let c = cards.pop()
+  endInk()
   if c.access: accessEnd()
   var st = state(c.id)
   if st.aux != used:

@@ -2221,7 +2221,7 @@ proc main() =
           label "Preview: " & pg.title & " -- its controls work, its code does not run"
           spring()
           label "Look:"
-          combo(Looks, look, w = 160)
+          combo(Looks, look, w = dp(160))
           if button("&Close Preview"): previewOn = false
         scrollPanel(-1):
           let margin = dp(28)
@@ -2246,7 +2246,7 @@ proc main() =
               if k != before and k >= 0: chooseView(vs[k])
             else: label "(none)"
             label "Look:"
-            combo(Looks, look, w = 130)
+            combo(Looks, look, w = dp(130))
           scrollPanel(-1):
             surface()
         do:

@@ -100,14 +100,17 @@ proc bleed*(cell: Rect): Rect =
   let r0 = cell.x + cell.w
   var left = cell.x
   var right = r0
+  var (atL, atR) = (true, true)            # (0.99.47: each end an edge, though the bar is at it already)
   if cell.x <= winL + ui.safe.left + Pad + 1: left = winL
   elif clip.x > winL and cell.x >= clip.x and cell.x - clip.x <= near: left = clip.x
   elif beside.before: left = cell.x - Gap
+  else: atL = false
   if r0 >= winR - ui.safe.right - Pad - 1: right = winR
   elif clip.x + clip.w < winR and r0 <= clip.x + clip.w and clip.x + clip.w - r0 <= near: right = clip.x + clip.w
   elif beside.after: right = r0 + Gap
+  else: atR = false
   # (a card, a dialog: neither end an edge -- as it is)
-  if left == cell.x or right == r0: return
+  if not (atL and atR): return
   result.x = left
   result.w = right - left
   let top = if cell.y - Pad <= ui.barY + 1: ui.barY
@@ -118,7 +121,8 @@ proc bleed*(cell: Rect): Rect =
 
 proc topBarGap() =
   ## (0.99.46: iOS's bar begins at the status bar's foot, not the page's margin of 16 under it)
-  if modernGlass() and fingers(): barToTop(if ui.safe.top > 0: 0 else: dp(4))
+  if inTitlePlace(0): barToTop(0, inPanes = true)              # (0.99.47: the title bar itself, `wfUnified`)
+  elif modernGlass() and fingers(): barToTop(if ui.safe.top > 0: 0 else: dp(4))
 
 proc barGlass(r: Rect; radius: float; down: bool) =
   ## (0.99.46: a bar's button of glass -- on a dark page a little lighter than it, as iOS's)
@@ -223,11 +227,13 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
   topBarGap()
   let cell = place(0, h, fill = true)
   let full = bleed(cell)
-  let r = rect(full.x, cell.y, full.w, h)     # (its buttons and title: in the cell's height)
   let own = mobileStyle.bar.a != 0        # (the app's color for its bars: `MobileStyle`)
   let bg = if glassLook() or own: titleColors(true).bg else: th.face
   let fg = if mobileStyle.barText.a != 0: mobileStyle.barText
            elif glassLook() or own: titleColors(true).fg else: th.text
+  let ends = titleBarRoom(full, fg)       # (0.99.47: the window's buttons on it, `wfUnified`)
+  # (its buttons and title: in the cell's height)
+  let r = rect(full.x + ends.left, cell.y, full.w - ends.left - ends.right, h)
   # (the modern glass effect: the bar is glass -- the window's face while nothing is under it,
   # what scrolls up under it showing through it blurred, as through a menu; its buttons glass
   # floating on it. Drawn over the content, on the dialogs' layer before any dialog, its buttons
@@ -332,7 +338,10 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
     if glossLook(): text(tx, ty - 1, t, withAlpha(black, 102), st)    # (pressed in, as Gloss writes on bars)
     text(tx, ty, t, fg, st)
   # (0.99.16: a title that fits, untranslated, drawn as it is -- it was copied twice a frame)
-  if largeTitleShown(title): discard
+  if not glassLook():
+    if barSays.title != title: barSays.title = title
+    barSays.frame = ui.frameNo
+  if largeTitleShown(title) and glassLook(): discard
   elif translating() or textWidth(title, st) > max(dp(24), room):
     let t = ellipsizeKept(tr(title), max(dp(24), room), st)
     barTitle(t[])
@@ -351,6 +360,7 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
     ui.blockers.add band
     glassBand.r = band
     glassBand.frame = ui.frameNo
+  barFoot = (full.y + full.h, ui.frameNo)
   ui.lastId = 0
   ui.lastRect = cell
 
@@ -358,7 +368,7 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
 
 var
   appBars: Table[Id, int]          # (each bar's height, as its controls took it last frame)
-  appBarStack: seq[tuple[id: Id; y0: int]]
+  appBarStack: seq[tuple[id: Id; y0: int; ends: tuple[left, right: int]]]
   appBarsSeen: tuple[frame, n: int]     # (0.99.46: which of the frame's bars this is: two with no
                                         # key had kept one height between them)
 
@@ -409,7 +419,10 @@ proc beginAppBar*(key = ""; tools = false) =
   # (what stands right on it in its words' color: a label, a glyph alone, a two-line title. 0.99.46:
   # not the scheme's text changed -- a button, a tool button and a search box on it have faces of
   # their own, and wrote white on their white, Jamra)
-  appBarStack.add (id, y0)
+  # (0.99.47: the window's buttons on it, `wfUnified`: its controls between them)
+  let ends = titleBarRoom(full, ink)
+  if ends.left + ends.right > 0: narrowColumn(ends.left, ends.right)
+  appBarStack.add (id, y0, ends)
   let face = if own and not tools: mobileStyle.bar
              elif tools or not glassLook(): th.face
              else: titleColors(true).bg
@@ -421,10 +434,15 @@ proc endAppBar*() =
   if appBarStack.len == 0: return
   let b = appBarStack.pop()
   endInk()
+  if b.ends.left + b.ends.right > 0: narrowColumn(-b.ends.left, -b.ends.right)
   let used = layoutY() - b.y0
   if used > 0 and appBars.getOrDefault(b.id, -1) != used:
     appBars[b.id] = used
     ui.redraw = true
+  barFoot = (layoutY(), ui.frameNo)
+  # (0.99.47, Jamra: room between the bar and the page's first control, as under `navBar` -- where
+  # the bar has a face of its own: the flat looks' is the page's)
+  if not flatLook() or mobileStyle.bar.a != 0: skipDown(dp(if fingers(): 6 else: 4))
 
 template appBar*(body: untyped) =
   ## (0.99.45) The look's bar with the app's own controls on it -- a reader's five tool buttons and
@@ -811,8 +829,8 @@ template wheelGroup*(body: untyped) =
   ##
   ## .. code-block:: nim
   ##   wheelGroup:
-  ##     wheelPicker(sizes, size, w = 110)
-  ##     wheelPicker(colors, color, w = 90)
+  ##     wheelPicker(sizes, size, w = dp(110))
+  ##     wheelPicker(colors, color, w = dp(90))
   beginWheelGroup()
   try:
     row:
@@ -1136,6 +1154,9 @@ type SwipeHit* = object
   action*: int       ## the action picked behind it (-1: none)
   deleted*: bool     ## in edit mode (`editTableGroup`): its Delete was tapped -- remove it
 
+converter pressed*(h: SwipeHit): bool = h.clicked
+  ## (0.99.47) The row's own press, in an `if`: `if swipeRow("Note", ["Delete"]): open("note")`.
+
 proc swipeEdited(title, detail, glyph, key: string; hit: var SwipeHit): bool
   ## (a swipe row in a list being edited: as `tableRow`'s, its minus, Delete and grip)
 
@@ -1152,6 +1173,9 @@ type SwipeArea* = object
   down*: bool        ## pressed now (not being slid): shade its face
   hover*: bool       ## the pointer over it (a mouse's)
   focused*: bool     ## it has the keyboard's focus, no action keyed
+
+converter pressed*(h: SwipeArea): bool = h.clicked
+  ## (0.99.47) A row with actions behind it: its own press, in an `if`, as a button's.
 
 proc swipeActions*(r: Rect; key: string; trailing: openArray[string]; leading: openArray[string] = [];
                    colors: openArray[Color] = []; leadColors: openArray[Color] = [];
@@ -1330,6 +1354,9 @@ type SwipeCommit* = object
   armed*: bool         ## held past the line now: let go, and it is done
   clicked*: bool       ## tapped or clicked, not swiped
   down*: bool          ## pressed, not being swiped: shade its face
+
+converter pressed*(h: SwipeCommit): bool = h.clicked
+  ## (0.99.47) Its press, not a swipe, in an `if`, as a button's.
 
 var commitDrag: tuple[id: Id; x, y, mode: int; armed: bool]
 
@@ -1511,8 +1538,10 @@ proc sideGlass(r: Rect): Rect =
   let m = dp(10)
   rect(r.x + (if ui.rtl: 0 else: m), r.y + ui.safe.top + m, r.w - m, r.h - ui.safe.top - ui.safe.bottom - 2 * m)
 
-proc tableRowPad(): int {.inline.} = (if fingers(): dp(if modernGlass(): 16 else: 12) else: dp(10))
-  ## How far a table row's words are in from its sides.
+proc tableRowPad(): int {.inline.} =
+  ## How far a table row's words are in from its sides. (0.99.47: 12 past the face of a chosen or a
+  ## pressed one, drawn 4 in from the row's ends in the flat looks -- 6 from it with a mouse.)
+  if flatLook(): dp(16) elif fingers(): dp(if modernGlass(): 16 else: 12) else: dp(12)
 
 proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: int;
                 anchor = Rect(); handle = false; drawFace = true; tapCloses = true;
@@ -2141,6 +2170,142 @@ proc sheetPlace*(): Rect = sheetRect
   ## (0.99.44) Where the sheet drawn last is in the window -- as a finger drags it, where it is
   ## now: something of the app's kept above it (a toast, a mini player).
 
+# ---- a page in a card over a pane (0.99.47) ---------------------------------------------------------
+
+type PaneSheet = object
+  drag, relFrom, relAt: int     # (how far a finger has it down; let go short of the end: when, from where)
+  views: int                    # (the system's views in it last frame: a web page, a map)
+  area: Rect
+  t: float
+  views0: int
+  wasSolid: bool
+
+var
+  paneSheets: Table[Id, PaneSheet]
+  paneSheetStack: seq[Id]
+
+proc paneSheetAt*(): float = (if paneSheetStack.len > 0: paneSheets.getOrDefault(paneSheetStack[^1]).t else: 0.0)
+  ## (0.99.47) Inside a `paneSheet`'s card: how far it has come up, 0 to 1. A system's view (a web
+  ## page, a video) is laid in it once it is 1: moved with the card every frame it would trail it.
+
+proc paneSheetUnder*(open: bool; key: string): bool =
+  ## (0.99.47, `paneSheet`'s) The pane's place noted for its card: true while the card shows, the
+  ## page under it then drawn without input.
+  let id = Id(fnv(key, static(fnv("panesheet:"))))      # (the same for both calls: `makeId` numbers a label asked twice)
+  let t = animated(if open: 1.0 else: 0.0, 260, "panesheet:" & key)
+  if t <= 0.001 and not open:
+    if paneSheets.len > 0: paneSheets.del(id)
+    return false
+  let clip = clipRect()
+  let y = layoutY()
+  let top = if y - clip.y <= Pad + Gap: clip.y else: y
+  var s = paneSheets.getOrDefault(id)
+  s.area = rect(clip.x, top, clip.w, clip.y + clip.h - top)
+  s.t = t
+  paneSheets[id] = s
+  true
+
+proc beginPaneSheet*(open: var bool; key: string; gap = 28; solid = false): bool =
+  ## (0.99.47) Starts a `paneSheet`'s card: true while it shows.
+  let id = Id(fnv(key, static(fnv("panesheet:"))))      # (the same for both calls: `makeId` numbers a label asked twice)
+  if id notin paneSheets: return false
+  var s = paneSheets[id]
+  let area = s.area
+  let above = min(dp(gap), area.h div 3)
+  let tall = area.h - above
+  # (let go before it was far enough: back up, eased)
+  var drag = s.drag
+  if s.relAt > 0:
+    let k = clamp(float(ui.now - s.relAt) / 180.0, 0.0, 1.0)
+    drag = int(float(s.relFrom) * (1 - k) * (1 - k))
+    if k >= 1: s.relAt = 0
+    wakeIn(1)
+  let e = 1 - (1 - s.t) * (1 - s.t) * (1 - s.t)
+  let y = area.y + above + int(float(tall) * (1 - e)) + drag
+  let card = rect(area.x, y, area.w, area.y + area.h - y)
+  let most = if glossLook(): 128.0 elif onDarkWindow(): 120.0 else: 80.0
+  paneCovered = (area, ui.frameNo)
+  pushClip(area)
+  fill(area, withAlpha(black, int(most * e * (1 - clamp(float(drag) / float(max(1, tall)), 0.0, 1.0)))))
+  # (what shows above it, a tap on it; Esc and the phone's Back)
+  if open:
+    if interact(id + 1, rect(area.x, area.y, area.w, max(0, y - area.y)), focusable = false).clicked: open = false
+    if canInput() and s.t > 0.5:
+      if not ui.keyUsed and keyHit(KeyEsc):
+        ui.keyUsed = true
+        open = false
+      elif backPressed():
+        cancelClose()
+        open = false
+  # (its face: solid where a system's view was in it -- one laid under glass is seen through it)
+  s.wasSolid = glassSolid
+  if solid or s.views > 0: glassSolid = true
+  sheetFace(card)
+  # its top, held and drawn down: what the app puts there takes its own presses
+  let grab = interact(id, rect(card.x, card.y, card.w, min(card.h, dp(62))), focusable = false, drags = true,
+                      backdrop = true)
+  if accessOn: accessNode(arButton, tr("Close"), id = id, r = rect(card.x, card.y, card.w, dp(18)))
+  if grab.dragging and open:
+    s.drag = max(0, grab.y - grab.startY)
+    s.relAt = 0
+    ui.redraw = true
+  elif s.drag > 0:
+    if s.drag > min(dp(160), tall div 4):
+      if touchFeel != nil: touchFeel(5)
+      open = false
+    s.relFrom = s.drag
+    s.relAt = max(1, ui.now)
+    s.drag = 0
+  let live = grab.dragging or (grab.hover and canHover())
+  let gw = dp(36)
+  let gh = dp(if modernGlass(): 5 else: 4)
+  roundRect(rect(card.x + (card.w - gw) div 2, card.y + dp(6), gw, gh), float(gh) / 2,
+            if live: accentColor() else: mixColor(th.window, th.text, 0.28))
+  s.views0 = viewsLaid()
+  paneSheets[id] = s
+  paneSheetStack.add id
+  let side = if fingers(): dp(16) else: dp(12)
+  pushFrame(rect(card.x + side, card.y + dp(18), card.w - 2 * side, max(dp(40), area.y + area.h - card.y - dp(18))),
+            filled = true)
+  true
+
+proc endPaneSheet*() =
+  ## (0.99.47) Ends a `beginPaneSheet`.
+  if paneSheetStack.len == 0: return
+  discard popFrame()
+  popClip()
+  let id = paneSheetStack.pop()
+  if id in paneSheets:
+    template s: untyped = paneSheets[id]
+    s.views = viewsLaid() - s.views0
+    glassSolid = s.wasSolid
+
+template paneSheet*(open: var bool; key: string; page, sheet: untyped) =
+  ## (0.99.47) A page in a card that rises over the pane it is called in -- a web page over a
+  ## reader's story, a film's details over its list --: `page` is what the pane shows, `sheet` what
+  ## is in the card. While it is `open` the page stays seen behind it, dimmed, taking no input; the
+  ## pane beside it goes on as it was (a `bottomSheet` has the whole window). The card's top drawn
+  ## down, a tap above it, Esc and the phone's Back close it. Its face is solid while a system's view
+  ## (a web page, a video) is in it; lay that in once `paneSheetAt()` is 1.
+  ##
+  ## .. code-block:: nim
+  ##   split(listW, -1, 240, 400):
+  ##     stories()
+  ##   do:
+  ##     paneSheet(webOpen, "web"):
+  ##       story()
+  ##     do:
+  ##       row([-1, 0]):
+  ##         label(site, bold = true)
+  ##         if toolButton(nfTimes, "Close"): webOpen = false
+  ##       if paneSheetAt() >= 1: discard webView(url)
+  if paneSheetUnder(open, key):
+    inert: page
+    if beginPaneSheet(open, key):
+      try: sheet
+      finally: endPaneSheet()
+  else: page
+
 proc beginBottomSheet*(open: var bool; title: string; width = 560): bool =
   ## Starts a bottom sheet (see `bottomSheet`): true while it is `open`.
   # (0.99.32: its content in from its sides as far as a table row's words are in from the row's)
@@ -2472,12 +2637,13 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
   ## shown on a capsule of the highlight (Harmony: in the highlight's color) -- what a phone's
   ## tab bar is at its foot, on a screen
   ## wide enough to keep its height for the content (Android's navigation rail, a tablet's
-  ## sidebar in the newer looks). `w`: its width (80 design pixels); it takes the height left.
+  ## sidebar in the newer looks). `w`: its width (80 design pixels; never under 64 of them); it
+  ## takes the height left.
   ## `badges`: a count or a dot ("•") on an icon ("" none). Up and Down move between them with
   ## the focus, Enter or Space chooses. True when `sel` changed. `transition` (0.99.32): how
   ## `navPages` changes the pages it draws.
   navTransition = transition
-  let rw = if w > 0: w else: dp(80)
+  let rw = if w > 0: max(w, dp(64)) else: dp(80)     # (0.99.47: its capsule is 56 wide)
   let full = place(rw, max(dp(80), remainingH()))
   let th = ui.theme
   if glossLook(): fill(full, sideMenuFace())
@@ -2503,7 +2669,7 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
     let on = i == sel
     # (the icon on a capsule of the highlight when chosen; the name under it)
     let pill = rect(ir.x + (rw - dp(56)) div 2, ir.y + dp(6), dp(56), dp(30))
-    let accent = if glossLook(): color(36, 112, 216) else: accentColor()
+    let accent = if glossLook(): glossTint(color(36, 112, 216)) else: accentColor()
     let flat = flatLook()
     if lumenLook(): lumenRow(rect(ir.x, ir.y, ir.w, ir.h - dp(2)), on, hit.hover and canHover(), hit.down)   # (0.99.46)
     elif on and not flat: roundRect(pill, float(pill.h div 2), withAlpha(accent, if glossLook(): 255 else: 52))
@@ -2703,6 +2869,9 @@ type
                      ## for it (an `actionSheet`)
     deleted*: bool   ## in edit mode (`editTableGroup`): its Delete was tapped -- remove it
 
+converter pressed*(h: TableHit): bool = h.clicked
+  ## (0.99.47) A row in an `if`, as a button is: `if tableRow("Account"): nav.push("account")`.
+
 var
   tableGroups: seq[tuple[id: Id; r: Rect; rows, rowsBefore, gap: int; footer: string;
                          editing, reorder: bool]]
@@ -2866,6 +3035,9 @@ proc tableMoved*(): tuple[moved: bool; a, b: int] =
   ## this: from row `a` to row `b` (0 the first) -- move the item in the app's list so.
   if tableMoves.frame == ui.frameNo: (true, tableMoves.a, tableMoves.b) else: (false, -1, -1)
 
+proc rowFaceColor(pressed: bool): Color
+proc rowMuted(ink, sub, face: Color): Color
+
 proc rowFrame(r: Rect; pressed: bool): tuple[first, last: bool; ink, sub, link: Color] =
   ## (a row's line over it, its pressed face; the colors of its text)
   let inGroup = tableGroups.len > 0
@@ -2920,6 +3092,15 @@ proc rowFrame(r: Rect; pressed: bool): tuple[first, last: bool; ink, sub, link: 
                 elif glassLook(): th.gray
                 else: th.gray
   if mobileStyle.rowText.a != 0 and not lit and not classicPressed: result.ink = mobileStyle.rowText
+  # (0.99.47: the value at a row's end, the line under its title: the look's gray where it reads)
+  let face = rowFaceColor(pressed)
+  result.sub = rowMuted(result.ink, result.sub, face)
+  if mobileStyle.rowDetail.a == 0: result.link = rowMuted(result.ink, result.link, face)
+  if (not inGroup or inkSurface() == isRow) and not pressed:
+    # (a row on its own, no card under it, or in another row: the words of what it lies on)
+    if mobileStyle.rowText.a == 0: result.ink = hereInk()
+    result.sub = hereMuted()
+    if mobileStyle.rowDetail.a == 0: result.link = hereMuted()
 
 proc rowFaceColor(pressed: bool): Color =
   ## (a row's face, about: the highlight held or chosen where the look fills it, the card's)
@@ -3091,8 +3272,11 @@ type FeedRowHit* = object
   down*: bool          ## held now, neither swiped nor a page being scrolled
   r*: Rect             ## where it is, its whole width
 
+converter pressed*(h: FeedRowHit): bool = h.clicked
+  ## (0.99.47) A feed's row: its own press, in an `if`, as a button's.
+
 var feedRows: seq[tuple[id: Id; key: string; r: Rect; y0, x, w, mark, vpad: int; hit: Hit;
-                        swipe: SwipeCommit; slid: int; selected, enabled, plain: bool;
+                        swipe: SwipeCommit; slid: int; selected, enabled, plain, unread: bool;
                         trailing, leading, label: string; menu: seq[string]; destructive: int]]
 var feedRowsN = 0          # (how many are open: their strings' room kept)
 
@@ -3117,7 +3301,7 @@ proc feedFace(r: Rect; selected, down, hot: bool) =
 
 proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; leading = "";
                    menu: openArray[string] = []; destructive = -1; enabled = true; label = "";
-                   plain = false; trailColor = Color(); leadColor = Color()) =
+                   plain = false; trailColor = Color(); leadColor = Color(); unread = false) =
   ## (0.99.46) Starts a `feedRow`.
   let id = makeId(fnv(key, static(fnv("feedrow:"))))
   var st = state(id)                       # (aux: how far it is slid; aux2: its height last frame)
@@ -3127,12 +3311,16 @@ proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; l
   let (cx, cw) = (layoutX(), layoutWidth())
   let clip = clipRect()
   let near = Pad + Gap
-  let pad = if lumenLook(): dp(16) else: tableRowPad()       # (Lumen: past the short bar of a chosen one)
+  # (0.99.47, Jamra: at least 12 from the edge of a face drawn in from the row's ends, and room for
+  # `unread`'s dot before the words in every look)
+  let faceIn = if plain or glossLook() or not glassLook(): 0 elif lumenLook(): dp(6) else: dp(4)
+  let pad = max(tableRowPad(), max(dp(14), faceIn + dp(12)))
   let wide = cx - clip.x in 0 .. near and clip.x + clip.w - cx - cw in 0 .. near + SbW
   let face = if wide: rect(clip.x, y0, clip.w - (if clip.x + clip.w - cx - cw >= SbW: SbW else: 0), max(0, st.aux2))
              else: rect(cx, y0, cw, max(0, st.aux2))
   let inX = if wide: max(cx, face.x + pad) else: cx + pad
-  let inW = max(dp(20), min((if wide: cx + cw else: cx + cw - pad), face.x + face.w - (if wide: min(pad, cx - clip.x) else: pad)) - inX)
+  let endR = face.x + face.w - (if wide: max(min(pad, cx - clip.x), if plain: 0 else: faceIn + dp(12)) else: pad)
+  let inW = max(dp(20), min((if wide: cx + cw else: cx + cw - pad), endR) - inX)
   var hit = Hit()
   var sw = SwipeCommit(face: face)
   if st.aux2 > 0:
@@ -3162,6 +3350,13 @@ proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; l
   let ink = if not enabled: th.gray elif read and not lit: mixColor(ink0, sub, 0.7) else: ink0
   beginInk(isRow, ink, ground, muted = sub)
   let vpad = if fingers(): dp(10) else: dp(8)
+  if unread:
+    # (0.99.47: its dot in the margin before its first line, in the accent -- white on a face of it)
+    let d = if fingers(): dp(8) else: dp(7)
+    let dx = inX + slid - max(d div 2 + dp(4), (inX - face.x - faceIn) div 2)
+    let dy = y0 + vpad + FontH div 2
+    if glassLook(): disc(float(dx), float(dy), float(d) / 2, if lit: ink0 else: readsOn(accentColor(), ground))
+    else: fill(rect(dx - d div 2, dy - d div 2, d - 1, d - 1), if lit: ink0 else: th.select)
   if feedRowsN == feedRows.len: feedRows.setLen(feedRowsN + 1)
   template f: untyped = feedRows[feedRowsN]
   f.id = id
@@ -3171,7 +3366,7 @@ proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; l
   f.hit = hit
   f.swipe = sw
   f.slid = slid
-  (f.selected, f.enabled, f.plain) = (selected, enabled, plain)
+  (f.selected, f.enabled, f.plain, f.unread) = (selected, enabled, plain, unread)
   f.trailing.setLen(0); f.trailing.add trailing
   f.leading.setLen(0); f.leading.add leading
   f.label.setLen(0); f.label.add label
@@ -3215,7 +3410,8 @@ proc endFeedRow*(): FeedRowHit {.discardable.} =
   ui.lastId = id
   ui.lastRect = r
   if accessOn:
-    accessNode(arButton, (if f.label.len > 0: f.label else: f.key), id = id, r = r, states = offIf(f.enabled))
+    accessNode(arButton, (if f.label.len > 0: f.label else: f.key), value = (if f.unread: tr("Unread") else: ""),
+               id = id, r = r, states = offIf(f.enabled))
     # (what a swipe or a hold does, for who can do neither)
     let (t, l) = (f.trailing.len > 0, f.leading.len > 0)
     var k = if t and l: accessActions([f.trailing, f.leading], f.menu)
@@ -3240,7 +3436,8 @@ proc endFeedRow*(): FeedRowHit {.discardable.} =
 macro feedRow*(args: varargs[untyped]): untyped =
   ## (0.99.46) A row of a feed -- a story, a message, a post -- whose content is the body, the row as
   ## tall as it, in the look's own states: held, under the pointer, `selected` (the page beside the
-  ## list shows it), `read` (its words softer), the line between rows. One call owns the press on it:
+  ## list shows it), `read` (its words softer), `unread` (0.99.47: a dot in its margin), the line
+  ## between rows. One call owns the press on it:
   ## a tap opens it (`clicked`; Enter and Space too), a swipe does something at once (`trailing`
   ## toward its start, `leading` toward its end: `done`), a hold -- or a right click -- lifts it with
   ## its `menu` (`action`, `destructive` in red), and a scroll is the page's; who wins when is in
@@ -3248,7 +3445,7 @@ macro feedRow*(args: varargs[untyped]): untyped =
   ## presses. A screen reader offers the swipes and the menu as actions. The first argument, its
   ## `key`, tells the rows apart: the item's own (a story's id).
   ##
-  ## All its options, by name: `selected`, `read`, `trailing`, `leading`, `menu`, `destructive`,
+  ## All its options, by name: `selected`, `read`, `unread`, `trailing`, `leading`, `menu`, `destructive`,
   ## `enabled`, `label` (what a screen reader says), `plain` (no face and no line: a card of the
   ## app's own), `trailColor`, `leadColor` -- `beginFeedRow`'s, `endFeedRow` for a body in pieces.
   ##
@@ -3296,7 +3493,7 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
   let dd = max(dp(22), FontH + dp(5))
   let minusR = rect(r.x + pad, r.y + (r.h - dd) div 2, dd, dd)
   let delSt = style(bold = true)
-  let delW = max(dp(72), textWidth("Delete", delSt) + dp(24))
+  let delW = max(dp(72), textWidth(tr("Delete"), delSt) + dp(24))
   let delR = rect(r.x + r.w - delW - dp(6), r.y + dp(5), delW, r.h - dp(10))
   let gripR = rect(r.x + r.w - dp(44), r.y, dp(44), r.h)
   if editing and enabled:
@@ -3376,8 +3573,8 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
         roundRect(delR, float(dp(5)), red)
         glossTopShade(delR, float(dp(5)), [60])
       else: roundRect(delR, float(delR.h) / 2, red)
-      text(delR.x + (delR.w - textWidth("Delete", delSt)) div 2, delR.y + (delR.h - lineHeight(delSt)) div 2,
-           "Delete", white, delSt)
+      text(delR.x + (delR.w - textWidth(tr("Delete"), delSt)) div 2, delR.y + (delR.h - lineHeight(delSt)) div 2,
+           tr("Delete"), white, delSt)
       endX = delR.x - dp(8)
     elif reorder:
       # (the grip: three lines to hold the row by)
@@ -3539,7 +3736,7 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
       discShaded(cx, cy, rad, mixColor(base, white, 0.35), mixColor(base, black, 0.1))
     elif glassLook(): disc(cx, cy, rad, base)
     else:
-      disc(cx, cy, rad, th.frame)
+      disc(cx, cy, rad, th.edge)
       disc(cx, cy, rad - 1, th.field)
     let k = float(d) * 0.22
     let w = max(1.8, float(dp(2)) + 0.2)
@@ -3548,7 +3745,7 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
     thickLine(cx - k * 0.25, cy + k * 0.9, cx + k * 1.2, cy - k * 0.9, w, c)
   else:
     let ring0 = if gloss: color(170, 170, 170) elif glassLook(): mixColor(th.field, th.fieldText, 0.35)
-                else: th.frame
+                else: th.edge                    # (0.99.47: `frame` is black in a dark scheme too)
     ring(cx, cy, rad - 0.75, max(1.2, float(dp(1)) + 0.3), if ch.down: accentColor() else: ring0)
     if gloss: glossTopShade(cr, rad, [30])
   var x = cr.x + d + dp(10)
@@ -4179,11 +4376,14 @@ proc appearanceRows(): bool =
         # (the window's frame: the desktop's, or the 3.1 one the app draws --
         # on X11 and Wayland the way back to the 3.1 one, their window
         # managers' menus taking no item of the app's)
-        var fr = ord(classicFrame())
+        # (0.99.47: or the app's own bar in the title bar's place, `wfUnified`)
+        const frames = [wfSystem, wfClassic, wfUnified]
+        var fr = max(0, frames.find(windowFrame()))
         let own = if platformName() == "windows": "Windows' own frame"
                   else: "The desktop's own frame"
-        if settingCombo("Window", [own, "Windows 3.1 frame"], fr):
-          chooseClassicFrame(fr == 1)       # (kept for the app's next start)
+        let names = [own, "Windows 3.1 frame", "The app's bar as the title bar"]
+        if settingCombo("Window", names.toOpenArray(0, if canUnifiedTitleBar(): 2 else: 1), fr):
+          chooseWindowFrame(frames[fr])     # (kept for the app's next start)
           result = true
       # (the title bars the toolkit draws: the 3.1 frame's, dialogs', the windows' in the app)
       var cb = ord(captionButtons)
@@ -4222,7 +4422,7 @@ proc appearanceRows(): bool =
           fadeScrolling = fades
           invalidate()
           result = true
-  if beginDialog(fontListOpen, "Installed Fonts", dp(420)):
+  if beginDialog(fontListOpen, "Installed Fonts", 420):
     # (the families installed on the system, found as you type; Use reads the chosen one, its
     # bold and italic beside it)
     edit(fontListFilter, hint = "Find a font")
@@ -6023,4 +6223,6 @@ proc phoneAbout(open: var bool; a: AboutShown) =
         aboutCopiedAt = ui.now
         wakeIn(1600)
 
-aboutPhone = phoneAbout
+when defined(android) or defined(ios) or not (defined(retroLean) or defined(retroTiny)):
+  # (0.99.47: a desktop's smallest builds have the dialog alone: 58 KB)
+  aboutPhone = phoneAbout

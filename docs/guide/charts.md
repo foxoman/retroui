@@ -24,7 +24,7 @@ More states:
 ```nim
 chart("Sales by month", chBar, chMonths, [
     series("2025", [120.0, 150, 90, 180, 210, 250]),
-    series("2026", [140.0, 170, 130, 190, 240, 280])], height = 220)
+    series("2026", [140.0, 170, 130, 190, 240, 280])], height = dp(220))
 ```
 
 **API**
@@ -98,7 +98,7 @@ Bars, and a line on a second axis with its own number format. `ChartOpts` sets t
 chart(chCombo, chMonths, [series("Revenue", [120.0, 150, 90, 180, 210, 250]), lineSeries(
     "Margin", [0.21, 0.25, 0.18, 0.27, 0.3, 0.33])], ChartOpts(
     title: "Revenue and margin", format: NumFormat(prefix: "$", suffix: "K"),
-    format2: NumFormat(percent: true), dataLabels: false), height = 220)
+    format2: NumFormat(percent: true), dataLabels: false), height = dp(220))
 ```
 
 ## gauge
@@ -111,7 +111,7 @@ One value on a dial, with a target and bands.
 
 ```nim
 gauge("Sales vs target", 78, hi = 100, target = 90,
-      format = NumFormat(suffix: "%"), height = 180)
+      format = NumFormat(suffix: "%"), height = dp(180))
 ```
 
 **API**
@@ -152,7 +152,7 @@ A dial in bands of your own, each with its name: the needle at the value, the nu
 let air = [Band(upTo: 50, label: "Good"), Band(upTo: 100, label: "Moderate"),
            Band(upTo: 150, label: "Poor"),
            Band(upTo: 300, label: "Bad", sweep: 30)]
-gauge("Air quality", 72, 0, 300, air, height = 200)
+gauge("Air quality", 72, 0, 300, air, height = dp(200))
 rangeBar(air, 72, 0)
 ```
 
@@ -225,8 +225,6 @@ Slices of a circle, with a legend of shares (see `chart` for more).
 | ![ChartOpts: stepped lines, a donut's gaps, normal](../controls/steppedchart-normal.png) | ![ChartOpts: stepped lines, a donut's gaps, touch screen](../controls/steppedchart-touch-screen.png) | ![ChartOpts: stepped lines, a donut's gaps, dark scheme](../controls/steppedchart-dark-scheme.png) |
 
 ```nim
-discard
-
 row([-1, -1]):
   discard chart(chLine, ["Jan", "Feb", "Mar", "Apr", "May", "Jun"],
                 [series("Rate", [2.0, 2.0, 2.5, 2.5, 3.25, 3.0])],
@@ -248,7 +246,7 @@ Every kind from one CSV table: `chart(title, kind, table, labelColumn, valueColu
 adaptive(230):
   for k in ChartKind:
     card($k):
-      chart("", k, salesTable, "Month", kindCols(k), height = 150)
+      chart("", k, salesTable, "Month", kindCols(k), height = dp(150))
 ```
 
 **API**

@@ -24,7 +24,7 @@ proc main() =
   uiLook = lookGloss
   ui.theme = GlossLight
   openApp("Retro Tasks", 420, 760, id = AppKey, icon = TasksIconPng, look = AppKey & "-1",
-          version = TasksVersion)
+          version = TasksVersion, frame = wfUnified)      # (its navigation bar is the title bar on a desktop)
   discard notifyAvailable()
   if store.reminders: discard scheduleBackgroundCheck(15)
   while beginFrame():

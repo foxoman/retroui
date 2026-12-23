@@ -89,7 +89,7 @@ proc listPage() =
       wakeIn(100)
       return
     if items.len == 0:
-      emptyState(nfShoppingCart, "Nothing on the list", h = 180,
+      emptyState(nfShoppingCart, "Nothing on the list", h = dp(180),
                  detail = "Tap Add Item to put something on it.")
     for a, aisle in aisles:
       template shown: untyped = shownBuf               # (the items of this aisle: their places)
@@ -142,7 +142,7 @@ proc searchPage() =
         discard tableRow(it.name, aisles[it.aisle], if it.done: taCheck else: taNone)
         inc found
     if found == 0:
-      emptyState(nfSearch, "No items", h = 180, detail = "Nothing on the list has those letters.")
+      emptyState(nfSearch, "No items", h = dp(180), detail = "Nothing on the list has those letters.")
 
 proc settingsPage() =
   discard navBar("Settings")

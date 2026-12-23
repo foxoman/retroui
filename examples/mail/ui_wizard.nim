@@ -440,9 +440,9 @@ proc wizardDialog() =
     of osCancelled: wizFlow = nil
     of osWaiting: wakeIn(300)
   let compact = isCompact()
-  let width = if compact: ui.w - dp(16) else: dp(640)
+  let width = 640
   dialog wizOpen, (if wizAccount > 0: "Sign In Again" else: "Add Account Wizard"), width:
-    row([(if compact: 0 else: dp(150)), -1]):
+    row((if compact: @[-1] else: @[150, -1])):          # (a phone: no picture beside the page)
       if not compact: wizardArt(dp(150), dp(330))
       col:
         case wizStep
@@ -453,7 +453,7 @@ proc wizardDialog() =
                     "your browser (Retro Mail never sees that password); any other " &
                     "provider takes your password here."
           space()
-          form dp(110):
+          form 110:
             field "&E-mail address:": edit wizMail
           label "Microsoft 365, Outlook.com, Hotmail, Gmail, Google Workspace -- or any " &
                 "other provider, with IMAP.", color = ui.theme.gray
@@ -500,7 +500,7 @@ proc wizardDialog() =
           else:
             paragraph "The server did not take the password kept for " & wizMail.strip &
                       " (changed?). Type it again; the servers can be changed below."
-          form dp(110):
+          form 110:
             if wizAccount == 0: field "Your &name:": edit wizName
             field (if wizProto == 2: "&Password or token:" else: "&Password:"): edit(wizPass, password = true)
           if not wizSrvShown:
@@ -512,7 +512,7 @@ proc wizardDialog() =
                    elif wizFound.len > 0: "Found (" & wizFound & "):"
                    else: "Not found: these are a guess, check them:"),
                   color = ui.theme.gray
-            form dp(110):
+            form 110:
               case wizProto
               of 2:
                 field "&JMAP server:": edit wizJmapUrl
@@ -526,7 +526,7 @@ proc wizardDialog() =
               else:
                 if wizProto == 1:
                   field "&Incoming (POP3):":
-                    row([-1, dp(64), dp(96)]):
+                    row([-1, 64, 96]):
                       edit wizPopHost
                       accessName(tr("Incoming port"))
                       intEdit(wizPopPort, lo = 1, hi = 65535)
@@ -535,7 +535,7 @@ proc wizardDialog() =
                         wizPopPort = if secOf(wizPopSec) == secTls: 995 else: 110
                 else:
                   field "&Incoming (IMAP):":
-                    row([-1, dp(64), dp(96)]):
+                    row([-1, 64, 96]):
                       edit wizSrv.imapHost
                       accessName(tr("Incoming port"))
                       intEdit(wizSrv.imapPort, lo = 1, hi = 65535)
@@ -543,7 +543,7 @@ proc wizardDialog() =
                       if combo(secNames, wizImapSec):
                         wizSrv.imapPort = defaultPort(true, secOf(wizImapSec))
                 field "&Outgoing (SMTP):":
-                  row([-1, dp(64), dp(96)]):
+                  row([-1, 64, 96]):
                     edit wizSrv.smtpHost
                     accessName(tr("Outgoing port"))
                     intEdit(wizSrv.smtpPort, lo = 1, hi = 65535)
@@ -575,7 +575,7 @@ proc wizardDialog() =
           if wizKind == 2:
             paragraph "In console.cloud.google.com: enable the Gmail and Google Calendar " &
                       "APIs, then Credentials, OAuth client ID, \"Desktop app\"."
-            form dp(110):
+            form 110:
               field "&Client ID:": edit wizClient
               field "Client &secret:": edit(wizSecret, password = true)
           else:
@@ -586,7 +586,7 @@ proc wizardDialog() =
             row:
               radio("&Microsoft", wizKind, 0)
               radio("&Google", wizKind, 2)
-            form dp(110):
+            form 110:
               field "&Application ID:": edit wizClient
               if wizKind == 0:
                 field "&Tenant ID:": edit wizTenant

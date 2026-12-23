@@ -524,7 +524,7 @@ proc performancePage(s: Sample) =
     discard combo(perfItemsCompact, perfSel)
     perfDetail(s)
   else:
-    split(perfListW, -1):
+    split(perfListW, -1, 140, 240):
       discard listbox(perfItems, perfSel, rows = -1, tabs = [dp(110)])
     do:
       perfDetail(s)

@@ -1528,9 +1528,18 @@ proc splashBox*(app: string; version = ""; tagline = ""; lines: openArray[string
   let w = min(dp(width), ui.w - dp(16))
   let artH = dp(170)
   let lh = FontH + dp(2)
+  # (0.99.47: on a phone the words wrap in the box, the credit on two lines -- they ran out of it)
+  let room = w - dp(28)
+  var said: seq[tuple[line: string; bold: bool]]
+  if tagline.len > 0:
+    for l in wrapLines(tr(tagline), room, true): said.add (l, true)
+  for line in lines:
+    for l in wrapLines(tr(line), room): said.add (l, false)
+  let whole = RetroCredit & "  ·  " & RetroWebsite
+  let credit = if textWidth(whole) <= room: @[whole] else: @[RetroCredit, RetroWebsite]
   # (the note and the toolkit's name, then the credit line under them)
-  let foot = dp(10) + (if tagline.len > 0: lh else: 0) + lines.len * lh +
-             (if progress >= 0: dp(4) + dp(16) + dp(6) else: 0) + 2 * lh + dp(8)
+  let foot = dp(10) + said.len * lh +
+             (if progress >= 0: dp(4) + dp(16) + dp(6) else: 0) + (1 + credit.len) * lh + dp(8)
   let h = artH + dp(3) + foot + 6
   pushLayer(LayerPopup)
   let r = rect((ui.w - w) div 2, (ui.h - h) div 2, w, h)
@@ -1566,11 +1575,8 @@ proc splashBox*(app: string; version = ""; tagline = ""; lines: openArray[string
     text(tx + 1, ty + lineHeight(big), tr("Version ") & version, color(255, 232, 140), bold = true)
   popClip()
   var y = a.y + a.h + sh + dp(8)
-  if tagline.len > 0:
-    text(r.x + dp(14), y, tr(tagline), th.text, bold = true)
-    y += lh
-  for l in lines:
-    text(r.x + dp(14), y, tr(l), th.text)
+  for (l, bold) in said:
+    text(r.x + dp(14), y, l, th.text, bold = bold)
     y += lh
   if progress >= 0:
     # (a 3.1 progress bar: navy blocks in a sunken well)
@@ -1587,8 +1593,9 @@ proc splashBox*(app: string; version = ""; tagline = ""; lines: openArray[string
   text(r.x + dp(14), y, tr(note), th.gray)
   let made = "Retro Nim UI " & RetroVersion
   text(r.x + r.w - dp(14) - textWidth(made), y, made, th.gray)
-  let by = RetroCredit & "  ·  " & RetroWebsite
-  text(r.x + r.w - dp(14) - textWidth(by), y + FontH + dp(2), by, th.gray)
+  for by in credit:
+    y += lh
+    text(r.x + r.w - dp(14) - textWidth(by), y, by, th.gray)
   popLayer()
 
 type AboutShown* = object

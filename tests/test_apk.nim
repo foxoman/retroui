@@ -457,6 +457,15 @@ block permissionsFromCode:
   for (p, why) in permissionsOfCode([dir]): names.add p.replace("android.permission.", "")
   doAssert "QUERY_LAUNCHERS" in names and "REQUEST_DELETE_PACKAGES" in names and
            "EXPAND_STATUS_BAR" in names, "a launcher's: " & $names
+  # (0.99.47: `askSystem`'s -- the parts the app names, and no other)
+  for f in walkFiles(dir / "*.c"): removeFile(f)
+  writeFile(dir / "@pretroui@sallow.nim.c",
+            "void askMicrophone_u7__OOZsrcZretrouiZallow(void) {}\n" &
+            "void askNotifications_u8__OOZsrcZretrouiZallow(void) {}\n")
+  names.setLen(0)
+  for (p, why) in permissionsOfCode([dir]): names.add p.replace("android.permission.", "")
+  doAssert "RECORD_AUDIO" in names and "POST_NOTIFICATIONS" in names and "CAMERA" notin names,
+           "what the app asks for: " & $names
   removeDir(dir)
 echo "apk: permissions from the code ok"
 

@@ -764,13 +764,13 @@ proc alignedText(r: Rect; s: string; a: Align; c: Color; bold = false) =
   # (the text itself drawn when it fits: no copy of it every frame)
   template at(tw: int): int =
     (case a
-     of alLeft: r.x + 4
+     of alLeft: r.x + dp(4)                  # (0.99.47: at 200 % two columns' words touched)
      of alCenter: r.x + (r.w - tw) div 2
-     of alRight: r.x + r.w - 5 - tw)
+     of alRight: r.x + r.w - dp(5) - tw)
   let tw = textWidth(s, bold)
-  if tw > r.w - 9 and r.w > 16:
+  if tw > r.w - dp(9) and r.w > dp(16):
     # (0.99.21: cut where it is kept -- a long cell of a grid drawn every frame was cut again)
-    let cut = ellipsizeKept(s, r.w - 9, TextStyle(bold: bold))
+    let cut = ellipsizeKept(s, r.w - dp(9), TextStyle(bold: bold))
     text(at(textWidth(cut[], bold)), r.y + (r.h - FontH) div 2, cut[], c, bold)
   else:
     text(at(tw), r.y + (r.h - FontH) div 2, s, c, bold)
@@ -1034,7 +1034,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     # (the edges after the headers: on top of them, a press on one is its -- 0.99.3)
     x = x0
     for i in 0 ..< cols.len:
-      let edge = intersect(rect(x + pin(i) + cols[i].width - 3, area.y, 6, hdrH), clipOf(i))
+      let edge = intersect(rect(x + pin(i) + cols[i].width - dp(3), area.y, dp(6), hdrH), clipOf(i))
       if mouseIn(edge) and resizing.id == 0: ui.cursor = curSizeWE
       if takePressIn(edge):
         resizing = (id, i, ui.mx - (x + cols[i].width))
@@ -1455,7 +1455,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
         vline(hr.x, hr.y, hr.h - 1, th.light)
       hline(hr.x, hr.y + hr.h - 1, hr.w, th.shadow)
       vline(hr.x + hr.w - 1, hr.y, hr.h, th.shadow)
-    let arrowW = if st.aux == i + 1: 10 else: 0
+    let arrowW = if st.aux == i + 1: dp(10) else: 0
     pushClip(intersect(rect(hr.x + 1, hr.y, hr.w - 2 - arrowW, hr.h), area))
     # (0.99.17: a column's title drawn as it is unless translated -- `tr` copied it each frame)
     template head(t: string) =
@@ -1468,8 +1468,8 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     if translating(): head(tr(cols[i].title)) else: head(cols[i].title)
     popClip()
     if st.aux == i + 1:
-      arrow(hr.x + hr.w - 8, hr.y + hr.h div 2,
-            if st.aux2 == 1: dDown else: dUp, th.text, 3)
+      arrow(hr.x + hr.w - dp(8), hr.y + hr.h div 2,
+            if st.aux2 == 1: dDown else: dUp, th.text, dp(3))
     popClip()
     x += cols[i].width
   if x < area.x + area.w:
@@ -1517,7 +1517,8 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
            ci in result.cells.left .. result.cells.right:
           fill(rect(cr.x, cr.y, cr.w - 1, cr.h - 1),
                if enabled: mixColor(th.field, th.select, 0.28) else: mixColor(th.field, th.gray, 0.3))
-        let cfg = if selected or cs.fg.a == 0: fg else: cs.fg
+        # (0.99.47: on a cell's own color, words that read there -- a heat map's in a dark scheme)
+        let cfg = if selected: fg elif cs.fg.a != 0: cs.fg elif cs.bg.a != 0: inkOver(cs.bg, fg) else: fg
         pushClip(intersect(rect(cr.x, cr.y, cr.w - 1, cr.h), intersect(body, ca)))
         if ci == 0 and icon != nil:
           let ic = icon(ri)
@@ -1593,9 +1594,9 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           alignedText(cr, v, cols[ci].align, lc, cs.bold)
           let tw = textWidth(v, cs.bold)
           let lx = case cols[ci].align
-                   of alLeft: cr.x + 4
+                   of alLeft: cr.x + dp(4)
                    of alCenter: cr.x + (cr.w - tw) div 2
-                   of alRight: cr.x + cr.w - 5 - tw
+                   of alRight: cr.x + cr.w - dp(5) - tw
           hline(lx, cr.y + (cr.h - FontH) div 2 + FontAscent + 2, tw, lc)
         of ckCustom:
           if cols[ci].paint != nil: cols[ci].paint(ri, cr, selected)
@@ -2051,7 +2052,7 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
       elif icon:
         let g = if leaf: nfFileText elif expanded: nfFolderOpen else: nfFolder
         let gc = if selected and tc.enabled: ink      # (0.99.46: the row's own, not the highlight's)
-                 elif leaf: mixColor(th.fieldText, th.field, 0.35) else: accentColor()
+                 elif leaf: mixColor(th.fieldText, th.field, 0.35) else: readsOn(accentColor(), th.field)
         let gk = min(rh - 2, dp(16))
         image(lx, y + (rh - gk) div 2, glyphIcon(g, gc, gk))
         lx += dp(20)
@@ -2803,7 +2804,18 @@ proc beginPane(id: Id; a: Rect) =
   ## the wheel, a finger), as an MDI window's does.
   let st = state(id)
   let over = st.aux != 0                 # (it was taller last frame)
-  pushClip(a)
+  # (0.99.47, Jamra: a pane at the page's own margin runs on over it to the window's edge, and up to
+  # the foot of a bar right above it: a bar in it, a row's face, end where the window does)
+  var clip = a
+  let r0 = a.x + a.w
+  if a.x <= ui.winX + ui.safe.left + Pad + 1: clip.x = min(a.x, ui.winX)
+  let r1 = if r0 >= ui.winX + ui.w - ui.safe.right - Pad - 1: max(r0, ui.winX + ui.w) else: r0
+  clip.w = r1 - clip.x
+  if a.y + a.h >= ui.bottom - Pad - 1: clip.h = max(clip.h, ui.winY + ui.h - clip.y)
+  if barFoot.frame == ui.frameNo and barFoot.y in a.y - Gap - dp(6) .. a.y:
+    clip.h += clip.y - barFoot.y
+    clip.y = barFoot.y
+  pushClip(clip)
   beginClipped()
   ui.focusRect = rect(0, 0, 0, 0)
   pushFrame(rect(a.x, a.y - (if over: st.scrollY else: 0),
@@ -2819,7 +2831,9 @@ proc endPane(id: Id; a: Rect) =
   # (a pixel or two over, from rounding, is not worth a scroll bar)
   let maxY = if ch - a.h > dp(2): ch - a.h else: 0
   var y = clamp(st.scrollY, 0, maxY)
-  if maxY > 0:
+  if maxY > 0 and paneCovered.frame == ui.frameNo and intersect(paneCovered.r, a).w > a.w div 2:
+    discard                            # (0.99.47: a card over it, `paneSheet`)
+  elif maxY > 0:
     scrollWheel(id, y, maxY, a, 3 * ItemH)
     scrollPan(id, y, maxY, a)
     scrollTick(id, y, maxY)

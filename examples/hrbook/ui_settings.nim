@@ -88,11 +88,11 @@ proc pictureRow(title, detail: string; png: string; kind: string): bool =
     else:
       text(r.x + dp(8), r.y + (r.h - FontH) div 2, "(none)", ui.theme.gray)
     col:
-      if button("Choose...", w = 100) and filesOk():
+      if button("Choose...", w = dp(100)) and filesOk():
         picKind = kind
         if picPath.len == 0: picPath = downloadsDir()
         picOpen = true
-      if button("Remove", w = 100, enabled = png.len > 0): result = true
+      if button("Remove", w = dp(100), enabled = png.len > 0): result = true
 
 proc hotelsPage() =
   heading("Hotels", 2)
@@ -104,7 +104,7 @@ proc hotelsPage() =
   hotelSel = clamp(hotelSel, 0, book.hotels.high)
   row:
     label "Hotel:"
-    combo(hotelNames(), hotelSel, w = 240)
+    combo(hotelNames(), hotelSel, w = dp(240))
     if button("&Add a hotel"):
       book.hotels.add Hotel(id: newId("h-"), name: "New hotel", code: "NEW", color: "#1f4e79",
                             refPrefix: "NEW/HR", modified: nowT())
@@ -270,7 +270,7 @@ proc listsPage() =
   if keys.len == 0: return
   row:
     label "List:"
-    if combo(titles, listSel, w = 220): listItemSel = 0
+    if combo(titles, listSel, w = dp(220)): listItemSel = 0
   let key = keys[listSel]
   var items = book.lists[key]
   listItemSel = clamp(listItemSel, 0, max(0, items.high))
@@ -284,12 +284,12 @@ proc listsPage() =
       changed()
     col:
       edit(listEdit)
-      if button("&Add", w = 200, enabled = listEdit.strip.len > 0 and listEdit.strip notin items):
+      if button("&Add", w = dp(200), enabled = listEdit.strip.len > 0 and listEdit.strip notin items):
         items.add listEdit.strip
         listEdit = ""
         book.lists[key] = items
         changed()
-      if button("&Rename to it", w = 200, enabled = items.len > 0 and listEdit.strip.len > 0):
+      if button("&Rename to it", w = dp(200), enabled = items.len > 0 and listEdit.strip.len > 0):
         let old = items[listItemSel]
         items[listItemSel] = listEdit.strip
         book.lists[key] = items
@@ -300,16 +300,16 @@ proc listsPage() =
               if e.get(f.key) == old: e.setValue(f.key, listEdit.strip, "list renamed")
         listEdit = ""
         changed()
-      if button("Re&move", w = 200, enabled = items.len > 0):
+      if button("Re&move", w = dp(200), enabled = items.len > 0):
         items.delete(listItemSel)
         book.lists[key] = items
         changed()
-      if button("Move &up", w = 200, enabled = listItemSel > 0):
+      if button("Move &up", w = dp(200), enabled = listItemSel > 0):
         swap(items[listItemSel], items[listItemSel - 1])
         dec listItemSel
         book.lists[key] = items
         changed()
-      if button("Sort A-&Z", w = 200, enabled = items.len > 1):
+      if button("Sort A-&Z", w = dp(200), enabled = items.len > 1):
         items.sort()
         book.lists[key] = items
         changed()

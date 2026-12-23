@@ -11,6 +11,9 @@ import retroui
 import retroui/[gfx, nerdicons]
 
 type
+  RoomFault* = tuple[s: string; left, right: int; r, face: Rect]
+    ## (0.99.47) Words too near the edge of the rounded face they lie on: how far from its start and
+    ## its end.
   Line* = tuple[r: Rect; s: string; c: Color; size: float32]   ## A line drawn (`gfx.inkSeen`).
   InkFault* = tuple[s: string; ratio: float; ink, face: Color; r: Rect]
     ## A line that does not read: its words, how far they stand off their face (1 to 21), both
@@ -61,7 +64,10 @@ proc inkFaults*(pixels: var seq[uint32]; w, h: int; frame: proc (); onGlossBar =
   ## the top, their edge dark) --, and how many were read. A line covered by what was drawn over it is not one.
   inkSeen.setLen(0)
   frame()
-  let lines = inkSeen[0 .. ^1]             # (copies: Nim would only point at what is drawn over next)
+  var lines = inkSeen[0 .. ^1]             # (copies: Nim would only point at what is drawn over next)
+  if rightToLeft():
+    # (0.99.47: noted as laid out, drawn mirrored)
+    for l in lines.mitems: l.r.x = w - l.r.x - l.r.w
   inkPaint = color(255, 0, 255)
   frame()
   let loud = pixels[0 .. ^1]
@@ -100,3 +106,32 @@ proc inkFaults*(pixels: var seq[uint32]; w, h: int; frame: proc (); onGlossBar =
                 elif onGlossBar and l.c == color(255, 255, 255): 2.0
                 else: 3.0
     if ratio < least: result.faults.add (l.s, ratio, l.c, face, l.r)
+
+proc roomFaults*(frame: proc ()): tuple[read: int; faults: seq[RoomFault]] =
+  ## (0.99.47, Jamra) The frame's words measured against the rounded face each lies on -- the
+  ## smallest drawn before it that holds its middle --: 8 pixels from its start and from its end at
+  ## least; on a small one (a badge, a chip, a key's cap: under 24 high) a third of its height. A line
+  ## cut by its list's edge, a glyph alone and one letter are not words.
+  inkSeen.setLen(0)
+  faceSeen.setLen(0)
+  frame()
+  for i, l in inkSeen:
+    var letters = 0
+    for c in l.s:
+      if c in Letters or (c >= '\xC2' and c < '\xE0'): inc letters       # (Latin's, Arabic's)
+    if letters < 2 or l.r.h < 6: continue
+    if float(l.r.h) < 0.8 * float(FontH) * float(l.size): continue
+    var best = -1
+    let (mx, my) = (l.r.x + l.r.w div 2, l.r.y + l.r.h div 2)
+    for j, f in faceSeen:
+      if f.lines > i: break
+      if f.radius < 3 or f.r.h < l.r.h or not f.r.contains(point(mx, my)): continue
+      # (the last drawn of the smallest: a frame's inside is a pixel in from its line)
+      if best < 0 or f.r.w * f.r.h <= faceSeen[best].r.w * faceSeen[best].r.h: best = j
+    if best < 0: continue
+    inc result.read
+    let f = faceSeen[best].r
+    let need = if f.h < dp(24): max(3, f.h div 3 - 1) else: dp(8) - 1       # (its line: a pixel)
+    let left = l.r.x - f.x
+    let right = f.x + f.w - l.r.x - l.r.w
+    if left < need or right < need: result.faults.add (l.s, left, right, l.r, f)

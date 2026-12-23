@@ -782,7 +782,7 @@ Every text a control shows is looked up in the language set by `setUiLanguage`, 
 
 ### Sizes, and your own loop
 
-Every size in the code is design pixels: `row([80, -1])`, `dp(16)` for your own drawing, a dialog's width (see Widths in a row). An app that runs its own loop calls `openApp`, `while beginFrame(): ...`, `endFrame()` and `closeApp()` itself; How it is built shows the five calls, and they draw the same window as `app`.
+A row's widths and a window's or a dialog's size are design pixels: `row([80, -1])`, `row([-1, 120])` (see Widths in a row). A control's own `w =` and `h =` are the screen's: write `w = dp(110)`, which grows with the display's scale and the user's size; a bare `w = 110` stays 110 on a tablet, and cuts the words there. `dp(16)` is also for your own drawing. An app that runs its own loop calls `openApp`, `while beginFrame(): ...`, `endFrame()` and `closeApp()` itself; How it is built shows the five calls, and they draw the same window as `app`.
 
 An app that draws most of itself keeps the same forms. `setBareWindow()` gives it the whole window, no padding and no title bar's room; `control(idOf("dial"), r, arButton, "Volume")` makes its own drawing a control, with the clicks, the focus, Tab, Space and Enter, and a name for a screen reader, and gives back the same `Hit` the kit's controls use; `styled(buttonStyle, myStyle): ...` draws the kit's buttons, segments, switches and sliders in its own colors for the block (`styleAll(accent, face)` every kind of control at once, 0.99.43), and `materialCard(accent): ...` puts a block on a card of the glass material, its controls in that accent.
 

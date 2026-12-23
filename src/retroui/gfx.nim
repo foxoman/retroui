@@ -1700,6 +1700,8 @@ when defined(retroInkCheck):
   var inkSeen*: seq[tuple[r: Rect; s: string; c: Color; size: float32]]
     ## (0.99.46, `-d:retroInkCheck`, tests/test_inks: every line of words drawn, what of it shows,
     ## its color)
+  var faceSeen*: seq[tuple[r: Rect; radius: float; lines: int]]
+    ## (0.99.47: ... and every rounded face, `lines` drawn before it: the words after it may lie on it)
   var inkHidden*: bool
     ## (... and with this on, none drawn: the faces under them alone)
   var inkPaint*: Color
@@ -2280,6 +2282,8 @@ proc roundRect*(r: Rect; radius: float; c: Color; smooth = smoothCorners) =
   if rad <= 0.5:
     fill(r, c)
     return
+  when defined(retroInkCheck):
+    if c.a == 0 or c.a >= 8: faceSeen.add (r, rad, inkSeen.len)
   let a = beginPath()
   roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad, smooth = smooth)
   endPath(a, c, round = rad, smooth = smooth)
@@ -2780,6 +2784,14 @@ proc unpackedView(b: Bitmap): Bitmap =
     unpackedViews.del oldest
   unpackedViews.add (b, b.stamp, result, drawCount)
 
+proc rasterTurned(c: Cmd) {.nimcall.}
+proc rasterMesh(c: Cmd) {.nimcall.}
+proc rasterMaterial(c: Cmd) {.nimcall.}
+proc cpuBarrier(c: Cmd; d: Rect) {.nimcall.}
+var barrierDraw: proc (c: Cmd; d: Rect) {.nimcall.}   # (0.99.47: ... and a blur, a mask, between the bands)
+var turnedDraw, meshDraw, materialDraw: proc (c: Cmd) {.nimcall.}   # (0.99.47: the processor's drawing of each,
+                                                      # set by the first one drawn)
+
 proc drawBitmapPart*(b: Bitmap; src: Rect; cx, cy, w, h: float; angle = 0.0; alpha = 255;
                      smooth = true; flipX = false; flipY = false; tint = 0xFFFFFFFF'u32) =
   ## The part `src` of `b` (its pixels) drawn `w` x `h` logical pixels with its middle at `cx`,
@@ -2821,6 +2833,7 @@ proc drawBitmapPart*(b: Bitmap; src: Rect; cx, cy, w, h: float; angle = 0.0; alp
   imgArena.add uint32(sr.w)
   imgArena.add uint32(sr.h)
   imgArena.add tint
+  turnedDraw = rasterTurned       # (0.99.47: linked with the first one: 33 KB)
   add Cmd(kind: ckTurned, r: box, clip: curClip, a: a.int32, b: int32(frameBitmaps.high),
           mag: int32(clamp(alpha, 0, 255)),
           flags: uint16(ord(not smooth)) or uint16(ord(flipX) shl 1) or uint16(ord(flipY) shl 2))
@@ -2906,6 +2919,7 @@ proc drawBitmapMesh*(b: Bitmap; cols, rows: int; pos: openArray[(float, float)];
     let t = if tints.len > 0: tints[i] else: 0xFFFFFFFF'u32
     imgArena.add t
     mix(h, uint64(t))
+  meshDraw = rasterMesh           # (0.99.47: linked with the first one: 20 KB)
   add Cmd(kind: ckMesh, r: box, clip: curClip, a: a.int32, b: int32(frameBitmaps.high),
           mag: int32(clamp(alpha, 0, 255)), flags: uint16(ord(not smooth)))
   mixLast(h xor b.whole xor (cast[uint64](b) shl 1))
@@ -3069,6 +3083,7 @@ proc materialPane*(r: Rect; corner: float; squircle: bool; body: Color; bodyAlph
             glowReach, rim[0], rim[1], rim[2], rim[3], rim[4], rimWidth, edge, float(grainLow),
             float(grainHigh), float(bodyLuma), designScale]:
     pathArena.add float32(v)
+  materialDraw = rasterMaterial   # (0.99.47: linked with the first one)
   add Cmd(kind: ckMaterial, r: r, clip: curClip, a: int32(a), b: int32(MaterialNumbers))
   for i in a ..< pathArena.len: mixLast(uint64(cast[uint32](pathArena[i])) * 0x9E3779B97F4A7C15'u64 + uint64(i - a))
 
@@ -3106,6 +3121,7 @@ proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0;
     # as a circle's they were cut deep inside the pane's own rim)
     if corner >= 0.5: roundRect(r, corner, solid, smooth = squircle) else: fill(r, solid)
     return
+  barrierDraw = cpuBarrier
   add Cmd(kind: ckBlur, r: r, clip: curClip, mag: int32(clamp(radius, 1, 64)),
           color: pack(tint) or (uint32(tint.a) shl 24), size: cornerOf(r, corner),
           flags: uint16(clamp(lens, 0, 255)) or (if squircle: BlurSquircle else: 0'u16) or
@@ -3117,6 +3133,7 @@ proc patchBlur*(i: int; r: Rect; radius = 16; tint = Color(); corner = 0.0; lens
   if i < 0 or i >= layers[curLayer].len: return
   var c = Cmd(kind: ckFill)
   if r.w > 0 and r.h > 0 and radius > 0 and intersect(r, curClip).w > 0:
+    barrierDraw = cpuBarrier
     c = Cmd(kind: ckBlur, r: r, clip: curClip, mag: int32(clamp(radius, 1, 64)),
             color: pack(tint) or (uint32(tint.a) shl 24), size: cornerOf(r, corner),
             flags: uint16(clamp(lens, 0, 255)))
@@ -3144,6 +3161,7 @@ proc beginMask*(r: Rect; corner: float; squircle = false) =
   let saved = c >= 0.5 and curClip.w > 0 and curClip.h > 0
   let flags = if squircle: MaskSquircle else: 0'u16
   maskOpen.add (curLayer, r, curClip, c, saved, flags, layers[curLayer].len)
+  barrierDraw = cpuBarrier
   if saved: add Cmd(kind: ckMaskSave, r: r, clip: curClip, size: c, flags: flags)
 
 var masksByShader*: int
@@ -3212,6 +3230,7 @@ proc endMask*() =
                 f = rect(l, f.y, max(0, f.x + f.w - l), f.h)
               else: f.w = max(0, min(f.x + f.w, b.x + 1) - f.x)
             L[under[j]].r = f
+    barrierDraw = cpuBarrier
     add Cmd(kind: ckMaskCut, r: m.r, clip: m.clip, size: m.corner, flags: flags)
     curLayer = keep
   popClip()
@@ -3263,6 +3282,7 @@ proc beginFade*(alpha: int; r = Rect()) =
   fadeOpen.add (curLayer, layers[curLayer].len, a, whole)
   if not whole: pushClip(r)
   if a < 255 and a > 0:
+    barrierDraw = cpuBarrier
     add Cmd(kind: ckMaskSave, r: curClip, clip: curClip, flags: MaskFade, mag: int32(a))
 
 proc endFade*() =
@@ -4815,7 +4835,7 @@ type TurnedCol = object
 var turnedCols {.threadvar.}: seq[TurnedCol]
 static: doAssert sizeof(TurnedCol) == 16     # (simdkit.h's ruk_tcol: `uprightRow` reads them)
 
-proc rasterMesh(c: Cmd) =
+proc rasterMesh(c: Cmd) {.nimcall.} =
   ## (0.99.31: a picture over a mesh -- `drawBitmapMesh` --: each cell two triangles, each pixel
   ## whose middle is in one -- on an edge, the triangle the edge is the top or the left of, as a
   ## GPU has it -- taken from the picture where it falls, between its four nearest or the
@@ -4913,7 +4933,7 @@ proc rasterMesh(c: Cmd) =
       tri(k00, k00 + 1, k01 + 1)
       tri(k00, k01 + 1, k01)
 
-proc rasterTurned(c: Cmd) =
+proc rasterTurned(c: Cmd) {.nimcall.} =
   ## (a turned picture: each pixel of its box taken from the picture where it falls, between
   ## its four nearest -- or the nearest, not smooth --, its edges soft. Each row only where the
   ## picture is, stepped along it: 0.87. A part of it -- a sprite of a sheet --, mirrored,
@@ -5288,7 +5308,7 @@ proc materialAt(p: ptr UncheckedArray[float32]; s: int; w, h: float; x, y: int):
   (uint32(clamp(a * 255 + 0.5, 0, 255)) shl 24) or (uint32(clamp(r * ia, 0, 255)) shl 16) or
     (uint32(clamp(gg * ia, 0, 255)) shl 8) or uint32(clamp(b * ia, 0, 255))
 
-proc rasterMaterial(c: Cmd) =
+proc rasterMaterial(c: Cmd) {.nimcall.} =
   ## (a material pane in `bandClip`, each pixel as `materialAt` makes it: the CPU's own frames draw
   ## the pane's picture instead -- this is the frame the GPU gave up in the middle of)
   if c.a < 0 or c.a.int + MaterialNumbers > pathArena.len: return
@@ -5329,12 +5349,15 @@ proc rasterCmd(c: Cmd): bool =
   of ckImage: rasterImage(c)
   of ckPixIcon: rasterPixIcon(c)
   of ckBitmap: rasterBitmap(c)
-  of ckMaterial: rasterMaterial(c)
+  of ckMaterial:
+    if materialDraw != nil: materialDraw(c)
   of ckLine: rasterLine(c)
   of ckAnts: rasterAnts(c)
   of ckChecker: rasterChecker(c)
-  of ckTurned: rasterTurned(c)
-  of ckMesh: rasterMesh(c)
+  of ckTurned:
+    if turnedDraw != nil: turnedDraw(c)
+  of ckMesh:
+    if meshDraw != nil: meshDraw(c)
   of ckTex: discard              # (the GPU's own pictures)
   of ckBlur, ckMaskSave, ckMaskCut: discard   # (between the bands: `present`)
   of ckSysText:
@@ -5716,7 +5739,7 @@ proc drawRegion(d: Rect; band, item: int): bool =
 var cpuMasks: seq[tuple[dr: Rect; rad: float32; parts: array[4, Rect]; px: seq[uint32]]]
   ## (the masks begun in the phases drawn so far: their corners as they were)
 
-proc cpuBarrier(c: Cmd; d: Rect) =
+proc cpuBarrier(c: Cmd; d: Rect) {.nimcall.} =
   ## (a blur or a mask's end at device rectangle `d`, on the CPU: what the phases so far drew)
   let s = max(1, pxScale)
   let dr = rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s)
@@ -6643,7 +6666,7 @@ proc present*(devW, devH: int; force: bool): bool =
       let k = phaseKeys[ph]
       let l = int(k shr 28)
       let i = int(k and 0xFFFFFFF'u32)
-      cpuBarrier(layers[l][i], cmdDev[l][i])
+      if barrierDraw != nil: barrierDraw(layers[l][i], cmdDev[l][i])
   phaseHi = high(uint32)
   phaseFirst = true
   profEnd("CPU: draw", tDraw)
@@ -6747,7 +6770,7 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
           if c.kind in {ckBlur, ckMaskSave, ckMaskCut}:
             let d = intersect(intersect(devBox(c), rect(c.clip.x * s, c.clip.y * s, c.clip.w * s,
                                                          c.clip.h * s)), dr)
-            if d.w > 0 and d.h > 0: cpuBarrier(c, d)
+            if d.w > 0 and d.h > 0 and barrierDraw != nil: barrierDraw(c, d)
           else: discard rasterCmd(c)
       bandClip = rect(0, 0, fbW, fbH)
     let ox = (x0 - r.x) * s

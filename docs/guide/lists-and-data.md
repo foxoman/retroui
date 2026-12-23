@@ -57,7 +57,7 @@ More states:
 var comboFruits = @["Apple", "Banana", "Cherry", "Dates", "Figs", "Grapes"]
 var fruitCombo = 2
 
-combo(comboFruits, fruitCombo, w = 160)
+combo(comboFruits, fruitCombo, w = dp(160))
 ```
 
 **API**
@@ -932,7 +932,7 @@ var props = @[textProp("Name", "Main store", "General",
               colorProp("Label", color(0, 128, 0), "Look")]
 var propSel = 0
 
-propertyGrid(props, propSel, height = 220)
+propertyGrid(props, propSel, height = dp(220))
 ```
 
 **API**

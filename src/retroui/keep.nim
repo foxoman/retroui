@@ -129,7 +129,8 @@ proc kitRestore() {.nimcall.} =
     if f != 0: ui.focus = Id(uint32(f))
   except CatchableError: discard          # (written by another version of the kit: as it starts)
 
-if keepsState():
+when not defined(retroLean):           # (the maker's: a store's build has no run before it)
+ if keepsState():
   keepers.add (name: "retroui.kit", save: proc (): JsonNode {.closure.} = kitSave())
   beginFrameHooks.add kitRestore
   nameFrameHook(kitRestore, "the state put back")   # (0.99.36: the frame report names it)

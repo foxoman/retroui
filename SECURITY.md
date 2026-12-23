@@ -27,7 +27,7 @@ anything.
 
 ## What the kit does to be safe
 
-The README's "Safety" section has the whole list; in short:
+[The manual](docs/manual/safety-and-tests.md#safety) has the whole list; in short:
 
 - **Every reader checks what it reads.** Pictures (PNG, JPEG, GIF, WebP,
   JPEG XL, PSD, camera raw, EXR), fonts, PDF, zip archives (ZIP64

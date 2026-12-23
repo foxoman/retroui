@@ -44,7 +44,9 @@ jobs:
     steps:
       - name: Firebase Test Lab is set up
         if: env.HAS_KEY != 'true'
-        run: echo "No FIREBASE_SA_KEY secret or FIREBASE_PROJECT variable -- no real phones this time."
+        run: |
+          echo "::warning title=No real device was tested::the FIREBASE_SA_KEY secret and the FIREBASE_PROJECT variable are not set"
+          echo "### No real phone was tested: FIREBASE_SA_KEY and FIREBASE_PROJECT are not set" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v5
         if: env.HAS_KEY == 'true'
       - uses: jiro4989/setup-nim-action@v2
@@ -95,7 +97,9 @@ jobs:
     steps:
       - name: Firebase Test Lab is set up
         if: env.HAS_KEY != 'true'
-        run: echo "No FIREBASE_SA_KEY secret or FIREBASE_PROJECT variable -- no device check on real devices this time."
+        run: |
+          echo "::warning title=No real device was tested::the FIREBASE_SA_KEY secret and the FIREBASE_PROJECT variable are not set"
+          echo "### The device check ran on no device: FIREBASE_SA_KEY and FIREBASE_PROJECT are not set" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v5
         if: env.HAS_KEY == 'true'
       - uses: jiro4989/setup-nim-action@v2

@@ -66,6 +66,9 @@ jobs:
       - name: No var given in a loop, then again (Nim 2.4 leaks the first)
         if: matrix.part == 1
         run: python3 tools/writecheck.py
+      - name: No width scaled twice, or not at all (right on a PC, wrong on a tablet)
+        if: matrix.part == 1
+        run: python3 tools/scalecheck.py
       - name: No add that reads its own seq from the end (Nim 2.4 reads it after it moved)
         if: matrix.part == 1
         run: python3 tools/addcheck.py
@@ -116,6 +119,19 @@ jobs:
       - name: Twenty-nine examples at rest allocate nothing and show no dialog (0.99.16, 0.99.19, 0.99.20, 0.99.21, 0.99.22, 0.99.23, 0.99.31) -- 120 frames each, counted by Nim's allocator
         if: matrix.part == 2
         run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh
+      - name: A first app's size in its budget, small, lean and tiny (0.99.47)
+        if: matrix.part == 2
+        run: sh tools/sizecheck.sh
+      - name: Every control's words read and have their room with a finger, in Arabic, with the text half as large again, and in the guide's examples (0.99.47; with a mouse among the tests)
+        if: matrix.part == 3
+        run: |
+          nim c -d:release -d:retroInkCheck --hints:off --warnings:off -o:build/inks tests/test_inks.nim
+          INKS_TOUCH=1 build/inks
+          INKS_TOUCH=auto build/inks
+          INKS_LANG=ar build/inks
+          INKS_TEXT=150 build/inks
+          nim c -d:release -d:retroInkCheck --hints:off --warnings:off -o:build/shotinks tools/shots.nim
+          SHOTS_INKS=build/inks.tsv RETRO_SYSTEM_DARK=0 build/shotinks
       - name: Ramsa TV starts with no dialog open (0.99.23; its New Block dialog opened at every start in 0.99.20-22)
         if: matrix.part == 1
         run: |

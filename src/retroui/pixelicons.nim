@@ -13,7 +13,8 @@
 ## ```
 
 import std/unicode
-import gfx, icons, lineicons, unpacking
+import gfx, icons, unpacking
+when not defined(retroTiny) or defined(retroPixelIcons): import lineicons
 
 const
   pxFolder* = "\u{10F000}"  ## A closed folder.
@@ -389,10 +390,10 @@ proc loadArt(i: int): tuple[small, big: Icon] {.nimcall.} =
 
 # (the pictures are made when they are shown, so an app holds only the ones
 # it shows; their letters are unpacked on a thread meanwhile)
-artTicket = unpackSoon(pixelArtPacked)
-setPixelIconSource(pixelIconCount, loadArt)
-
-for (i, g, c) in lineTwins: setPixelTwin(i, g, c)
+when not defined(retroTiny) or defined(retroPixelIcons):      # (0.99.47: 50 KB a tiny build asks for by name)
+  artTicket = unpackSoon(pixelArtPacked)
+  setPixelIconSource(pixelIconCount, loadArt)
+  for (i, g, c) in lineTwins: setPixelTwin(i, g, c)
   # (their line twins: see `setLineIcons`)
 
 var retroIcons* = true

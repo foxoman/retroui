@@ -123,13 +123,13 @@ proc artboardsBody() =
     accessName(tr("Artboards"))
     listbox(names, sel, rows = max(3, min(10, (remainingH() - 9 * CtrlH - 9 * Gap) div ItemH)))
     if sel != before: goToBoard(d, sel)
-    row([dp(48), -1]):
+    row([48, -1]):
       label "Name:"
       boardNameField(d, sel)
     # (its size: typed, a preset, which way round)
     let b = d.boards[sel].r
     var (w, h) = (b.w, b.h)
-    row([dp(48), dp(70), dp(14), dp(70), -1]):
+    row([48, 70, 14, 70, -1]):
       label "Size:"
       accessName(tr("Width"))
       if spin(w, 1, 30000, w = dp(66)):
@@ -143,7 +143,7 @@ proc artboardsBody() =
         d.resizeArtboard(sel, rect(b.x, b.y, b.w, h))
         d.endStep()
       label unitAbbrev(ruPixels)
-    row([dp(48), -1, dp(26), dp(26)]):
+    row([48, -1, 26, 26]):
       label "Preset:"
       var pnames: seq[string]
       for p in BoardPresets: pnames.add p[0]
@@ -170,7 +170,7 @@ proc artboardsBody() =
           idx.add i
       if boardPlace.beside notin idx: boardPlace.beside = idx[(if sel > 0: sel - 1 else: 0)]
       var k = idx.find(boardPlace.beside)
-      row([dp(48), dp(96), -1]):
+      row([48, 96, -1]):
         label "Place:"
         accessName(tr("Where"))
         discard combo([tr("Right of"), tr("Left of"), tr("Below"), tr("Above")], boardPlace.side)
@@ -203,7 +203,7 @@ proc artboardsBody() =
     tooltip("The first alone, a right page, then two by two, left and right: printed, exported, " &
             "rearranged and numbered so")
     var first = max(1, d.boardFirst)
-    row([-1, dp(70)]):
+    row([-1, 70]):
       label "First page number:"
       accessName(tr("First page number"))
       if spin(first, 1, 99999, w = dp(66)):

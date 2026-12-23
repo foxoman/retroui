@@ -286,7 +286,7 @@ row([-1, -1]):
                  name = "Memory over the last minute")
     meterBar(0.72, name = "Storage")
     busyBar(name = "Making swap")
-noticeCard(nfShield, "No app can add swap without root", "Turning swap on is the kernel\'s swapon call; Android gives it to root alone.",
+noticeCard(nfShield, "No app can add swap without root", "Turning swap on is the kernel's swapon call; Android gives it to root alone.",
            bkWarning)
 ```
 

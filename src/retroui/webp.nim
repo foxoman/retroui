@@ -2383,9 +2383,12 @@ proc prefixCode(v: int): tuple[sym, nbits, extra: int] {.inline.} =
   let second = (d shr (hi - 1)) and 1
   (2 * hi + second, hi - 1, d and ((1 shl (hi - 1)) - 1))
 
-var planeLut: array[128, int]
-for i in 0 ..< 128: planeLut[i] = -1
-for k, (dx, dy) in PlaneCodes: planeLut[dy * 16 + 8 - dx] = k
+const planeLut = block:        # (0.99.47: this one and the two below made as the program is built: every
+                               # program made them as it started, 24 KB and a millisecond)
+  var t: array[128, int]
+  for i in 0 ..< 128: t[i] = -1
+  for k, (dx, dy) in PlaneCodes: t[dy * 16 + 8 - dx] = k
+  t
 
 proc distanceCode(width, dist: int): int {.inline.} =
   let yo = dist div width
@@ -2477,8 +2480,10 @@ proc lz77(px: openArray[uint32]; width: int; chainLen: int): seq[LTok] =
 
 proc cacheKey(p: uint32; bits: int): int {.inline.} = int((p * 0x1E35A7BD'u32) shr (32 - bits))
 
-var nlog2nTable: array[4096, float32]
-for i in 1 ..< 4096: nlog2nTable[i] = float32(float(i) * log2(float(i)))
+const nlog2nTable = block:
+  var t: array[4096, float32]
+  for i in 1 ..< 4096: t[i] = float32(float(i) * log2(float(i)))
+  t
 
 proc nlog2n(c: int): float {.inline.} =
   if c < 4096: float(nlog2nTable[c]) else: float(c) * log2(float(c))
@@ -3307,8 +3312,10 @@ proc finish(e: var BoolEnc): string =
   e.flushBits()
   move e.buf
 
-var bitCost0: array[256, int]          # 1/256 bits of a 0 coded with probability p/256
-for p in 0 .. 255: bitCost0[p] = int(round(-log2(max(float(p), 0.5) / 256.0) * 256.0))
+const bitCost0 = block:                # 1/256 bits of a 0 coded with probability p/256
+  var t: array[256, int]
+  for p in 0 .. 255: t[p] = int(round(-log2(max(float(p), 0.5) / 256.0) * 256.0))
+  t
 
 proc costOf(bit, p: int): int {.inline.} =
   if bit == 0: bitCost0[p] else: bitCost0[255 - p]
@@ -3397,13 +3404,15 @@ proc i4ModeCost(e: var CostSink; top, left, mode: int) =
           if b(ord(mode != 6), 6):
             if b(ord(mode != 7), 7): discard b(ord(mode != 8), 8)
 
-var i4Costs: array[1000, int]          # [top][left][mode]
-for t in 0 .. 9:
-  for l in 0 .. 9:
-    for m in 0 .. 9:
-      var e = CostSink()
-      i4ModeCost(e, t, l, m)
-      i4Costs[(t * 10 + l) * 10 + m] = e.cost
+const i4Costs = block:                 # [top][left][mode]
+  var c: array[1000, int32]
+  for t in 0 .. 9:
+    for l in 0 .. 9:
+      for m in 0 .. 9:
+        var e = CostSink()
+        i4ModeCost(e, t, l, m)
+        c[(t * 10 + l) * 10 + m] = int32(e.cost)
+  c
 
 proc i16ModeCost(mode: int): int =
   costOf(1, 145) + (if mode == 1 or mode == 3: costOf(1, 156) + costOf(ord(mode == 1), 128)
@@ -3845,7 +3854,7 @@ proc vp8Bitstream(px: openArray[uint32]; w, h, quality: int; opaqueOnly: bool): 
             let last = quantizeBlock(blk, y1, lv, 0)
             reconstructAdd(blk, p, d0)
             let d = sse(s, d0, p, d0, 4, 4)
-            cs.cost = i4Costs[(top * 10 + left) * 10 + mode]
+            cs.cost = int(i4Costs[(top * 10 + left) * 10 + mode])
             emitCoeffs(cs, 3, ctx, lv, 0, last)
             let sc = int64(cs.cost) * lambdaI4 + 256 * int64(d)
             if sc < bestS:

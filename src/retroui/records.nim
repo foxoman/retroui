@@ -26,7 +26,7 @@
 ##   case recordNav(pos, 20)
 ##   of raNew: echo "a new record"
 ##   else: discard
-##   discard propertyGrid(props, propSel, height = 200)
+##   discard propertyGrid(props, propSel, height = dp(200))
 ## ```
 
 import std/[strutils, tables, algorithm, hashes]

@@ -1083,6 +1083,7 @@ proc tiffImageSource*(data: string): tuple[layers: string; littleEndian: bool; p
     if le: ord(data[at]) or (ord(data[at + 1]) shl 8) or (ord(data[at + 2]) shl 16) or (ord(data[at + 3]) shl 24)
     else: (ord(data[at]) shl 24) or (ord(data[at + 1]) shl 16) or (ord(data[at + 2]) shl 8) or ord(data[at + 3])
   let ifd = r32(4)
+  if ifd < 0 or ifd > data.len - 2: return      # (0.99.47: nor a place past what 32 bits count)
   let n = r16(ifd)
   for i in 0 ..< min(n, 1000):
     let e = ifd + 2 + 12 * i
@@ -1091,5 +1092,5 @@ proc tiffImageSource*(data: string): tuple[layers: string; littleEndian: bool; p
     of 37724:
       let cnt = r32(e + 4)
       let off = if cnt <= 4: e + 8 else: r32(e + 8)
-      if cnt > 0 and off >= 0 and off + cnt <= data.len: result.layers = data[off ..< off + cnt]
+      if cnt > 0 and off >= 0 and off <= data.len and cnt <= data.len - off: result.layers = data[off ..< off + cnt]
     else: discard

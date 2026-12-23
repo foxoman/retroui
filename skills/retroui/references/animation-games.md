@@ -106,7 +106,7 @@ for i in feed(posts.len, news):                # rowH = an estimate of a row's h
   withId(posts[i].id):                         # (each row by its own key)
     label posts[i].who, bold = true
     paragraph posts[i].text
-    if posts[i].photo.len > 0: picture(posts[i].photo, h = 240)
+    if posts[i].photo.len > 0: picture(posts[i].photo, h = dp(240))
     if i mod 10 == 5: listVideo(posts[i].clip)  # (the one most in view plays)
 if news.refresh: reload()                      # (pulled down)
 if news.more: loadMore()                       # (near the end, once)

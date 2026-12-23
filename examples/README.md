@@ -3,7 +3,7 @@
 Every program in this folder is made with Retro Nim UI, from a five-line
 form to full apps. Each one builds with one command from the repository's
 folder (Nim 2 and a C compiler: the main README's
-[Install](../README.md#install)):
+[Install](../docs/manual/install.md)):
 
 ```sh
 nim c -r -d:release examples/NAME.nim
@@ -11,22 +11,15 @@ nim c -r -d:release examples/NAME.nim
 
 Most have a `nimble` task too (`nimble photo`, `nimble board`...), and the
 apps build for Android with `retroapk examples/NAME.nim` (or `nimble
-appapk` with `RETRO_APP=NAME`). To change one and see it as you save,
-`retrokit run --watch examples/NAME.nim` builds and starts it again where
-it was; on Linux `retrokit run --hot examples/NAME.nim` (0.99.8) loads the
-change into the window that is open. Read them in this order to learn the kit:
-hello, notepad, ledger, charts, invoice, then the apps.
+appapk` with `RETRO_APP=NAME`). To change one and see it as you save:
+`retrokit run --watch examples/NAME.nim`; on Linux `retrokit run --hot
+examples/NAME.nim` loads the change into the window that is open.
 
-Eight of them -- hello, notepad, sevenguis, bmi, skinned, and (0.99.17) invoice, ledger and charts
--- make nothing in a frame at rest (0.99.16, `tools/restallocs.sh`, in CI): what they draw from their
-state (a title, a status line, a count, a sentence) is kept beside it and made again when it
-changes; ledger writes its grid's cells and its status line in place (`addNumber`, `addDate`) and
-filters its invoices again only when they or the filter changed; invoice makes its document again
-only when its data changed. They are the way to write a page. grow and podcast keep the plain way
-(their words made each frame): a few allocations a frame, all theirs.
-So does every page of tasks, a whole app (`tests/test_noalloc.nim`): its page read where it is
-kept, its rows' keys written into one string kept from frame to frame, its lists filled into
-lists kept the same way, a task's day and a note's title made when they change.
+**Read them in this order** to learn the kit: hello, notepad, ledger, charts,
+invoice; then an app near the one you want to make. Each is written as an app
+should be: what a page shows from its state (a title, a count, a status line) is
+made when the state changes, not in each frame, so a frame at rest allocates
+nothing -- thirty of them are counted at it in CI (`tools/restallocs.sh`).
 
 | Example | What it is |
 |---|---|
@@ -68,23 +61,23 @@ lists kept the same way, a task's day and a note's title made when they change.
 | [shaderfx](#shader-effects) | Shader Effects: two shaders of the app's own -- a ripple over a picture, stripes that move -- made by `tools/shaders.py --effect` and drawn with `drawEffect` |
 | [appfont](#two-scripts) | Two Scripts: a card in Arabic and English in the one font the app carries, saved as a picture into the user's Pictures (a folder of its own) |
 
-Three of them (0.99.18) are apps people use, as they are released, each the app that found what
+Three of them are apps people use, as they are released, each the app that found what
 the kit's releases since 0.99.9 mended -- read them to see how a whole app is put together on a
 phone: Dial (`dial.nim`), Ramsa TV (`ramsatv/`) and Now Playing (`nowplaying/`). The two in a
 folder of their own build from it: `nim c -r -d:release examples/ramsatv/ramsatv.nim`. The kit and
 every example are MIT, but Ramsa TV: its folder is GPL-3 (its `LICENSE`), because it carries
 FFmpeg's sound decoders, built for it. Their tests run from their own folders too (each `tests/`
-has a `config.nims` that finds the kit). (0.99.23) Their sources are these: Dial 2.17, Now
+has a `config.nims` that finds the kit). Their sources are these: Dial 2.17, Now
 Playing 2.7.2 -- its own repository a release of this folder --, and Ramsa TV's, its New Block
-dialog no longer opened at every start. (0.99.25) Dial 2.18: its small style's warm line takes
+dialog no longer opened at every start. Dial 2.18: its small style's warm line takes
 the speed meter's words too (no page's first frame makes a glyph now); Now Playing 2.7.3, a
-rebuild on 0.99.24 (its version, its build's code 32). (0.99.29) Now Playing 2.10.1, its own
+rebuild on 0.99.24 (its version, its build's code 32). Now Playing 2.10.1, its own
 repository's 2.8.0 to 2.10.1 taken whole: the Card style (small, and tall with its cover), lyrics
 and the artist's songs (looked up on the web only once turned on: `online.nim`), the glass's lip,
 a new track's cover asked for again, the card's cover alive, Motion, Sleep, Source and the time
 left (its build's code 38).
 
-At rest (0.99.23, no dialog open either: `nodialog`; Ramsa TV's start checked so in CI): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
+At rest (no dialog open either: `nodialog`; Ramsa TV's start checked so in CI): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
 Retro Mail, Native APIs, Retro Podcast, Communicator, Tasks, Grow, Retro Music, the site, Retro DNS,
 the gallery, the HIG desk and phone, Star Catch, Now Playing, Dial, Retro Board, Retro Atelier,
 Retro Files and Task Manager draw a frame with nothing changed without one allocation -- CI holds
@@ -101,7 +94,7 @@ Beside them: the Retro Player (`src/retroplayer.nim`, `nimble player`)
 runs an app built for it (`retrokit web app.nim --player`) in its window,
 sandboxed; and `packages/` holds three Retro packages an app imports for more
 controls -- retro_gauges (`dial`, a dial gauge), retro_exoplayer (`exoView`,
-ExoPlayer on Android) and retro_cef (Chromium as a `webView` engine, 0.99.20) --
+ExoPlayer on Android) and retro_cef (Chromium as a `webView` engine) --
 with [docs/packages.md](../docs/packages.md) on making your own.
 
 The pictures of hello, the gallery (and its Forms & Code page), charts,
@@ -142,7 +135,7 @@ animation drawn by Canvas 2D (a ring drawn by a trim path, a dot through a
 mask).
 Under `tools/soak.sh` (`RETRO_MEMLOG=1`) it writes a line every 20 seconds
 -- what it holds, the tabs shown since and the memory's parts -- so a soak's
-growth names the tab that holds it (0.99.33).
+growth names the tab that holds it.
 
 ![The Gallery's Forms & Code page: a form made from a Nim object, and a grid of them](../docs/examples/gallery-forms.png)
 
@@ -249,12 +242,14 @@ nimble invoice              # or: nim c -r -d:release examples/invoice.nim
 
 ## Native
 
-![Native: what this device is, and calls to its own APIs](../docs/examples/native.png)
+![Native: the device, what it allows, its icon, calls to its own APIs](../docs/examples/native.png)
 
-`native.nim` calls the system's own APIs from Nim (`retroui/native`):
-what the device is, the battery, dark mode, a beep, a buzz -- and on
-each system a call made straight to it: Java on Android, Objective-C on
-macOS and iOS, Win32 and COM on Windows, any C library on Linux.
+`native.nim` is the system an app runs on, in four pages: what this device is;
+what you allow it (the camera, the place, notifications: `systemAllowed`,
+`askSystem`), with the way to the system's settings after a no; its icon -- a
+notification, the count, the progress on the taskbar or the dock; and calls made
+straight to the system: Java on Android, Objective-C on macOS and iOS, Win32
+and COM on Windows, any C library on Linux.
 
 ```sh
 nim c -r examples/native.nim
@@ -773,7 +768,7 @@ saves it, through the window.
 Under `tools/soak.sh` (`RETRO_MEMLOG=1`) it writes what it holds every 30 seconds -- each open
 image, its layers and undo steps, the last commands -- and tells the soak what it holds on
 purpose: each document once, however many windows show it (the kit's 0.99.36: a book in two
-windows was counted twice, and the soak took the end's count for growth). (0.99.43) And what
+windows was counted twice, and the soak took the end's count for growth). And what
 is held beside them -- the kit's parts of 4 MB or more.
 
 ```sh
@@ -997,7 +992,7 @@ So today's web works in it -- sign-ins, maps, video -- in a window of 1995:
   Wikipedia); as it is typed in it suggests the pages visited (the last
   400 are kept) and the bookmarks; a click or a tap in it chooses the
   whole address, as every browser's does -- what is typed takes its
-  place (0.99.42: on a phone it went after the address shown);
+  place (on a phone it went after the address shown);
 - **page looks** (the switch, or View > Page Look): Modern, as the site
   made it; Classic, the site's layout and scripts in 1995's type on white
   paper, with 3.1 buttons and fields and no shadows, rounding or
@@ -1037,7 +1032,7 @@ So today's web works in it -- sign-ins, maps, video -- in a window of 1995:
   **private tabs** (New Private Tab, Ctrl+Shift+N) kept out of the
   history, the session and the closed tabs (and their cookies apart where the
   engine can: `webProfile`);
-- (0.7, the kit's 0.99.32) the **tabs sidebar** (View > Tabs Sidebar, F9): the
+- (the kit's 0.99.32) the **tabs sidebar** (View > Tabs Sidebar, F9): the
   tabs down the side, dragged into order, closed with their x, their
   pictures on its second page (swiped to, or Ctrl+Right); **split view**
   (View > Split View, Ctrl+\\): the tab and the next side by side, the bar
@@ -1050,16 +1045,16 @@ So today's web works in it -- sign-ins, maps, video -- in a window of 1995:
   7"); a page's new window opened as a tab; and **Options > Web Engine**: the
   system's, or GeckoView where the app is built with `retro_geckoview`
   (`-d:navigatorGecko`, Android arm64 -- BUILDING.md);
-- (0.8, the kit's 0.99.33) its **keys over the page**: Ctrl+L, Ctrl+K, F9, Ctrl+T and the rest
+- (the kit's 0.99.33) its **keys over the page**: Ctrl+L, Ctrl+K, F9, Ctrl+T and the rest
   stay Retro Navigator's while a page has the keyboard (`webAppKeys`); with GeckoView,
   **Options > Web Engine > Tracking Protection** (Off, Standard, Strict) and **Extensions...**
   (a Firefox extension put in from its .xpi's address, turned off, taken out); tabs asleep free
   their engine's memory on Linux too -- some 100 MB a page with WebKitGTK; left alone it asks its
   engine nothing (WebKitGTK says when a page changed); the handbook tells all of it;
-- (0.8.1, the kit's 0.99.34) each tab a web process of its own (`setWebShareProcess(false)`): a tab
+- (the kit's 0.99.34) each tab a web process of its own (`setWebShareProcess(false)`): a tab
   asleep lets its process go with its memory, where pages sharing one would keep it while one of
   them is awake;
-- (0.8.2, the kit's 0.99.35) the web engine started while the window is made
+- (the kit's 0.99.35) the web engine started while the window is made
   (`warmWebEngine`): the first page no longer waits for WebKitGTK's thread and web process, or
   WebView2's environment;
 - **History** (Ctrl+H: find, go to, remove, clear), **Downloads** (Ctrl+J:
@@ -1439,7 +1434,7 @@ retroapk examples/dial.nim --name:Dial --id:net.foxoman.dial --orientation:portr
 
 ![Dhakira: the memory as a ring with the swap inside it, three tiles, the last minute's trend, the ranges](../docs/examples/dhakira.png)
 
-`dhakira.nim` (0.99.32) is an honest memory monitor, in the Harmony look with colors of its own:
+`dhakira.nim` is an honest memory monitor, in the Harmony look with colors of its own:
 what the memory, the swap and zram are doing, live, and -- only where the device is rooted -- a
 real swap file (mkswap, swapon) and the swappiness set. Without root it promises nothing: Android
 lets no app add swap. Its pages are the kit's dashboard parts: the memory as a `ringProgress` with
@@ -1471,7 +1466,7 @@ retroapk examples/dhakira.nim --name:"Dhakira" --id:net.foxoman.dhakira --small 
 
 ![Reel: a photo flat in the middle, its neighbours bending away into a narrow neck at both sides, darker as they turn](../docs/examples/reel.png)
 
-`reel.nim` (0.99.31) is the photo library in one file: the device's photos -- on a computer, the
+`reel.nim` is the photo library in one file: the device's photos -- on a computer, the
 Pictures folder -- on a strip that lies flat in the middle and bends away into a narrow neck at
 both sides. A finger or the mouse drags it and throws it, and it settles on a photo (`flung`);
 the wheel and the arrow keys go a photo at a time. Each photo is drawn over a mesh
@@ -1711,7 +1706,7 @@ nim c -r -d:release examples/skinned.nim
 
 ## Shader Effects
 
-`shaderfx.nim` (0.99.34) draws a shader of its own: rings running over a picture, written once in
+`shaderfx.nim` draws a shader of its own: rings running over a picture, written once in
 GLSL (`examples/effects/ripple.frag`: `vec4 effect(vec2 uv, vec2 px)`, its numbers in a uniform
 block, `picture(uv)` what is under it), made into `ripplefx.nim` by `tools/shaders.py --effect` --
 its code for OpenGL, OpenGL ES, Vulkan, Direct3D 11 and 12, Metal and WebGPU in it -- and drawn
@@ -1727,7 +1722,7 @@ nim c -r -d:release examples/shaderfx.nim
 
 ## Two Scripts
 
-`appfont/appfont.nim` (0.99.42) is an app that carries one font and none of the kit's: its
+`appfont/appfont.nim` is an app that carries one font and none of the kit's: its
 `config.nims` builds it with `-d:retroFonts=none -d:retroAppFontDastkhat`, so every word is in
 Dastkhat from the first frame -- Arabic joined and right to left, English beside it -- and a letter
 Dastkhat has not comes from the system's fonts (`setFontFallback([ffSystem])`). A choice reads

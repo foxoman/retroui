@@ -87,7 +87,7 @@ proc details() =
     field "&Number": edit(number)
     field "&Customer": edit(customer)
     field "&Address": edit(address)
-    field "&VAT %": numberEdit(vatRate, decimals = 1, w = 80, lo = 0, hi = 100)
+    field "&VAT %": numberEdit(vatRate, decimals = 1, w = dp(80), lo = 0, hi = 100)
   label "Lines:", bold = true
   var gone = -1
   for i, l in lines.mpairs:
@@ -97,9 +97,9 @@ proc details() =
         accessName("Line " & $(i + 1) & ": item")
         edit(l.name)
         accessName("Line " & $(i + 1) & ": quantity")
-        numberEdit(l.qty, decimals = 0, w = 50, lo = 0)
+        numberEdit(l.qty, decimals = 0, w = dp(50), lo = 0)
         accessName("Line " & $(i + 1) & ": price")
-        numberEdit(l.price, decimals = 2, w = 80, lo = 0)
+        numberEdit(l.price, decimals = 2, w = dp(80), lo = 0)
         accessName("Remove line " & $(i + 1))
         if button("x", w = dp(28)): gone = i
   if gone >= 0: lines.delete(gone)

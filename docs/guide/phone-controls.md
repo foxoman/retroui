@@ -204,8 +204,6 @@ The look's bar with the app's own controls on it (0.99.45) -- a reader's tool bu
 | ![appBar: Gloss, dark](../controls/appbar-gloss-dark.png) | ![appBar: Harmony](../controls/appbar-harmony.png) |
 
 ```nim
-discard
-
 appBar:
   row([0, -1, 0, 0]):
     discard toolButton(nfChevronLeft, "Back")
@@ -376,8 +374,8 @@ them, one band across them (Classic: each in its own box).
 
 ```nim
 wheelGroup:
-  wheelPicker(sizes, size, w = 110)
-  wheelPicker(colors, color, w = 90)
+  wheelPicker(sizes, size, w = dp(110))
+  wheelPicker(colors, color, w = dp(90))
 ```
 
 ## quantity
@@ -775,6 +773,89 @@ proc sheetPlace*(): Rect
 (0.99.44) Where the sheet drawn last is in the window -- as a finger drags it, where it is
 now: something of the app's kept above it (a toast, a mini player).
 
+## paneSheet
+
+A page in a card that rises over one pane (0.99.47) -- a web page over a reader's story, a film's details over its list --, the pane beside it going on as it was; `bottomSheet` and `modalSheet` have the whole window. `paneSheet(open, key): page do: sheet`: the page stays seen behind the card, dimmed, taking no input. The card's top drawn down, a tap above it, Esc and the phone's Back close it. Lay a system's view in it (a web page, a video) once `paneSheetAt()` is 1: it has stopped moving.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![paneSheet, normal](../controls/panesheet-normal.png) | ![paneSheet, touch screen](../controls/panesheet-touch-screen.png) | ![paneSheet, dark scheme](../controls/panesheet-dark-scheme.png) |
+
+```nim
+var linkOpen = true
+var storiesW = 150
+
+split(storiesW, 210, 120, 160):
+  panel(210):
+    for i in 1 .. 4:
+      label "Story " & $i
+do:
+  paneSheet(linkOpen, "link"):
+    panel(210):
+      heading "Story 1"
+      paragraph "The story goes on under the card, dimmed while it is up."
+      if button("Open the &link"):
+        linkOpen = true
+  do:
+    row([-1, 0]):
+      label("example.com", bold = true)
+      if toolButton(nfTimes, "Close"):
+        linkOpen = false
+    paragraph "The page's words, in a card of this pane alone."
+```
+
+**API**
+
+```nim
+template paneSheet*(open: var bool; key: string; page, sheet: untyped)
+```
+
+(0.99.47) A page in a card that rises over the pane it is called in -- a web page over a
+reader's story, a film's details over its list --: `page` is what the pane shows, `sheet` what
+is in the card. While it is `open` the page stays seen behind it, dimmed, taking no input; the
+pane beside it goes on as it was (a `bottomSheet` has the whole window). The card's top drawn
+down, a tap above it, Esc and the phone's Back close it. Its face is solid while a system's view
+(a web page, a video) is in it; lay that in once `paneSheetAt()` is 1.
+
+```nim
+split(listW, -1, 240, 400):
+  stories()
+do:
+  paneSheet(webOpen, "web"):
+    story()
+  do:
+    row([-1, 0]):
+      label(site, bold = true)
+      if toolButton(nfTimes, "Close"): webOpen = false
+    if paneSheetAt() >= 1: discard webView(url)
+```
+
+```nim
+proc paneSheetAt*(): float
+```
+
+(0.99.47) Inside a `paneSheet`'s card: how far it has come up, 0 to 1. A system's view (a web
+page, a video) is laid in it once it is 1: moved with the card every frame it would trail it.
+
+```nim
+proc paneSheetUnder*(open: bool; key: string): bool
+```
+
+(0.99.47, `paneSheet`'s) The pane's place noted for its card: true while the card shows, the
+page under it then drawn without input.
+
+```nim
+proc beginPaneSheet*(open: var bool; key: string; gap = 28; solid = false): bool
+```
+
+(0.99.47) Starts a `paneSheet`'s card: true while it shows.
+
+```nim
+proc endPaneSheet*()
+```
+
+(0.99.47) Ends a `beginPaneSheet`.
+
 ## popover
 
 A bubble with an arrow to the control it is for, under it or over it as there is room: a few controls, a note. Esc or a click outside it closes it.
@@ -820,7 +901,7 @@ A phone's alert: a title, a message, its buttons -- two side by side, more one u
 ```nim
 var askOpen = true
 
-case alertBox(askOpen, "Delete this order?", "It can\'t be brought back.",
+case alertBox(askOpen, "Delete this order?", "It can't be brought back.",
               ["Cancel", "Delete"], cancel = 0)
 of 1:
   discard
@@ -940,7 +1021,7 @@ tableGroup "":
                                  "120 points · 48 comments"), (
       "blog.example.org", "Frames that wait for the glass",
       "86 points · 12 comments")]:
-    let h = tableItem("story" & $i, storyOpen == i, i == 0) do:
+    let h = tableItem("story" & $i, storyOpen == i, i == 0):
       label(site)
       label(head, bold = true)
       label(meta)
@@ -1006,7 +1087,7 @@ proc tableHeader*(header: string)
 
 ## feedRow
 
-A row of a feed -- a story, a message, a post -- in one call (0.99.46): its content is the body, the row as tall as it; the look draws it held, under the pointer, `selected` (the page beside the list shows it), `read` (softer) and the line to the next. One call owns the press on it: a tap opens it (`clicked`), a swipe does `trailing` or `leading` at once (`done`), a hold or a right click lifts it with its `menu` (`action`), a scroll is the page's, and a button on it takes its own. The first argument tells the rows apart: the item's own id.
+A row of a feed -- a story, a message, a post -- in one call (0.99.46): its content is the body, the row as tall as it; the look draws it held, under the pointer, `selected` (the page beside the list shows it), `read` (softer), `unread` (0.99.47: a dot of the highlight before it) and the line to the next. One call owns the press on it: a tap opens it (`clicked`), a swipe does `trailing` or `leading` at once (`done`), a hold or a right click lifts it with its `menu` (`action`), a scroll is the page's, and a button on it takes its own. The first argument tells the rows apart: the item's own id.
 
 | Gloss | Glass |
 |---|---|
@@ -1025,11 +1106,11 @@ for i, (site, head) in [("news.example.com",
     "blog.example.org", "Frames that wait for the glass"), ("lab.example.net",
     "A font with two scripts, one hand")]:
   let h = feedRow("news" & $i, selected = newsOpen == i, read = i == 2,
-                  trailing = "Save", leading = "Hide",
-                  menu = ["Save", "Copy link", "Share"]) do:
+                  unread = i == 1, trailing = "Save", leading = "Hide",
+                  menu = ["Save", "Copy link", "Share"]):
     row([-1, 0]):
       label(site, color = hereMuted())
-      if toolButton(nfBookmark, "Save", down = newsSaved[i]):
+      if toolButton(nfBookmark, "Save", checked = newsSaved[i]):
         newsSaved[i] = not newsSaved[i]
     label(head, bold = true)
   if h.clicked:
@@ -1046,7 +1127,8 @@ macro feedRow*(args: varargs[untyped]): untyped
 
 (0.99.46) A row of a feed -- a story, a message, a post -- whose content is the body, the row as
 tall as it, in the look's own states: held, under the pointer, `selected` (the page beside the
-list shows it), `read` (its words softer), the line between rows. One call owns the press on it:
+list shows it), `read` (its words softer), `unread` (0.99.47: a dot in its margin), the line
+between rows. One call owns the press on it:
 a tap opens it (`clicked`; Enter and Space too), a swipe does something at once (`trailing`
 toward its start, `leading` toward its end: `done`), a hold -- or a right click -- lifts it with
 its `menu` (`action`, `destructive` in red), and a scroll is the page's; who wins when is in
@@ -1054,7 +1136,7 @@ docs/hig.md, "One press, one owner". A button, a link, selectable text on it tak
 presses. A screen reader offers the swipes and the menu as actions. The first argument, its
 `key`, tells the rows apart: the item's own (a story's id).
 
-All its options, by name: `selected`, `read`, `trailing`, `leading`, `menu`, `destructive`,
+All its options, by name: `selected`, `read`, `unread`, `trailing`, `leading`, `menu`, `destructive`,
 `enabled`, `label` (what a screen reader says), `plain` (no face and no line: a card of the
 app's own), `trailColor`, `leadColor` -- `beginFeedRow`'s, `endFeedRow` for a body in pieces.
 
@@ -1073,7 +1155,7 @@ for i in feed(stories.len, news):
 ```nim
 proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; leading = "";
                    menu: openArray[string] = []; destructive = -1; enabled = true; label = "";
-                   plain = false; trailColor = Color(); leadColor = Color())
+                   plain = false; trailColor = Color(); leadColor = Color(); unread = false)
 ```
 
 (0.99.46) Starts a `feedRow`.
@@ -1084,6 +1166,73 @@ proc endFeedRow*(): FeedRowHit {.discardable.}
 
 (0.99.46) Ends a `beginFeedRow`: what happened to the row.
 
+## threadRow, threadLines
+
+A thread (0.99.47): replies set in by how deep they answer, each tied by a line to what it answers -- a mail's conversation, a chat's, a forum's. `threadLines(depths)` says once, as the replies change, which lines go on past each row; `threadRow(key, depth, lines)` draws a row's own, its content the body, as tall as it. `replies` is how many answers it has: a mark on the line folds them (`fold`; the app shows or leaves out those rows), `folded` turns the mark. `held` asks for the row's menu, `tint` colors its line (the person whose thread it is), `plain` leaves out the card, `step` how far each level is set in. 3.1's look has its dotted lines and its [+] box.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![threadRow, threadLines, normal](../controls/threadrow-normal.png) | ![threadRow, threadLines, touch screen](../controls/threadrow-touch-screen.png) | ![threadRow, threadLines, dark scheme](../controls/threadrow-dark-scheme.png) |
+
+```nim
+var answersFolded = false
+let replyDepths = [0, 1, 2, 0]
+let replyLines = threadLines(replyDepths)
+let replyAnswers = [2, 1, 0, 0]
+
+for i, (who, words) in [("Ada", "Which room is free on Friday?"),
+                        ("Omar", "The one on the second floor."),
+                        ("Ada", "Thank you, booked."),
+                        ("Lina", "I can bring the projector.")]:
+  if answersFolded and i in 1 .. 2:
+    continue
+  let h = threadRow("reply" & $i, replyDepths[i], replyLines[i],
+                    replies = replyAnswers[i], folded = i == 0 and answersFolded):
+    label(who, bold = true)
+    label(words)
+  if h.fold and i == 0:
+    answersFolded = not answersFolded
+```
+
+**API**
+
+```nim
+macro threadRow*(args: varargs[untyped]): untyped
+```
+
+(0.99.47) A reply of a thread, its content the body, in a card set in by `depth` and tied by a
+line to what it answers. The first argument is its `key` (the reply's own id), then `depth` (0 a
+reply to the thing itself) and `lines`, which lines go on below it (`threadLines`, made once from
+the depths of the rows shown). `replies`: how many answers it has -- a mark on the line folds
+them away or shows them (`fold` of the result; the app leaves their rows out) --, `folded`: they
+are away now, their number on the mark. `tint`: its card's face; `plain`: no card, the words
+alone; `step`: how far in a level is, design pixels (20).
+
+Rows as deep as leaves their words 220 points are set in; deeper ones stay under them. `held`:
+a finger held on it or a right click, nothing in it taking it -- its menu.
+
+```nim
+proc threadLines*(depths: openArray[int]): seq[uint32]
+```
+
+(0.99.47) For each row of a thread, in the order it is shown (`depths`: 0 a reply to the thing
+itself, 1 an answer to it ...), the levels whose line goes on below it: `threadRow`'s `lines`.
+Make it once, as the rows change. (Bit `L` set: another row of level `L` comes further down
+under the same parent; bit `depth + 1`: the row's own answers come next.)
+
+```nim
+proc beginThreadRow*(key: string; depth: int; lines = 0'u32; replies = 0; folded = false;
+                     tint = Color(); plain = false; step = 20)
+```
+
+(0.99.47) Starts a `threadRow`.
+
+```nim
+proc endThreadRow*(): ThreadHit {.discardable.}
+```
+
+(0.99.47) Ends a `beginThreadRow`: what happened to the row.
+
 ## hereInk, withInk, beginInk
 
 Each surface has its own ink (0.99.46): the page's, a bar's, a chosen row's, a control's own face. The kit's words and icons take the one of the surface they lie on; for what the app draws, `hereInk()` is the ink that reads here, `hereMuted()` the softer one, `hereFace()` the face under it -- not `ui.theme.text`, which is the page's. A face of your own: `withInk(ink, face)` round what lies on it -- its buttons and text boxes come in the look's scheme that reads there, `schemeOn(face)` --, or `inkOver(face)` for the ink alone. A color of your own -- a state's green, a link's blue -- is kept where it reads and moved toward white or black where it does not by `readsHere(c)` (on what is under it now) and `readsOn(c, face)`; `bareInk(c)` is what `label` makes of the color it is given, `hintInk()` a box's hint, `inkSurface()` which surface this is.
@@ -1093,8 +1242,6 @@ Each surface has its own ink (0.99.46): the page's, a bar's, a chosen row's, a c
 | ![hereInk, withInk, beginInk, normal](../controls/hereink-normal.png) | ![hereInk, withInk, beginInk, touch screen](../controls/hereink-touch-screen.png) | ![hereInk, withInk, beginInk, dark scheme](../controls/hereink-dark-scheme.png) |
 
 ```nim
-discard
-
 let band = color(24, 60, 92)
 let r = place(0, 2 * ItemH + dp(32), fill = true)
 roundRect(r, float(dp(12)), band)
@@ -1102,8 +1249,8 @@ windowBox(inset(r, dp(12))):
   withInk(inkOver(band), band):
     row([-1, 0]):
       col(0):
-        label("On a face of the app\'s own", bold = true)
-        label("the kit\'s words read on it", color = hereMuted())
+        label("On a face of the app's own", bold = true)
+        label("the kit's words read on it", color = hereMuted())
       discard button("Open")
 ```
 
@@ -1316,7 +1463,7 @@ var eventOpen = true
 var eventTitle = "Lunch with Sami"
 
 label "Calendar"
-discard modalSheet(eventOpen, "New Event") do:
+discard modalSheet(eventOpen, "New Event"):
   edit(eventTitle, hint = "Title")
 ```
 
@@ -1375,7 +1522,8 @@ A page's title in large bold letters at the top of its content, as phones' pages
 (`subtitle`: a gray line under it -- a count, a date). It scrolls with the content; once it
 has gone up under the bars, the `navBar` of the same title shows its title, small, in its
 middle -- until then it leaves it out, the large one saying it. Put it first in the page's
-panel.
+panel. 0.99.47: 3.1's look has one title, the bar's: under a `navBar` of the same words only
+the `subtitle` is drawn (the bar stood empty over it).
 
 ```nim
 proc largeTitleShown*(title: string): bool
@@ -1758,8 +1906,6 @@ A place to drop files (0.93): a box of dashes, an arrow going up in it, what to 
 | ![dropZone: Gloss](../controls/dropzone-gloss.png) | ![dropZone: Classic](../controls/dropzone-classic.png) |
 
 ```nim
-discard
-
 let dz = dropZone(hint = "PNG, JPG or PDF, up to 20 MB")
 if dz.browse:
   discard
@@ -2045,8 +2191,6 @@ The bar of a phone screen's actions along the bottom of the window, called befor
 | ![actionBar: Gloss, dark](../controls/actionbar-gloss-dark.png) | ![actionBar: Harmony](../controls/actionbar-harmony.png) |
 
 ```nim
-discard
-
 case actionBar([(nfPlus, "New"), (nfShare, "Share"), (nfTrash, "Delete")],
                back = "Back", signature = 1)
 of -2:
@@ -2055,7 +2199,7 @@ of 1:
   discard
 else:
   discard
-label "The page\'s content"
+label "The page's content"
 ```
 
 **API**
@@ -2096,8 +2240,6 @@ In the newer looks:
 | ![roundButton: Gloss, dark](../controls/roundbutton-gloss-dark.png) | ![roundButton: Harmony](../controls/roundbutton-harmony.png) |
 
 ```nim
-discard
-
 row:
   if roundButton(rkRemove, "Remove the row"):
     discard
@@ -2188,11 +2330,9 @@ In the newer looks:
 | ![messageBubble: Gloss, dark](../controls/messagebubble-gloss-dark.png) | ![messageBubble: Harmony](../controls/messagebubble-harmony.png) |
 
 ```nim
-discard
-
 messageBubble("Are we still on for Thursday?", bkTheirs)
 messageBubble("Yes -- the meeting room at ten.", bkMine, time = "Delivered")
-messageBubble("I\'ll bring the reports.", bkMineText)
+messageBubble("I'll bring the reports.", bkMineText)
 typingBubble("Typing...")
 ```
 
@@ -2236,8 +2376,6 @@ In the newer looks:
 | ![clockFace: Gloss, dark](../controls/clockface-gloss-dark.png) | ![clockFace: Harmony](../controls/clockface-harmony.png) |
 
 ```nim
-discard
-
 row:
   clockFace(10, 9, 30, label = "Muscat")
   clockFace(22, 41, 12, night = true, label = "Tokyo")
@@ -2280,8 +2418,6 @@ In the newer looks:
 | ![appIcon: Gloss, dark](../controls/appicon-gloss-dark.png) | ![appIcon: Harmony](../controls/appicon-harmony.png) |
 
 ```nim
-discard
-
 row:
   if appIcon(nfEnvelope, "Mail", tint = color(36, 112, 216), badge = "3"):
     discard
@@ -2332,8 +2468,6 @@ In the newer looks:
 | ![slideToConfirm: Gloss, dark](../controls/slidetoconfirm-gloss-dark.png) | ![slideToConfirm: Harmony](../controls/slidetoconfirm-harmony.png) |
 
 ```nim
-discard
-
 if slideToConfirm("slide to pay 12.500 OMR"):
   discard
 ```
@@ -2377,8 +2511,6 @@ In the newer looks:
 | ![bigButton: Gloss, dark](../controls/bigbutton-gloss-dark.png) | ![bigButton: Harmony](../controls/bigbutton-harmony.png) |
 
 ```nim
-discard
-
 row([-1, -1]):
   if bigButton("Start", btGreen):
     discard
@@ -2418,8 +2550,6 @@ In the newer looks:
 | ![texture: Gloss, dark](../controls/texture-gloss-dark.png) | ![texture: Harmony](../controls/texture-harmony.png) |
 
 ```nim
-discard
-
 let r = canvas(0, dp(120))
 let w = (r.w - 4 * dp(6)) div 5
 for i, k in [txLinen, txPaper, txFelt, txLeather, txPinstripe]:
@@ -2467,8 +2597,6 @@ In the newer looks:
 | ![vslider: Gloss, dark](../controls/vslider-gloss-dark.png) | ![vslider: Harmony](../controls/vslider-harmony.png) |
 
 ```nim
-discard
-
 row:
   for i, name in ["31", "125", "500", "2k", "8k", "16k"]:
     if vslider(eqDemo[i], -12, 12, h = dp(150), label = name,
@@ -2515,8 +2643,6 @@ In the newer looks:
 | ![ratingStars: Gloss, dark](../controls/ratingstars-gloss-dark.png) | ![ratingStars: Harmony](../controls/ratingstars-harmony.png) |
 
 ```nim
-discard
-
 if ratingStars(starsDemo):
   discard
 ```
@@ -2558,8 +2684,6 @@ In the newer looks:
 | ![checkRow: Gloss, dark](../controls/checkrow-gloss-dark.png) | ![checkRow: Harmony](../controls/checkrow-harmony.png) |
 
 ```nim
-discard
-
 tableGroup "Reminders":
   for i in 0 ..< todoDemo.len:
     discard checkRow(todoDemo[i][0], todoDemo[i][1], detail = todoDemo[i][2],
@@ -2613,8 +2737,6 @@ In the newer looks:
 | ![editRow: Gloss, dark](../controls/editrow-gloss-dark.png) | ![editRow: Harmony](../controls/editrow-harmony.png) |
 
 ```nim
-discard
-
 tableGroup "Up Next":
   for i, t in editDemo:
     let e = editRow(t[0], i, detail = t[1])
@@ -2665,8 +2787,6 @@ In the newer looks:
 | ![coverFlow: Gloss, dark](../controls/coverflow-gloss-dark.png) | ![coverFlow: Harmony](../controls/coverflow-harmony.png) |
 
 ```nim
-discard
-
 let tl = ["Morning Tide", "Desert Roads", "Old Harbour", "Night Market",
           "Mountain Air", "Blue Hours", "Salt Wind"]
 let sub = ["Al Bahr Quartet", "The Wadi Band", "Sohar Strings", "Lantern",
@@ -2712,7 +2832,7 @@ let places = [("Home", nfHome), ("Radio", nfWifi), ("Library", nfList),
               ("Settings", nfCog)]
 if navBar(places[menuPlace][0], menu = true) == npBack:
   menuShown = true
-label("Your stations, the top ones, a genre\'s...")
+label("Your stations, the top ones, a genre's...")
 sideMenu(menuShown, 240):
   sideMenuHeader("Listen")
   for i in 0 .. 2:
@@ -2852,7 +2972,7 @@ A tablet's places down its side: an icon each with its name under it, the place 
 ```nim
 var railAt = 0
 
-row([dp(84), -1]):
+row([84, -1]):
   navRail(["Home", "Search", "Library", "Settings"], railAt,
           [nfHome, nfSearch, nfList, nfCog], badges = ["", "", "3", "•"])
   col:
@@ -2872,7 +2992,8 @@ A tablet's places down its side: a column of icons, each with its name under it,
 shown on a capsule of the highlight (Harmony: in the highlight's color) -- what a phone's
 tab bar is at its foot, on a screen
 wide enough to keep its height for the content (Android's navigation rail, a tablet's
-sidebar in the newer looks). `w`: its width (80 design pixels); it takes the height left.
+sidebar in the newer looks). `w`: its width (80 design pixels; never under 64 of them); it
+takes the height left.
 `badges`: a count or a dot ("•") on an icon ("" none). Up and Down move between them with
 the focus, Enter or Space chooses. True when `sel` changed. `transition` (0.99.32): how
 `navPages` changes the pages it draws.

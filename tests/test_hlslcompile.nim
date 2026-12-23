@@ -9,9 +9,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, monotimes, times, strutils]
-
 when defined(windows):
+  import std/[os, monotimes, times, strutils]
   import retroui/[gpushaders, gpubackend, d3dshaders, d3dbuilt]
   import ../examples/effects/stripesfx
 

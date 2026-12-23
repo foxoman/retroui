@@ -23,7 +23,7 @@ var todoKept: tuple[ver: int; text: string]
 var dayPick: Date
 
 proc startLink(px, title, detail: string; strong = false): bool =
-  row([dp(44), -1]):
+  row([44, -1]):
     image(pixelIcon(px, big = true))
     col:
       if strong:
@@ -55,7 +55,7 @@ proc startPage() =
            style(italic = true))
     space(dp(10))
     let wide = available() > dp(700)
-    row([-1, (if wide: dp(300) else: 0)]):
+    row([-1, (if wide: 300 else: 0)]):
       col:
         label "E-mail", bold = true
         if first:
@@ -146,7 +146,7 @@ proc myDayPane() =
           bold = true
     if evs.len == 0: label "Nothing planned", color = ui.theme.gray
     for e in evs:
-      row([dp(46), -1]):
+      row([46, -1]):
         label (if e.allDay: "All day" else: fromUnixFloat(e.start).local.format("HH:mm")),
               color = ui.theme.gray
         label fit(e.title, available())

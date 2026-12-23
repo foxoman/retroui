@@ -9,14 +9,51 @@ to write it so the app works everywhere -- including where a system has no
 such feature.
 
 ```nim
-import retroui, retroui/system      # notifications, sharing, the place, speech...
+import retroui, retroui/systemall   # all of it, in one import (0.99.47)
 ```
 
-`retroui/system` brings the small ones together (and re-exports
-`retroui/notify` and the device's calls of `retroui/native`). The bigger
-ones are modules of their own: `retroui/capture`, `retroui/mediasession`,
-`retroui/secrets`, `retroui/oauth`, `retroui/update`, `retroui/http`,
-`retroui/bgcheck`.
+`retroui/systemall` is the one to remember: notifications now and at a
+time, the count and the progress on the app's icon, sharing, what the user
+allows, links and files that open the app, one copy running, starting with
+the computer, work in the background, the tray, shortcuts of the whole
+desktop, the place, speech, sensors, secrets, the user's contacts,
+calendar and photos. What is never called is not in the program, so
+importing all of it costs nothing.
+
+Its parts can be imported alone too: `retroui/system` (the small ones:
+notifications, sharing, the place, speech, the device), `retroui/allow`,
+`retroui/device`, `retroui/personal`, `retroui/tray`... The big ones stay
+modules of their own: `retroui/capture` (the camera, the microphone),
+`retroui/mediasession`, `retroui/oauth`, `retroui/update`, `retroui/http`.
+
+## Two questions: is it here, and may I
+
+```nim
+if systemHas(sfShare) and button("&Share"):        # is it here?
+  share(text = "Order 1042 is ready")
+
+case systemAllowed(spCamera)                       # may I?
+of paYes: cameraView("scan")
+of paAsk:
+  if button("&Use the camera"): askSystem(spCamera)   # the system's own question, once
+of paNo:
+  label "The camera is off for this app."
+  if button("&Settings"): openSettings("app")         # only there can it be changed
+of paNone: label "No camera here."
+```
+
+- **`systemHas(sfTray)`**: the system the app runs on has this. Show a
+  button only where it does something. `systemFeatures` is the whole set
+  for the system the program is built for.
+- **`systemAllowed(spContacts)`**: what the user said -- `paYes`, `paAsk`
+  (not asked yet), `paNo`, `paNone` (no such thing here). Quick: call it
+  every frame. While the system's question is up it says `paAsk`.
+- **`askSystem(spContacts)`**: the system's own question, shown once. The
+  answer is in `systemAllowed` a few frames later.
+
+The parts: `spNotifications`, `spCamera`, `spMicrophone`, `spPlace`,
+`spContacts`, `spCalendar`, `spPhotos`. `retroapk` adds the permission of
+the parts your code names, and of no other.
 
 ## Three rules that make it work everywhere
 
@@ -66,7 +103,9 @@ what it needs (see "What the app declares").
 | a notification's buttons (`notificationActions`) | ✓ D-Bus, while the app runs (0.99.8) | – | – | ✓ | – | – |
 | `homeWidget` | – | – | – | ✓ *`--widget`* | – | – |
 | `installApk` | – | – | – | ✓ *permission* | – | – |
-| `setBadge` | ✓ the dock (KDE, Dash to Dock, Plank) | – | ✓ the Dock | ✓ launchers | ✓ the icon | ✓ installed app |
+| `setBadge` | ✓ the dock (KDE, Dash to Dock, Plank) | ✓ *0.99.47: a red count on the taskbar button* | ✓ the Dock | ✓ launchers | ✓ the icon | ✓ installed app |
+| `iconProgress` *(0.99.47)* | ✓ the dock (KDE, Dash to Dock, Plank) | ✓ the taskbar button | ✓ the Dock ("42%") | – *`notify`'s `progress`* | – | – |
+| `systemHas`, `systemAllowed`, `askSystem` *(0.99.47)* | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `share` (text, link, files) | – | ✓ share sheet *(10, 11)* | ✓ share menu | ✓ share sheet | ✓ share sheet | ✓ Web Share *(not Firefox desktop)* |
 | `haptic` | – | – | ✓ trackpads | ✓ | ✓ | ✓ phones |
 | `vibrate` | – | – | – | ✓ *permission* | ✓ | ✓ phones |
@@ -617,7 +656,7 @@ the same as `installForUser`.
 ```nim
 import retroui, retroui/capture
 app "Camera", 640, 520:
-  let cam = cameraView(height = 420)          # on while it is drawn
+  let cam = cameraView(height = dp(420))          # on while it is drawn
   if cam.error.len > 0: label cam.error
   if button("&Photo"): cameraPhoto("", "photo.jpg")
   if button(if recordingSound(): "&Stop" else: "&Voice"):

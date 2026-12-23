@@ -31,11 +31,11 @@ import retroui, retro_gauges, retro_exoplayer
 var speed = 72.0
 app "Car", 640, 480:
   row:
-    dial(speed, hi = 180, label = "Speed", unit = "km/h", w = 160, h = 130)
+    dial(speed, hi = 180, label = "Speed", unit = "km/h", w = dp(160), h = dp(130))
     dial(0.4, hi = 1, label = "Fuel", digits = 2, zones = [(0.15, dialBad), (1.0, dialGood)],
-         w = 160, h = 130)
+         w = dp(160), h = dp(130))
   slider(speed, 0, 180)
-  let film = exoView("https://example.com/film.m3u8", height = 240)
+  let film = exoView("https://example.com/film.m3u8", height = dp(240))
   if film.ended: label "The end."
 ```
 

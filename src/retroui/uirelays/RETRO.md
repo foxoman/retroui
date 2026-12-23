@@ -188,6 +188,12 @@ is in `docs/uirelays-pr.md`.
   methods of Windows and macOS.
 - `services.nim`: `standardFolder` (XDG's user-dirs, Windows' Known
   Folders), `folderName`, the BSDs' names in `platformName`.
+- `services.nim`, WinAPI, Cocoa (0.99.47): `FrameRelays.setUnified` -- the app's drawing in the
+  title bar's place, the system's borders, shadow and snapping kept (WM_NCCALCSIZE keeps the top;
+  a full-size content view, the title bar clear, the window not movable by it) -- and
+  `titleRoom`, the room of the system's own buttons on the app's bar (Cocoa puts them in its
+  middle); `canUnifyTitle`, `unifyTitle`, `appDrawsButtons`, `systemKeepsBorders`; `TitleButton`,
+  `titleButtonsOf` (a desktop's button order as GTK writes it).
 - Driver fixes: WinAPI (Alt shortcuts, mouse capture, signed coordinates,
   surrogate pairs, the client size, the size Windows suggests at a change
   of density, CR LF in the clipboard, 64-bit ticks), X11 (the scale

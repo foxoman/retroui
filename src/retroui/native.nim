@@ -490,12 +490,8 @@ when defined(windows):
     setProgressValue: proc (this, hwnd: pointer; done, total: uint64): int32 {.stdcall.}
     setProgressState: proc (this, hwnd: pointer; flags: int32): int32 {.stdcall.}
 
-  proc taskbarProgress*(value: float; hwnd: pointer = nil): bool {.discardable.} =
-    ## Shows `value` (0.0 .. 1.0) as progress on the app's taskbar button
-    ## (COM, ITaskbarList3); a negative value takes it away. `hwnd`: the
-    ## window (nil: the active one).
-    let win = if hwnd != nil: hwnd else: GetActiveWindow()
-    if win == nil: return false
+  proc taskbarReady(): bool =
+    ## (the task bar's own object, made with its first use)
     if taskbar == nil:
       discard CoInitializeEx(nil, 2)          # COINIT_APARTMENTTHREADED
       var clsid = WinGuid(d1: 0x56FDF344'u32, d2: 0xFD6D, d3: 0x11D0,
@@ -507,11 +503,63 @@ when defined(windows):
         return false
       let vt = cast[ptr ptr TaskbarVtbl](taskbar)[]
       discard cast[proc (this: pointer): int32 {.stdcall.}](vt.hrInit)(taskbar)
+    true
+
+  type
+    TaskbarVtbl2 = object
+      first: TaskbarVtbl
+      registerTab, unregisterTab, setTabOrder, setTabActive, thumbButtons, updateThumbButtons,
+        thumbImages: pointer
+      setOverlayIcon: proc (this, hwnd, icon: pointer; words: WideCString): int32 {.stdcall.}
+  proc CreateIcon(inst: pointer; w, h: cint; planes, bits: uint8; mask, px: pointer): pointer
+    {.stdcall, winapi: "user32", importc.}
+  proc DestroyIcon(icon: pointer): int32 {.stdcall, winapi: "user32", importc, discardable.}
+
+  proc badgeIcon(count: int): pointer =
+    ## (a red disc of 16 pixels, the count on it in white: "9+" past nine)
+    const digits = [0b111_101_101_101_111, 0b010_110_010_010_111, 0b111_001_111_100_111, 0b111_001_111_001_111,
+                    0b101_101_111_001_001, 0b111_100_111_001_111, 0b111_100_111_101_111, 0b111_001_010_010_010,
+                    0b111_101_111_101_111, 0b111_101_111_001_111]
+    var px: array[256, uint32]
+    var mask: array[32, uint8]
+    for y in 0 ..< 16:
+      for x in 0 ..< 16:
+        let (dx, dy) = (2 * x - 15, 2 * y - 15)          # (from the middle, half pixels)
+        let d = dx * dx + dy * dy
+        if d < 256: px[y * 16 + x] = uint32(min(255, (256 - d) * 8)) shl 24 or 0xD83B3B'u32
+    let (n, x0) = (min(count, 9), if count > 9: 2 else: 5)
+    for i in 0 ..< 15:                                   # (3 by 5, each two pixels)
+      if (digits[n] shr (14 - i) and 1) != 0:
+        let (x, y) = (x0 + i mod 3 * 2, 3 + i div 3 * 2)
+        for k in 0 .. 3: px[(y + k div 2) * 16 + x + k mod 2] = high(uint32)
+    if count > 9:                                        # (and a plus)
+      for k in 0 .. 4:
+        px[8 * 16 + 9 + k] = high(uint32)
+        px[(6 + k) * 16 + 11] = high(uint32)
+    CreateIcon(nil, 16, 16, 1, 32, addr mask[0], addr px[0])
+
+  proc taskbarProgress*(value: float; hwnd: pointer = nil): bool {.discardable.} =
+    ## Shows `value` (0.0 .. 1.0) as progress on the app's taskbar button
+    ## (COM, ITaskbarList3); a negative value takes it away. `hwnd`: the
+    ## window (nil: the active one).
+    let win = if hwnd != nil: hwnd else: GetActiveWindow()
+    if win == nil: return false
+    if not taskbarReady(): return false
     let vt = cast[ptr ptr TaskbarVtbl](taskbar)[]
     if value < 0:
       return vt.setProgressState(taskbar, win, 0) == 0       # TBPF_NOPROGRESS
     discard vt.setProgressState(taskbar, win, 2)              # TBPF_NORMAL
     vt.setProgressValue(taskbar, win, uint64(clamp(value, 0.0, 1.0) * 1000), 1000) == 0
+
+  proc taskbarBadge*(count: int; hwnd: pointer = nil): bool {.discardable.} =
+    ## (0.99.47) The `count` in a small red disc on the app's taskbar button (ITaskbarList3's overlay
+    ## icon), 0 takes it away; `setBadge` calls it.
+    let win = if hwnd != nil: hwnd else: GetActiveWindow()
+    if win == nil or not taskbarReady(): return false
+    let vt = cast[ptr ptr TaskbarVtbl2](taskbar)[]
+    let icon = if count > 0: badgeIcon(count) else: nil
+    result = vt.setOverlayIcon(taskbar, win, icon, newWideCString(if count > 0: $count else: "")) == 0
+    if icon != nil: DestroyIcon(icon)
 
 # ---- Termux ---------------------------------------------------------------------------------------
 
@@ -1017,6 +1065,9 @@ type
       ## it -- iOS's body (17 at the standard size), Android's (16 sp at its font size), a Mac's
       ## (13 points), GNOME's, KDE's, Xfce's or MATE's interface font times its scaling, Windows'
       ## 9 points times its Text size (0.95)
+    titleButtons*: TitleButtons
+      ## (0.99.47) where a window's minimize, maximize and close buttons are, and which: GNOME's,
+      ## Cinnamon's and MATE's setting; none given elsewhere (a unified title bar's, `titleButtons`)
 
 var prefsCache: tuple[at: float; v: SystemPrefs] = (-100.0, SystemPrefs(textScale: 1.0))
 
@@ -1110,6 +1161,8 @@ proc prefsOfGnome*(o: string): SystemPrefs =
   if l.len >= 2: result.textScale = (try: clamp(parseFloat(l[1].strip), 0.5, 3.0) except ValueError: 1.0)
   if l.len >= 3: result.highContrast = l[2].strip == "true"
   if l.len >= 4: result.textScale = clamp(result.textScale * desktopFontScale(fontSizeOf(l[3])), 0.5, 3.0)
+  # (0.99.47: the window's buttons)
+  if l.len >= 5 and ':' in l[4]: result.titleButtons = titleButtonsOf(l[4])
 
 when defined(windows):
   # (outside the proc: the import library is linked at the module's level)
@@ -1195,10 +1248,15 @@ proc askedPrefs(): SystemPrefs =
                    "gsettings get org.gnome.desktop.interface enable-animations || echo; " &
                    "gsettings get " & scaleKey & " text-scaling-factor || echo; " &
                    "gsettings get org.gnome.desktop.a11y.interface high-contrast || echo; " &
-                   fontKey & " || echo"
+                   fontKey & " || echo; " &
+                   (case desk
+                    of "gnome": "gsettings get org.gnome.desktop.wm.preferences button-layout"
+                    of "cinnamon": "gsettings get org.cinnamon.desktop.wm.preferences button-layout"
+                    of "mate": "gsettings get org.mate.Marco.general button-layout"
+                    else: "echo") & " || echo"
         # (0.99.44: the answers kept with the stamps of the files they come from -- `systemKept`:
         # a start with nothing changed runs no gsettings, 15 ms of it)
-        let key = desk & " " & $prefsStamp & "\n"
+        let key = desk & " 2 " & $prefsStamp & "\n"       # (2: the answers' number of lines grew, 0.99.47)
         template keep(o: string) =
           # (0.99.45: a template, not a proc that takes `key` -- its closure's room was made at
           # every call of `askedPrefs`, once a frame, before the ten seconds' answer: 1 allocation a

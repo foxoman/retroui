@@ -132,6 +132,16 @@ type
       ## settings.
     menuItemChosen*: proc (): bool {.nimcall.}
       ## The item of `menuItem` was picked since the last call (once).
+    setUnified*: proc (on: bool): bool {.nimcall.}
+      ## (0.99.47) The app's drawing goes up under the title bar, which shows nothing of its own --
+      ## a Mac's full-size content view, Windows' client area extended into the title bar --, the
+      ## system's borders, shadow, corners and snapping kept; false: the title bar back. Called
+      ## before `createWindow`, the window is made so. nil: a window without the system's frame
+      ## (`setSystemFrame(false)`) is all there is, its edges the app's to size it by.
+    titleRoom*: proc (barH: int): tuple[left, right: int] {.nimcall.}
+      ## (0.99.47) With `setUnified` on: how much of the window's top the system's own buttons take
+      ## at its left and its right, as the mouse's events measure, on a bar `barH` high (they are
+      ## put in its middle). nil: the system draws none there; the app draws them.
     setResizable*: proc (on: bool) {.nimcall.}
       ## The user may size and maximize the window (true, as windows are
       ## made) or not: the system's frame then has no sizing border and no
@@ -631,6 +641,55 @@ proc canDrawFrame*(): bool = frameRelays.setSystemFrame != nil
 proc setSystemFrame*(on: bool): bool {.discardable.} =
   ## The system's frame on or off (see `FrameRelays.setSystemFrame`).
   frameRelays.setSystemFrame != nil and frameRelays.setSystemFrame(on)
+type
+  TitleButton* = enum
+    ## (0.99.47) A window's button on a unified title bar.
+    tbNone, tbMinimize, tbMaximize, tbClose
+  TitleButtons* = tuple[atStart, atEnd: array[3, TitleButton]]
+    ## (0.99.47) Which of them are at the bar's start and at its end, in their order.
+
+const standardTitleButtons*: TitleButtons =
+  (atStart: [tbNone, tbNone, tbNone], atEnd: [tbMinimize, tbMaximize, tbClose])
+  ## (0.99.47) Minimize, maximize and close at the bar's end, as Windows and most desktops have them.
+
+proc titleButtonsOf*(layout: string): TitleButtons =
+  ## (0.99.47) The buttons a desktop's setting names, as GTK writes them: before the ":" at the
+  ## start, after it at the end ("appmenu:minimize,maximize,close", "close,minimize:"). The
+  ## standard ones where it says nothing.
+  let s = layout.strip(chars = {'\'', '"', ' ', '\n'})
+  let colon = s.find(':')
+  if colon < 0: return standardTitleButtons
+  proc side(names: string): array[3, TitleButton] =
+    var n = 0
+    for name in names.split(','):
+      let b = case name.strip
+              of "minimize": tbMinimize
+              of "maximize": tbMaximize
+              of "close": tbClose
+              else: tbNone
+      if b != tbNone and n < 3:
+        result[n] = b
+        inc n
+  (side(s[0 ..< colon]), side(s[colon + 1 .. ^1]))
+
+proc canUnifyTitle*(): bool =
+  ## (0.99.47) The app can draw in the title bar's place here: the system's way of it
+  ## (`FrameRelays.setUnified`), or a window without a frame that the app can move and size.
+  frameRelays.setUnified != nil or
+    (frameRelays.setSystemFrame != nil and frameRelays.dragWindow != nil)
+proc unifyTitle*(on: bool): bool {.discardable.} =
+  ## (0.99.47) The app's drawing in the title bar's place, or the system's title bar back: true
+  ## when it is as asked.
+  if frameRelays.setUnified != nil: frameRelays.setUnified(on)
+  else: setSystemFrame(not on)
+proc titleButtonsRoom*(barH: int): tuple[left, right: int] =
+  ## (0.99.47) The room of the system's own buttons over the app's bar (none where the app draws
+  ## them: `appDrawsButtons`).
+  if frameRelays.titleRoom != nil: result = frameRelays.titleRoom(barH)
+proc appDrawsButtons*(): bool = frameRelays.titleRoom == nil
+  ## (0.99.47) In a unified title bar the minimize, maximize and close buttons are the app's to draw.
+proc systemKeepsBorders*(): bool = frameRelays.setUnified != nil
+  ## (0.99.47) ... and the window's edges are the system's still: it sizes the window by them.
 proc startWindowMove*(keyboard = false): bool {.discardable.} =
   ## The system moves the window from here on: with the mouse, whose left
   ## button is down on the app's title bar, or with the arrow keys.

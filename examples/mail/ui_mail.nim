@@ -293,7 +293,8 @@ proc contactsPane() =
       contactNames.add(if c.name.len > 0: c.name else: c.email)
       contactMails.add c.email
   if contactNames.len == 0:
-    paragraph "There are no contacts to display. People you write to and hear from show here."
+    if remainingH() >= 3 * lineHeight():            # (a low window: its title alone)
+      paragraph "There are no contacts to display. People you write to and hear from show here."
   else:
     let before = contactSel
     listbox(contactNames, contactSel, rows = -1)
@@ -1709,7 +1710,7 @@ proc tagMenu() =
 
 proc smallDialogs() =
   let ms = selectedMsgs()
-  dialog snoozeOpen, "Snooze", dp(300):
+  dialog snoozeOpen, "Snooze", 300:
     label "Hide it until:"
     for (label, t) in [("Later today", laterToday()), ("Tomorrow morning", tomorrowAt(8)),
                        ("This weekend", nextMonday() - 2 * 86400), ("Next week", nextMonday())]:
@@ -1717,7 +1718,7 @@ proc smallDialogs() =
         snoozeMsgs(ms, t)
         snoozeOpen = false
     if button("Cancel", w = dp(270)): snoozeOpen = false
-  dialog moveOpen, "Move to Folder", dp(360):
+  dialog moveOpen, "Move to Folder", 360:
     if ms.len == 0:
       moveOpen = false
     else:
@@ -1732,8 +1733,8 @@ proc smallDialogs() =
           moveMsgs(ms, "", fs[moveSel].id)
           moveOpen = false
         if button("Cancel", w = dp(80)): moveOpen = false
-  dialog newTagOpen, "New Tag", dp(340):
-    form dp(60):
+  dialog newTagOpen, "New Tag", 340:
+    form 60:
       field "&Name:": edit newTagName
       field "&Color:":
         var names: seq[string]

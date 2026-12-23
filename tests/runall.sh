@@ -55,8 +55,13 @@ if [ "${1:-}" = "--one" ]; then
   start=$(date +%s)
   # (a test of its own build folder: the variant of a test beside it)
   # shellcheck disable=SC2086
-  if nim c --hints:off $flags ${RETRO_TEST_FLAGS:-} --nimcache:"${XDG_CACHE_HOME:-$HOME/.cache}/nim/${job}_d" \
-       -o:"$OUT/bin/$job" "tests/$src.nim" > "$log" 2>&1 &&
+  # (0.99.47: built once more when it did not -- the compiler took a call for ambiguous in one build
+  # of a hundred and built the same file a minute later --, and said)
+  build() {
+    nim c --hints:off $flags ${RETRO_TEST_FLAGS:-} --nimcache:"${XDG_CACHE_HOME:-$HOME/.cache}/nim/${job}_d" \
+      -o:"$OUT/bin/$job" "tests/$src.nim" > "$log" 2>&1
+  }
+  if { build || { cp "$log" "$OUT/$job.build1.log"; echo "(did not build at first: $job)"; build; }; } &&
      TMPDIR="$tmp" TEMP="$tmp" TMP="$tmp" $limit "$OUT/bin/$job" >> "$log" 2>&1; then
     printf 'ok\t%s\t%s\n' "$job" $(( $(date +%s) - start )) >> "$OUT/round.txt"
     rm -rf "$tmp" "$OUT/bin/$job"

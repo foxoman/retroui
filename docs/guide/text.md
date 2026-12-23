@@ -17,7 +17,7 @@ Static text (a `heading` wider than its room wraps, 0.99.38). A `&` before a let
 ```nim
 heading("Quarterly report", 2)
 label "&Name: (a label with a mnemonic)"
-paragraph("A paragraph wraps to the room it has, as 3.1\'s static text did.")
+paragraph("A paragraph wraps to the room it has, as 3.1's static text did.")
 paragraph("صحار مدينة على ساحل الباطنة، ومنها أبحر السندباد.")
 ```
 

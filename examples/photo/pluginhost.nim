@@ -198,7 +198,7 @@ proc externalFiltersDialog() =
   dialog(gx.open, "External Filters", 760):
     paragraph("The filters of gmic, a free program installed on this computer. Pick one, set it, look at it " &
               "(it may take a moment), or type a command of its own.", color = ui.theme.gray)
-    row([dp(220), dp(220), -1]):
+    row([220, 220, -1]):
       col:
         var names: seq[string]
         for f in fs: names.add f.category & ": " & f.name

@@ -3,6 +3,42 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.47 (the everyday calls, the system in one import, smaller programs)
+
+- **Start from `docs/everyday.md`**: one page of the calls most apps are made of; they do not change.
+  Its "Which one?" says which of two calls to take. `docs/modules.md` says which import has what.
+- The system: `import retroui/systemall`, one import. Offer a feature where it is:
+  `if systemHas(sfShare) and button("&Share"): share(...)`. Ask as the person presses what needs it:
+  `case systemAllowed(spCamera)` of `paYes`, `paAsk` (then `askSystem(spCamera)`), `paNo` (then
+  `openSettings("app")`), `paNone`. Drop permission code of your own; name the part itself
+  (`spCamera`), not a variable: `retroapk` adds its permission from it.
+- A window as today's apps have it: `app(..., frame = wfUnified)` -- your menu bar, tool bar, `navBar`
+  or `appBar` is the title bar, on macOS, Windows and Linux; `unifiedOn = {dsMacos}` for some of
+  them only. Off by default; the user can switch it. Drop a hand-made title bar.
+- **Run `python3 tools/scalecheck.py --fix app.nim src/`** (from the kit's repository): `row`, `dialog`
+  and `form` take plain numbers (`dp()` there scales twice), a control's own `w =` and `h =` take
+  `dp(...)` (a plain 60 stays 60 at 200 %). Then `python3 tools/twosizes.py ./app`: the
+  app at 100 % and at 200 % side by side, and how much differs.
+- `split(pos, -1, 120, 300)`: `pos` and both leasts in design pixels; `split(pos, -1)` keeps the
+  screen's, half as wide at 200 %.
+- Long work: `iconProgress(done / total)`, `iconProgress(-1)` at the end. `setBadge` works on Windows.
+- `if tableRow("Account"): ...` and `if swipeRow(...)`: `.clicked` is no longer needed in an `if`.
+- A thread of replies: `threadLines(depths)` once, `threadRow(id, depth, lines[i], replies = n,
+  folded = f): body` for each; `h.fold`, `h.held`. Drop lines and elbows drawn by hand.
+- A page over one pane of a `split`: `paneSheet(open, "web"): page do: sheet`; lay a `webView` in it
+  once `paneSheetAt() >= 1`.
+- `feedRow(..., unread = true)`. A tool button that is on: `toolButton("Bold", checked = bold)`, not
+  `down` (held in).
+- An accent button with an icon is filled in every look: drop a style made by hand for it.
+- A list under a bar of yours needs no clip of its own: a panel stops at its place. Drop work-arounds
+  that push or cover it.
+- An Android or iOS tablet has finger sizes in every look but Classic: look at pages with fixed
+  heights. On a desktop `RETRO_TOUCH=1` shows it.
+- `setLowLatency(true)` is safe to leave on: each of its parts turns itself off where it does not
+  help, and the speed log says so.
+- A small tool: `retrokit tiny app.nim --looks:classic` (Linux, the processor draws, the system's
+  fonts). Anything with pictures, video or the GPU: `retrokit small`, as before.
+
 ## 0.99.46 (Windows 11's look, iOS's measures, each surface its ink)
 
 - Windows 11's look: `uiLook = lookLumen` before `app` (with `theme = lookSchemes(lookLumen).light`

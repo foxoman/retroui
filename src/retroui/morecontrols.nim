@@ -255,12 +255,13 @@ proc tagInput*(tags: var seq[string]; text: var string; w = 0; enabled = true;
   let room = if w > 0: w else: available()
   let st = style(size = 0.9)
   let chipH = FontH + (if fingers(): dp(12) else: dp(4))   # (a finger's height)
+  let tagPad = max(dp(if fingers(): 10 else: 6), FontH * 2 div 5)      # (larger text, more room)
   # (where each chip goes: wrapping; then the box)
   var x = 0
   var y = 0
   var spots: seq[(int, int, int)]
   for t in tags:
-    let cw = textWidth(t, st) + dp(22)
+    let cw = textWidth(t, st) + tagPad + dp(16)
     if x > 0 and x + cw > room - dp(4):
       x = 0
       y += chipH + dp(3)
@@ -288,7 +289,7 @@ proc tagInput*(tags: var seq[string]; text: var string; w = 0; enabled = true;
     else:
       fill(cr, th.face)
       raised(cr, 1)
-    text(cr.x + dp(6), cr.y + (cr.h - lineHeight(st)) div 2, tags[i], th.text, st)
+    text(cr.x + tagPad, cr.y + (cr.h - lineHeight(st)) div 2, tags[i], th.text, st)
     let xr = rect(cr.x + cr.w - dp(14), cr.y + (cr.h - dp(10)) div 2, dp(10), dp(10))
     let xid = makeId(fnv(i, fnv(tags[i], static(fnv("tagx:")))))     # (one id: a second `idOf` is another)
     let xh = interact(xid, xr, focusable = false, enabled = enabled)
@@ -408,7 +409,9 @@ proc knob*(v: var int; lo, hi: int; size = 0; label = ""; enabled = true): bool 
   ## A round knob (a volume, a pan): drag up or right to turn it up, the
   ## wheel and the arrow keys too; its value under it.
   let d = if size > 0: size else: dp(40)
-  let r = place(max(d, if label.len > 0: textWidth(label) else: 0), d + FontH + dp(2))
+  # (0.99.47: as wide as its name and its value under it: they reached over the cell's ends)
+  let r = place(max(d, if label.len > 0: textWidth(label) + textWidth(" 0") * ($max(abs(lo), abs(hi))).len + dp(4) else: 0),
+                d + FontH + dp(2))
   let id = idOf(v, "knob")
   let hit = interact(id, r, enabled = enabled)
   var st = state(id)

@@ -75,7 +75,7 @@ proc printMessage() =
 
 proc printDialog() =
   if not printOpen: return
-  let w = if isCompact(): ui.w - dp(16) else: min(ui.w - dp(24), dp(760))
+  let w = 760
   dialog printOpen, "Print", w:
     reportView(printDoc, height = max(dp(220), ui.h - dp(200)), key = "print")
     row:
@@ -137,8 +137,8 @@ proc propertiesDialog() =
   if propsOpen:
     let m = propsMsg
     let subject = if m.subject.len > 0: m.subject else: "(no subject)"
-    let w = if isCompact(): ui.w - dp(16) else: dp(520)
-    dialog propsOpen, subject & " Properties", w:
+    let w = min(ui.w - 8, dp(520))
+    dialog propsOpen, subject & " Properties", 520:
       tabs(propsTab, ["General", "Details"], true):
         case propsTab
         of 0:
@@ -151,7 +151,7 @@ proc propertiesDialog() =
             if not a.inline: atts.add a.name
           let f = folderOf(m.folder)
           let acc = accountsC.filterIt(it.id == m.account)
-          form dp(110):
+          form 110:
             field "Type:": label "Mail Message"
             field "From:":
               label(if m.fromName.len > 0: m.fromName & " <" & m.fromEmail & ">" else: m.fromEmail)
@@ -183,7 +183,7 @@ proc propertiesDialog() =
         space available() - dp(84)
         if button("OK", isDefault = true, w = dp(84)): propsOpen = false
   if sourceOpen:
-    let w = if isCompact(): ui.w - dp(16) else: min(ui.w - dp(24), dp(860))
+    let w = 860
     let subject = if propsMsg.subject.len > 0: propsMsg.subject else: "(no subject)"
     dialog sourceOpen, subject & " - Message Source", w:
       if propsError.len > 0: paragraph propsError
@@ -294,7 +294,7 @@ proc templatesMenu() =
         if menuItem(t{"name"}.getStr): removeTemplate(i)
 
 proc templateDialog() =
-  dialog tplSaveOpen, "Save as Template", dp(380):
+  dialog tplSaveOpen, "Save as Template", 380:
     label "Name of the template:"
     edit tplName
     row:
@@ -365,8 +365,8 @@ proc findQuery(): string =
   parts.join(" ")
 
 proc findDialog() =
-  dialog findOpen, "Find Message", (if isCompact(): ui.w - dp(16) else: dp(520)):
-    form dp(110):
+  dialog findOpen, "Find Message", 520:
+    form 110:
       field "&From:": edit fFrom
       field "&To:": edit fTo
       field "&Subject:": edit fSubject
@@ -375,10 +375,10 @@ proc findDialog() =
         var names: seq[string]
         for (n, _) in findIn: names.add n
         combo(names, fIn, w = dp(180))
-    row([dp(150), dp(150)]):
+    row([150, 150]):
       checkbox("Received &after:", fAfterOn)
       datePicker(fAfter, w = dp(150), enabled = fAfterOn)
-    row([dp(150), dp(150)]):
+    row([150, 150]):
       checkbox("Received &before:", fBeforeOn)
       datePicker(fBefore, w = dp(150), enabled = fBeforeOn)
     checkbox("Message has atta&chment(s)", fAtt)

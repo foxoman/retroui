@@ -387,7 +387,7 @@ proc pictureGrid(key: string; names: openArray[string]; kind, cw, ch: int; sel: 
 proc numRow(lab: string; v: var float; lo, hi: int; unit = ""; scale = 1.0): bool =
   ## (a setting as a slider and a number beside it)
   var n = int(round(v * scale))
-  row([dp(84), -1, dp(62)]):
+  row([84, -1, 62]):
     label lab
     accessName(tr(lab.strip(chars = {':'})))
     if slider(n, lo, hi, ticks = 0): result = true
@@ -428,7 +428,7 @@ proc arrowsBody() =
   let all = allArrows()
   var names: seq[string]
   for i, p in all: names.add(if i < builtinArrows.len: tr(p.name) else: p.name)
-  row([-1, dp(26), dp(26)]):
+  row([-1, 26, 26]):
     accessName(tr("Arrow presets"))
     var k = clamp(arrowPresetSel, 0, all.high)
     if combo(names, k):
@@ -483,7 +483,7 @@ proc arrowsBody() =
   of arLoop:
     if numRow("Curve:", spec.curve, -100, 100, "%"): changed = true
     if quickRow("Curve:", [-100, -50, 0, 50, 100], spec.curve, "%", plus = true): changed = true
-    row([dp(84), -1]):
+    row([84, -1]):
       label "Line:"
       var hm = if spec.hill: 1 else: 0
       accessName(tr("The line's bend"))
@@ -539,7 +539,7 @@ proc arrowsBody() =
   if pictureGrid("arrowhead", headNames, 1, dp(46), dp(22), hk):
     spec.head = LineEnd(hk + 1)
     changed = true
-  row([-1, -1, dp(30)]):
+  row([-1, -1, 30]):
     if checkbox("At the start", spec.atStart): changed = true
     if checkbox("At the end", spec.atEnd): changed = true
     if toolButton("<>", "Swap the ends (the heads and, if checked, the profile)"):
@@ -563,7 +563,7 @@ proc arrowsBody() =
   # (the line)
   label "Line:"
   if numRow("Width:", spec.width, 1, 400, "px"): changed = true
-  row([dp(84), -1, dp(30)]):
+  row([84, -1, 30]):
     label "Taper:"
     var pk = ord(spec.profile)
     var pn: seq[string]
@@ -588,7 +588,7 @@ proc arrowsBody() =
   if segmented([tr("Miter"), tr("Round"), tr("Bevel")], jk, w = available()):
     spec.join = StrokeJoin(jk)
     changed = true
-  row([dp(84), -1]):
+  row([84, -1]):
     label "Dashes:"
     var dk = 0
     var dn: seq[string]
@@ -687,7 +687,7 @@ proc arrowDialogs() =
     dialog(arrowSaveDlg.open, "Save Arrow Preset", 320):
       label "&Name:"
       edit(arrowSaveDlg.name)
-      row([-1, dp(80), dp(80)]):
+      row([-1, 80, 80]):
         label ""
         if button("OK", isDefault = true, enabled = arrowSaveDlg.name.strip.len > 0):
           if not myArrowsRead: loadMyArrows()

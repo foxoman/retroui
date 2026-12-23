@@ -26,13 +26,15 @@ when (defined(linux) or defined(bsd)) and not defined(android):
   import uirelays/atspi           # (screen readers told the toolkit's and the app's name)
 import gfx, busy, hangwatch, frameprof
 import predict                    # (0.99.26: where a finger will be)
+import pacing                     # (0.99.47: when a frame begins, how many wait for the screen)
+export pacing
 import gpubackend
 from thumbcache import cacheFolder
 from typeset import nil           # (0.99.36: a font's first use, the kit's time -- `kitTimeOut`)
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.46"
+const RetroVersion* = "0.99.47"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -797,6 +799,10 @@ type Ctx* = object
   ownFrame*: bool                ## desktops: the app draws the window's whole frame, as
                                  ## Windows 3.1 did (`setClassicFrame`)
   frameBorder*: int              ## ... its sizing border's width now (0 while maximized)
+  unified*: bool                 ## (0.99.47) desktops: the app's own top bar is in the title bar's
+                                 ## place (`wfUnified`)
+  titleH*: int                   ## ... how high it is now
+  titleL*, titleR*: int          ## ... and the room the window's buttons take at its start and its end
   pageY*: int                    ## how far the window's content is scrolled
   pageMax*: int                  ## ... at most
   pageOn*: bool                  ## the content is taller than the window
@@ -1043,10 +1049,10 @@ ui.uiScale = 100
 ui.textScale = 100
 
 template Pad*: int = ui.m.pad
+  ## Window and group padding (`Metrics.pad`).
 template CardPad*: int = (if ui.bare: dp(8) else: ui.m.pad)
   ## (0.99.9) The room inside a sheet, a dialog or an alert: `Pad`, but in a bare window too
   ## (`setBareWindow` makes `Pad` 0 for the window's content, not for the kit's own cards).
-  ## Window and group padding (`Metrics.pad`).
 template Gap*: int = ui.m.gap
   ## Space between widgets (`Metrics.gap`).
 template CtrlH*: int = ui.m.ctrlH
@@ -1092,6 +1098,7 @@ proc dpf*(v: float): float = v * ui.k
 
 proc glossLook*(): bool {.inline.}
 proc phoneLook*(): bool {.inline.}
+proc fingerLook(): bool {.inline.}
 
 proc smallTargets*(): seq[Rect] =
   ## On a touch screen, the controls in view last frame smaller than a finger (44 points across)
@@ -1101,14 +1108,14 @@ proc smallTargets*(): seq[Rect] =
 
 proc fingers*(): bool {.inline.} =
   ## Controls are finger-sized: on a phone (automatic sizes), or always
-  ## (`csTouch`). A tablet has desktop sizes unless the user asks: the
-  ## screen holds a desktop app's layout, and a finger still taps it --
-  ## but for the Glass and Gloss looks on an Android or iOS tablet, made
-  ## for fingers (`phoneLook`).
+  ## (`csTouch`). An Android or iOS tablet has them in every look but
+  ## Classic (0.99.47: the Web and Lumen looks too), which keeps Windows
+  ## 3.1's sizes there unless the user asks: the screen holds a desktop
+  ## app's layout. A desktop's touch screen has a desktop's sizes.
   case ui.sizes
   of csTouch: true
   of csDesktop: false
-  of csAuto: ui.touch and (not ui.roomy or (defined(android) or defined(ios)) and phoneLook())
+  of csAuto: ui.touch and (not ui.roomy or (defined(android) or defined(ios)) and fingerLook())
 
 const
   DesktopTextEm* = 12.0
@@ -2532,6 +2539,19 @@ type UiLook* = enum
                            ## pointer -- from WinUI's own measures (`retroui/lumen`).
                            ## `LumenLight`, `LumenDark`, `useLumenAccent`
 
+const retroLooks* {.strdefine.} = ""
+  ## (0.99.47) `-d:retroLooks=classic` -- or `harmony`, `lumen,web`: only these looks are in the
+  ## program (Classic always is), the drawing of the others left out: an app that shows one look is
+  ## smaller by the rest. Empty: all of them.
+
+const builtLooks*: set[UiLook] = block:
+  ## (0.99.47) The looks this program was built with (`-d:retroLooks`).
+  var s = {lookClassic}
+  for l in UiLook:
+    for w in retroLooks.split(','):
+      if w.strip.toLowerAscii == $l: s.incl l
+  if retroLooks.len == 0: {low(UiLook) .. high(UiLook)} else: s
+
 var uiLook* = when defined(android) or defined(ios): lookGlass else: lookClassic
   ## The look of the controls (`UiLook`): Windows 3.1's (Classic) on a computer, Glass (in
   ## `GlassLight` or `GlassDark`, as the system is light or dark) on Android and iOS -- as phones
@@ -2583,8 +2603,10 @@ proc glassLook*(): bool {.inline.} =
   ## shapes (rounded faces and fields, a segmented track for a page's tabs, cards for groups)
   ## and differ in how a face is lit (`glossLook`): `uiLook` is not Classic
   ## and the scheme is not one of the high-contrast ones (their clear black and white edges kept).
-  uiLook != lookClassic and ui.theme.select != HighContrast.select and
-    ui.theme.select != HighContrastWhite.select
+  when builtLooks == {lookClassic}: false
+  else:
+    uiLook != lookClassic and ui.theme.select != HighContrast.select and
+      ui.theme.select != HighContrastWhite.select
 
 proc overlayBars*(): bool {.inline.} =
   ## A page's scroll bar is a thin line over its content, taking no room, shown while the page
@@ -2603,29 +2625,32 @@ var appNavBars* = false
 
 proc glossLook*(): bool {.inline.} =
   ## The controls drawn in the Gloss look now (`uiLook`; not with a high-contrast scheme).
-  uiLook == lookGloss and glassLook()
+  lookGloss in builtLooks and uiLook == lookGloss and glassLook()
 
 proc lumenLook*(): bool {.inline.} =
   ## (0.99.46) The controls drawn in the Lumen look now (`uiLook`; not with a high-contrast
   ## scheme): Windows 11's, by `retroui/lumen`.
-  uiLook == lookLumen and glassLook()
+  lookLumen in builtLooks and uiLook == lookLumen and glassLook()
 
 proc flatLook*(): bool {.inline.} =
   ## The controls drawn in the Harmony look now (`uiLook`; not with a high-contrast scheme): the
   ## newer looks' shapes (`glassLook`), each face one plain color -- no outline, light, shine or
   ## shadow, nothing blurred. (0.99.44) The Web look is flat too (`webLook`), its lines its styles'.
-  uiLook in {lookHarmony, lookWeb, lookLumen} and glassLook()
+  uiLook in {lookHarmony, lookWeb, lookLumen} * builtLooks and glassLook()
 
 proc webLook*(): bool {.inline.} =
   ## (0.99.44) The controls drawn in the Web look now (`uiLook`; not with a high-contrast scheme):
   ## flat (`flatLook`), each kind by the look's own style from the scheme's colors (`webStyles`).
-  uiLook == lookWeb and glassLook()
+  lookWeb in builtLooks and uiLook == lookWeb and glassLook()
 
 proc phoneLook*(): bool {.inline.} =
   ## The controls drawn in a look made for phones and tablets now -- Glass, Gloss or Harmony
-  ## (`uiLook`; not with a high-contrast scheme): on Android and iOS they have touch sizes on a
-  ## tablet too (`fingers`), and dialogs open as pages (`dialogPages`).
+  ## (`uiLook`; not with a high-contrast scheme): on Android and iOS dialogs open as pages in them
+  ## (`dialogPages`). (Touch sizes on a tablet are every look's but Classic's: `fingers`.)
   uiLook in {lookGlass, lookGloss, lookHarmony} and glassLook()
+
+proc fingerLook(): bool {.inline.} = uiLook != lookClassic
+  # (a look whose controls are a finger's on a tablet: with a high-contrast scheme too)
 
 var glossPinstripes* = false
   ## In the Gloss look on a light window, the window's thin upright stripes, a shade lighter
@@ -3797,6 +3822,12 @@ when compileOption("stacktrace"):
       return (f, int(st[i].line))
     ("", 0)
 
+proc translating*(): bool {.inline.}
+proc tr*(s: sink string): string
+
+const dataRoles = {arWindow, arLabel, arListItem, arTreeItem, arRow, arCell}
+  ## (what names these is the app's data, or words already in the interface's language)
+
 proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessState] = {};
                  id: Id = ui.lastId; r: Rect = ui.lastRect; help = ""): int {.discardable.} =
   ## Adds a node to this frame's tree under the container open now (the
@@ -3825,11 +3856,11 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
     n.help = move t.help                         # (the tip's words: its help, unless it has its own)
     if help.len > 0:
       n.help.setLen(0)
-      n.help.add help
+      if translating(): n.help.add tr(help) else: n.help.add help
     n.parent = t.parent
   else:
     n = freshNode()
-    n.help.add help
+    if translating(): n.help.add tr(help) else: n.help.add help
   n.id = uint32(id)
   n.role = role
   n.states = states
@@ -3839,7 +3870,11 @@ proc accessNode*(role: AccessRole; name = ""; value = ""; states: set[AccessStat
     if c in {'a'..'z', '0'..'9'}: n.letter = c
   if tipAt < 0: n.parent = if accessOpen.len > 0: accessOpen[^1] else: 0'i32
   if accessNameNext.len > 0: n.name.add accessNameNext
-  elif name.len > 0: plainNameInto(n.name, name)
+  elif name.len > 0:
+    # (0.99.47: in another language a control is read in it, as it is drawn: "Save" was heard on an
+    # Arabic button)
+    if role notin dataRoles and translating(): plainNameInto(n.name, tr(plainName(name)))
+    else: plainNameInto(n.name, name)
   elif role notin {arLabel, arGroup, arPane, arWindow, arMenuBar, arToolBar,
                    arStatusBar, arSeparator, arTabList, arMenu, arMenuItem, arTab,
                    arDialog, arHeading, arImage, arToolTip} and not accessLabelUsed and
@@ -3944,7 +3979,8 @@ proc accessTip*(text: string) =
       # (0.99.43: written into its own room -- `=` from a label written in the code took the
       # literal's place, so the next frame's node made its room again: Dial's Stopwatch allocated
       # at rest wherever a screen reader's service is on)
-      if accessTree[i].help.len == 0: accessTree[i].help.add text
+      if accessTree[i].help.len == 0:
+        if translating(): accessTree[i].help.add tr(text) else: accessTree[i].help.add text
       return
   if accessTree.len != accessAtInteract: return     # (drawn since: the tip is not that widget's)
   var name = text.split('\n', 1)[0].strip
@@ -5327,6 +5363,8 @@ proc layoutOrigin*(): (int, int) =
   if ui.frames.len == 0: (0, 0) else: (top().x, top().y)
 
 proc layoutY*(): int = top().cy
+  ## Where the current column's next cell starts (in a row: its line's top).
+
 proc besideColumns*(): tuple[before, after: bool] =
   ## (0.99.46) The cells go down a column of a row -- a pane beside another --: whether another
   ## stands before it on its line, and room for one after it.
@@ -5335,13 +5373,23 @@ proc besideColumns*(): tuple[before, after: bool] =
   template c: untyped = ui.frames[n - 1]
   template r: untyped = ui.frames[n - 2]
   (c.x > r.x + 1, c.x + c.w < r.x + r.w - 1)
-proc barToTop*(gap: int) =
+
+proc barToTop*(gap: int; inPanes = false) =
   ## (0.99.46) What comes next is a bar at the page's top: its cell `gap` under the bars over it, the
-  ## page's margin given back. Nothing where the column has begun, or is not the page's.
+  ## page's margin given back. Nothing where the column has begun, or is not the page's (`inPanes`:
+  ## or a pane's that starts at the page's top, 0.99.47).
   if ui.frames.len > 0 and top().kind == lkCol and top().cy == top().y and
-     top().cy + top().dy <= ui.barY + Pad + 1 and top().x <= ui.winX + ui.safe.left + Pad + 1:
-    top().cy -= max(0, Pad - gap)
-  ## Where the current column's next cell starts (in a row: its line's top).
+     top().cy + top().dy <= ui.barY + Pad + 1 and
+     (inPanes or top().x <= ui.winX + ui.safe.left + Pad + 1):
+    # (0.99.47: never over the bars' foot -- a pane of the app's own that starts there already)
+    top().cy = min(top().cy, max(top().cy - max(0, Pad - gap), ui.barY - top().dy + gap))
+
+proc narrowColumn*(left, right: int) =
+  ## (0.99.47) The column being laid out `left` in at its start and `right` at its end from here on;
+  ## the same, negative, gives it back: a bar's controls between the window's buttons.
+  top().x += left
+  top().cx += left
+  top().w -= left + right
 
 proc layoutX*(): int = top().cx
   ## Where the current row's next cell starts (in a column: its left).
@@ -5621,10 +5669,11 @@ proc glued(s: string): string =
       if k.len <= mid.len and k in mid: mid = mid.replace(k, uiStrings[k])
   lead & mid & tail
 
-proc translating*(): bool {.inline.} = uiPseudo or uiStrings.len > 0
+proc translating*(): bool {.inline.} =
   ## (0.99.16) A language other than English is set (`setUiLanguage`): `tr` gives other words.
   ## Without one a text drawn as it is -- `if translating(): text(x, y, tr(s)) else: text(x, y, s)`
   ## -- is not copied each frame.
+  uiPseudo or uiStrings.len > 0
 
 proc tr*(s: sink string): string =
   ## `s` in the interface's language (as it is when it has no translation).
@@ -6109,7 +6158,7 @@ var
                                    # given to the system: before, after -- the same inputs)
   queueLags: array[128, float32]   # (0.99.26: the last frames' times from being given to the
   queueLagN = 0                    # system to the glass -- its queue, the compositor --, ms)
-  glassWait: array[32, tuple[id: int64; input, given: MonoTime; driver: bool]]   # (frames shown, their
+  glassWait: array[32, tuple[id: int64; input, given: MonoTime; driver, late, finger: bool; vsync: int64]]   # (frames shown, their
                                    # light not seen yet; the driver's numbers or the GPU backend's)
   glassWaitN = 0
   glassLastId: array[bool, int64]  # (0.99.29: the last frame noted, of each: the driver's, the GPU's)
@@ -6148,67 +6197,31 @@ proc lagStatsReset*() =
 
 proc ms1(x: float): string = formatFloat(x, ffDecimal, 1)
 
-# ---- (0.99.45) frames paced by the glass: one waiting at most --------------------------------------
-#
-# A window whose images queue -- three on Ramsa TV's Maleoon, no FIFO_LATEST_READY -- keeps a queue
-# once one grew: a frame begun each refresh, one shown each refresh. What the system says of each
-# frame's light (its time from given to the glass) shows it: past the least lately by a refresh,
-# another frame waited before it. Eight in a row so: the next frame held a refresh, and the queue is
-# one shorter (half of Ramsa TV's 24.6 ms input to the glass was this wait). If the frames after
-# come no sooner, the queue was not why: what they take is the least from then on.
-
-type GlassPace* = object
-  ## (0.99.45) What the frames' times to the glass say of the window's queue (`glassPaceOn`).
-  qs: array[8, float32]          # (the last frames' given-to-glass, ms, each given after the last hold)
-  n: int
-  least*: float = -1.0           ## the least given-to-glass lately, ms: no frame waited before it (-1 none)
-  before: float = -1.0           # (the least of the 8 before the last hold: -1 none to check)
-  heldAt: MonoTime
-  refreshMs: float
-  holds*: int                    ## frames held a refresh so far
-
-proc framesWaiting*(q, least, refreshMs: float): int =
-  ## (0.99.45) How many frames waited at the window before one given to the system: its time to the
-  ## glass past the least lately (none waiting), in refreshes -- three quarters of one counts.
-  if refreshMs <= 0 or least < 0: 0 else: max(0, int((q - least) / refreshMs + 0.25))
-
-proc note*(p: var GlassPace; q: float; given: MonoTime) =
-  ## (0.99.45) A frame given to the system at `given` was on the glass `q` ms later.
-  if given < p.heldAt or q < 0: return
-  if p.least < 0 or q < p.least: p.least = q
-  p.qs[p.n mod p.qs.len] = float32(q)
-  inc p.n
-
-proc due*(p: var GlassPace; refreshMs: float): bool =
-  ## (0.99.45) Whether the next frame is held a refresh: the last 8 had each another waiting.
-  if refreshMs <= 0: return false
-  if abs(refreshMs - p.refreshMs) > 0.5:
-    p = GlassPace(refreshMs: refreshMs, holds: p.holds)   # (another rate: learnt anew)
-    return false
-  if p.n < p.qs.len: return false
-  var m = float(p.qs[0])
-  for v in p.qs: m = min(m, float(v))
-  if p.before >= 0:
-    # (the first 8 after a hold: no sooner by half a refresh -- the queue was not why)
-    if m > p.before - refreshMs * 0.5: p.least = m
-    p.before = -1
-  framesWaiting(m, p.least, refreshMs) > 0
-
-proc held*(p: var GlassPace; at: MonoTime) =
-  ## (0.99.45) The frame was held a refresh at `at`: the frames given after it counted alone.
-  var m = float(p.qs[0])
-  for v in p.qs: m = min(m, float(v))
-  p.before = m
-  p.n = 0
-  p.heldAt = at
-  inc p.holds
-
 var
   glassPaceOn* = false
     ## (0.99.45) The window's queue kept to one frame by the glass's times (`setGlassPace`, on with
     ## `setLowLatency`): where the system says when each frame was on the glass.
   glassPace* = GlassPace()
-    ## (0.99.45) What it saw: `least`, `holds`.
+    ## (0.99.45) What it saw: `least`, `holds`; (0.99.47) `before`, `after`, `verdict`.
+  lateStartOn* = false
+    ## (0.99.28, Android) A finger's frames begun just before the next refresh (`setLateStart`).
+  lateStart* = LateStart()
+    ## (0.99.47) A finger's frames begun late (`lateStartOn`): how many, how many too late, `times`
+    ## to the glass both ways, `verdict`.
+  frameLate = false               # (this frame was begun late)
+  frameVsyncNs = 0'i64            # (the refresh before it began, 0 not known)
+
+proc glassPaceFact() =
+  # (0.99.47: what holding brought, by the glass)
+  template p: untyped = glassPace
+  setReportFact("frames paced by the glass",
+    (case p.verdict
+     of pvTrying: "being tried: "
+     of pvKept: "on, sooner here: "
+     of pvGivenUp: "off, no sooner here: ") & $p.holds & " held a refresh" &
+    (if p.after >= 0: "; a frame to the glass " & ms1(p.before) & " ms before the last, " & ms1(p.after) &
+                      " after (medians)" else: "") &
+    "; none waiting takes " & ms1(p.least) & " ms")
 
 proc glassNoted(id: int64; input, given: MonoTime; driver: bool) =
   ## (0.99.26: a frame given to the system: its light asked after at the next frames)
@@ -6217,7 +6230,7 @@ proc glassNoted(id: int64; input, given: MonoTime; driver: bool) =
   if glassWaitN == glassWait.len:
     for i in 1 ..< glassWait.len: glassWait[i - 1] = glassWait[i]
     dec glassWaitN
-  glassWait[glassWaitN] = (id, input, given, driver)
+  glassWait[glassWaitN] = (id, input, given, driver, frameLate, ui.fingerDown and ui.mouseDown, frameVsyncNs)
   inc glassWaitN
 
 proc glassPoll() =
@@ -6250,6 +6263,10 @@ proc glassPoll() =
         glassLags[glassLagN mod glassLags.len] = float32(g)
         glassInLags[glassLagN mod glassLags.len] = float32(float((w.given - w.input).inMicroseconds) / 1000)
         glassOutLags[glassLagN mod glassLags.len] = float32(q)
+        if lateStartOn and w.finger and w.vsync > 0:
+          when androidApp:             # (the only one that begins a frame late)
+            let hz = int(uirelaysVsyncHz())
+            if hz > 0: lateStart.onGlass(g, float(ns - w.vsync) / 1e6, 1000 / hz, w.late)
         inc glassLagN
         if profOn: profCount("input to the glass (ms)", g)
         if glassLagN mod 16 == 0:
@@ -6283,6 +6300,9 @@ var
 
 var overNow: seq[tuple[layer: int; r: Rect]]
   ## (this frame's system views over the app's drawing: their places, cut clear as it ends)
+
+proc viewsLaid*(): int = overNow.len + underNow.len
+  ## (0.99.47) How many of the system's views -- web pages, videos, maps -- this frame has laid so far.
 
 proc viewsInPicture*(): bool =
   ## (0.99.3) The system's views -- a video, a web page, a package's view -- are laid under the
@@ -6547,6 +6567,7 @@ proc applyEvent(e: Event): bool =
     pointerIsFinger = e.fromFinger
     if e.fromFinger: fingersSeen = true
     fingerTrail.clear()                # (0.99.26: a new way)
+    if lateStartOn and ui.fingerDown: lateStart.pressed(glassLagN > 0)
     fingerTimed = false
     if e.fromMouse and not e.fromFinger: ui.hovering = true
     elif e.fromFinger: ui.hovering = false
@@ -6803,36 +6824,33 @@ proc pump(waitMs: int) =
 # screen where 5.2, OpenGL and Vulkan). Off by default: `setLateStart`, `setLowLatency`.
 
 var
-  lateStartOn* = false
-    ## (0.99.28, Android) A finger's frames begun just before the next refresh (`setLateStart`).
   frameWorkAt: MonoTime           # (when the frame's work began: after its wait)
-  frameCosts: array[32, int32]    # (the last frames that moved: their work, us)
-  frameCostN = 0
-  lateMarginUs = 4000              # (the room left for the GPU and the system: grown as frames miss, 1 to 8 ms)
   lateTargetNs = 0'i64            # (the refresh this frame was begun for, ns: 0 none)
-  lateHeld* = 0
-    ## (0.99.28) Frames begun late so far.
-  lateMissed* = 0
-    ## (0.99.28) ... of them, those whose work ended after the refresh they were begun for.
 
-proc frameCostUs*(pct: int): int =
+template lateHeld*: int = lateStart.held
+  ## (0.99.28) Frames begun late so far.
+template lateMissed*: int = lateStart.missed
+  ## (0.99.28) ... of them, those too late for the refresh they were for.
+
+proc frameCostUs*(pct: int): int = lateStart.costUs(pct)
   ## (0.99.28) What the app's frames that moved took lately, us: their `pct` percentile (of the last
   ## 32; 0 none yet).
-  let n = min(frameCostN, frameCosts.len)
-  if n == 0: return 0
-  var a = frameCosts
-  for i in 1 ..< n:                      # (insertion: 32 at most)
-    let v = a[i]
-    var j = i - 1
-    while j >= 0 and a[j] > v:
-      a[j + 1] = a[j]
-      dec j
-    a[j + 1] = v
-  int(a[clamp(n * pct div 100, 0, n - 1)])
 
-proc lateLeadNs*(): int64 =
+proc lateLeadNs*(): int64 = int64(lateStart.leadUs) * 1000
   ## (0.99.28) How long before a refresh a frame begun late begins: its work lately and the margin.
-  int64(frameCostUs(90) + lateMarginUs) * 1000
+
+proc lateStartFact() =
+  # (0.99.47: what it brought, by the glass)
+  let (w, o) = lateStart.times
+  let measured = if w >= 0 and o >= 0: "; an input " & ms1(w) & " ms to the glass with it, " & ms1(o) &
+                                       " without (medians)" else: ""
+  setReportFact("frames begun late",
+    (case lateStart.verdict
+     of pvTrying: (if glassLagN > 0: "being tried, every other finger's: " else: "on: ")
+     of pvKept: "on, sooner here: "
+     of pvGivenUp: "off, no sooner here: ") &
+    $lateStart.held & " begun just before the refresh, " & $lateStart.missed & " a refresh late; the lead " &
+    ms1(float(lateLeadNs()) / 1e6) & " ms" & measured)
 
 var
   perfHintsOn = false             # (0.99.28: Android's performance hints asked for)
@@ -6853,27 +6871,20 @@ proc frameWorkDone(shown: bool) =
   frameWorkAt = MonoTime()
   when androidApp:
     lateTargetNs = uirelaysLateTarget()
-    if lateTargetNs > 0: inc lateHeld
+  frameLate = lateTargetNs > 0
   let moved = frameEvents > 0 or (ui.wakeAt > 0 and ui.wakeAt - ui.now <= 34)
   if not shown or not moved:
     lateTargetNs = 0
     return
-  frameCosts[frameCostN mod frameCosts.len] = int32(min(workNs div 1000, int64(high(int32))))
-  inc frameCostN
+  lateStart.cost(workNs div 1000)
   when androidApp:
     if perfHintsOn:
       let hz = int(uirelaysVsyncHz())
       if hz > 0: discard uirelaysPerfReport(workNs, 1_000_000_000'i64 div hz)
   if lateTargetNs > 0:
-    if workEnd > lateTargetNs:
-      inc lateMissed
-      lateMarginUs = min(8000, lateMarginUs + 1000)
-    else:
-      lateMarginUs = max(1000, lateMarginUs - 50)
+    lateStart.workEnded(workEnd - lateTargetNs, glassLagN > 0)
     lateTargetNs = 0
-    if lateHeld mod 32 == 0:
-      setReportFact("frames begun late", $lateHeld & " begun just before the refresh, " & $lateMissed &
-                    " missed it; the lead " & formatFloat(float(lateLeadNs()) / 1e6, ffDecimal, 1) & " ms")
+    if lateStart.held mod 32 == 0: lateStartFact()
 
 proc lowLatencyStart() =
   ## (0.99.28, as the app starts: what `setLowLatency` and its parts ask)
@@ -6891,13 +6902,22 @@ proc lowLatencyStart() =
     setReportFact("the app's thread", (if perfNice == 99: "its priority as Android gave it"
                                        else: "the display's priority (" & $perfNice & ")") &
                                       (if perfHintsOn: "; frames' times told to the system (performance hints)" else: ""))
-  if lateStartOn: setReportFact("frames begun late", "on: just before the refresh, where it is known")
+  if lateStartOn: setReportFact("frames begun late", "on: just before the refresh, where it is known (none yet)")
   glassPaceOn = getEnv("RETRO_GLASS_PACE") == "1" or (all and getEnv("RETRO_GLASS_PACE") != "0")
+  if glassPaceOn: setReportFact("frames paced by the glass", "on: none held yet")
 
 proc lateStartNow*(on: bool) =
   ## (0.99.28, Android) A finger's frames begun just before the next refresh, or not, from now on
-  ## (`setLateStart` before the app starts).
+  ## (`setLateStart` before the app starts). (0.99.47) Turned on, tried anew.
+  if on and not lateStartOn: lateStart.again()
   lateStartOn = on
+
+proc glassPaceNow*(on: bool) =
+  ## (0.99.47) The window's queue kept to one frame by the glass's times, or not, from now on
+  ## (`setGlassPace` before the app starts): apart from `lateStartNow`, so each can be tried alone.
+  ## Turned on, tried anew.
+  if on and not glassPaceOn: glassPace = GlassPace(holds: glassPace.holds)
+  glassPaceOn = on
 
 proc unbufferedTouchNow*(on: bool) =
   ## (0.99.28, Android 11 on) Each touch handed over as it comes -- not held to the next refresh and
@@ -6921,7 +6941,7 @@ proc lowLatencyFacts*(): tuple[unbuffered, perfHints: bool; nice, topHz, held, m
   ## begun late and those that missed their refresh, the late start's lead now.
   var told = false
   when androidApp: told = perfHintsOn and uirelaysPerfReported() > 0
-  (unbufferedTouch, told, perfNice, displayTopHz, lateHeld, lateMissed, float(lateLeadNs()) / 1e6)
+  (unbufferedTouch, told, perfNice, displayTopHz, lateStart.held, lateStart.missed, float(lateLeadNs()) / 1e6)
 
 proc frameTimelinesTold*(): int =
   ## (0.99.29, Android 13 on) How many vsyncs came with the system's frame timelines -- each frame's
@@ -7109,8 +7129,9 @@ func leftOut*(part: string): bool =
 const retroFrame* {.strdefine.} = "system"
   ## The window's frame on desktops, chosen when the app is built:
   ## `-d:retroFrame=classic` draws Windows 3.1's (`setClassicFrame`),
-  ## "system" (the default) keeps the system's own. RETRO_FRAME=classic or
-  ## system, when the app starts, wins over it.
+  ## `unified` puts the app's own bar in the title bar's place (`wfUnified`),
+  ## "system" (the default) keeps the system's own. RETRO_FRAME=classic,
+  ## unified or system, when the app starts, wins over it.
 
 type WindowFrame* = enum
   ## The frame a desktop app's window opens with (`app`'s `frame`).
@@ -7118,6 +7139,19 @@ type WindowFrame* = enum
                            ## unless it says classic
   wfSystem = "system"      ## the system's own
   wfClassic = "classic"    ## Windows 3.1's, drawn by the app
+  wfUnified = "unified"    ## (0.99.47) the app's own top bar in the title bar's place, the
+                           ## window's buttons on it: a Mac's unified title bar (full-size
+                           ## content view), Windows' extended title bar, Linux's client-side
+                           ## decorations. `unifiedOn` says on which of the three
+
+type DesktopSystem* = enum
+  ## (0.99.47) The desktops `unifiedOn` tells apart.
+  dsMacos = "macos", dsWindows = "windows", dsLinux = "linux"   ## (the BSDs with Linux)
+
+var unifiedOn* = {dsMacos, dsWindows, dsLinux}
+  ## (0.99.47) Where `wfUnified` is done: every desktop, unless the app says fewer
+  ## (`app(..., frame = wfUnified, unifiedOn = {dsMacos, dsWindows})`); the others keep the
+  ## system's title bar.
 
 const FrameDesignBorder = 5
   ## The 3.1 frame's sizing border at 100%: a black line, the gray band, a
@@ -7126,6 +7160,10 @@ const FrameDesignBorder = 5
 var
   frameWanted = retroFrame == "classic"   # (asked for; drawn when it can be)
   captionEnv = false                       # RETRO_CAPTION=1: the phones' title bar
+  unifiedWanted = retroFrame == "unified"  # (0.99.47)
+  noSystemFrame = false                    # (a system whose windows have none: GNOME's Wayland)
+  ownTitle = false                         # (unified, and no bar of the app's at the top: the kit's)
+  titleBars: tuple[frame, h: int; atStart, atEnd: bool; ink: Color]   # (the bars at the window's top this frame)
 
 var userFrameChoice* = true
   ## The user may choose the window's frame in every app -- the system's, or
@@ -7202,7 +7240,7 @@ proc keepWindowLine(key, value: string) =
 
 proc keptFrame*(): string =
   ## The frame the user chose for this app (`chooseClassicFrame`):
-  ## "classic", "system", or "" (none chosen yet).
+  ## "classic", "unified", "system", or "" (none chosen yet).
   keptWindowLine("frame")
 
 var windowPlaceKept* = true
@@ -7220,9 +7258,126 @@ proc canClassicFrame*(): bool =
   ## (Wayland's own windows too) -- not the phones.
   not (androidApp or defined(ios)) and canDrawFrame()
 
+var unifiedButtonsRoom*: proc (): tuple[left, right: int] {.nimcall.}
+  ## (0.99.47, `retroui/widgets`': the room of the window's buttons where the kit draws them)
+
 proc showFrameMenuItem() =
   ## (the item in the system's menu, checked while the 3.1 frame is on)
   if userFrameChoice and canClassicFrame(): setFrameMenuItem(frameMenuLabel, ui.ownFrame)
+
+proc inWindow*(): bool
+
+proc desktopHere(): DesktopSystem =
+  when defined(macosx): dsMacos elif defined(windows): dsWindows else: dsLinux
+
+proc canUnifiedTitleBar*(): bool =
+  ## (0.99.47) The app's own bar can be in the title bar's place here (`wfUnified`): a desktop
+  ## `unifiedOn` names, its driver able to -- Windows, macOS, X11, Wayland, GTK 4.
+  not (androidApp or defined(ios) or defined(wasm)) and desktopHere() in unifiedOn and canUnifyTitle()
+
+proc windowFrame*(): WindowFrame =
+  ## (0.99.47) The frame the window has now: `wfSystem`, `wfClassic` or `wfUnified`.
+  if ui.unified: wfUnified elif ui.ownFrame: wfClassic else: wfSystem
+
+proc frameWhereNone() =
+  ## (a system whose windows have no frame of its own -- Wayland where the compositor draws none,
+  ## GNOME's: one the app draws, else the window could not be moved, sized or closed -- 3.1's in
+  ## its look, 0.99.47 a title bar of the look's in the newer ones; it follows the look)
+  noSystemFrame = setSystemFrame(false)
+  ui.unified = noSystemFrame and uiLook != lookClassic and canUnifiedTitleBar()
+  ui.ownFrame = noSystemFrame and not ui.unified
+  ui.ownCaption = androidApp or defined(ios) or captionEnv or ui.ownFrame
+
+proc setWindowFrame*(f: WindowFrame) =
+  ## (0.99.47) The window's frame: the system's own (`wfSystem`), Windows 3.1's (`wfClassic`), or
+  ## the app's own top bar in the title bar's place (`wfUnified`). Before `startApp` it is how the
+  ## window opens, after it the window changes. Where one cannot be, the system's stays.
+  ## (`chooseWindowFrame`: as the user picks it, kept.)
+  let f = if f == wfAsBuilt: (if retroFrame == "classic": wfClassic elif retroFrame == "unified": wfUnified
+                              else: wfSystem) else: f
+  frameWanted = f == wfClassic
+  unifiedWanted = f == wfUnified
+  if not ui.running: return
+  let was = windowFrame()
+  if f == was and not noSystemFrame and (f != wfUnified or canUnifiedTitleBar()): return
+  noSystemFrame = false
+  var (own, uni) = (false, false)
+  if ui.unified and systemKeepsBorders(): unifyTitle(false)
+  if f == wfUnified and canUnifiedTitleBar():
+    if ui.ownFrame and systemKeepsBorders(): setSystemFrame(true)
+    uni = unifyTitle(true)
+  elif f == wfClassic and canClassicFrame(): own = setSystemFrame(false)
+  let back = not uni and not own and (ui.ownFrame or ui.unified) and canClassicFrame()
+  ui.unified = uni
+  ui.ownFrame = own
+  # (a window that cannot have the system's frame back keeps one the app draws)
+  if back and not setSystemFrame(true): frameWhereNone()
+  if windowFrame() != was:
+    ownTitle = false
+    ui.ownCaption = androidApp or defined(ios) or captionEnv or ui.ownFrame
+    ui.force = true
+    showFrameMenuItem()
+
+proc chooseWindowFrame*(f: WindowFrame) =
+  ## (0.99.47) The frame the user chose (`setWindowFrame`), kept for the app's next start.
+  setWindowFrame(f)
+  if userFrameChoice: keepWindowLine("frame", $(if f == wfAsBuilt: windowFrame() else: f))
+
+proc setUnifiedTitleBar*(on: bool) =
+  ## (0.99.47) The app's own top bar in the title bar's place, with the window's buttons on it
+  ## (true), or the system's title bar (false): `setWindowFrame` with `wfUnified` or `wfSystem`.
+  ## Off unless the app -- or its user, in the Appearance settings and the bar's own menu -- turns
+  ## it on. Where the system cannot (`canUnifiedTitleBar`), the system's title bar stays.
+  setWindowFrame(if on: wfUnified else: wfSystem)
+
+proc unifiedTitleBar*(): bool = ui.unified
+  ## (0.99.47) The app's own bar is in the title bar's place now (`wfUnified`).
+
+proc inTitlePlace*(y: int): bool =
+  ## (0.99.47) A bar that starts at `y` is in the title bar's place now (`wfUnified`): it is
+  ## `titleStripLeast` high at least, and leaves the window's buttons their room (`titleBarRoom`).
+  ui.unified and ui.captionH == 0 and y <= ui.safe.top and not inWindow()
+
+proc titleBarRoom*(bar: Rect; ink = Color()): tuple[left, right: int] {.discardable.} =
+  ## (0.99.47) `bar`, one of the app's at the window's top, is its title bar where the frame is
+  ## `wfUnified`: how much of its start and its end the window's buttons take -- nothing else, else
+  ## none. The kit's bars (`menubar`, `toolbar`, `navBar`, `appBar`) ask by themselves; one the app
+  ## draws does it each frame. What is left empty on it moves the window; a double click there
+  ## maximizes it. `ink`: the color of words on it, the window's buttons' too.
+  if not ui.unified or inWindow() or bar.y > ui.safe.top + ui.captionH + 1: return
+  if titleBars.frame != ui.frameNo: titleBars = (ui.frameNo, 0, false, false, Color())
+  titleBars.h = max(titleBars.h, bar.y + bar.h - ui.safe.top - ui.captionH)
+  if bar.x <= 1: titleBars.atStart = true
+  let atEnd = bar.x + bar.w >= ui.w - 1
+  if atEnd: titleBars.atEnd = true
+  if ink.a != 0 and (atEnd or titleBars.ink.a == 0): titleBars.ink = ink
+  if ui.captionH > 0: return                 # (under the kit's own, until the next frame)
+  result.left = clamp(ui.titleL - bar.x, 0, bar.w)
+  result.right = clamp(bar.x + bar.w - (ui.w - ui.titleR), 0, bar.w)
+
+proc titleBarInk*(): Color =
+  ## (0.99.47) The color of words on the bar in the title bar's place this frame, as it said it
+  ## (`titleBarRoom`); none (alpha 0) where the kit draws the title bar.
+  if titleBars.frame == ui.frameNo and ui.captionH == 0: titleBars.ink else: Color()
+
+proc titleStripLeast*(): int =
+  ## (0.99.47) The least height of a bar the window's buttons lie on: 3.1's look a menu bar's, the
+  ## newer ones 32.
+  if uiLook == lookClassic: MenuH else: max(dp(32), FontH + dp(14))
+
+proc unifiedFrameEnds*() =
+  ## (0.99.47, the kit's) A frame of a unified window ends: whether bars of the app's cover the
+  ## buttons' places (else the kit draws a plain title bar from the next frame on).
+  if not ui.unified: return
+  let seen = titleBars.frame == ui.frameNo
+  let covered = seen and (titleBars.atStart and titleBars.atEnd or
+    (ui.titleL > 0 or ui.titleR > 0) and (ui.titleL == 0 or titleBars.atStart) and (ui.titleR == 0 or titleBars.atEnd))
+  if covered == ownTitle:
+    ownTitle = not covered
+    ui.redraw = true
+  if not ownTitle and seen and titleBars.h != ui.titleH and titleBars.h > 0:
+    ui.titleH = titleBars.h
+    ui.redraw = true
 
 proc setClassicFrame*(on: bool) =
   ## The window's frame as Windows 3.1 drew it (true): the sizing border and
@@ -7231,18 +7386,8 @@ proc setClassicFrame*(on: bool) =
   ## window without the system's frame -- or
   ## the system's own frame (false). Before `startApp` it is how the window
   ## opens, after it the window changes. Where it cannot be
-  ## (`canClassicFrame`), the system's frame stays.
-  frameWanted = on
-  if not ui.running: return
-  var now = false
-  if on and canClassicFrame(): now = setSystemFrame(false)
-  # (a window that cannot have the system's frame back keeps the 3.1 one)
-  elif not on and ui.ownFrame: now = not setSystemFrame(true)
-  if now != ui.ownFrame:
-    ui.ownFrame = now
-    ui.ownCaption = androidApp or defined(ios) or captionEnv or now
-    ui.force = true
-    showFrameMenuItem()
+  ## (`canClassicFrame`), the system's frame stays. (`setWindowFrame` has the third.)
+  setWindowFrame(if on: wfClassic else: wfSystem)
 
 proc classicFrame*(): bool = ui.ownFrame
   ## The 3.1 frame is drawn now (`setClassicFrame`).
@@ -7252,9 +7397,7 @@ proc chooseClassicFrame*(on: bool) =
   ## `setClassicFrame` sets it, and kept for the app's next start (it then
   ## wins over the frame the app was built with). The control menu, the
   ## system's menu and `appearanceSettings` call it.
-  setClassicFrame(on)
-  if not userFrameChoice: return
-  keepWindowLine("frame", if on: "classic" else: "system")
+  chooseWindowFrame(if on: wfClassic else: wfSystem)
 
 proc classicFrameWanted*(): bool = frameWanted
   ## The 3.1 frame was asked for (by the build, RETRO_FRAME or
@@ -7356,23 +7499,23 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   # built, as the user chose it last time, as RETRO_FRAME says
   if userFrameChoice and not testModeOn:
     case keptFrame()
-    of "classic": frameWanted = true
-    of "system": frameWanted = false
+    of "classic": (frameWanted, unifiedWanted) = (true, false)
+    of "unified": (frameWanted, unifiedWanted) = (false, true)
+    of "system": (frameWanted, unifiedWanted) = (false, false)
     else: discard
   # (a window on a desktop the toolkit draws, `retrokit run --window`: the
   # 3.1 frame is what moves and sizes it there)
-  if getEnv("RETRO_WINDOW") == "1": frameWanted = true
+  if getEnv("RETRO_WINDOW") == "1": (frameWanted, unifiedWanted) = (true, false)
   case getEnv("RETRO_FRAME")
-  of "classic": frameWanted = true
-  of "system": frameWanted = false
+  of "classic": (frameWanted, unifiedWanted) = (true, false)
+  of "unified": (frameWanted, unifiedWanted) = (false, true)
+  of "system": (frameWanted, unifiedWanted) = (false, false)
   else: discard
   captionEnv = getEnv("RETRO_CAPTION") == "1"
   ui.ownFrame = frameWanted and canClassicFrame() and setSystemFrame(false)
-  if not ui.ownFrame and canClassicFrame() and not setSystemFrame(true):
-    # (a system whose windows have no frame of its own -- Wayland where the
-    # compositor draws none, GNOME's: the 3.1 one, else the window could
-    # not be moved, sized or closed)
-    ui.ownFrame = setSystemFrame(false)
+  ui.unified = not ui.ownFrame and unifiedWanted and canUnifiedTitleBar() and unifyTitle(true)
+  if not ui.ownFrame and not ui.unified and canClassicFrame() and not setSystemFrame(true):
+    frameWhereNone()
   if ui.ownFrame and not testModeOn:
     # (the frame goes round the size asked for: the app's room stays as big)
     if w >= 0: w += 2 * FrameDesignBorder
@@ -8262,13 +8405,15 @@ proc frameSetup(main: bool) =
   if ui.pressed: flingCaught = false      # (a new press: see `scrollCaught`)
   # (Alt+Space is the window's menu: the system's own with its frame -- a
   # title bar the app draws takes it in `captionBar`)
-  if ui.key == KeySpace and AltPressed in ui.mods and not ui.ownCaption:
+  if ui.key == KeySpace and AltPressed in ui.mods and not ui.ownCaption and
+     not (ui.unified and not systemKeepsBorders()):
     ui.key = KeyNone
   # (the 3.1 frame picked in the menu of the system's -- which Alt+Space
   # opened, so that key is not the new frame's)
   if main and userFrameChoice and frameMenuItemChosen(): chooseClassicFrame(not ui.ownFrame)
   if uiFont() != layoutFont or uiLook != layoutLook:
     if uiLook != layoutLook: useSystemSemibold(uiLook in {lookGlass, lookLumen})     # (0.99.46)
+    if noSystemFrame and uiLook != layoutLook: frameWhereNone()
     layoutFont = uiFont()                  # the font changed: sizes follow it
     layoutLook = uiLook                    # (the look too: Gloss is finger-sized on Android and iOS)
     webRoomy = uiLook == lookWeb
@@ -8497,7 +8642,20 @@ proc frameSetup(main: bool) =
   ui.floatTaken = false
   # (a title in a larger style: a taller bar)
   let titleH = if captionStyle == TextStyle(): 0 else: lineHeight(captionTitleStyle()) + dp(6)
+  if ui.unified:
+    # (0.99.47: the app's bar in the title bar's place: where the window's buttons are on it)
+    if full: (ui.titleL, ui.titleR) = (0, 0)
+    else:
+      if ownTitle or ui.titleH == 0: ui.titleH = max(titleStripLeast(), titleH)
+      if appDrawsButtons(): (if unifiedButtonsRoom != nil: (ui.titleL, ui.titleR) = unifiedButtonsRoom())
+      else:
+        let z = max(1, zoomLevel())
+        let sys = titleButtonsRoom(ui.titleH * z)
+        (ui.titleL, ui.titleR) = ((sys.left + z - 1) div z, (sys.right + z - 1) div z)
+        # (the system's stay where they are when the app is mirrored)
+        if ui.rtl: swap(ui.titleL, ui.titleR)
   ui.captionH = if ui.bare: 0
+                elif ui.unified: (if ownTitle and not full: ui.titleH else: 0)
                 elif ui.ownFrame: (if full: 0 else: max(MenuH, titleH) + 1)
                 elif ui.ownCaption and (ui.captionLeft or appNavBars and glassLook()): 0
                 elif ui.ownCaption: max(if fingers(): CtrlH else: MenuH, titleH)
@@ -8661,6 +8819,7 @@ proc beginFrame*(): bool =
   if not ui.running:
     if not endHooksRan:
       endHooksRan = true
+      guardAway()                        # (the GPU's start held: the app ends as it should)
       for hook in endHooks: hook()
     return false
   applyIconStyle()
@@ -8722,22 +8881,25 @@ proc beginFrame*(): bool =
   ui.redraw = false
   frameEvents = 0
   frameTookOther = false
-  when androidApp: uirelaysLateStart(cint(ord(lateStartOn)), lateLeadNs())
+  when androidApp: uirelaysLateStart(cint(ord(lateStartOn and lateStart.now)), lateLeadNs())
   if glassPaceOn and getTicks() - ui.lastPresent < 100:
     # (0.99.45: frames coming one after another -- an animation, a finger's --, more than one
     # waiting at the window by the glass's times: this one held a refresh, its input read after it
     # -- `GlassPace`)
     let hz = screenRefreshHz()
-    if hz > 0 and glassPace.due(1000 / hz):
-      profiled("screen: a frame held a refresh, one less waiting"): os.sleep(max(1, int(1000 / hz + 0.5)))
-      glassPace.held(getMonoTime())
-      setReportFact("frames paced by the glass", $glassPace.holds & " held a refresh, the window's queue " &
-                    "one shorter each; none waiting takes " & ms1(glassPace.least) & " ms to the glass")
+    if hz > 0:
+      let was = glassPace.verdict
+      if glassPace.due(1000 / hz):
+        profiled("screen: a frame held a refresh, one less waiting"): os.sleep(max(1, int(1000 / hz + 0.5)))
+        glassPace.held(getMonoTime())
+        glassPaceFact()
+      elif glassPace.verdict != was: glassPaceFact()
   profWaitBegin()
   pump(if preEvents > 0: 0 else: waitMs)
   frameEvents += preEvents
   profWaitEnd()
   frameWorkAt = getMonoTime()
+  when androidApp: frameVsyncNs = uirelaysVsyncLastNs()
   # (0.99.15: a frame no input brought, the clock's -- a timer's, a spring's --: "animating" in
   # the report, not "at rest")
   frameByClock = not busy and frameEvents == 0 and not polledAwake and ui.wakeAt > 0 and

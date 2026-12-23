@@ -301,7 +301,7 @@ More states:
 ```nim
 var city = "Ber"
 
-comboEdit(city, ["Berlin", "Bern", "Beirut", "Muscat", "Sohar"], w = 180,
+comboEdit(city, ["Berlin", "Bern", "Beirut", "Muscat", "Sohar"], w = dp(180),
           )
 ```
 
@@ -715,8 +715,6 @@ Something at work -- an answer being written, a page loading --: three dots that
 | ![workingDots, normal](../controls/workingdots-normal.png) | ![workingDots, touch screen](../controls/workingdots-touch-screen.png) | ![workingDots, dark scheme](../controls/workingdots-dark-scheme.png) |
 
 ```nim
-discard
-
 workingDots("Working")
 ```
 

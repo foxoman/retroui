@@ -445,5 +445,5 @@ endFrameHooks.add proc () {.nimcall.} =
     gestureOpen = not gestureOpen
     ui.redraw = true
   if gestureOpen:
-    dialog(gestureOpen, "Speed log", dp(420)):
+    dialog(gestureOpen, "Speed log", 420):
       speedLog()

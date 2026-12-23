@@ -171,7 +171,7 @@ include gpugl
 
 # (0.99.5: the backends of the system's newest APIs, compiled in -- each registers itself in
 # `gpuBackendMakers`; -d:useOpenGl leaves them out)
-when not defined(wasm) and not defined(useOpenGl) and not defined(nimscript):
+when not defined(wasm) and not defined(useOpenGl) and not defined(nimscript) and not defined(retroTiny):
   {.push warning[UnusedImport]: off.}    # (imported for what they register)
   when defined(useVulkan) or not (defined(macosx) or defined(ios)):
     import vulkan as vulkanBackendModule
@@ -181,7 +181,7 @@ when not defined(wasm) and not defined(useOpenGl) and not defined(nimscript):
     import d3d12 as d3d12BackendModule
     import d3d11 as d3d11BackendModule
   {.pop.}
-when defined(wasm) and not defined(useOpenGl):
+when defined(wasm) and not defined(useOpenGl) and not defined(retroTiny):
   {.push warning[UnusedImport]: off.}
   import webgpu as webGpuBackendModule
   {.pop.}
@@ -353,6 +353,15 @@ proc shaped(b: Bitmap): bool =
     not b.opaque and b.w > 0 and b.h > 0 and b.px.len >= b.w * b.h and
       ((b.px[0] shr 24) < 255 or (b.px[b.w - 1] shr 24) < 255 or
        (b.px[(b.h - 1) * b.w] shr 24) < 255 or (b.px[b.w * b.h - 1] shr 24) < 255)
+
+type GuardGone = object
+  ## (let go of as the program's variables are: after that the guard's path can't be read)
+
+var guardGone: bool
+
+proc `=destroy`(g: GuardGone) = guardGone = true
+
+var guardSentinel {.used.}: GuardGone
 
 proc guardDone()
 
@@ -2907,6 +2916,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   ## it keeps its pixels, else into the kept frame, which is then put on
   ## the screen; a frame that changed much is drawn whole.
   shown = false
+  when defined(retroTiny): return false      # (0.99.47: no backend in it: all below is left out)
   guardCheck()
   # (0.99.17: each part of present a span -- the frame begun (Vulkan: the window's image asked
   # for), the pictures owed sent, the tiles compared; Dial's "present" had 5.5 ms named nowhere)
@@ -3109,6 +3119,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
 
 proc gpuOverlay(r: Rect) =
   ## (`overlayNow`) The last frame again, what was just recorded over it.
+  when defined(retroTiny): return
   if not beginGpuFrame(): return
   let age = be.bufferAge()
   staleRect = if screenStale: union(staleRect, r) else: r
@@ -3350,8 +3361,9 @@ proc guardDone() =
 
 import std/exitprocs
 addExitProc(proc () =
-  # (the app ends as it should with the GPU drawing: it held)
-  if gpuOn and gpuFramesOk >= 1: guardDone())
+  # (the app ends as it should with the GPU drawing: it held. By `quit` on the way: the frame loop's
+  # end calls `guardAway` itself, and after the program's own end its strings are gone, 0.99.47)
+  if not guardGone and gpuOn and gpuFramesOk >= 1: guardDone())
 
 proc guardOff() =
   ## (the API being started did not start -- it said so, it did not stop the app: not counted)
@@ -3388,7 +3400,7 @@ proc startGpuEarly() {.nimcall.} =
   earlyApi = ord(api)
   gpuEarly[api].start()
 
-gpuStartEarly = startGpuEarly
+when not defined(retroTiny): gpuStartEarly = startGpuEarly
 
 var earlyGuardOff = false
 
@@ -3407,6 +3419,7 @@ proc startGpu(): bool =
   ## starts and draws its first frame right; OpenGL with the renderer's own relays first when it
   ## has them (Vulkan's OpenGL ES, ANGLE), else the driver's. None: the CPU, nothing shown.
   gpuTried = true
+  when defined(retroTiny): return false
   defer:
     # (0.99.26: the early thread waited for, done with)
     if earlyApi >= 0:

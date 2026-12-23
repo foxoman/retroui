@@ -173,7 +173,7 @@ A card about the control drawn just before -- a person, a link, an avatar -- (0.
 link("@foxoman")
 hoverCard(260, 90):
   label "Sultan Al Isaiee", bold = true
-  label "Retro Nim UI\'s maker"
+  label "Retro Nim UI's maker"
 ```
 
 **API**

@@ -238,15 +238,22 @@ proc setLowLatency*(on: bool) = onOff("RETRO_LOW_LATENCY", on, "", "1")
   ## finger's frames begun just before the refresh (`setLateStart`); one frame queued for the screen
   ## at most -- Vulkan's FIFO_LATEST_READY where the device has it, Direct3D 12's and (0.99.29) 11's
   ## waitable swapchain of one, two Metal drawables; (0.99.45) elsewhere paced by the glass's times,
-  ## `setGlassPace` --; X11's compositor asked to step aside. Set before the app starts.
+  ## `setGlassPace` --; X11's compositor asked to step aside. Set before the app starts. (0.99.47)
+  ## The late start and the glass's pace each prove themselves: tried and measured by when frames
+  ## are on the glass, kept where a finger's are sooner, given up where not -- the report's "frames
+  ## begun late" and "frames paced by the glass" say which, and the times both ways.
 proc setLateStart*(on: bool) = onOff("RETRO_LATE_START", on, "0", "1")
   ## (0.99.28, Android) While a finger is on the screen, frames begun just before the next refresh,
   ## their lead what the app's frames take lately and a margin that grows as they miss: their input
-  ## the newest. On with `setLowLatency` too; off here even then.
+  ## the newest. On with `setLowLatency` too; off here even then (each part alone:
+  ## `setLateStart(true)` without the other; from a menu, `lateStartNow`). (0.99.47) Every other
+  ## finger's until 48 inputs each way are timed to the glass, then on or off for good.
 proc setGlassPace*(on: bool) = onOff("RETRO_GLASS_PACE", on, "0", "1")
   ## (0.99.45) Where the system says when each frame was on the glass and the window's images queue
   ## (no FIFO_LATEST_READY): a frame held a refresh when more than one waits, so one waits at most --
-  ## a finger's frames a refresh nearer. On with `setLowLatency` too; off here even then.
+  ## a finger's frames a refresh nearer. On with `setLowLatency` too; off here even then (from a
+  ## menu: `glassPaceNow`). (0.99.47) No more once the frames after a hold come no sooner than those
+  ## before it, or the queue is back within two seconds three times in a row.
 proc setUnbufferedTouch*(on: bool) = onOff("RETRO_UNBUFFERED_TOUCH", on, "0", "")
   ## (0.99.28, Android 11 on) Each touch handed over as it comes (on, the default), not held to the
   ## next refresh and resampled.

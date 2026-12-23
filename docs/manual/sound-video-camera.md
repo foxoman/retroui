@@ -1,0 +1,139 @@
+# Sound, video and the camera
+
+Playing, streaming, recording, the camera and the microphone.
+
+[The manual](README.md) · before: [Web and HTML](web-and-html.md) · next: [The system, the device, packages](system-and-packages.md)
+
+On this page: [Sound and video](#sound-and-video) · [Camera and microphone](#camera-and-microphone)
+
+## Sound and video
+
+```nim
+let ding = decodeWav(readFile("ding.wav"))       # WAV decoded by the kit
+if button("&Ding"): discard playSound(ding)
+discard playSound("music.mp3")                    # other formats: the system's player
+tone(880, 150)                                    # a sound made on the spot
+uiSound(usError)                                  # the toolkit's own sounds
+let v = videoView("intro.mp4", height = dp(240))      # play / pause, position, time
+audioView("https://example.com/ep12.mp3", speed = 1.5, title = "Episode 12")   # any speed
+seekVideo("https://example.com/ep12.mp3", 754_000)   # where it was left (a key or the path)
+discard videoView("https://example.com/live.m3u8")  # web addresses and streams (HLS)
+discard videoView(url, headers = [("Referer", "https://example.com/")])   # a stream's own headers
+preloadVideo(nextUrl, "next")                     # opened ahead, paused, not seen
+for t in videoTracks(url): echo t.name            # its sounds and subtitles; videoCue: the words now
+animation(spinner)        # spinner = loadGif(readFile("spinner.gif"))
+```
+
+**A stream's player**: `retro_exoplayer`'s `streamView(url, r)` is a stream's picture
+alone in a place, for a TV's or a film's player that draws its own keys on it -- on Android
+Media3's ExoPlayer with HLS, DASH and MPEG-TS, the stream's own headers, a broken stream tried
+again, the sound's and the subtitles' tracks and the subtitles' words, a player opened ahead
+(`streamPreload`), FFmpeg's sound decoders where the app brings them, its picture over the app's
+drawing, under it or drawn by the kit from the GPU; elsewhere the kit's `videoView`
+(packages/retro_exoplayer/README.md). **Video as a picture for any player**: `videoSurface(key,
+r)` (`retroui/videotexture`, Android) is the kit's texture with a Surface a player of another's
+draws into (`org.retro.RetroMedia.surface(key)` in Java), drawn as the kit's own picture;
+`drawPlayerVideo(key, player, r)` draws any AVPlayer's pictures on macOS and iOS.
+
+The kit decodes WAV and makes tones itself and plays them through the
+system's own audio, loaded only when the first sound plays; videos and the
+other formats are played by the system's own player, and the kit draws
+the video's pictures in the window itself, under its menus and dialogs:
+
+| Platform | WAV, tones | MP3, OGG, AAC… | Video (`videoView`) |
+|---|---|---|---|
+| Linux, BSD, Termux:X11 | PulseAudio or ALSA | GStreamer, when installed | in the window (GStreamer) |
+| Windows | waveOut | the system (MCI) | in the window (Media Foundation) |
+| macOS, iOS | AudioQueue | AVAudioPlayer | in the window (AVFoundation) |
+| Android | MediaPlayer | MediaPlayer | in the window (VideoView) |
+
+Without a sound device, or a format the system cannot play, sounds are
+quietly not heard; nothing waits or crashes. A sound of `audioView` plays
+at any `speed` (0.5 to 3, a voice keeping its pitch: GStreamer's
+scaletempo, Media Foundation, AVFoundation, Android's MediaPlayer, the
+browser), and plays on when the app stops drawing it: in an Android app in
+the background too, with the system's notification (a foreground service
+retroapk declares for apps that use `audioView`, in the foreground from the
+moment it is made, as Android 12 and later want), on iOS with
+`UIBackgroundModes` audio (`retroios` adds it); `seekVideo` and
+`playVideo` move and start it from the app. `videoInfo`, `videoFrameAt`
+and `videoFrames` read a video's pictures; `beginVideo`, `addFrame` and
+`finish` write an MP4.
+
+On Linux a decoder that leaves its pictures in the GPU's memory (VA-API's) can hand them to the
+window as they are (`setDmabufVideo()` from `retroui/videotexture`, or
+`RETRO_DMABUF_VIDEO=1`): each a dma-buf read by OpenGL ES through EGL, copied by the GPU into the
+picture drawn -- no copy through the processor, nothing sent to the GPU again. Opt in: it has not
+run on a PC's GPU yet; a decoder that cannot, frames drawn by Vulkan or on the CPU show the
+pictures GStreamer converts, as before (copied a word at a time now: a 1080p picture in a third
+of the time). `dmabufPictures` counts the pictures read in place; the live check says
+it with `RETRO_DMABUF_VIDEO=1` (BUILDING.md).
+
+What the other apps play is `mediaSessions()` (`retroui/mediasession`): each
+app's title, artist, album, where it is, whether it plays, and its buttons --
+`pressSession(s, mkPlayPause)`, `pressSessionAction`, `sessionArt` -- and their volume
+(`setSessionVolume`), the playing app's icon (`sessionAppIcon`), their own buttons' icons
+(`sessionActionIcon`), the app brought up (`openSessionApp`), and where they are between reads
+(`sessionPositionNow`, from their speed and when they were read). On
+Android the user gives the app "Notification access" once (`canSeeSessions`,
+`askToSeeSessions`; retroapk adds the listener); on Linux and BSD it reads the
+MPRIS players.
+
+**The system's media controls** (`retroui/mediasession`): what the app
+plays shows on the lock screen, the notification shade, the taskbar's
+media flyout, the menu bar's Now Playing or the desktop's media applet,
+and their buttons and the keyboard's media keys come back to the app --
+MPRIS on Linux and the BSDs, the System Media Transport Controls on
+Windows, MPNowPlayingInfoCenter on macOS and iOS, a MediaSession on
+Android:
+
+```nim
+setNowPlaying(NowPlaying(title: song.title, artist: song.artist, playing: playing,
+                         positionMs: pos, durationMs: dur, canNext: true))
+for k in mediaKeys():
+  case k.key
+  of mkPlayPause: playing = not playing
+  of mkNext: nextSong()
+  else: discard
+```
+
+## Camera and microphone
+
+`retroui/capture` takes the camera and the microphone through each
+system's own API, loaded when first used: a live picture in the window
+(drawn by the kit, under its menus and dialogs), photos, videos of the
+camera, sound recorded to a file.
+
+```nim
+let cam = cameraView(height = dp(420))                  # cameras() lists them
+if button("&Photo"): cameraPhoto("", "photo.jpg")
+if button(if cam.recording: "&Stop" else: "&Record"):
+  if cam.recording: cameraStop() else: cameraRecord("", "clip.mp4")
+if button("&Voice"):
+  if recordingSound(): discard stopRecordingSound() else: discard recordSound("note.wav")
+progress(soundLevel())
+```
+
+| Platform | Camera | Microphone |
+|---|---|---|
+| Linux, BSD | Video4Linux (YUYV, MJPEG) | PulseAudio (or PipeWire's), else ALSA |
+| Windows | Media Foundation | waveIn |
+| macOS, iOS | AVFoundation | AVAudioRecorder |
+| Android app | Camera2, its preview over the widget | MediaRecorder |
+| Termux | Termux:API (photos) | Termux:API |
+
+Phones ask the user the first time: an Android app needs `retroapk
+--permission:CAMERA --permission:RECORD_AUDIO`; `retroios` and `retrokit
+mac` put the usage texts in Info.plist.
+
+On Android the picture stands up as the phone is held, `cameraPhoto` takes
+a JPEG at the sensor's whole size, two fingers on the view zoom and a tap
+focuses there. `cameraCaps` says what the camera has, and the app sets it:
+
+```nim
+let caps = cameraCaps()
+if caps.zoomMax > 1: cameraZoom("", 2.0)    # under 1: the wide lens, where there is one
+if caps.flash: cameraFlash("", cflAuto)     # cflOff, cflAuto, cflOn, cflTorch
+cameraExposure("", -0.7)                    # EV
+cameraFocus("", 0.5)                   # a point of the picture, 0..1
+```

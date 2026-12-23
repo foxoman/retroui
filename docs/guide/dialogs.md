@@ -143,7 +143,7 @@ var reportTitle = "Annual Report"
 var reportReadOnly = false
 
 discard propertySheet(sheetOpen, "Report Properties", sheetPage,
-                      ["General", "Summary"], 380, sheetChanged) do:
+                      ["General", "Summary"], 380, sheetChanged):
   case sheetPage
   of 0:
     form 0:
@@ -245,7 +245,8 @@ dialog(dlgOpen, "Page setup", 300):
 template dialog*(open: var bool; title: string; width: int; body: untyped)
 ```
 
-A modal dialog, `width` pixels wide, shown while `open` is true. Esc,
+A modal dialog, `width` design pixels wide (520, not `dp(520)`; no wider
+than its window), shown while `open` is true. Esc,
 the close button (`captionButtons`) and the control-menu box close it;
 drag it by its title. Work that
 takes a while in it (its OK) is named by its title in the box that
@@ -311,7 +312,7 @@ var wizStep = 1
 var street = "Al Khuwair Street"
 
 discard wizard(wizOpen, "New company", wizStep,
-               ["Name", "Address", "Bank", "Done"], 480) do:
+               ["Name", "Address", "Bank", "Done"], 480):
   label "&Street:"
   edit street
 ```
@@ -455,7 +456,7 @@ What a run that ended in a crash wrote down -- an error nothing caught, a fault 
 
 ```nim
 const
-  report = "--- the app stopped\nSIGSEGV: memory that is not the program\'s (signal 11) at address 0x0\n" &
+  report = "--- the app stopped\nSIGSEGV: memory that is not the program's (signal 11) at address 0x0\n" &
       "  #00 0x7a1c2e4b10 libmain.so+0x14fb10\n  #01 0x7a1c2e3f2c libmain.so+0x14ef2c\n"
 showStoppedScreen(report)
 

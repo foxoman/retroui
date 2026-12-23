@@ -121,7 +121,7 @@ screen readers, right-to-left and the phone's sizes stay as they are:
   the scheme's accent (`Theme.accent` and `accentText`; the highlight's
   where a scheme names none);
 - **a text style and a height** for `button`, `edit`, `spin`, `intEdit`
-  and `numberEdit`: `spin(n, 0, 99, h = 44, style = style(bold = true, size
+  and `numberEdit`: `spin(n, 0, 99, h = dp(44), style = style(bold = true, size
   = 1.5))` -- the box grows with its text, its arrows with the box;
   `withTextStyle(style(size = 1.3)): ...` sets the text of everything
   drawn in it;
@@ -242,11 +242,28 @@ app "Calculator", 260, 320, resizable = false:   # the window keeps its size
   ...
 ```
 
-Or build with `-d:retroFrame=classic`, or start with `RETRO_FRAME=classic`.
+**The app's own bar as the title bar** (0.99.47): `frame = wfUnified`. The
+app's first bar -- `menubar`, `toolbar`, `navBar`, `appBar` -- is in the title
+bar's place, the window's buttons on it: a Mac's unified title bar, Windows'
+extended one, client-side decorations on Linux. Off unless asked for;
+`unifiedOn` says on which of the three. An empty part of the bar moves the
+window, a double click maximizes it, a right click opens the window's menu.
+A page with no bar at its top gets a plain title bar in the look. A bar the
+app draws itself calls `titleBarRoom(bar)`.
+
+```nim
+app "Notes", 900, 600, frame = wfUnified:        # every desktop
+  toolbar: ...
+app "Notes", 900, 600, frame = wfUnified, unifiedOn = {dsMacos, dsWindows}:
+  toolbar: ...                                   # Linux keeps the system's
+setUnifiedTitleBar(false)                        # while it runs: the system's back
+```
+
+Or build with `-d:retroFrame=classic` (`unified`), or start with `RETRO_FRAME=classic` (`unified`).
 **The user can always switch:** the 3.1 frame's control menu has
 "Windows' Own Frame", Windows' system menu gets "Windows 3.1 Frame", and
 `appearanceSettings` offers it as "Window"; the choice is kept for the
-app. `setClassicFrame(on)` changes it while the app runs and `classicFrame()`
+app. `setWindowFrame(f)` changes it while the app runs and `windowFrame()`
 says which one is on; `userFrame = false` takes the choice away. Phones keep
 their own.
 
@@ -257,6 +274,14 @@ their own.
 | Windows 3.1's buttons (captionButtons = cbWin31) |
 |---|
 | ![The window's frame: Windows 3.1's buttons (captionButtons = cbWin31)](../controls/frame-windows-31s-buttons-captionbuttons-cbwin31.png) |
+
+| Classic (frame = wfUnified) | Windows 11's look |
+|---|---|
+| ![The app's bar as the title bar: Classic (frame = wfUnified)](../controls/unifiedframe-classic-frame-wfunified.png) | ![The app's bar as the title bar: Windows 11's look](../controls/unifiedframe-windows-11s-look.png) |
+
+| Glass, dark | Web, the buttons at the start |
+|---|---|
+| ![The app's bar as the title bar: Glass, dark](../controls/unifiedframe-glass-dark.png) | ![The app's bar as the title bar: Web, the buttons at the start](../controls/unifiedframe-web-the-buttons-at-the-start.png) |
 
 ## The accent button; a button's own text and height
 
@@ -269,12 +294,13 @@ their own.
 ```nim
 row:
   button("&Calculate", nfCalculator, isDefault = true, accent = true,
-         style = style(bold = true, size = 1.3), w = 170, h = 40)
-  button("&Reset", style = style(bold = true, size = 1.3), w = 110, h = 40)
+         style = style(bold = true, size = 1.3), w = dp(170), h = dp(40))
+  button("&Reset", style = style(bold = true, size = 1.3), w = dp(110),
+         h = dp(40))
 withTheme(accentTheme()):
   row:
     button("Drawn")
-    button("in the accent\'s")
+    button("in the accent's")
     button("colours")
 ```
 
@@ -470,7 +496,7 @@ group "Your Measurements", glCaption:
     radio("&Imperial (in, lb)", lookUnit, 1, boxed = true)
   row([70, 120, -1]):
     label "Height:"
-    spin(lookHeight, 50, 250, w = 120, h = 40,
+    spin(lookHeight, 50, 250, w = dp(120), h = dp(40),
          style = style(bold = true, size = 1.5))
     label "cm"
 ```

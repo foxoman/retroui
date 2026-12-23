@@ -120,4 +120,6 @@ after `return x`, which 2.2 did not.
 2. Nothing made in a frame at rest: kept buffers, `idOfLabel`, counted by `-d:nimAllocStats`.
 3. No cycles: ids, indexes, `{.cursor.}`; proven under `--mm:arc` and `--mm:atomicArc`.
 4. Nim 3: atomicArc, nil said in one place, raises marked, no new macros, no methods.
-5. The tools: `writecheck.py`, `addcheck.py`, ASan, Valgrind.
+5. The tools: `writecheck.py`, `addcheck.py`, ASan, Valgrind; `scalecheck.py app.nim src/` for a
+   width scaled twice (`row([dp(80), -1])`, `dialog open, "Find", dp(520)`, `form dp(110)`: write
+   the number) or not at all (`button("Clear", w = 60)`: `w = dp(60)`); `--fix` mends them.

@@ -8,11 +8,10 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import retroui
-
 when not (defined(macosx) and not defined(ios)):
   echo "macreal: a Mac's alone -- not checked here"
 else:
+  import retroui
   import std/[os, osproc, strutils, times]
   import retroui/[native, imaging]
   import retroui/uirelays/screen
@@ -136,5 +135,20 @@ else:
         echo "  (", said, ": not checked -- drawRect:'s was not seen right first)"
       else:
         check right, said
+  # (0.99.47) the app's own bar as the title bar: the content as high as the window, its three
+  # buttons the Mac's own, over it, in the bar's middle; and the title bar back
+  block:
+    let win = objcSend(ObjcId, cast[ObjcId](windowRelays.nativeWindow().a), "window")
+    let hWas = ui.h
+    setUnifiedTitleBar(true)
+    frames(1.5)
+    check unifiedTitleBar() and ui.h > hWas, "a unified title bar: the content up to the window's top (" &
+      $hWas & " to " & $ui.h & ")"
+    check ui.titleL >= 60 and ui.titleR == 0, "room on the bar for the Mac's own buttons (" & $ui.titleL & ")"
+    check objcSend(bool, win, "titlebarAppearsTransparent"), "the title bar clear"
+    check objcSend(ObjcId, win, "standardWindowButton:", 0) != nil, "its close button there"
+    setUnifiedTitleBar(false)
+    frames(1.5)
+    check ui.h == hWas and not objcSend(bool, win, "titlebarAppearsTransparent"), "and the title bar back"
   stopApp()
   echo "macreal: ", passed, " checks passed"

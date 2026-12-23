@@ -24,7 +24,7 @@ MODULES = [
     "mapview", "view3d", "htmlview", "markdown", "richedit", "media",
     "qrcode", "canvas2d", "report", "pdfview", "board", "tilemap",
     "capture", "mediasession", "mobile", "modern", "barcode", "scanner",
-    "shelves", "dashboard", "shellparts", "mermaid", "parts",
+    "shelves", "dashboard", "shellparts", "mermaid", "parts", "threadrow",
 ]
 # Not in the list: calendar (there is no calendar.nim: `calendar` is in
 # business), photowidgets (Retro Atelier's own panels, not for other apps),
@@ -178,6 +178,7 @@ NOT_CONTROLS = {
         "countryRings", "countryLabelAt", "countryCodeAt",
     },
     "mobile": {
+        "pressed",  # (0.99.47: a row's hit in an `if`, a converter: `if tableRow(...)`)
         # begin/end halves of templates the guide shows (bottomSheet, popover); a wheel's row
         "beginBottomSheet", "endBottomSheet", "beginPopover", "endPopover", "wheelRowH",
         "beginTableGroup", "endTableGroup", "beginWheelGroup", "endWheelGroup",

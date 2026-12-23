@@ -149,6 +149,8 @@ proc cSetWindowTitle(title: cstring) {.importc: "cocoa_setWindowTitle", cdecl.}
 proc cStartTextInput() {.importc: "cocoa_startTextInput", cdecl.}
 proc cShutdown() {.importc: "cocoa_shutdown", cdecl.}
 proc cSetSystemFrame(on: cint): cint {.importc: "cocoa_setSystemFrame", cdecl.}
+proc cSetUnified(on: cint): cint {.importc: "cocoa_setUnified", cdecl.}
+proc cTitleRoom(barH: cint; left, right: ptr cint) {.importc: "cocoa_titleRoom", cdecl.}
 proc cSetResizable(on: cint): cint {.importc: "cocoa_setResizable", cdecl.}
 proc cDragWindow(part, keyboard: cint): cint {.importc: "cocoa_dragWindow", cdecl.}
 proc cSetMaximized(on: cint) {.importc: "cocoa_setMaximized", cdecl.}
@@ -445,6 +447,11 @@ proc cocoaDelay(ms: int) = cDelay(ms.uint32)
 proc cocoaShutdown() = cShutdown()
 
 proc cocoaSetSystemFrame(on: bool): bool = cSetSystemFrame(on.cint) != 0
+proc cocoaSetUnified(on: bool): bool = cSetUnified(on.cint) != 0
+proc cocoaTitleRoom(barH: int): tuple[left, right: int] =
+  var l, r: cint
+  cTitleRoom(barH.cint, addr l, addr r)
+  (l.int, r.int)
 proc cocoaDragWindow(part: WindowPart; keyboard: bool): bool =
   cDragWindow(ord(part).cint, keyboard.cint) != 0
 proc cocoaSetMaximized(on: bool) = cSetMaximized(on.cint)
@@ -600,6 +607,7 @@ proc initCocoaDriver*() =
     setFullScreen: cocoaSetFullScreen,
     active: cocoaActive,
     menuItem: cocoaMenuItem, menuItemChosen: cocoaMenuItemChosen,
+    setUnified: cocoaSetUnified, titleRoom: cocoaTitleRoom,
     setResizable: proc (on: bool) = discard cSetResizable(on.cint))
   systemRelays.minimize = cocoaMinimize
   textCaretRelay = proc (x, y, w, h: int) = cSetTextCaret(x.cint, y.cint, w.cint, h.cint)

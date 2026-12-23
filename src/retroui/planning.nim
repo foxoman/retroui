@@ -1685,7 +1685,8 @@ proc statCard*(glyph, label, value: string; detail = ""; color = Color();
   let sq = rect(r.x + dp(10), r.y + (r.h - s) div 2 + dp(1), s, s)
   fill(sq, mixColor(th.field, accent, 0.15))
   let k = max(16, s - dp(12))
-  image(sq.x + (s - k) div 2, sq.y + (s - k) div 2, glyphIcon(glyph, accent, k))
+  image(sq.x + (s - k) div 2, sq.y + (s - k) div 2,
+        glyphIcon(glyph, readsOn(accent, mixColor(th.field, accent, 0.15)), k))
   let x = sq.x + s + dp(10)
   let tw = max(10, r.x + r.w - dp(8) - x)
   var y = r.y + dp(8) + (r.h - h) div 2              # (in the middle of a taller tile)

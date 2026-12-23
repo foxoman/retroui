@@ -60,7 +60,7 @@ proc readerWindow() =
   if m.bodyState == 0:
     store0.setBodyState(m.id, 1)
     link.cmds.send(SyncCmd(kind: scBody, id: m.id))
-  let w = min(ui.w - dp(24), dp(980))
+  let w = 980
   dialog readerOpen, (if m.subject.len > 0: m.subject else: "(no subject)") & " - Message", w:
     row:
       if button("Reply", pxBack): readerOpen = false; doReply("reply")
@@ -119,7 +119,7 @@ proc goFolderDialog() =
         names.add fo.name & "    (" & a.email & ")"
         ids.add fo.id
   goFolderSel = clamp(goFolderSel, 0, max(0, ids.high))
-  dialog goFolderOpen, "Go to Folder", dp(420):
+  dialog goFolderOpen, "Go to Folder", 420:
     label "&Folder:"
     if not goFolderWas:
       goFolderWas = true
@@ -176,7 +176,7 @@ proc commandBox() =
       found.add n
       names.add n & (if k.len > 0: "\t" & k else: "")
   cmdSel = clamp(cmdSel, 0, max(0, found.high))
-  dialog cmdOpen, "Tell Me What You Want to Do", dp(420):
+  dialog cmdOpen, "Tell Me What You Want to Do", 420:
     if not cmdWas:
       cmdWas = true
       cmdText = ""
@@ -315,9 +315,9 @@ proc quickStepsDialog() =
     qsLoaded = -1
     return
   var qs = quickSteps()
-  dialog qsOpen, "Manage Quick Steps", dp(560):
+  dialog qsOpen, "Manage Quick Steps", 560:
     var names = qs.mapIt(it.name)
-    row([dp(180), -1]):
+    row([180, -1]):
       col:
         listbox(names, qsSel, rows = 9)
         row:
@@ -337,7 +337,7 @@ proc quickStepsDialog() =
             qsLoaded = qsSel
             qsEdit = qs[qsSel]
             while qsEdit.actions.len < 4: qsEdit.actions.add ("", "")
-          form dp(70):
+          form 70:
             field "&Name:": edit qsEdit.name
           var folderNames: seq[string]
           var folderIds: seq[int]
@@ -407,7 +407,7 @@ proc sweepDialog() =
   let ms = store0.whereMessages("lower(from_email) = ?" & (if here > 0: " AND folder = " & $here else:
                                 " AND folder IN (SELECT id FROM folders WHERE role = 'inbox')"),
                                 @[toDbValue(sweepFrom.toLowerAscii)], 5000)
-  dialog sweepOpen, "Sweep", dp(460):
+  dialog sweepOpen, "Sweep", 460:
     label "Messages from " & sweepName & " <" & sweepFrom & ">: " & $ms.len &
           (if here > 0: " in this folder" else: " in the Inbox"), bold = true
     space()
@@ -466,7 +466,7 @@ proc previewDialog() =
   let name = if r.len > 0: r[0].str else: "attachment"
   let mime = if r.len > 0: r[1].str.toLowerAscii else: ""
   let data = store0.attachmentData(previewAtt)
-  let w = min(ui.w - dp(24), dp(900))
+  let w = 900
   let h = max(dp(240), ui.h - dp(200))
   dialog previewOpen, name, w:
     if data.len == 0:

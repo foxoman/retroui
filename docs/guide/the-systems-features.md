@@ -85,6 +85,62 @@ the window manager marks it (X11), the tab's title blinks (a web page).
 Nothing when the app is in front already. False where the system has
 no such sign (Wayland, phones).
 
+## systemHas, systemAllowed, askSystem
+
+Two questions before a feature of the system is offered (0.99.47, `retroui/systemall`: all of the system in one import). `systemHas(sfShare)`: is it here? -- a button is shown only where it does something. `systemAllowed(spCamera)`: may I? -- `paYes`, `paAsk` (not asked yet: `askSystem(spCamera)` shows the system's own question, once), `paNo` (only the system's settings change it: `openSettings("app")`), `paNone` (no such thing here). Ask as the person presses what needs it, never at the start.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![systemHas, systemAllowed, askSystem, normal](../controls/systemall-normal.png) | ![systemHas, systemAllowed, askSystem, touch screen](../controls/systemall-touch-screen.png) | ![systemHas, systemAllowed, askSystem, dark scheme](../controls/systemall-dark-scheme.png) |
+
+```nim
+if systemHas(sfNotify):
+  label "This system shows notifications."
+form 0:
+  field "The camera:":
+    case systemAllowed(spCamera)
+    of paYes:
+      statusPill "Allowed", stGood
+    of paNone:
+      statusPill "Not here", stNeutral
+    of paNo:
+      if link("Refused: open the settings"):
+        discard openSettings("app")
+    of paAsk:
+      if link("Ask"):
+        askSystem(spCamera)
+row:
+  label "On the app's icon:"
+  if button("42 %"):
+    iconProgress(0.42)
+  if button("Done"):
+    iconProgress(-1)
+```
+
+**API**
+
+```nim
+proc systemHas*(f: SystemFeature): bool
+```
+
+(0.99.47) The system the app runs on has this, as far as can be told without using it: a button
+for it is shown where it is true. (What the user allows is another question: `systemAllowed`.)
+
+```nim
+template systemAllowed*(part: static SystemPart): PersonalAllowed
+```
+
+Whether the user lets the app use `part`: `paYes`, `paAsk` (not asked yet), `paNo` (asked, and
+refused: only the system's settings change it, `openSettings("app")`), `paNone` (not here).
+Quick: call it each frame.
+
+```nim
+template askSystem*(part: static SystemPart)
+```
+
+The system's own question for `part`, shown once; `systemAllowed` tells the answer in a later
+frame. Ask as the person presses what needs it.
+
 ## takeLink, askUnlock, motion, pictureInPicture, the store
 
 The device past the window (`retroui/device`): `takeLink` the link that opened the app (`retroapk --links:myapp`, `retroios --links`), `singleInstance` one copy at a time on desktops (another hands it what it was opened with), `registerLinks` on Linux and Windows; `askUnlock` and `unlockAnswer` the system's fingerprint, face or PIN sheet; `motion`, `shaken` and `glassTilt` the motion sensors; `pictureInPicture` (`retroapk --pip`); `dragToApps` and `droppedFromApps` drag and drop with the app beside it; `storeStart`, `storeProducts`, `storeBuy`, `storeEvent`, `storeFinish`, `storeOwned` purchases (Google Play's billing library the app brings, StoreKit). examples/androidapis.nim tries each.

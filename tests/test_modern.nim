@@ -28,6 +28,16 @@ proc nodeAt(name: string; roles: set[AccessRole] = {}): Rect =
   doAssert n >= 0, "no " & name & " on the screen"
   nodeRect(accessLast[n])
 
+block oneTitle:
+  # (0.99.47: 3.1's look has one title, the bar's; the page's line under it)
+  view = proc () =
+    discard navBar("Library")
+    largeTitle("Library", "12 albums")
+  run(3)
+  check not largeTitleShown("Library"), "Classic: the bar says the title, not left empty"
+
+setLook(lookGlass)
+
 block largeTitles:
   view = proc () =
     discard navBar("Library")
@@ -47,6 +57,7 @@ block largeTitles:
     run(2)
   run(30)
   check not largeTitleShown("Library"), "scrolled up under the bar: the bar's own title back"
+setLook(lookClassic)
 
 block placeholders:
   view = proc () =

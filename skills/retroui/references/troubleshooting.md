@@ -157,8 +157,9 @@ and the mistakes that come up most.
   the app follows it) -- rows grow, nothing that matters is cut, nothing overlaps.
 
 - `RETRO_SIZE=420x840 RETRO_TOUCH=1 ./app` tries a phone's size on a desktop;
-  `RETRO_TOUCH=1` alone gives finger-sized controls on a tablet or a desktop
-  (`RETRO_CONTROLS=touch|desktop|auto` for the sizes only). Put
+  `RETRO_TOUCH=1` alone is a tablet (finger-sized controls: Android's and iOS's have
+  them in every look but Classic), `RETRO_TOUCH=1 RETRO_CONTROLS=auto` a laptop with a
+  touch screen, or a tablet in Classic (a finger, a desktop's sizes). Try both. Put
   `appearanceSettings()` in the app's settings so users choose their sizes.
 
 - A finger's press just beside a small control is its, as if 44 points across

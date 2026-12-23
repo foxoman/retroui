@@ -678,7 +678,8 @@ proc statusPill*(s: string; tone = stInfo; glyph = "") =
   let gst = style(size = smallText(if glyph.len > 0: 0.78 else: 0.5))
   let gw = textWidth(g, gst)
   let tw = textWidth(s, st)
-  let r = place(gw + tw + dp(20), dp(22))
+  var r = place(gw + tw + dp(20), dp(22))
+  r.w = min(r.w, gw + tw + dp(20))         # (in a form's field, a row's wide cell: its own width)
   let back = mixColor(th.window, c, if darkNow(): 0.22 else: 0.1)
   roundRect(r, float(r.h) / 2, back)
   roundFrame(r, float(r.h) / 2, 1, mixColor(th.window, c, if darkNow(): 0.5 else: 0.3))
@@ -911,7 +912,7 @@ proc composer*(s: var string; placeholder = "Message"; maxLines = 6; busy = fals
   let sig = fnv(s, uint32(tw))
   var kept = composerLines.getOrDefault(id, (0'u32, -1, 1))
   if kept.sig != sig or kept.w != tw:
-    kept = (sig, tw, max(1, wrappedLines(s, tw - dp(6)).len + ord(s.endsWith('\n'))))
+    kept = (sig, tw, max(1, wrappedLines(s, tw - 8).len + ord(s.endsWith('\n'))))
     composerLines[id] = kept
   let lines = clamp(kept.n, 1, max(1, maxLines))
   let h = max(dp(44), lines * FontH + dp(20))

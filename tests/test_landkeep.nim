@@ -7,9 +7,9 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, net, nativesockets, times, monotimes, locks]
-import retroui/[core, gfx, imaging, codec]
+import retroui/[core, gfx, imaging]
 import retroui/[tilemap, mvt]
-import retroui/uirelays/[coords, screen]
+import retroui/uirelays/screen
 import harness
 
 var passed = 0

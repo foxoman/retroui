@@ -833,7 +833,7 @@ proc pickerBody() =
   # the eyedropper -- a color from anywhere in the window -- and colors to choose from: the
   # swatches, or a color library
   ensureBooksLoaded()
-  row([dp(32), -1]):
+  row([32, -1]):
     if toolButton(pxEyedropper, "Pick a color from anywhere in the window (Alt: the background; Esc: stop)",
                   down = pickAnywhere.on):
       pickAnywhere.on = not pickAnywhere.on

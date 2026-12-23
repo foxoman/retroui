@@ -45,6 +45,7 @@ one() {
   case $t in
     test_fontsoption-ui) src=test_fontsoption; flags="-d:retroFonts=ui" ;;
     test_noalloc) flags="-d:nimAllocStats -d:nimOrcStats" ;;
+    test_inks) flags="-d:retroInkCheck" ;;
   esac
   # (SSE for the floats, not the x87's 80 bits: as WebAssembly computes them)
   if nim c -r --hints:off --warnings:off $flags --cpu:i386 --passC:"-m32 -msse2 -mfpmath=sse $SAN_C" \

@@ -176,12 +176,12 @@ proc staffPage() =
   buildCols()
   let upright = ui.h > ui.w
   row:
-    searchBox(query, "Search a name, number or ID", w = 230)
-    combo(@["All hotels"] & hotelNames(), hotelFilter, w = 140)
-    combo(@["All departments"] & listOf("departments"), deptFilter, w = 150)
+    searchBox(query, "Search a name, number or ID", w = dp(230))
+    combo(@["All hotels"] & hotelNames(), hotelFilter, w = dp(140))
+    combo(@["All departments"] & listOf("departments"), deptFilter, w = dp(150))
     var gnames = @["All groups"]
     for g in book.groups: gnames.add g.name
-    combo(gnames, groupFilter, w = 120)
+    combo(gnames, groupFilter, w = dp(120))
     segmented(["Active", "Left", "All"], statusFilter)
     if not upright:
       spring()
@@ -258,7 +258,7 @@ proc profilePage() =
       section = "Letters"
     if button("&Delete..."): askDeleteEmp = true
   row:
-    if button("< &Back", w = 80): current = -1
+    if button("< &Back", w = dp(80)): current = -1
     avatar(e.name, dp(52))
     col(if upright: 380 else: 520):
       heading(e.name, 2)
@@ -296,7 +296,7 @@ proc profilePage() =
         adaptive(380):
           card("Basic salary over time"):
             if vals.len >= 2:
-              chart("", chArea, labels, [series("Basic (OMR)", vals)], height = 220,
+              chart("", chArea, labels, [series("Basic (OMR)", vals)], height = dp(220),
                     opts = ChartOpts(palette: @businessColors, dataLabels: true, key: "basic-" & e.id))
             else: label("One salary so far: changes will show here.", color = ui.theme.gray)
           card("Other salary details"):
@@ -391,14 +391,14 @@ proc fieldControl(k: int; f: FieldDef) =
   case f.kind
   of fkLine: edit(draftText[k])
   of fkLongText: editArea(draftText[k], lines = 3)
-  of fkNumber, fkMoney: edit(draftText[k], w = 140)
+  of fkNumber, fkMoney: edit(draftText[k], w = dp(140))
   of fkDate:
     if draftHasDate[k]:
       row:
-        datePicker(draftDate[k], w = 150)
-        if button("Clear", w = 60): draftHasDate[k] = false
+        datePicker(draftDate[k], w = dp(150))
+        if button("Clear", w = dp(60)): draftHasDate[k] = false
     else:
-      if button("Set a date...", w = 120):
+      if button("Set a date...", w = dp(120)):
         draftHasDate[k] = true
         draftDate[k] = today()
   of fkChoice: comboEdit(draftText[k], listOf(f.list))

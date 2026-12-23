@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Finds the texts Retro Atelier shows that have no Arabic.
+"""Finds the texts Retro Atelier and the kit itself show that have no Arabic.
 
 Every text a label, a button, a menu item, a group, a tooltip or the
 status line shows is looked up in the Arabic tables
@@ -65,10 +65,10 @@ def plain(s):
     return "".join(out)
 
 
-def keys():
+def keys(tables=TABLES):
     found = set()
     pair = re.compile(r'^\s*\(\s*"((?:[^"\\\n]|\\.)*)"\s*,', re.M)
-    for t in TABLES:
+    for t in tables:
         for m in pair.finditer(open(os.path.join(ROOT, t), encoding="utf-8").read()):
             v, _ = literal('"' + m.group(1) + '"', 0)
             found.add(v)
@@ -188,6 +188,30 @@ def main():
                         or not re.search(r"[A-Za-z]{2}", k) or k.strip() in ("--", "/", ">", "x")):
                     continue
                 missing.setdefault(k, (os.path.relpath(f, ROOT), word))
+    # (0.99.47: the kit's own words too -- every text its modules give to `tr` -- in its own table)
+    kit = keys(TABLES[1:])
+    d = os.path.join(ROOT, "src", "retroui")
+    for f in sorted(os.listdir(d)):
+        if not f.endswith(".nim") or f in ("lang_ar.nim", "uistrings.nim"):
+            continue
+        for line in open(os.path.join(d, f), encoding="utf-8"):
+            if line.lstrip().startswith("#"):
+                continue
+            code = line.split(" ## ")[0]
+            # (and what a screen reader says: the words in a node's name)
+            for m in re.finditer(r'\baccess(?:Node|Begin)\(', code):
+                part = re.split(r"\b(?:id|r|value|states|help) = ", code[m.end():])[0]
+                for q in re.finditer(r'"((?:[^"\\]|\\.)*)"', part):
+                    k = plain(literal(q.group(0), 0)[0])
+                    if re.search(r"[A-Za-z]{3}", k) and not re.search(r"[:_#]|-msg", k) and k not in kit \
+                            and k not in SAME:
+                        missing.setdefault(k, ("src/retroui/" + f, "a screen reader's"))
+            for m in re.finditer(r'\btr\("', code):
+                t, _ = literal(line, m.end() - 1)
+                k = plain(t) if t else ""
+                if re.search(r"[A-Za-z]{2}", k) and k not in SAME and k not in kit and \
+                        not any(x.startswith(k) for x in kit):     # (a text over several lines: its start)
+                    missing.setdefault(k, ("src/retroui/" + f, "tr"))
     for k, (f, word) in missing.items():
         print("%s: %s %r has no Arabic" % (f, word, k))
     print("%d texts with no Arabic" % len(missing))

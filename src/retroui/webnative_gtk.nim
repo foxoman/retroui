@@ -9,7 +9,7 @@
 
 import std/[locks, dynlib, os, osproc, streams, tables, exitprocs, times]
 from std/unicode import runes, toUTF8
-from std/posix import exitnow
+from std/posix import exitnow, kill, Pid, SIGTERM
 import uirelays/drivers/x11_driver
 import uirelays/drivers/keysyms   # (0.99.33: a page's key as the kit's: `webAppKeys`)
 
@@ -1296,6 +1296,7 @@ webNativeTells = true                # (0.99.33: every change of a page told -- 
 var
   displayKnown, displayOn: bool  # (an X server for WebKitGTK: asked once -- getEnv each frame, a copy)
   ownX: Process                  # (0.99.43: the run's own Xvfb)
+  ownXPid: Pid                   # (... its number: what the end of the program goes by, below)
 
 proc ownXServer(): bool =
   ## (0.99.43) A run with no screen and no X server -- RETRO_SNAPSHOT's, a script's in a
@@ -1323,8 +1324,11 @@ proc ownXServer(): bool =
       ownX = nil
     return false
   putEnv("DISPLAY", ":" & n)
+  # (0.99.47: by its number alone. The program's variables are let go of before the procs it asked
+  # to run at its end: `ownX` asked there whether it ran read memory already freed)
+  ownXPid = Pid(ownX.processID)
   addExitProc(proc () =
-    if ownX != nil and ownX.running: ownX.terminate())
+    if ownXPid > 0: discard kill(ownXPid, SIGTERM))
   true
 
 proc webNativeFrames*(): bool =

@@ -111,7 +111,7 @@ proc dashboard() =
             v.add float(n)
           ss.add series(hh.name, v)
         if depts.len > 0:
-          chart("", chStacked, depts, ss, height = 230,
+          chart("", chStacked, depts, ss, height = dp(230),
                 opts = ChartOpts(palette: @businessColors, key: "dash-dept"))
         else: label("No departments yet.", color = ui.theme.gray)
     card("Nationalities"):
@@ -126,7 +126,7 @@ proc dashboard() =
         for k, v in counts.pairs:
           labels.add k
           vals.add float(v)
-        chart("", chDonut, labels, [series("Employees", vals)], height = 230,
+        chart("", chDonut, labels, [series("Employees", vals)], height = dp(230),
               opts = ChartOpts(palette: @businessColors, key: "dash-nat"))
 
 proc chartsPage() =
@@ -134,7 +134,7 @@ proc chartsPage() =
     heading("Charts", 2)
     spring()
     label "Hotel:"
-    combo(@["All hotels"] & hotelNames(), chartHotel, w = 160)
+    combo(@["All hotels"] & hotelNames(), chartHotel, w = dp(160))
   let hid = if chartHotel > 0 and chartHotel <= book.hotels.len: book.hotels[chartHotel - 1].id else: ""
   let a = activeIdx(hid)
   if a.len == 0:
@@ -148,7 +148,7 @@ proc chartsPage() =
         for hh in book.hotels:
           labels.add hh.name
           vals.add omanisOf(hh.id)
-        chart("", chBar, labels, [series("Omanis %", vals)], height = 220,
+        chart("", chBar, labels, [series("Omanis %", vals)], height = dp(220),
               opts = ChartOpts(format: NumFormat(suffix: " %"), dataLabels: true, key: "c-oman",
                                palette: @businessColors))
     if not book.hideSalaries:
@@ -159,7 +159,7 @@ proc chartsPage() =
           for hh in book.hotels:
             labels.add hh.name
             vals.add payrollOf(hh.id)
-          chart("", chBar, labels, [series("OMR", vals)], height = 220,
+          chart("", chBar, labels, [series("OMR", vals)], height = dp(220),
                 opts = ChartOpts(dataLabels: true, key: "c-pay", palette: @businessColors))
       card("Basic salaries (how many in each band)"):
         block:
@@ -168,7 +168,7 @@ proc chartsPage() =
             let x = num(book.employees[i].get("basic"))
             if not x.isNaN: v.add x
           if v.len > 1:
-            chart("", chHistogram, [], [series("Employees", v)], height = 220,
+            chart("", chHistogram, [], [series("Employees", v)], height = dp(220),
                   opts = ChartOpts(bins: 10, key: "c-bands", palette: @businessColors,
                                    xTitle: "Basic salary (OMR)"))
           else: label("Not enough salaries yet.", color = ui.theme.gray)
@@ -183,7 +183,7 @@ proc chartsPage() =
           for k, v in t.pairs:
             labels.add k
             vals.add v
-          chart("", chTreemap, labels, [series("OMR", vals)], height = 220,
+          chart("", chTreemap, labels, [series("OMR", vals)], height = dp(220),
                 opts = ChartOpts(key: "c-dept", palette: @businessColors))
     card("Years of service"):
       block:
@@ -194,7 +194,7 @@ proc chartsPage() =
           let y = yearsBetween(j, todayNum())
           bk[if y < 1: 0 elif y < 3: 1 elif y < 5: 2 elif y < 10: 3 else: 4] += 1
         chart("", chBar, ["< 1", "1-3", "3-5", "5-10", "10+"], [series("Employees", bk)],
-              height = 220, opts = ChartOpts(key: "c-years", dataLabels: true, palette: @businessColors))
+              height = dp(220), opts = ChartOpts(key: "c-years", dataLabels: true, palette: @businessColors))
     card("Nationalities"):
       block:
         var counts = initCountTable[string]()
@@ -207,7 +207,7 @@ proc chartsPage() =
         for k, v in counts.pairs:
           labels.add k
           vals.add float(v)
-        chart("", chDonut, labels, [series("Employees", vals)], height = 220,
+        chart("", chDonut, labels, [series("Employees", vals)], height = dp(220),
               opts = ChartOpts(palette: @businessColors, key: "c-nat"))
 
 proc alertsPage() =

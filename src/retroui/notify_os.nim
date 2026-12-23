@@ -43,6 +43,8 @@ var
   worker: Thread[void]
   probedAt = -100.0         # (the UI thread's) when the system was last asked
   badgeNow = 0
+  iconProgressNow = -1            # (hundredths on the app's icon; -1 none)
+  iconProgressShown = false
 
 proc initQueue() =
   if started: return
@@ -851,14 +853,15 @@ proc androidBadge(count: int) =
 # ---- macOS: the Dock -----------------------------------------------------------------------------
 
 when defined(macosx):
-  proc dockBadge(count: int) =
+  proc dockLabel(words: string) =
     autoreleasePool:
       let app = objcSend(ObjcId, objcClass("NSApplication"), "sharedApplication")
       if app == nil: return
       let tile = objcSend(ObjcId, app, "dockTile")
       if tile == nil: return
-      let label = if count > 0: nsString($count) else: ObjcId(nil)
+      let label = if words.len > 0: nsString(words) else: ObjcId(nil)
       objcSend(void, tile, "setBadgeLabel:", label)
+  proc dockBadge(count: int) = dockLabel(if count > 0: $count else: "")
 
 # ---- (0.99.1) a notification's progress where its bubble has no bar: Windows' taskbar button, the
 # Dock's badge ---------------------------------------------------------------------------------------
@@ -895,19 +898,23 @@ when defined(ios) or defined(macosx):
 # ---- Linux: the count on the app's icon in the dock (the launcher entry's), 0.87 ---------------------
 
 when not defined(windows) and not defined(ios) and not defined(macosx):
-  proc linuxBadge(count: int) =
+  proc linuxEntry(properties: string): bool =
+    ## (the launcher entry's words on the session's bus: docks that know them draw them)
     when not androidApp:
       let gdbus = findExe("gdbus")
-      if gdbus.len == 0: return
+      if gdbus.len == 0 or getEnv("DBUS_SESSION_BUS_ADDRESS").len == 0: return false
       var desk = getEnv("GIO_LAUNCHED_DESKTOP_FILE").extractFilename
       if desk.len == 0: desk = "retro-" & getAppFilename().splitFile.name.toLowerAscii.replace(' ', '-') & ".desktop"
       try:
         discard startProcess(gdbus, args = ["emit", "--session", "--object-path",
             "/com/canonical/unity/launcherentry/" & $abs(hash(desk)), "--signal",
             "com.canonical.Unity.LauncherEntry.Update", "application://" & desk,
-            "{'count': <int64 " & $count & ">, 'count-visible': <" & $(count > 0) & ">}"],
-            options = {})
+            properties], options = {})
+        result = true
       except CatchableError, OSError: discard
+
+  proc linuxBadge(count: int) =
+    discard linuxEntry("{'count': <int64 " & $count & ">, 'count-visible': <" & $(count > 0) & ">}")
 
 # ---- the calls ------------------------------------------------------------------------------------
 
@@ -1125,7 +1132,8 @@ proc setBadge*(count: int) =
   ## Dock's badge on macOS, the app's notifications on Android (launchers
   ## show their count; 0 takes them away), the app's icon on iOS, the dock's
   ## icon on Linux (KDE, Dash to Dock, Plank: the launcher entry's count).
-  ## Nothing on Windows. Cheap to call every frame: only a change does something.
+  ## 0.99.47: a small red disc with the count on Windows' taskbar button. Cheap to call every frame:
+  ## only a change does something.
   let c = max(0, count)
   if c == badgeNow: return
   badgeNow = c
@@ -1142,8 +1150,29 @@ proc setBadge*(count: int) =
       let app = objcSend(ObjcId, objcClass("UIApplication"), "sharedApplication")
       objcSend(void, app, "setApplicationIconBadgeNumber:", c)
     except CatchableError: discard
-  elif not defined(windows):
-    linuxBadge(c)
+  elif defined(windows): taskbarBadge(c)        # (0.99.47)
+  else: linuxBadge(c)
+
+proc iconProgress*(value: float): bool {.discardable.} =
+  ## (0.99.47) How far long work is -- a download, an export --, 0.0 to 1.0, on the app's icon while
+  ## its window is behind others: Windows' taskbar button, the dock's icon on Linux (KDE, Dash to
+  ## Dock, Plank), the Dock's badge on macOS ("42%"). Below 0: done, taken away. Cheap to call every
+  ## frame: only a change of a hundredth does something. False where the system has no place for it
+  ## (a phone: `notify`'s `progress`, `updateService`).
+  let v = if value < 0: -1 else: int(clamp(value, 0.0, 1.0) * 100)
+  if v == iconProgressNow: return iconProgressShown
+  iconProgressNow = v
+  when defined(windows): iconProgressShown = taskbarProgress(if v < 0: -1.0 else: v / 100)
+  elif defined(macosx) and not defined(ios):
+    try:
+      if v < 0: dockBadge(badgeNow)
+      else: dockLabel($v & "%")
+      iconProgressShown = true
+    except CatchableError: iconProgressShown = false
+  elif androidApp or defined(ios): iconProgressShown = false
+  else: iconProgressShown = linuxEntry(if v < 0: "{'progress-visible': <false>}"
+                                       else: "{'progress': <" & formatFloat(v / 100, ffDecimal, 2) & ">, 'progress-visible': <true>}")
+  iconProgressShown
 
 proc badgeCount*(): int = badgeNow
   ## The count `setBadge` set last.

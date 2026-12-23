@@ -148,8 +148,8 @@ proc autoReplyDialog() =
       oofFrom = today()
       oofTo = today().addDays(7)
     link.cmds.send(SyncCmd(kind: scGetAutoReply, id: acc.id))
-  dialog oofOpen, "Automatic Replies", dp(520):
-    form dp(110):
+  dialog oofOpen, "Automatic Replies", 520:
+    form 110:
       field "&Account:":
         block:
           var i = oofAcct
@@ -169,7 +169,7 @@ proc autoReplyDialog() =
       datePicker(oofTo, enabled = oofOn and oofScheduled)
       combo((0 .. 23).toSeq.mapIt(align($it, 2, '0') & ":00"), oofToH, w = dp(80))
     if acc.kind == akGmail:
-      form dp(110):
+      form 110:
         field "S&ubject:": edit oofSubject
       label "&Reply with:"
       editArea(oofInside, lines = 5)
@@ -178,7 +178,7 @@ proc autoReplyDialog() =
       editArea(oofInside, lines = 4)
       label "Out&side it:"
       editArea(oofOutside, lines = 4)
-      form dp(110):
+      form 110:
         field "Who outside:":
           combo(["No one", "My contacts only", "Everyone"], oofAudience, w = dp(200))
     row:
@@ -234,12 +234,12 @@ proc rulesDialog() =
     ruleEditing = false
     return
   if rulesC.len == 0: loadRules()
-  dialog rulesOpen, (if ruleEditing: "Edit Mail Rule" else: "Message Rules"), dp(560):
+  dialog rulesOpen, (if ruleEditing: "Edit Mail Rule" else: "Message Rules"), 560:
     if not ruleEditing:
       label "These rules are applied to new mail as it comes, in this order:"
       var names: seq[string]
       for r in rulesC: names.add (if r.enabled: "[x] " else: "[  ] ") & r.name
-      row([-1, dp(120)]):
+      row([-1, 120]):
         listbox(names, ruleSel, rows = 9)
         col:
           if button("&New...", w = dp(120)):
@@ -275,7 +275,7 @@ proc rulesDialog() =
         space available() - dp(84)
         if button("Close", isDefault = true, w = dp(84)): rulesOpen = false
     else:
-      form dp(90):
+      form 90:
         field "&Name:": edit ruleEdit.name
       label "1. When a message:", bold = true
       var all = if ruleEdit.matchAll: 0 else: 1
@@ -300,7 +300,7 @@ proc rulesDialog() =
       checkbox("Mark it as &read", ruleEdit.markRead)
       checkbox("&Flag it", ruleEdit.flag)
       checkbox("&Pin it", ruleEdit.pin)
-      form dp(120):
+      form 120:
         field "&Tag it with:": edit ruleTags
         field "&Move it to:":
           combo(ruleMoves.mapIt(it[1]), ruleMove, w = dp(200))
@@ -436,7 +436,7 @@ proc emlDialogs() =
                 "Open a Saved Message"):
     showEml(openEmlPath)
   if not emlShown: return     # (its title not made each frame for nothing)
-  let w = min(ui.w - dp(24), dp(900))
+  let w = 900            # (a dialog is no wider than its window)
   dialog emlShown, (if emlTitle.len > 0: emlTitle else: "(no subject)") & " - Message", w:
     for l in emlHeader.splitLines: label l
     if emlAtts.len > 0:
@@ -531,7 +531,7 @@ proc importDialog() =
   importProgress()
   if not importOpen: return
   let stores = oeStoreFolders()
-  dialog importOpen, "Import Messages", dp(520):
+  dialog importOpen, "Import Messages", 520:
     if importRunning:
       label "Importing into Local Folders...", bold = true
       label $importCount & " messages so far", color = ui.theme.gray
@@ -560,7 +560,7 @@ proc importDialog() =
         var i = max(0, stores.find(importPath))
         if stores.len > 0 and combo(stores, i): importPath = stores[i]
       else:
-        row([-1, dp(100)]):
+        row([-1, 100]):
           edit importPath
           if button("&Browse...", w = dp(100)):
             if importPath.len == 0: importPath = getHomeDir()
@@ -745,7 +745,7 @@ proc storeNoteDialog() =
   ## What happened to the mail kept here as the app started (its key gone,
   ## or it could not be encrypted): told once.
   if storeNote.len == 0: return
-  dialog storeNoteOpen, "The Mail on This Device", dp(460):
+  dialog storeNoteOpen, "The Mail on This Device", 460:
     paragraph storeNote
     separator()
     row:
@@ -754,7 +754,7 @@ proc storeNoteDialog() =
   if not storeNoteOpen: storeNote = ""
 
 proc linkAskDialog() =
-  dialog linkAsk, "Open This Link?", dp(460):
+  dialog linkAsk, "Open This Link?", 460:
     label "This link may not be what it looks like", bold = true
     paragraph "Retro Mail found that " & linkAskWhy & "."
     paragraph "It goes to: " & linkAskUrl, color = ui.theme.gray

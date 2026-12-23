@@ -149,20 +149,20 @@ proc mailArea() =
       changed()
   case pref("pane", "bottom")
   of "right":
-    split(paneW, -1):
+    split(paneW, -1, 200, 240):
       mailList()
     do:
       readingPane()
   of "off": mailList()
   else:
-    vsplit(listH, -1):
+    vsplit(listH, -1, 100, 100):
       mailList()
     do:
       readingPane()
 
 proc leftPane() =
   if prefBool("contactspane", true):
-    vsplit(leftH, -1):
+    vsplit(leftH, -1, 120, 80):
       folderTree()
     do:
       contactsPane()
@@ -208,13 +208,13 @@ proc mainWindow() =
        else: "Working Online"),
       $store0.messageCount() & " messages offline")
   statusbar(statusKept.a, statusKept.b, statusKept.c)
-  split(barW, -1):
+  split(barW, -1, 60, 400):
     outlookBar()
   do:
     case view
     of vStart:
       folderBar(appName, (if accountsC.len == 0: "no account yet" elif accountsC.len == 1: "1 account" else: $accountsC.len & " accounts"))
-      split(treeW, -1):
+      split(treeW, -1, 120, 300):
         leftPane()
       do:
         startPage()
@@ -228,16 +228,16 @@ proc mainWindow() =
         if a.state == "signin":
           if banner(a.email & " must sign in again.", bkWarning, ["Sign In"], closable = false) == 1:
             signInAgain(a)
-      split(treeW, -1):
+      split(treeW, -1, 120, 300):
         leftPane()
       do:
         if prefBool("assistant", false) and available() > dp(800):
-          split(mainW, -1):
+          split(mainW, -1, 360, 200):
             mailArea()
           do:
             mailAssistantPane()
         elif prefBool("myday", true) and available() > dp(1000):
-          split(mainW, -1):
+          split(mainW, -1, 360, 200):
             mailArea()
           do:
             myDayPane()

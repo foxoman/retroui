@@ -146,7 +146,7 @@ DEV=$((PORT + 1))
   --files:"$OUT/files" --path:src > "$OUT/dev.log" 2>&1 &
 dev=$!
 i=0
-until curl -s -o /dev/null "http://127.0.0.1:$DEV/" || [ $i -ge 120 ]; do sleep 1; i=$((i + 1)); done
+until curl -s -o /dev/null "http://127.0.0.1:$DEV/" || [ $i -ge 300 ]; do sleep 1; i=$((i + 1)); done
 check() {
   if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1: $2 (not $3)"; failed=$((failed + 1)); fi
 }

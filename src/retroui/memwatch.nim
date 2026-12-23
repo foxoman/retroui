@@ -765,9 +765,10 @@ proc onMemoryPressure*(p: proc (level: MemoryPressure) {.closure.}) =
   ## -- let go of what can be made again.
   watchers.add p
 
-# (every program of the kit watches its memory: the frames' hook)
-beginFrameHooks.add watchTick
-nameFrameHook(watchTick, "memory watched")   # (0.99.36: the frame report names it)
+# (every program of the kit watches its memory: the frames' hook. 0.99.47: not a tiny one)
+when not defined(retroTiny):
+  beginFrameHooks.add watchTick
+  nameFrameHook(watchTick, "memory watched")   # (0.99.36: the frame report names it)
 
 # (0.99.11: the drawing's caches by the device's memory -- a 4 GB tablet keeps 61 MB of pictures'
 # textures, 20 MB of their smaller copies, 6 MB of glyphs; a desktop as before. The app may set
@@ -779,7 +780,8 @@ glyphCacheBudget = int(cacheBudget(0.0015, 4 * MB, 8 * MB))
 proc restTrim() {.nimcall.} = trimHeap()
 onRest(restTrim, last = true)     # (the app at rest: what its caches let go of given back)
 
-memoryReportHook = proc (): string {.nimcall.} =
+when not defined(retroLean) and not defined(retroTiny):      # (a script's step: the maker's)
+ memoryReportHook = proc (): string {.nimcall.} =
   # (0.99.18: a script's `memory:FILE` step -- RETRO_SCRIPT="wait:3;memory:at-rest.txt;quit":
   # the line `memoryReport` gives, then every fact of `memoryFacts`)
   result = memoryReport() & "\n"

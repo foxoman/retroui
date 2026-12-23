@@ -70,7 +70,7 @@ proc spellingTab() =
     let f = acFilter.strip.toLowerAscii
     for e in all:
       if f.len == 0 or f in e.typed.toLowerAscii or f in e.replacement.toLowerAscii: shown.add e
-    form dp(90):
+    form 90:
       field "&Find:": edit acFilter
     var lines: seq[string]
     for e in shown: lines.add e.typed & "	" & e.replacement & (if e.own: "   (yours)" else: "")
@@ -80,7 +80,7 @@ proc spellingTab() =
     if acSel != before and acSel in 0 ..< shown.len:
       acTyped = shown[acSel].typed
       acWith = shown[acSel].replacement
-    row([dp(60), dp(150), dp(50), -1]):
+    row([60, 150, 50, -1]):
       label "Replace:"
       edit acTyped
       label "With:"
@@ -124,7 +124,7 @@ proc assistantTab() =
               "anywhere). With none set, they send the text of the conversation you ask about " &
               "(nothing else, and only when you ask) to Claude, with your own key from " &
               "console.anthropic.com -- kept encrypted on this device."
-    form dp(160):
+    form 160:
       field "&Key:":
         block:
           if edit(aiKey, password = true):
@@ -147,14 +147,14 @@ proc assistantTab() =
 proc optionsDialog() =
   if not optOpen: return
   if sigsC.len == 0 or optSigLoaded == -1: sigsC = store0.signatures()
-  let width = if isCompact(): ui.w - dp(16) else: dp(640)
+  let width = 640
   dialog optOpen, "Options", width:
     tabs(optTab, ["General", "Accounts", "Signatures", "Spelling", "Swipe", "Tags", "Assistant",
                   "Security", "Look"]):
       case optTab
       of 0:
         group "Send and receive":
-          form dp(220):
+          form 220:
             field "Check for new mail every:":
               block:
                 var names: seq[string]
@@ -186,7 +186,7 @@ proc optionsDialog() =
           if checkbox("&Focused Inbox: what matters first, the rest under Other", b):
             prefs.put("focused", b)
             changed()
-          form dp(220):
+          form 220:
             field "Mark a message read after:":
               block:
                 let opts = [0, 1, 2, 5, 9999]
@@ -216,7 +216,7 @@ proc optionsDialog() =
           b = prefBool("newMailSound", true)
           if checkbox("Play &sound when new messages arrive", b): prefs.put("newMailSound", b)
           if b:
-            form dp(220):
+            form 220:
               field "New mail sound:":
                 block:
                   let ks = ["chime", "ding", "beep", "file"]
@@ -231,7 +231,7 @@ proc optionsDialog() =
           var rb = prefBool("replyBlue", true)
           if checkbox("Write replies and forwards in &blue, as Outlook did", rb):
             prefs.put("replyBlue", rb)
-          form dp(220):
+          form 220:
             field "&Undo Send: hold mail back for:":
               block:
                 let opts = [0, 5, 10, 20, 30]
@@ -249,7 +249,7 @@ proc optionsDialog() =
                                          else: "Microsoft") &
                       (if a.state == "signin": ", sign in again" elif a.state.len > 0: ", " & a.state
                        else: "") & ")"
-          row([-1, dp(140)]):
+          row([-1, 140]):
             listbox(names, optAcct, rows = 6)
             col:
               if button("&Add...", w = dp(140)):
@@ -278,7 +278,7 @@ proc optionsDialog() =
         group "Signatures":
           var names: seq[string]
           for s in sigsC: names.add s.name
-          row([-1, dp(140)]):
+          row([-1, 140]):
             listbox(names, optSig, rows = 4)
             col:
               if button("&New", w = dp(140)):
@@ -302,7 +302,7 @@ proc optionsDialog() =
             optSigName = sigsC[optSig].name
             optSigDoc = richFromHtml(sigsC[optSig].html)
           group "Edit Signature":
-            form dp(60):
+            form 60:
               field "&Name:": edit optSigName
             richToolbar(optSigDoc, compact = true)
             discard richEdit(optSigDoc, height = dp(110), key = "sigedit")
@@ -315,7 +315,7 @@ proc optionsDialog() =
           let choices = sigChoices()
           for a in accountsC:
             label a.email, bold = true
-            form dp(220):
+            form 220:
               field "New messages:":
                 block:
                   var i = sigPrefIndex("sigNew" & $a.id)
@@ -330,7 +330,7 @@ proc optionsDialog() =
         spellingTab()
       of 4:
         group "Swipe a message (touch screens)":
-          form dp(120):
+          form 120:
             field "Swipe &right:":
               block:
                 var i = prefInt("swipeRight", 0)
@@ -367,7 +367,7 @@ proc optionsDialog() =
             data.add @["#" & toHex(int c.r, 2) & toHex(int c.g, 2) & toHex(int c.b, 2), t.name,
                        $store0.tagCount(t.name)]
           var cols = @[colorColumn("Color", 50), column("Tag", 220), numberColumn("Messages", 80)]
-          row([-1, dp(140)]):
+          row([-1, 140]):
             grid(cols, data, optTag, height = 7)
             col:
               if button("&New...", w = dp(140)): newTagOpen = true
@@ -375,7 +375,7 @@ proc optionsDialog() =
                 store0.deleteTag(tagsC[optTag].name)
                 changed()
           if optTag in 0 ..< tagsC.len:
-            form dp(80):
+            form 80:
               field "Re&name:":
                 block:
                   if optTagName.len == 0: optTagName = tagsC[optTag].name
@@ -454,7 +454,7 @@ proc aboutDialog() =
              tagline = "Your mail, kept here", iconPng = MailIconPng, glyph = nfEnvelope,
              credits = [RetroFontCredit])
     return
-  dialog aboutOpen, "About " & appName, dp(380):
+  dialog aboutOpen, "About " & appName, 380:
     row:
       image(pixelIcon(pxMail, big = true))
       col:

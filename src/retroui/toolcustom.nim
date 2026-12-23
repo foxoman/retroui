@@ -77,8 +77,8 @@ proc customizeToolbar*(open: var bool; keys: var seq[string];
     barNames.add(if k == toolSeparatorKey: "------ Separator ------" else: choiceOf(available, k).label)
   cust.availSel = clamp(cust.availSel, 0, max(0, unused.high))
   cust.barSel = clamp(cust.barSel, 0, max(0, keys.high))
-  dialog open, title, dp(560):
-    row([-1, dp(104), -1]):
+  dialog open, title, 560:
+    row([-1, 104, -1]):
       col:
         label "A&vailable buttons:"
         listbox(availNames, cust.availSel, rows = 11)
@@ -110,7 +110,7 @@ proc customizeToolbar*(open: var bool; keys: var seq[string];
         keys = @defaults
         cust.barSel = 0
         result = true
-    form dp(110):
+    form 110:
       field "Text &labels:":
         block:
           let i = addr keptCopy(look, max(0, looks.find(look)))

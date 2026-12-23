@@ -137,7 +137,7 @@ app "Android APIs", 420, 760, look = "apis":
     logView()
   of pCamera:
     header()
-    let got = scannerView(height = 300)
+    let got = scannerView(height = dp(300))
     if got.text.len > 0:
       scanned = got.text
       say (if got.qr: "QR: " else: $got.kind & ": ") & got.text

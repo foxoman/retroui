@@ -49,7 +49,7 @@ from core import ui, smokeOn
 when androidApp: import offframe, std/atomics
 
 export notify.notify, notify.notifyAvailable, notify.clearNotification, notify.setBadge,
-       notify.notificationActions,
+       notify.notificationActions, notify.iconProgress,
        notify.badgeCount
 export native.vibrate, native.deviceName, native.osVersion, native.batteryLevel,
        native.systemDarkMode, native.beepSystem, native.userName, native.keepScreenOn,

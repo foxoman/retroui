@@ -809,8 +809,6 @@ In the Glass, Gloss and Harmony looks what scrolls out of sight at a page's or a
 | ![Fading edges: what scrolls out of sight: Gloss, dark](../controls/fadingedges-gloss-dark.png) |
 
 ```nim
-discard
-
 let pid = peekId(fnv("panel" & "fadecities"))
 if state(pid).aux != 0:
   state(pid).scrollY = dp(56)

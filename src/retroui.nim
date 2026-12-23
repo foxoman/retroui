@@ -28,6 +28,7 @@
 ##                   trends, busy bars, notices; parts rising in, numbers counting up (0.99.32)
 ## `shellparts`      a sidebar, rows dragged into order in sections and folders, a command
 ##                   palette, a peek window: a browser's parts (0.99.32)
+## `threadrow`       a thread's replies, set in and tied by lines, folded (0.99.47)
 ## `report`, `pdf`   reports from Nim or HTML templates; PDF; printing; preview
 ## `templates`       Mustache-style text templates
 ## `mapview`         a world map with values, markers and routes
@@ -121,7 +122,7 @@ macro umbrella(names: varargs[untyped]): untyped =
 
 umbrella(markdown, mermaid, docfs, zip, filewidgets, charts, records, planning, view3d, mapview, htmlview,
          media, report, pdf, templates, canvas2d, dock, undo, pages, typeforms, codeedit, lorem,
-         dashboard, shellparts, designmd)
+         dashboard, shellparts, designmd, threadrow)
 when not defined(retroLean):
   # (0.99.45: the inspector and the script driver are the maker's and the tests' -- a build for the
   # store, `retrokit small --lean`, leaves them out; an app that drives itself imports
@@ -284,7 +285,7 @@ proc homeWidgetPicture*(key: string; w, h: int; draw: proc () {.closure.}): bool
 # the old one until touched after 5 seconds)
 backHooks.add askSystemLookAgain
 
-beginFrameHooks.add proc () {.nimcall.} =
+when androidApp: beginFrameHooks.add proc () {.nimcall.} =
   ## (the frames' thread known; the pictures asked from others drawn here)
   when compileOption("threads"):
     framesThread = getThreadId()
@@ -316,7 +317,8 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
               userFrame = true; gpu = gpuMode(); zoom = 0; scale = 0;
               font = uiFont(); id = ""; icon = ""; look = ""; resizable = true;
               version = ""; captionIcon = false; captionAlign = caCenter;
-              captionStyle = TextStyle(); caption = true) =
+              captionStyle = TextStyle(); caption = true;
+              unifiedOn = core.unifiedOn) =
   ## `app`'s start: opens the window with `app`'s options, which are the
   ## same by name (see `app` for each and its default). For an app that runs
   ## its own frame loop instead of `app`'s block:
@@ -333,10 +335,8 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   if id.len > 0: appIdent = id
   if version.len > 0: reportedVersion = version
   userFrameChoice = userFrame
-  case frame
-  of wfSystem: setClassicFrame(false)
-  of wfClassic: setClassicFrame(true)
-  of wfAsBuilt: discard
+  core.unifiedOn = unifiedOn
+  if frame != wfAsBuilt: setWindowFrame(frame)
   if gpu != gpuMode(): setGpuMode(gpu)
   if font != uiFont(): setUiFont(font)
   if scale > 0: setUiScale(scale)
@@ -349,8 +349,12 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   if fontCacheDir.len == 0: fontCacheDir = cacheFolder("retro-fonts")   # (CFF fonts made once: 0.97)
   if systemKept.len == 0: systemKept = fontCacheDir / "system-prefs.txt"  # (0.99.44)
   startApp(title, w, h, theme, zoom)
+  # (0.99.47: `RETRO_LOOK=lumen` tries a look in its own colors, not in 3.1's -- where the app has no
+  # scheme of its own)
+  if envSet("RETRO_LOOK") and not envSet("RETRO_THEME") and uiLook != lookClassic and ui.theme == Classic:
+    ui.theme = lookSchemes(uiLook).light
   # (0.99.44: `RETRO_DESIGN=DESIGN.md` -- a design from a DESIGN.md tried on the app, `useDesignMd`)
-  when declared(useDesignMd):               # (left out: `-d:retroWithout=designmd`)
+  when declared(useDesignMd) and not defined(retroLean):       # (left out: `-d:retroWithout=designmd`; the maker's)
     let designFile = getEnv("RETRO_DESIGN")
     if designFile.len > 0 and fileExists(designFile):
       try: useDesignMd(readFile(designFile)) except IOError: discard
@@ -359,6 +363,8 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   let sp = systemPrefs()
   if sp.reduceMotion: setSmoothScrolling(false)
   if sp.reduceTransparency: glassSolid = true
+  if titleButtons == standardTitleButtons and sp.titleButtons != default(TitleButtons):
+    titleButtons = sp.titleButtons     # (0.99.47: where the desktop has them)
   # (the system's text size, smaller too -- iOS's and Android's go both ways --, 0.95)
   systemText = systemTextOf(sp)
   if systemText != 100: setTextScale(systemText)
@@ -406,6 +412,9 @@ proc closeApp*() =
   if appLook.len > 0: keepLook(appLook)
   stopApp()
 
+proc neverStopped*(): bool {.inline.} = false
+  ## (`app`'s, in a tiny build)
+
 macro app*(args: varargs[untyped]): untyped =
   ## Opens a window and runs the block once per frame until it is closed
   ## (a phone's app takes the whole screen):
@@ -425,7 +434,10 @@ macro app*(args: varargs[untyped]): untyped =
   ## - `theme`: the colors (`builtinThemes`, or your own `Theme`)
   ## - `frame`: the window's frame on desktops -- `wfAsBuilt` (what
   ##   `-d:retroFrame` built in: the system's unless it says classic),
-  ##   `wfSystem`, `wfClassic` (Windows 3.1's, drawn by the app)
+  ##   `wfSystem`, `wfClassic` (Windows 3.1's, drawn by the app), `wfUnified` (0.99.47: the app's
+  ##   own top bar in the title bar's place, the window's buttons on it)
+  ## - `unifiedOn`: on which desktops `wfUnified` is done -- `{dsMacos, dsWindows, dsLinux}`, all
+  ##   three, the default --; the others keep the system's title bar
   ## - `userFrame`: the user may switch the frame -- the 3.1 frame's
   ##   control menu, Windows' system menu, `appearanceSettings` -- and the
   ##   choice is kept (true, the default); false keeps the app's
@@ -468,7 +480,8 @@ macro app*(args: varargs[untyped]): untyped =
   for i in 0 ..< args.len - 1: start.add args[i]
   let beginF = bindSym"beginFrame"
   let caption = bindSym"captionBar"
-  let stoppedNow = bindSym"stoppedScreen"
+  # (0.99.47: the screen that tells of a crash the time before is not in the tiny build)
+  let stoppedNow = when defined(retroTiny): bindSym"neverStopped" else: bindSym"stoppedScreen"
   let endF = bindSym"endFrame"
   let done = bindSym"appFrameDone"
   let close = bindSym"closeApp"

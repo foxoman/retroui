@@ -20,6 +20,9 @@ from std/os import fileExists, createDir, moveFile, `/`, getCurrentProcessId
 from std/strutils import toHex
 import raster, cff, arabicdata, fontconv, pdfencodings
 
+const oldFonts = not defined(retroTiny)
+  ## (0.99.47: WOFF web fonts, Windows' bitmap ones and PostScript's Type 1 read too)
+
 const canMap = not defined(wasm) and not defined(nimscript)
 when canMap: import std/memfiles
 
@@ -303,8 +306,8 @@ proc glyphOf*(f: Face; cp: int): int =
     if cp < first or cp >= first + f.u16(t + 8): return 0
     f.u16(t + 10 + 2 * (cp - first))
   of 13:
-    # (ranges each drawn by one glyph)
-    let n = f.u32(t + 12)
+    # (ranges each drawn by one glyph; no more of them than the file has room for, 0.99.47)
+    let n = min(f.u32(t + 12), max(0, f.src.len - t - 16) div 12)
     var lo = 0
     var hi = n - 1
     while lo <= hi:
@@ -315,7 +318,7 @@ proc glyphOf*(f: Face; cp: int): int =
       else: return f.u32(g + 8)
     0
   of 12:
-    let n = f.u32(t + 12)
+    let n = min(f.u32(t + 12), max(0, f.src.len - t - 16) div 12)
     var lo = 0
     var hi = n - 1
     while lo <= hi:
@@ -1102,7 +1105,7 @@ proc faceInfo*(f: File): seq[FaceInfo] =
 proc faceInfoOf(readAt: proc (pos, n: int): string {.gcsafe.}; size: int): seq[FaceInfo] {.gcsafe.} =
   let head = readAt(0, 16)
   # (the other kinds: read whole -- a web font, a Windows bitmap font, a PostScript Type 1 one)
-  if head.len >= 4 and size <= 40_000_000 and
+  if oldFonts and head.len >= 4 and size <= 40_000_000 and
      (head[0 .. 3] == "wOFF" or isBitmapFon(head & readAt(16, 160)) or isType1(head)):
     let all = readAt(0, size)
     if (all.len >= 4 and all[0 .. 3] == "wOFF"):
@@ -1192,17 +1195,18 @@ proc parseFace*(data: sink string; index = 0; loose = false): Face =
   ## `loose`: a font cut down to what a document uses (a PDF's), which may
   ## have no character map -- its glyphs are reached by number.
   if data.len < 12: fail("not a font file")
-  # (the other kinds, made TrueType first: retroui/fontconv)
-  if data[0 .. 3] == "wOFF":
+  # (the other kinds, made TrueType first: retroui/fontconv. 0.99.47: a tiny build reads TrueType
+  # and OpenType alone, 70 KB less)
+  if oldFonts and data[0 .. 3] == "wOFF":
     let s = woffToSfnt(data)
     if s.len == 0: fail("a damaged WOFF web font")
     return parseFace(s, index, loose)
   if data[0 .. 3] == "wOF2": fail("a WOFF2 web font (Brotli-packed): not read -- its .ttf or .woff is")
-  if isBitmapFon(data):
+  if oldFonts and isBitmapFon(data):
     let s = fonToSfnt(data, index)
     if s.len == 0: fail("a Windows font of lines (a vector .fon), or a damaged bitmap one")
     return parseFace(s, 0, loose)
-  if isType1(data):
+  if oldFonts and isType1(data):
     let s = type1ToSfnt(data)
     if s.len == 0: fail("a damaged PostScript Type 1 font")
     return parseFace(s, 0, loose)
@@ -1214,7 +1218,7 @@ proc parseFace*(b: FontBytes; index = 0; loose = false): Face =
   ## (that face holds what it was made into).
   if b == nil or b.n < 12: fail("not a font file")
   let head = b[0 .. 3]
-  if head == "wOFF" or head == "wOF2" or isBitmapFon(b.own) or isType1(b.own):
+  if head == "wOFF" or head == "wOF2" or (oldFonts and (isBitmapFon(b.own) or isType1(b.own))):
     return parseFace(b.own, index, loose)
   faceOf(b, index, loose)
 
@@ -1258,7 +1262,7 @@ proc fontReadable*(b: FontBytes; index = 0): bool =
   ## other kinds `parseFace` makes TrueType: parsed to tell.
   if b == nil or b.n < 12: return false
   let head = b[0 .. 3]
-  if head == "wOFF" or head == "wOF2" or isBitmapFon(b.own) or isType1(b.own):
+  if head == "wOFF" or head == "wOF2" or (oldFonts and (isBitmapFon(b.own) or isType1(b.own))):
     try: return parseFace(b, index).unitsPerEm > 0
     except CatchableError: return false
   let f = Face(src: b)
@@ -1425,7 +1429,7 @@ proc faceOf(src: FontSrc; index: int; loose: bool): Face =
             else:
               let g = f.subtableGlyph(t, b)
               if g == 0: continue
-              let u = if b < 0x80: b else: unicodeOfGlyphName(macRomanEncoding[b])
+              let u = if b < 0x80: b elif oldFonts: unicodeOfGlyphName(macRomanEncoding[b]) else: 0
               if u > 0 and not f.legacy.hasKey(int32(u)): f.legacy[int32(u)] = int32(g)
           break
         if f.legacy.len > 0: break

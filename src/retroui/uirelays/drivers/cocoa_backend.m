@@ -1042,6 +1042,10 @@ static void withPen(NEEvent *e, NSEvent *event) {
 /* The left button's last press: a window drag (the app's own title bar)
    starts from it. */
 static NSEvent *lastMouseDown = nil;
+static int letMove = 0;              /* (the window made movable for one drag by
+                                        the app's bar: cocoa_dragWindow, 0.99.47) */
+static NSRect placeLights(void);
+static void endLetMove(void);
 /* ... and its last drag since: a drag of files out of the window starts
    from that. */
 static NSEvent *lastMouseDragged = nil;
@@ -1315,6 +1319,7 @@ static int currentButtons(NSEvent *event) {
 }
 
 - (void)mouseMoved:(NSEvent *)event {
+  if (letMove && ([NSEvent pressedMouseButtons] & 1) == 0) endLetMove();
   NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
   NEEvent e = {0};
   e.kind = NE_MOUSE_MOVE;
@@ -1584,6 +1589,7 @@ static void tellSeen(int notSeen) {
   ensureBacking((int)frame.size.width, (int)frame.size.height, scale);
   [[w contentView] setNeedsDisplay:YES];
   glSizeDirty = 1;
+  placeLights();
 
   NEEvent e = {0};
   e.kind = NE_WINDOW_RESIZE;
@@ -1681,6 +1687,10 @@ static void tellSeen(int notSeen) {
 @end
 
 static int systemFrame = 1;          /* the system draws the frame */
+static int unified = 0;              /* ... the app's view under its title bar
+                                        too, the bar clear (0.99.47) */
+static CGFloat unifiedH = 28;        /* how high the app's bar there is: the
+                                        window's buttons in its middle */
 static int resizable = 1;            /* the user may size the window */
 static NSRect unzoomedFrame;         /* where a borderless window was before
                                         it was maximized */
@@ -1689,6 +1699,7 @@ static NSUInteger styleFor(int framed) {
   NSUInteger style = framed ? (NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                NSWindowStyleMaskMiniaturizable)
                             : (NSWindowStyleMaskBorderless | NSWindowStyleMaskMiniaturizable);
+  if (framed && unified) style |= NSWindowStyleMaskFullSizeContentView;
   return resizable ? (style | NSWindowStyleMaskResizable) : style;
 }
 
@@ -1866,6 +1877,7 @@ void cocoa_createWindow(int w, int h, int *outW, int *outH,
 
     /* Window delegate (already allocated above for the Quit menu item) */
     [mainWindow setDelegate:winDelegate];
+    applyUnified();
 
     /* A tablet tells which end of its pen came near in proximity events of
        their own, which no view method is sure to see: watch them here. */
@@ -2085,6 +2097,58 @@ void cocoa_setTextCaret(int x, int y, int w, int h) {
    and Size go by the arrow keys here. Maximized, a borderless window fills
    the screen without the menu bar and the Dock. */
 
+static NSRect placeLights(void) {
+  /* (0.99.47: the close, minimize and zoom buttons in the middle of the app's
+     bar, as in a unified toolbar: their title bar as high as it, each button
+     put in it. AppKit puts them back when it lays the title bar out -- the
+     window sized, its title changed --, so this is asked for again then.
+     The room they take, empty in full screen, where they are hidden) */
+  if (!mainWindow || !unified || !systemFrame ||
+      ([mainWindow styleMask] & NSWindowStyleMaskFullScreen))
+    return NSZeroRect;
+  NSButton *b[3] = { [mainWindow standardWindowButton:NSWindowCloseButton],
+                     [mainWindow standardWindowButton:NSWindowMiniaturizeButton],
+                     [mainWindow standardWindowButton:NSWindowZoomButton] };
+  NSView *box = [[b[0] superview] superview];
+  if (!b[0] || !b[1] || !b[2] || !box || ![box superview]) return NSZeroRect;
+  CGFloat bw = NSWidth([b[0] frame]), bh = NSHeight([b[0] frame]);
+  CGFloat gap = fabs(NSMinX([b[1] frame]) - NSMinX([b[0] frame])) - bw;
+  if (gap < 4 || gap > 12) gap = 6;
+  CGFloat h = MAX(unifiedH, bh + 8);
+  CGFloat side = MIN(MAX((h - bh) / 2, 7), 19);      /* (as far in as down, 19 at most) */
+  CGFloat all = 3 * bw + 2 * gap;
+  int right = [mainWindow windowTitlebarLayoutDirection] ==
+              NSUserInterfaceLayoutDirectionRightToLeft;
+  CGFloat w = NSWidth([[box superview] bounds]);
+  NSRect want = NSMakeRect(0, NSHeight([[box superview] bounds]) - h, w, h);
+  if (!NSEqualRects([box frame], want)) [box setFrame:want];
+  CGFloat y = floor((h - bh) / 2);
+  for (int i = 0; i < 3; i++) {
+    CGFloat x = right ? w - side - bw - i * (bw + gap) : side + i * (bw + gap);
+    NSPoint p = NSMakePoint(x, y);
+    if (!NSEqualPoints([b[i] frame].origin, p)) [b[i] setFrameOrigin:p];
+  }
+  return right ? NSMakeRect(w - side - all, 0, side + all, h) : NSMakeRect(0, 0, side + all, h);
+}
+
+static void endLetMove(void) {
+  /* (the drag cocoa_dragWindow began is over: not movable by its title bar) */
+  letMove = 0;
+  if (unified && systemFrame) [mainWindow setMovable:NO];
+}
+
+static void applyUnified(void) {
+  /* (the title bar clear and without its title, or as it was. Not movable
+     by it: the empty part of the app's bar moves the window, through
+     cocoa_dragWindow, and a slider on it does not) */
+  if (!mainWindow || !systemFrame) return;
+  letMove = 0;
+  [mainWindow setTitlebarAppearsTransparent:unified ? YES : NO];
+  [mainWindow setTitleVisibility:unified ? NSWindowTitleHidden : NSWindowTitleVisible];
+  [mainWindow setMovable:unified ? NO : YES];
+  placeLights();
+}
+
 static void noteContentSize(void) {
   /* (the content's new size: the backing and the app follow it) */
   NSRect frame = [[mainWindow contentView] frame];
@@ -2106,9 +2170,29 @@ int cocoa_setSystemFrame(int on) {
       [mainWindow setStyleMask:styleFor(systemFrame)];
       [mainWindow setFrame:frame display:YES];
       [mainWindow makeFirstResponder:mainView];
+      applyUnified();
       noteContentSize();
     }
     return 1;
+  }
+}
+
+int cocoa_setUnified(int on) {
+  /* (0.99.47: the app's view as high as the window, its title bar over it
+     showing nothing but its buttons; or the title bar over the view again) */
+  unified = on ? 1 : 0;
+  return cocoa_setSystemFrame(1);
+}
+
+void cocoa_titleRoom(int barH, int *left, int *right) {
+  /* (the room of the window's buttons on a bar this high) */
+  @autoreleasepool {
+    *left = *right = 0;
+    unifiedH = barH;
+    NSRect r = placeLights();
+    if (r.size.width <= 0) return;
+    int w = (int)ceil(r.size.width) + 8;
+    if (r.origin.x > 0) *right = w; else *left = w;
   }
 }
 
@@ -2122,6 +2206,7 @@ int cocoa_setResizable(int on) {
       [mainWindow setFrame:frame display:YES];
       [[mainWindow standardWindowButton:NSWindowZoomButton] setEnabled:resizable ? YES : NO];
       [mainWindow makeFirstResponder:mainView];
+      applyUnified();
     }
     return 1;
   }
@@ -2230,6 +2315,12 @@ int cocoa_dragWindow(int part, int keyboard) {
       if (!lastMouseDown ||
           ![mainWindow respondsToSelector:@selector(performWindowDragWithEvent:)])
         return 0;
+      /* (with the app's bar in the title bar's place the window is movable
+         only by this; not again from the next event of the mouse on) */
+      if (unified) {
+        [mainWindow setMovable:YES];
+        letMove = 1;
+      }
       [mainWindow performWindowDragWithEvent:lastMouseDown];
       releaseLeft();
       return 1;

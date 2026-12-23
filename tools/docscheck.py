@@ -16,7 +16,8 @@ docs/*.md:
   * every call they show -- `name(` in code and in backticks -- is a proc,
     template, macro, iterator or type the kit exports (or Nim's, or the
     examples' own);
-  * every test in README's table is a test there is.
+  * every call of docs/everyday.md's tables is used by tests/test_everyday.nim;
+  * every test in the manual's table (docs/manual/safety-and-tests.md) is a test there is.
 
 Ends with 1 and a list when something is wrong.
 """
@@ -32,7 +33,8 @@ PAGES = (["README.md", "BUILDING.md", "AGENTS.md", "llms.txt", "SECURITY.md",
          sorted(glob.glob("skills/retroui/references/*.md")) +   # (the skill's references, 0.99.15)
          [p for p in sorted(glob.glob("docs/*.md"))
           if p not in ("docs/uirelays-pr.md",)] +  # (the pull request's page: uirelays' own files)
-         sorted(glob.glob("docs/guide/*.md")))     # (the guide's parts, a page each)
+         sorted(glob.glob("docs/guide/*.md")) +    # (the guide's parts, a page each)
+         sorted(glob.glob("docs/manual/*.md")))    # (0.99.47: the manual, the README's long parts)
 problems = []
 
 
@@ -171,12 +173,24 @@ for page, t in texts.items():
             continue
         problems.append(f"{page}: `{w}(...)` is in no code")
 
-# ---- the README's tests -----------------------------------------------------------------------
-readme = texts.get("README.md", "")
+# ---- the manual's tests ------------------------------------------------------------------------
+readme = texts.get("docs/manual/safety-and-tests.md", "")
 for m in re.finditer(r"^\| `(test_\w+)`(?:, `(test_\w+)`)?", readme, re.M):
     for t in m.groups():
         if t and not os.path.exists(f"tests/{t}.nim"):
-            problems.append(f"README.md: the test {t} is not in tests/")
+            problems.append(f"docs/manual/safety-and-tests.md: the test {t} is not in tests/")
+
+# ---- the everyday calls (0.99.47) ---------------------------------------------------------------
+# (docs/everyday.md: what its tables name is what tests/test_everyday.nim uses, so none changes unseen)
+if os.path.exists("docs/everyday.md"):
+    used_in_test = set(re.findall(r"[A-Za-z]\w*", read("tests/test_everyday.nim")))
+    tables = read("docs/everyday.md").split("## Which one?")[0]
+    for row in re.findall(r"^\| (`.*?) \|", tables, re.M):
+        for tick in re.findall(r"`([^`]+)`", row):
+            plain = re.sub(r'"[^"]*"', "", tick)
+            for w in re.findall(r"(?<![\w.])([a-z]\w*)(?=\(|:| |$)", plain)[:1]:
+                if w not in used_in_test and w not in ("retroui", "let", "with"):
+                    problems.append(f"docs/everyday.md: `{w}` is not used in tests/test_everyday.nim")
 
 # ---- links between the pages ----------------------------------------------------------------
 def anchors_of(path, cache={}):

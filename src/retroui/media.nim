@@ -47,7 +47,7 @@
 ##   app "Media", 400, 300:
 ##     if button("&Ding"): discard playSound(ding)
 ##     if button("&Beep"): beep()
-##     let v = videoView("intro.mp4", height = 200)
+##     let v = videoView("intro.mp4", height = dp(200))
 
 import std/[os, strutils, sequtils, tables, hashes, times, osproc, streams, locks]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)

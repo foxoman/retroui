@@ -570,13 +570,16 @@ proc capHook() {.nimcall.} =
       cap.buf = @[]
       cap.seen = @[]
 
-beginFrameHooks.add capHook
+var capHooked = false              # (0.99.47: with the first picture asked for)
 
 proc exportPng*(r: Rect; path: string) =
   ## Saves the part `r` of the window -- a chart: `ui.lastRect` right after
   ## it -- as the PNG file `path`, as it is drawn on the next frame (without
   ## tooltips); `exportResult` tells when it is written.
   if r.w <= 0 or r.h <= 0: return
+  if not capHooked:
+    capHooked = true
+    beginFrameHooks.add capHook
   cap.want = true
   cap.done = false
   cap.ok = false
@@ -610,7 +613,10 @@ proc palColor(o: ChartOpts; i: int): Color =
   else: chartColors[i mod chartColors.len]
 
 proc seriesColor(o: ChartOpts; s: Series; k: int): Color =
-  if s.color.a != 0: s.color else: palColor(o, k)
+  if s.color.a != 0: return s.color
+  # (0.99.47: a palette's navy was hardly there on a dark scheme: a lighter one of it, as far as it shows)
+  result = palColor(o, k)
+  if lumaOfColor(th.field) < 90: result = readsOn(result, th.field, 3.0)
 
 proc pointColor(o: ChartOpts; s: Series; k, i: int): Color =
   if i < s.colors.len and s.colors[i].a != 0: s.colors[i] else: seriesColor(o, s, k)

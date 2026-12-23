@@ -1135,7 +1135,7 @@ proc vectorBrushesBody() =
     for (b, size) in all: brushThumbs.bmps.add brushThumb(b, size, tw * pxScale, th * pxScale)
   let d = cur()
   for i, (b, size) in all:
-    row([tw + 8, -1]):
+    rowPx([tw + dp(8), -1]):
       let r = place(tw, th)
       drawBitmap(r, brushThumbs.bmps[i])
       let on = vbrush.name == b.name

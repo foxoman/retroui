@@ -23,7 +23,7 @@
 ##
 ## .. code-block:: nim
 ##   app "Camera", 640, 520:
-##     let cam = cameraView(height = 420)
+##     let cam = cameraView(height = dp(420))
 ##     if cam.error.len > 0: label cam.error
 ##     row:
 ##       if button("&Photo"): cameraPhoto("", "photo.jpg")

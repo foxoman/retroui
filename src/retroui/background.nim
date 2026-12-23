@@ -289,9 +289,17 @@ when compileOption("threads"):
         release(lock)
         runTask(t)
 
+proc takeDone()
+proc backgroundQuiet*(waitMs = 2000)
+
 proc start() =
   if started: return
   started = true
+  # (0.99.47: the frame's hooks with the first task, not as the module is loaded: in a program that
+  # gives it none the linker leaves out what the tasks do -- the picture readers, 160 KB)
+  beginFrameHooks.add takeDone
+  nameFrameHook(takeDone, "background work done, its callbacks")   # (0.99.36: the frame report names it)
+  endHooks.add proc () {.nimcall.} = backgroundQuiet()   # (0.99.31: nothing runs as the globals go)
   initLock(lock)
   initCond(cond)
   initCond(askCond)
@@ -716,6 +724,3 @@ proc toBitmap*(r: sink TaskResult): Bitmap =
   result.px = move r.px
   result.changed()
 
-beginFrameHooks.add takeDone
-nameFrameHook(takeDone, "background work done, its callbacks")   # (0.99.36: the frame report names it)
-endHooks.add proc () {.nimcall.} = backgroundQuiet()   # (0.99.31: nothing runs as the globals go)

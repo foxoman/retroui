@@ -1,5 +1,120 @@
 # Changes
 
+## 0.99.47
+
+A round of the whole kit: the everyday calls written down and held to a test, the system in one
+import, less memory and smaller programs, low latency that proves itself, every failure of the
+nightly fixed, the docs made short. And the findings of Ramsa TV 2.14, Jamra 0.8.19 and 0.8.20, and
+Rate Monitor.
+
+**The system in one import**
+
+- `import retroui/systemall`: notifications now and at a time, sharing, the count and the progress
+  on the app's icon, what the user allows, links, files, one copy, starting with the computer, work in
+  the background, the tray, shortcuts of the whole desktop, the place, speech, sensors, secrets, the
+  user's contacts, calendar and photos. What is never called is not in the program.
+- `systemHas(sfShare)`: is it here? `systemAllowed(spCamera)`: may I? -- `paYes`, `paAsk`, `paNo`,
+  `paNone` --, `askSystem(spCamera)`: the system's own question, once. One pair of calls for
+  notifications, the camera, the microphone, the place, contacts, the calendar and photos, on every
+  system; `retroapk` adds the permissions of the parts the code names, and of no other
+  (`retroui/allow`).
+- `iconProgress(0.42)`: how far long work is, on the app's icon -- Windows' taskbar button, the dock
+  on Linux, macOS's Dock. `setBadge` on Windows: a red count on the taskbar button (nothing before).
+
+**The app's own bar as the title bar: macOS, Windows, Linux**
+
+- `app(..., frame = wfUnified)`: the menu bar, the tool bar, `navBar` or `appBar` in the title bar's
+  place, the window's buttons on it. macOS: a unified title bar (full-size content view), the Mac's
+  own three buttons in the bar's middle. Windows: the client area extended into the title bar,
+  Windows' borders, shadow and snap layouts kept. Linux and the BSDs: client-side decorations, the
+  buttons where the desktop has them.
+- Off unless asked for. For each system by itself: `unifiedOn = {dsMacos, dsWindows, dsLinux}`. While
+  the app runs: `setUnifiedTitleBar(on)`. The user: "Window" in `appearanceSettings`, "System Title
+  Bar" in the bar's own menu. To try: `RETRO_FRAME=unified`, `-d:retroFrame=unified`.
+- An empty part of the bar moves the window, a double click maximizes it, a right click opens the
+  window's menu. A bar of your own: `titleBarRoom(bar)`. The buttons' place: `titleButtons`.
+- GNOME on Wayland draws no frame for an app: the newer looks have this one there now, Classic
+  3.1's as before.
+
+**Right at 200 % too (a tablet, a 4K screen)**
+
+- Every message box was twice as wide as its words at 200 %. So were the preview, the speed log and a
+  tool bar's customizing: a dialog's width is design pixels, and these gave the screen's.
+- `row([dp(80), -1])`, `dialog open, "Find", dp(520)`, `form dp(110)` scale a width twice; `button("Clear",
+  w = 60)` does not scale it at all. Over two hundred places in the examples, and in the guide itself,
+  are right now. `python3 tools/scalecheck.py app.nim src/` finds them in an app, `--fix` mends the
+  plain numbers; `python3 tools/twosizes.py ./app` lays an app at 100 % and at 200 % side by side.
+- The examples' panes (Ledger, HR Book, Retro Mail, the file manager) keep their share at 200 %:
+  `split(pos, -1, 120, 300)`, in design pixels, each side left its least.
+
+**Low latency that proves itself (Ramsa TV on a 120 Hz tablet)**
+
+- `setLowLatency(true)` made a finger's way to the glass longer on one tablet (24.6 to 42.7 ms). The
+  late start and the glass's pace now each try themselves on part of the finger's frames and
+  compare the times the screen itself gives: kept where they help, given up where not, and the
+  frame report says which, with both times. They are apart -- `setLateStart`, `setGlassPace`;
+  `lateStartNow`, `glassPaceNow` while the app runs.
+- What a finger drags is led on 60 Hz touch screens too (three places in 56 ms are enough).
+
+**Smaller, less memory**
+
+- Every small build leaves out what is never called; parts of the kit that hooked themselves in at
+  the start (toasts, the color dialog, web engines, turned pictures, meshes, blurs, background
+  work) come in with their first use. Hello: 4.46 MB where 0.99.46's was 4.83; `--lean` 2.32 where it was 2.82.
+- `retrokit tiny app.nim`: a program for one look or a few (`--looks:classic,harmony`), drawn by the
+  processor, in the system's fonts, with no crash screen, inspector or old font kinds: Hello in
+  1.25 MB, 0.53 MB compressed, 1.9 MB of memory of its own at rest. `-d:retroTiny`, `-d:retroLooks=...`;
+  `--why` says what is in it.
+- On Linux XRender comes with the display and Xft with the first word in a system font: 750 KB of
+  libraries less at the start. A program at rest holds about 1.3 MB less than 0.99.46's.
+
+**New for a list, a thread, a pane**
+
+- `threadRow` and `threadLines`: a thread's replies, set in, tied by lines, folded
+  (`retroui/threadrow`, in `import retroui`).
+- `paneSheet(open, key): page do: sheet`: a page in a card over one pane of a `split`, the other
+  pane in use.
+- `feedRow(..., unread = true)`: a dot of the highlight before it. `toolButton(..., checked = on)`:
+  a clear face when on, in every look.
+- `if tableRow("Account"): ...`, `if swipeRow(...)`: a row answers in an `if` as a button does.
+
+**Fixed (Jamra's seventeen, Rate Monitor's two)**
+
+- Content drawn over a bar or over a switch above it: a panel clips at its own place in every look,
+  and runs up to a bar's foot where it touches one.
+- Finger sizes on Android and iOS tablets in every look but Classic (Web and Lumen had a desktop's).
+- An accent button with an icon was not filled in the Web and Lumen looks. `composer`'s scroll mark
+  on one empty line is gone; it wraps as its box does.
+- Gloss: one tone from any accent, not a mix of the accent and steel blue; combo words cut before
+  their arrow; chips, segments and tags with room round their words. Text boxes of one inset;
+  `badge` and `statusPill` keep their own width in a form's field.
+- The scroll bar's ends show under the pointer only, in the newer looks.
+- In a dark Classic: the ring of an unticked `checkRow`, the line round a chip, the tab bar's other
+  places (gray on gray before, in a light one too), a chart's blue.
+- Words on a face of the app's own: a table's colored cell and a field in a light `fieldStyle` had
+  white words on it in a dark scheme (`fieldInk()`).
+- `splashBox` on a phone: its words wrap, the credit takes two lines; they ran out of the box. A
+  `navBar` in a `modalSheet` of Glass was cut at its top.
+- `RETRO_LOOK=lumen ./app` tries a look in its own colors, not in 3.1's.
+
+**The nightly**
+
+- Every failure of the last runs: a window killed by its own process id in the web view's test,
+  guards round the GPU's files, a font whose table counts past its end, a TIFF, an HDR and a layered
+  file with damaged sizes. The four inputs the fuzzers found are in the tests.
+- The device check says plainly when no real device was tested.
+
+**Docs**
+
+- [The everyday calls](docs/everyday.md): one page of what most apps are made of, and which call to
+  take where two sound alike. `tests/test_everyday.nim` uses every one: none changes unseen.
+- [Three levels](docs/stability.md) -- everyday, advanced, experimental -- and what each promises.
+- The README is a start page; what was in it is [the manual](docs/manual/README.md), a page a
+  subject. [Every module by need](docs/modules.md). `llms.txt` is a page an assistant can read, not a
+  log. The guide has `threadRow`, `paneSheet`, `systemHas` and the rest of the new calls.
+- Trying a tablet on a desktop: `RETRO_TOUCH=1`; a laptop with a touch screen: `RETRO_TOUCH=1
+  RETRO_CONTROLS=auto`.
+
 ## 0.99.46
 
 Windows 11's look, **Lumen**; the Glass look at iOS's own measures, checked against its screen;

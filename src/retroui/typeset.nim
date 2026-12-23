@@ -71,7 +71,9 @@ const
     "FreeSans", "FreeSansBold", "FreeSansOblique", "FreeSansBoldOblique",
     "FreeSerif", "FreeSerifBold", "FreeSerifItalic", "FreeSerifBoldItalic",
     "FreeMono", "FreeMonoBold", "FreeMonoOblique", "FreeMonoBoldOblique"]
-  iconsPacked = staticRead("fonts/Icons.ttf.z")
+  # (0.99.47: a tiny build carries the icons -- `nf...`, 58 KB -- when it is asked to, as `retrokit
+  # tiny` does for an app that names one)
+  iconsPacked = when defined(retroTiny) and not defined(retroIcons): "" else: staticRead("fonts/Icons.ttf.z")
   IconCell = 1.25'f32        ## icons sit centered in cells this many ems wide
   FauxBoldEm* = 1'f32 / 24   ## a style made bold: its strokes this much thicker, its letters wider
   TabStops = 4               ## a tab moves to the next stop, every this many spaces (0.99.37: a stop,
@@ -274,7 +276,7 @@ proc unpackFacesSoon*(ids: openArray[FaceId]) =
   ## for the first frame to find them there: the bold of the UI, the icons.
   withLock unpackLock:
     for id in ids:
-      if (id == fIcons or builtinFace(id)) and carried(id) and fontFiles[id].size == 0 and soon[id] < 0:
+      if ((id == fIcons and iconsPacked.len > 0) or builtinFace(id)) and carried(id) and fontFiles[id].size == 0 and soon[id] < 0:
         soon[id] = unpackSoon(if id == fIcons: iconsPacked else: packedFont(id))
 
 proc faceSource(id: FaceId): FaceId =

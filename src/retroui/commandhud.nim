@@ -243,4 +243,4 @@ proc hudAfter() =
   if hudOpen: drawHud()
   elif ctrlHeld.on: drawShortcutSheet()
 
-menubarHooks = (hudBefore, hudAfter)
+when not defined(retroTiny): menubarHooks = (hudBefore, hudAfter)

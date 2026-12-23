@@ -42,7 +42,6 @@ const
   idle = color(128, 128, 128)
   me = color(192, 0, 0)
   them = color(0, 0, 192)
-  good = color(0, 128, 0)
   States = ["Available", "Away", "Busy", "Invisible"]
   Shows = ["", "away", "dnd", ""]
   Servers = ["yax.im", "xmpp.jp", "jabber.hot-chilli.net", "jabberes.org", "chatterboxtown.us"]
@@ -1034,7 +1033,7 @@ proc band(title, sub: string; tall = false) =
   text(tx, ty, title, color(255, 255, 255), style(bold = true, size = ts))
   if sub.len > 0: text(tx, ty + int(float(FontH) * ts) + dp(2), sub, brandSoft, style())
 
-proc note(glyph, s: string; c = good) = iconLabel(glyph, s, color = c, iconColor = c)
+proc note(glyph, s: string; c = goodInk()) = iconLabel(glyph, s, color = c, iconColor = c)
 
 proc saidLine() =
   if said.len > 0:
@@ -1071,11 +1070,11 @@ proc signOnBox() =
   space(4)
   saidLine()
   row:
-    if button("< &Back", w = 70, enabled = not signing): screen = scWelcome
+    if button("< &Back", w = dp(70), enabled = not signing): screen = scWelcome
     spring()
     if signing:
-      if button("Cancel", w = 90): signOff()
-    elif button("Sign &On", isDefault = true, w = 90): signOn()
+      if button("Cancel", w = dp(90)): signOff()
+    elif button("Sign &On", isDefault = true, w = dp(90)): signOn()
   if signing: wakeIn(200)
 
 proc createBox() =
@@ -1095,9 +1094,9 @@ proc createBox() =
   space(4)
   saidLine()
   row:
-    if button("< &Back", w = 80, enabled = not registering): screen = scWelcome
+    if button("< &Back", w = dp(80), enabled = not registering): screen = scWelcome
     spring()
-    if button("&Create Account", isDefault = true, w = 130, enabled = not registering): createAccount()
+    if button("&Create Account", isDefault = true, w = dp(130), enabled = not registering): createAccount()
   if registering: wakeIn(200)
 
 proc addMeCode(size = 3) =
@@ -1216,19 +1215,19 @@ proc friendsList() =
     menuSeparator()
     if menuItem("&Remove"): showRemove = true
   row:
-    if button("&Talk", w = 54, enabled = selected.len > 0):
+    if button("&Talk", w = dp(54), enabled = selected.len > 0):
       let t = talkWith(selected)
       t.win.open = true
       mdiActivate(t.win)
-    if button("&Room", w = 54):
+    if button("&Room", w = dp(54)):
       roomNick = localOf(address)
       if roomJid.len == 0 and services.hasKey("rooms"): roomJid = "lounge@" & services["rooms"]
       showRoom = true
-    if button("A&dd", w = 54):
+    if button("A&dd", w = dp(54)):
       addJid = ""
       addName = ""
       showAdd = true
-    if button("A&way", w = 54): showAway = true
+    if button("A&way", w = dp(54)): showAway = true
 
 proc conversation(t: Talk) =
   let b = buddies.getOrDefault(t.jid)
@@ -1301,7 +1300,7 @@ proc conversation(t: Talk) =
           row:
             label(l.who, bold = true, color = (if l.mine: me else: them), literal = true)
             label(l.time, color = idle)
-            if l.locked: label(nfLock, color = (if l.failed: busyC else: good), literal = true)
+            if l.locked: label(nfLock, color = (if l.failed: busyC else: goodInk()), literal = true)
             if l.url.len == 0: label(l.text & (if l.failed: "   (not sent)" else: ""), literal = true,
                                      color = (if l.failed: busyC else: Color()))
           if l.url.len > 0 and isAudio(l.url):
@@ -1429,7 +1428,7 @@ proc dialogs() =
         for i, d in devs:
           withId("dev" & $d.id):
             let fp = d.fingerprint
-            let c = if d.trust == tDistrusted: busyC elif d.trust == tVerified: good else: Color()
+            let c = if d.trust == tDistrusted: busyC elif d.trust == tVerified: goodInk() else: Color()
             if fp.len > 0:
               # (in two lines of four groups, as the other apps show it)
               styledText(fp[0 ..< 35], style(mono = true), color = c)
@@ -1441,9 +1440,9 @@ proc dialogs() =
                     of tDistrusted: "Not trusted: gets no messages"
                     of tUndecided: "Trusted until you verify one of theirs", color = idle)
               spring()
-              if d.trust != tVerified and fp.len > 0 and button("&Verified", w = 80):
+              if d.trust != tVerified and fp.len > 0 and button("&Verified", w = dp(80)):
                 keys.omemoTrust(infoJid, d.id, tVerified)
-              if d.trust != tDistrusted and button("&Don't Trust", w = 96):
+              if d.trust != tDistrusted and button("&Don't Trust", w = dp(96)):
                 keys.omemoTrust(infoJid, d.id, tDistrusted)
         label("Yours:", color = idle)
         styledText(keys.omemoFingerprint[0 ..< 35], style(mono = true), color = idle)

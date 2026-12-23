@@ -27,11 +27,12 @@ const
   News = "CHANGELOG.md"
   Guide = "docs/controls.md"
   Lessons = "tutorials/README.md"
+  Manual = "docs/manual/README.md"
   GuideList = "@guide"          # (a phone's lists of pages: no file)
   LessonList = "@lessons"
   AboutPage = "@about"
 
-  Pages = [("Read Me", Home), ("The Syntax", "docs/syntax.md"),
+  Pages = [("Read Me", Home), ("The Everyday Calls", "docs/everyday.md"), ("The Syntax", "docs/syntax.md"),
            ("Interface Guidelines", "docs/hig.md"), ("A Look of Your Own", "docs/customizing.md"),
            ("The System's Features", "docs/system.md"), ("Retro Designer", "docs/designer.md"),
            ("The Examples", "examples/README.md"), ("Building", "BUILDING.md"),
@@ -53,7 +54,7 @@ template root(): string = rootDir
 
 var
   texts: Table[string, string]           # (the pages read: the file's text)
-  guidePages, lessonPages: seq[(string, string)]   # (title, path), in their contents' order
+  guidePages, lessonPages, manualPages: seq[(string, string)]   # (title, path), in their contents' order
   cur = Home                              # the page shown (desktop)
   back, fwd: seq[string]                  # its Back and Forward
   stacks: array[5, seq[string]]           # a phone's: each tab's pages, the shown last
@@ -63,6 +64,7 @@ var
   navW = 250
   guideOpen = true
   lessonsOpen = false
+  manualOpen = false
   aboutOpen = false
   lastLink = "-"                          # (the address's place, as last seen)
   status = ""
@@ -117,9 +119,11 @@ proc titleOf(path: string): string =
   for (t, p) in Pages: (if p == path: return t)
   for (t, p) in guidePages: (if p == path: return t)
   for (t, p) in lessonPages: (if p == path: return t)
+  for (t, p) in manualPages: (if p == path: return t)
   case path
   of Guide: "The Controls Guide"
   of Lessons: "Tutorials"
+  of Manual: "The Manual"
   of GuideList: "The Guide"
   of LessonList: "Learn"
   of AboutPage: "About"
@@ -134,6 +138,8 @@ proc loadContents() =
   for g in guidePages.mitems: g[1] = "docs/" & g[1]
   lessonPages = linksIn(readPage(Lessons), "", true)
   for l in lessonPages.mitems: l[1] = "tutorials/" & l[1]
+  for (t, p) in linksIn(readPage(Manual), "", false):
+    if '/' notin p: manualPages.add (t, "docs/manual/" & p)      # (its own pages, not those beside it)
 
 # ---- following a link ------------------------------------------------------------------------------
 
@@ -255,6 +261,7 @@ proc treeLabelOf(path: string): string =
   ## (the tree's path of labels to the page, for its choice)
   for (t, p) in guidePages: (if p == path: return "The Controls Guide/" & t)
   for (t, p) in lessonPages: (if p == path: return "Tutorials/" & t)
+  for (t, p) in manualPages: (if p == path: return "The Manual/" & t)
   if path == Guide: return "The Controls Guide"
   if path == Lessons: return "Tutorials"
   titleOf(path)
@@ -328,7 +335,8 @@ proc desktop() =
     treeSel = treeLabelOf(cur)
     if cur in [Guide] or cur.startsWith("docs/guide/"): guideOpen = true
     if cur.startsWith("tutorials/"): lessonsOpen = true
-  split(navW, -1):
+    if cur.startsWith("docs/manual/"): manualOpen = true
+  split(navW, -1, 160, 320):
     tree(treeSel, -1):
       if leaf(titleOf(Home)): show(Home, "")
       branch "The Controls Guide", guideOpen:
@@ -337,11 +345,15 @@ proc desktop() =
       branch "Tutorials", lessonsOpen:
         for (t, p) in lessonPages:
           if leaf(t): show(p, "")
+      branch "The Manual", manualOpen:
+        for (t, p) in manualPages:
+          if leaf(t): show(p, "")
       for (t, p) in Pages:
         if p != Home and leaf(t): show(p, "")
     case treeClicked()
     of "The Controls Guide": show(Guide, "")
     of "Tutorials": show(Lessons, "")
+    of "The Manual": show(Manual, "")
     else: discard
   do:
     pageView(cur)

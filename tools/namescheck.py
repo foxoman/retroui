@@ -27,7 +27,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = ["README.md", "llms.txt", "BUILDING.md", os.path.join("skills", "retroui", "SKILL.md")] + \
        sorted(glob.glob(os.path.join("skills", "retroui", "references", "*.md"))) + \
-       sorted(glob.glob(os.path.join("docs", "*.md")))
+       sorted(glob.glob(os.path.join("docs", "*.md"))) + \
+       sorted(glob.glob(os.path.join("docs", "manual", "*.md")))
 NOT_APP = {"uirelays"}        # (the drivers' own: not imported by apps as one module)
 
 
@@ -41,6 +42,11 @@ def modules():
             for m in re.findall(r"retroui/([a-z0-9_]+)", f.read()):
                 if m not in NOT_APP and os.path.exists(os.path.join(ROOT, "src", "retroui", m + ".nim")):
                     found.add(m)
+    # (0.99.47: the map of the modules -- docs/modules.md -- names them without the "retroui/")
+    with open(os.path.join(ROOT, "docs", "modules.md"), encoding="utf-8") as f:
+        for m in re.findall(r"`([a-z0-9_]+)`", f.read().split("## Building and the GPU")[0]):
+            if os.path.exists(os.path.join(ROOT, "src", "retroui", m + ".nim")):
+                found.add(m)
     return sorted(found)
 
 

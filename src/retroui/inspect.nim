@@ -440,6 +440,10 @@ proc findNode*(tree: openArray[AccessNode]; name: string; roles: set[AccessRole]
          (pass == 1 and want.len > 0 and want in have):
         if k == nth: return i
         inc k
+  # (0.99.47: the name as the code has it, the app in another language: "Save" finds its button)
+  if want.len > 0 and translating():
+    let said = plainName(tr(name))
+    if said != name: return findNode(tree, said, roles, nth)
   -1
 
 proc nodeRect*(n: AccessNode): Rect = logical(n)

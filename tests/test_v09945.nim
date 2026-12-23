@@ -117,12 +117,12 @@ block:
   t = getMonoTime()
   p.held(t)
   check not p.due(r) and p.holds == 1, "after a hold: the frames given before it not counted"
-  for i in 0 ..< 8: p.note(9.0 + r, t)          # (one shorter)
-  check p.due(r), "one sooner: still one waiting, held again"
+  for i in 0 ..< 16: p.note(9.0 + r, t)         # (one shorter: 0.99.47 looks at sixteen)
+  check p.due(r) and p.verdict == pvKept, "one sooner: still one waiting, held again"
   p.held(getMonoTime())
   t = getMonoTime()
-  for i in 0 ..< 8: p.note(9.0 + r, t)          # (no sooner: the queue was not why)
-  check not p.due(r) and abs(p.least - (9.0 + r)) < 0.01, "a hold that brought none sooner: the least learnt"
+  for i in 0 ..< 16: p.note(9.0 + r, t)         # (no sooner: the queue was not why)
+  check not p.due(r) and p.verdict == pvGivenUp, "a hold that brought none sooner: no more of them (0.99.47)"
   for i in 0 ..< 8: p.note(9.0 + r, t)
   check not p.due(r), "... and not held again for it"
   discard p.due(1000 / 60)

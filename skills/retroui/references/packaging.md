@@ -1,9 +1,18 @@
 # Build and package
 
-(Retro Nim UI 0.99.40 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.47 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
+
+## New in 0.99.47
+
+- `retrokit tiny app.nim [--looks:classic,web]`: the smallest program (Linux; clang and lld): the
+  processor draws, the system's fonts, only the looks named, no crash screen and no inspector. For a
+  small tool with controls. It keeps Arabic, screen readers, the keyboard, every control. An app with
+  icons adds `-d:retroIcons` (the symbols) or `-d:retroPixelIcons`.
+- `retrokit small` leaves out what is never called, on Linux too. `--why` for either says what each
+  module brings.
 
 ## New in 0.99.15
 
@@ -22,7 +31,7 @@ fails there, not in an app's build.
   is `tr(...)` first; a text glued from fixed parts and values
   (`"Could not open " & name`, `"Page " & $i & " of " & $n`) has its parts
   translated when they are keys with their spaces ("Could not open ",
-  " of "). README's "Translating an app" has the whole of it.
+  " of "). docs/manual/text-and-languages.md has the whole of it.
 
 ```sh
 nim c -r -d:release -d:useMalloc app.nim                      # this computer

@@ -527,7 +527,7 @@ proc composeWindow() =
       cAtts.add (cAttachPath, extractFilename(cAttachPath), int getFileSize(cAttachPath))
       cDirty = true
     except OSError as e: cError = e.msg
-  dialog cLaterOpen, "Send Later", dp(320):
+  dialog cLaterOpen, "Send Later", 320:
     if cLaterDay.year == 0: cLaterDay = today().addDays(1)
     label "Send it on:"
     datePicker(cLaterDay)

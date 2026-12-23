@@ -17,6 +17,9 @@ proc jsonText(s: string): string =
     else: result.add c
   result.add '"'
 
+proc iconProgress*(value: float): bool {.discardable.} = false
+  ## (0.99.47) None in a page: its title can say it (`setTitle`).
+
 proc notifyAvailable*(): bool =
   ## The browser shows notifications and the user did not refuse them.
   systemCall("notify.allowed", "") notin ["no", "denied", "\0"]

@@ -812,13 +812,16 @@ proc vulkanReady*(): bool =
       result = vk.ok
 
 var
-  vkEarlyGlobs = ""            # (the drivers the early thread's loader was told: cleared after)
+  vkEarlyGlobsKept = create(string)   # (the drivers the early thread's loader was told: cleared after;
+                               # 0.99.47: behind a pointer, the hook at exit reads it)
   vkEarlyStarted = false
 when compileOption("threads"):
   var vkEarlyThread: Thread[string]
 
 var vkEarlyMore: proc () {.nimcall, gcsafe.}
   ## (0.99.35: what the early thread does after the device -- the renderer's pipelines, `vdEarly`)
+
+template vkEarlyGlobs: untyped = vkEarlyGlobsKept[]
 
 proc earlyOpen(globs: string) {.thread.} =
   {.cast(gcsafe).}:

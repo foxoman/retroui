@@ -30,7 +30,7 @@ import std/[os, strutils, tables, algorithm, sequtils, json, math, sets]
 from std/times import fromUnix, epochTime
 from std/unicode import runes, toUTF8
 import retroui
-import retroui/[barcode, scanner, device]
+import retroui/[barcode, scanner, device, systemall]
 import retroui/[textwidgets, richedit, qrcode, pdfview, tilemap, mvt, capture, mediasession, system,
                 secrets, update, jobs, tray, motion, forcegraph, assistant, modelstore, terminal,
                 textengine, floating, feed, picture, game, lottie, jpeg, shelves, ninepatch, speedlog]
@@ -932,7 +932,7 @@ opts(looks = phoneLooks, both = true)
 example("styled", "Control styles: ControlStyle, styled",
         "A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle` (a `menuButton` and a `splitButton` too), `segmentStyle`, `switchStyle`, `sliderStyle` and `fieldStyle` (text boxes, combo boxes, search boxes, date fields: `selected` the ring while it has the keys) -- and every other kind's (`styleAll`); for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk`, `styledKnob` and `styledField` draw a face of your own control in a style.",
         380, 130, ["ControlStyle", "Paint", "paint", "styled", "buttonStyle", "segmentStyle", "switchStyle",
-                   "sliderStyle", "fieldStyle", "styleOn", "styledFace", "styledInk", "styledKnob",
+                   "sliderStyle", "fieldStyle", "fieldInk", "styleOn", "styledFace", "styledInk", "styledKnob",
                    "styledField", "fillPaint", "styleRadius"], std3):
   let pill = ControlStyle(face: paint(color(52, 54, 60), color(36, 38, 42)), ink: color(240, 240, 242),
                           selected: paint(color(255, 92, 70)), radius: 999, shadow: 4,
@@ -1202,7 +1202,7 @@ example("comboedit", "comboEdit",
         320, 170, ["comboEdit"], popup4):
   var city = "Ber"
 do:
-  comboEdit(city, ["Berlin", "Bern", "Beirut", "Muscat", "Sohar"], w = 180, enabled = shotEnabled)
+  comboEdit(city, ["Berlin", "Bern", "Beirut", "Muscat", "Sohar"], w = dp(180), enabled = shotEnabled)
   aim()
 
 example("hotkeyedit", "hotkeyEdit",
@@ -1459,7 +1459,7 @@ example("combo", "combo",
   var comboFruits = @["Apple", "Banana", "Cherry", "Dates", "Figs", "Grapes"]
   var fruitCombo = 2
 do:
-  combo(comboFruits, fruitCombo, w = 160, enabled = shotEnabled)
+  combo(comboFruits, fruitCombo, w = dp(160), enabled = shotEnabled)
   aim()
 
 example("checklist", "checkList",
@@ -1607,7 +1607,7 @@ example("propertygrid", "propertyGrid",
                 colorProp("Label", color(0, 128, 0), "Look")]
   var propSel = 0
 do:
-  propertyGrid(props, propSel, height = 220)
+  propertyGrid(props, propSel, height = dp(220))
 
 example("formof", "formOf, gridOf: forms and grids from your types",
         "A form made from an object's fields -- a text box for a string, a check box for a bool, a number field, a list of an enum's values, a date, a color -- with captions from the fields' names, and pragmas for the rest: `caption`, `help` (a line under it), `required`, `limits`, `maxLen`, `multiline`, `decimals`, `readonly`, `noForm`. What is wrong is said under the field; `formValid` and `formErrors` say it to the app. `gridOf` shows a seq of them, a column a field, sorted by a header's click.",
@@ -1712,7 +1712,7 @@ do:
       label "Page 3 of 12"
       statusSep()
       label "Zoom:"
-      spin(zoomPct, 10, 400, w = 70)
+      spin(zoomPct, 10, 400, w = dp(70))
 
 example("statuspill", "statusDot, statusPill",
         "A state by its color (0.99.44): `statusDot` a dot and its word -- \"Online\", \"Offline\" --, breathing while `stWorking`; `statusPill` the state in a small pill, its color's pale one behind it, a line of it round it, a dot or a glyph in it. `StatusTone`: neutral, info, good, warning, bad, working.",
@@ -2122,7 +2122,7 @@ settings page and the parts of a phone app.
 """)
 
 example("toolbar", "toolbar, toolButton, toolSeparator, toolSpace",
-        "A tool bar of small buttons; those that do not fit go into a \"more\" menu. `down` shows a button held in. `checked` (0.99.38) shows a set state -- its `checkedGlyph` (a filled star for an outlined one) in the accent's colour, or `tint`'s; a screen reader hears it pressed. `toolSeparator()` is a gap between groups, `toolSeparator(line = true)` an etched line in it; `toolSpace(20)` is room of your own, and `toolSpace()` all the room the bar has left -- what follows it is at the bar's right end. Its buttons are one stop of Tab, as in Windows: the arrows go along them, Home and End to the ends, Space or Enter presses the one lit (any run of tool buttons is so: a palette's tools); a window starts at its first box, not at its tool bar. F6 goes to it from the other parts of the window.",
+        "A tool bar of small buttons; those that do not fit go into a \"more\" menu. `down` shows a button held in. `checked` (0.99.38) shows a set state -- its `checkedGlyph` (a filled star for an outlined one) in the accent's colour, or `tint`'s, on a clear face of its own in every look (0.99.47); a screen reader hears it pressed. `toolSeparator()` is a gap between groups, `toolSeparator(line = true)` an etched line in it; `toolSpace(20)` is room of your own, and `toolSpace()` all the room the bar has left -- what follows it is at the bar's right end. Its buttons are one stop of Tab, as in Windows: the arrows go along them, Home and End to the ends, Space or Enter presses the one lit (any run of tool buttons is so: a palette's tools); a window starts at its first box, not at its tool bar. F6 goes to it from the other parts of the window.",
         360, 70, ["toolbar", "toolButton", "toolSeparator", "toolSpace"],
         @[ssNormal, ssTouch, ssDark, ssHover, ssPressed]):
   toolbar:
@@ -2597,6 +2597,28 @@ do:
     if button("&Apply", isDefault = true): filtersOpen = false
 opts(settle = 300, reset = proc () = filtersOpen = true)
 
+example("panesheet", "paneSheet",
+        "A page in a card that rises over one pane (0.99.47) -- a web page over a reader's story, a film's details over its list --, the pane beside it going on as it was; `bottomSheet` and `modalSheet` have the whole window. `paneSheet(open, key): page do: sheet`: the page stays seen behind the card, dimmed, taking no input. The card's top drawn down, a tap above it, Esc and the phone's Back close it. Lay a system's view in it (a web page, a video) once `paneSheetAt()` is 1: it has stopped moving.",
+        460, 230, ["paneSheet", "paneSheetAt", "paneSheetUnder", "beginPaneSheet", "endPaneSheet"], std3):
+  var linkOpen = true
+  var storiesW = 150
+do:
+  split(storiesW, 210, 120, 160):
+    panel(210):
+      for i in 1 .. 4: label "Story " & $i
+  do:
+    paneSheet(linkOpen, "link"):
+      panel(210):
+        heading "Story 1"
+        paragraph "The story goes on under the card, dimmed while it is up."
+        if button("Open the &link"): linkOpen = true
+    do:
+      row([-1, 0]):
+        label("example.com", bold = true)
+        if toolButton(nfTimes, "Close"): linkOpen = false
+      paragraph "The page's words, in a card of this pane alone."
+opts(settle = 700, reset = proc () = linkOpen = true)
+
 example("popover", "popover",
         "A bubble with an arrow to the control it is for, under it or over it as there is room: a few controls, a note. Esc or a click outside it closes it.",
         320, 150, ["popover"], std3):
@@ -2654,7 +2676,7 @@ do:
 opts(looks = phoneLooks)
 
 example("feedrow", "feedRow",
-        "A row of a feed -- a story, a message, a post -- in one call (0.99.46): its content is the body, the row as tall as it; the look draws it held, under the pointer, `selected` (the page beside the list shows it), `read` (softer) and the line to the next. One call owns the press on it: a tap opens it (`clicked`), a swipe does `trailing` or `leading` at once (`done`), a hold or a right click lifts it with its `menu` (`action`), a scroll is the page's, and a button on it takes its own. The first argument tells the rows apart: the item's own id.",
+        "A row of a feed -- a story, a message, a post -- in one call (0.99.46): its content is the body, the row as tall as it; the look draws it held, under the pointer, `selected` (the page beside the list shows it), `read` (softer), `unread` (0.99.47: a dot of the highlight before it) and the line to the next. One call owns the press on it: a tap opens it (`clicked`), a swipe does `trailing` or `leading` at once (`done`), a hold or a right click lifts it with its `menu` (`action`), a scroll is the page's, and a button on it takes its own. The first argument tells the rows apart: the item's own id.",
         360, 270, ["feedRow", "beginFeedRow", "endFeedRow", "FeedRowHit"], std3):
   var newsOpen = 0
   var newsSaved = [false, true, false]
@@ -2662,16 +2684,33 @@ do:
   for i, (site, head) in [("news.example.com", "A reader for the news, made in Nim"),
                           ("blog.example.org", "Frames that wait for the glass"),
                           ("lab.example.net", "A font with two scripts, one hand")]:
-    let h = feedRow("news" & $i, selected = newsOpen == i, read = i == 2, trailing = "Save",
-                    leading = "Hide", menu = ["Save", "Copy link", "Share"]):
+    let h = feedRow("news" & $i, selected = newsOpen == i, read = i == 2, unread = i == 1,
+                    trailing = "Save", leading = "Hide", menu = ["Save", "Copy link", "Share"]):
       row([-1, 0]):
         label(site, color = hereMuted())
-        if toolButton(nfBookmark, "Save", down = newsSaved[i]):
+        if toolButton(nfBookmark, "Save", checked = newsSaved[i]):
           newsSaved[i] = not newsSaved[i]
       label(head, bold = true)
     if h.clicked: newsOpen = i
     if h.done == sdLeft or h.action == 0: newsSaved[i] = true
 opts(looks = phoneLooks)
+
+example("threadrow", "threadRow, threadLines",
+        "A thread (0.99.47): replies set in by how deep they answer, each tied by a line to what it answers -- a mail's conversation, a chat's, a forum's. `threadLines(depths)` says once, as the replies change, which lines go on past each row; `threadRow(key, depth, lines)` draws a row's own, its content the body, as tall as it. `replies` is how many answers it has: a mark on the line folds them (`fold`; the app shows or leaves out those rows), `folded` turns the mark. `held` asks for the row's menu, `tint` colors its line (the person whose thread it is), `plain` leaves out the card, `step` how far each level is set in. 3.1's look has its dotted lines and its [+] box.",
+        400, 250, ["threadRow", "threadLines", "beginThreadRow", "endThreadRow", "ThreadHit"], std3):
+  var answersFolded = false
+  let replyDepths = [0, 1, 2, 0]
+  let replyLines = threadLines(replyDepths)
+  let replyAnswers = [2, 1, 0, 0]
+do:
+  for i, (who, words) in [("Ada", "Which room is free on Friday?"), ("Omar", "The one on the second floor."),
+                          ("Ada", "Thank you, booked."), ("Lina", "I can bring the projector.")]:
+    if answersFolded and i in 1 .. 2: continue
+    let h = threadRow("reply" & $i, replyDepths[i], replyLines[i], replies = replyAnswers[i],
+                      folded = i == 0 and answersFolded):
+      label(who, bold = true)
+      label(words)
+    if h.fold and i == 0: answersFolded = not answersFolded
 
 example("hereink", "hereInk, withInk, beginInk",
         "Each surface has its own ink (0.99.46): the page's, a bar's, a chosen row's, a control's own face. The kit's words and icons take the one of the surface they lie on; for what the app draws, `hereInk()` is the ink that reads here, `hereMuted()` the softer one, `hereFace()` the face under it -- not `ui.theme.text`, which is the page's. A face of your own: `withInk(ink, face)` round what lies on it -- its buttons and text boxes come in the look's scheme that reads there, `schemeOn(face)` --, or `inkOver(face)` for the ink alone. A color of your own -- a state's green, a link's blue -- is kept where it reads and moved toward white or black where it does not by `readsHere(c)` (on what is under it now) and `readsOn(c, face)`; `bareInk(c)` is what `label` makes of the color it is given, `hintInk()` a box's hint, `inkSurface()` which surface this is.",
@@ -3085,7 +3124,7 @@ example("navrail", "navRail",
         360, 300, ["navRail"], std3):
   var railAt = 0
 do:
-  row([dp(84), -1]):
+  row([84, -1]):
     navRail(["Home", "Search", "Library", "Settings"], railAt, [nfHome, nfSearch, nfList, nfCog],
             badges = ["", "", "3", "\u2022"])
     col:
@@ -3382,7 +3421,7 @@ example("chart", "chart",
         440, 240, ["chart", "series", "lineSeries", "xySeries", "ohlcSeries", "chartColors"], @[ssNormal, ssTouch, ssDark, ssFocused, ssHover]):
   chart("Sales by month", chBar, chMonths,
         [series("2025", [120.0, 150, 90, 180, 210, 250]),
-         series("2026", [140.0, 170, 130, 190, 240, 280])], height = 220)
+         series("2026", [140.0, 170, 130, 190, 240, 280])], height = dp(220))
   aimAt(0.77, 0.6)
 
 example("chartcombo", "A combo chart",
@@ -3392,20 +3431,20 @@ example("chartcombo", "A combo chart",
         [series("Revenue", [120.0, 150, 90, 180, 210, 250]),
          lineSeries("Margin", [0.21, 0.25, 0.18, 0.27, 0.3, 0.33])],
         ChartOpts(title: "Revenue and margin", format: NumFormat(prefix: "$", suffix: "K"),
-                  format2: NumFormat(percent: true), dataLabels: false), height = 220)
+                  format2: NumFormat(percent: true), dataLabels: false), height = dp(220))
 
 example("gauge", "gauge",
         "One value on a dial, with a target and bands.",
         260, 200, ["gauge"], std3):
   gauge("Sales vs target", 78, hi = 100, target = 90, format = NumFormat(suffix: "%"),
-        height = 180)
+        height = dp(180))
 
 example("gaugebands", "gauge in bands, rangeBar",
         "A dial in bands of your own, each with its name: the needle at the value, the number and the band it is in under it. The bands take the scheme's state colours by turn unless they name their own; `sweep` gives a band more of the dial than its numbers would. `rangeBar` is the same bands as a bar of cells, a marker over the value's; `bandOf` says which band a value is in.",
         400, 300, ["bandOf", "rangeBar"], std3):
   let air = [Band(upTo: 50, label: "Good"), Band(upTo: 100, label: "Moderate"),
              Band(upTo: 150, label: "Poor"), Band(upTo: 300, label: "Bad", sweep: 30)]
-  gauge("Air quality", 72, 0, 300, air, height = 200)
+  gauge("Air quality", 72, 0, 300, air, height = dp(200))
   rangeBar(air, 72, 0)
 
 example("simplecharts", "barChart, lineChart, pieChart",
@@ -3435,7 +3474,7 @@ example("chartkinds", "The 21 kinds of chart",
   adaptive(230):
     for k in ChartKind:
       card($k):
-        chart("", k, salesTable, "Month", kindCols(k), height = 150)
+        chart("", k, salesTable, "Month", kindCols(k), height = dp(150))
 
 example("livegraph", "liveGraph",
         "A task manager's graph: the last values, the newest at the right, on a grid that moves with them. Give it a number that grows by one with each new value: the picture is kept and moved a step, only the new part drawn -- a frame costs a copy, however many values (retroui/sysmon reads the numbers).",
@@ -3646,7 +3685,7 @@ example("mapview", "mapView",
         600, 320, ["mapView", "cityMarker", "fitTo", "zoomTo", "resetView", "countryName", "countryCode", "latLonOf"], @[ssNormal, ssTouch, ssDark, ssHover]):
   var worldMap = MapState()
 do:
-  mapView(worldMap, height = 300,
+  mapView(worldMap, height = dp(300),
           values = [("OM", 120.0), ("AE", 340.0), ("SA", 510.0), ("IN", 800.0),
                     ("GB", 380.0), ("US", 950.0)],
           markers = [cityMarker("Muscat", size = 6), cityMarker("London")],
@@ -3660,7 +3699,7 @@ example("regionmap", "regionShapes: a country's regions",
   var omanMap = MapState(shapes: regionShapes("OM"))
   var omanChosen = @["OM-MA"]
 do:
-  let ev = mapView(omanMap, height = 300, chosen = omanChosen,
+  let ev = mapView(omanMap, height = dp(300), chosen = omanChosen,
                    values = [("Muscat", 120.0), ("Dhofar", 40.0), ("Al Batinah North", 80.0)],
                    legendTitle = "Guests")
   if ev.clicked and ev.code.len > 0: toggleChosen(omanChosen, ev.code)
@@ -3785,7 +3824,7 @@ example("webview", "webView, webRun, webPost",
                    "webInject", "webCapabilities", "webInfoState", "webAppKeys", "webAppKeysText"], std3):
   let ev = webView("html:<title>Order 1042</title><h3>Order 1042</h3>" &
                    "<p>Ready to <b>ship</b> on Sunday.</p><ul><li>12 chairs<li>2 tables</ul>",
-                   height = 150, key = "order", engine = weSystem)
+                   height = dp(150), key = "order", engine = weSystem)
   row([70, 70, -1]):
     if button("&Back", enabled = ev.canGoBack): webGoBack("order")
     if button("&Ask"): webRun("order", "document.title")
@@ -4126,7 +4165,7 @@ example("picture", "picture: photos for lists",
     writeFile(shotPhoto, encodeJpeg(samplePicture(360, 240, 3), 85))
 do:
   row:
-    picture(shotPhoto, w = 180, h = 120)
+    picture(shotPhoto, w = dp(180), h = dp(120))
     shimmer(place(100, 120))
 opts(settle = 40)
 
@@ -4210,7 +4249,7 @@ example("videoview", "videoView",
                    "setVideoText", "videoCue", "VideoTrack"], std3):
   let movie = getHomeDir() / "Videos" / "Harbour.avi"
 do:
-  videoView(movie, height = 260)
+  videoView(movie, height = dp(260))
 opts(settle = 1200)
 
 example("cameraview", "cameraView",
@@ -4219,7 +4258,7 @@ example("cameraview", "cameraView",
                    "cameraClose", "cameraCaps", "cameraZoom", "cameraFlash", "cameraFocus",
                    "cameraExposure", "recordSound", "stopRecordingSound", "recordingSound",
                    "soundLevel"], std3):
-  let cam = cameraView(height = 240)
+  let cam = cameraView(height = dp(240))
   row:
     if button("&Photo"): cameraPhoto("", "photo.jpg")
     if button(if cam.recording: "&Stop" else: "&Record"):
@@ -4300,6 +4339,23 @@ example("notify", "notify, share, haptic",
     if button("&Tap"): haptic(hSuccess)
     if button("&Attention"): requestAttention()
 
+
+example("systemall", "systemHas, systemAllowed, askSystem",
+        "Two questions before a feature of the system is offered (0.99.47, `retroui/systemall`: all of the system in one import). `systemHas(sfShare)`: is it here? -- a button is shown only where it does something. `systemAllowed(spCamera)`: may I? -- `paYes`, `paAsk` (not asked yet: `askSystem(spCamera)` shows the system's own question, once), `paNo` (only the system's settings change it: `openSettings(\"app\")`), `paNone` (no such thing here). Ask as the person presses what needs it, never at the start.",
+        380, 120, ["systemHas", "systemAllowed", "askSystem", "systemFeatures", "SystemFeature", "SystemPart",
+                   "iconProgress"], std3):
+  if systemHas(sfNotify): label "This system shows notifications."
+  form 0:
+    field "The camera:":
+      case systemAllowed(spCamera)
+      of paYes: statusPill "Allowed", stGood
+      of paNone: statusPill "Not here", stNeutral
+      of paNo: (if link("Refused: open the settings"): discard openSettings("app"))
+      of paAsk: (if link("Ask"): askSystem(spCamera))
+  row:
+    label "On the app's icon:"
+    if button("42 %"): iconProgress(0.42)
+    if button("Done"): iconProgress(-1)
 
 example("device", "takeLink, askUnlock, motion, pictureInPicture, the store",
         "The device past the window (`retroui/device`): `takeLink` the link that opened the app (`retroapk --links:myapp`, `retroios --links`), `singleInstance` one copy at a time on desktops (another hands it what it was opened with), `registerLinks` on Linux and Windows; `askUnlock` and `unlockAnswer` the system's fingerprint, face or PIN sheet; `motion`, `shaken` and `glassTilt` the motion sensors; `pictureInPicture` (`retroapk --pip`); `dragToApps` and `droppedFromApps` drag and drop with the app beside it; `storeStart`, `storeProducts`, `storeBuy`, `storeEvent`, `storeFinish`, `storeOwned` purchases (Google Play's billing library the app brings, StoreKit). examples/androidapis.nim tries each.",
@@ -4471,7 +4527,7 @@ screen readers, right-to-left and the phone's sizes stay as they are:
   the scheme's accent (`Theme.accent` and `accentText`; the highlight's
   where a scheme names none);
 - **a text style and a height** for `button`, `edit`, `spin`, `intEdit`
-  and `numberEdit`: `spin(n, 0, 99, h = 44, style = style(bold = true, size
+  and `numberEdit`: `spin(n, 0, 99, h = dp(44), style = style(bold = true, size
   = 1.5))` -- the box grows with its text, its arrows with the box;
   `withTextStyle(style(size = 1.3)): ...` sets the text of everything
   drawn in it;
@@ -4580,15 +4636,34 @@ app "Calculator", 260, 320, resizable = false:   # the window keeps its size
   ...
 ```
 
-Or build with `-d:retroFrame=classic`, or start with `RETRO_FRAME=classic`.
+**The app's own bar as the title bar** (0.99.47): `frame = wfUnified`. The
+app's first bar -- `menubar`, `toolbar`, `navBar`, `appBar` -- is in the title
+bar's place, the window's buttons on it: a Mac's unified title bar, Windows'
+extended one, client-side decorations on Linux. Off unless asked for;
+`unifiedOn` says on which of the three. An empty part of the bar moves the
+window, a double click maximizes it, a right click opens the window's menu.
+A page with no bar at its top gets a plain title bar in the look. A bar the
+app draws itself calls `titleBarRoom(bar)`.
+
+```nim
+app "Notes", 900, 600, frame = wfUnified:        # every desktop
+  toolbar: ...
+app "Notes", 900, 600, frame = wfUnified, unifiedOn = {dsMacos, dsWindows}:
+  toolbar: ...                                   # Linux keeps the system's
+setUnifiedTitleBar(false)                        # while it runs: the system's back
+```
+
+Or build with `-d:retroFrame=classic` (`unified`), or start with `RETRO_FRAME=classic` (`unified`).
 **The user can always switch:** the 3.1 frame's control menu has
 "Windows' Own Frame", Windows' system menu gets "Windows 3.1 Frame", and
 `appearanceSettings` offers it as "Window"; the choice is kept for the
-app. `setClassicFrame(on)` changes it while the app runs and `classicFrame()`
+app. `setWindowFrame(f)` changes it while the app runs and `windowFrame()`
 says which one is on; `userFrame = false` takes the choice away. Phones keep
 their own.
 
 {{pictures:frame}}
+
+{{pictures:unifiedframe}}
 """)
 
 example("themes", "Themes", "", 420, 200, ["builtinThemes"], @[ssNormal]):
@@ -4600,9 +4675,9 @@ example("accent", "The accent button; a button's own text and height",
         440, 120, ["accentColor", "accentInk", "accentTheme", "withTheme"], std3):
   row:
     button("&Calculate", nfCalculator, isDefault = true, accent = true,
-           style = style(bold = true, size = 1.3), w = 170, h = 40)
+           style = style(bold = true, size = 1.3), w = dp(170), h = dp(40))
     aim()
-    button("&Reset", style = style(bold = true, size = 1.3), w = 110, h = 40)
+    button("&Reset", style = style(bold = true, size = 1.3), w = dp(110), h = dp(40))
   withTheme(accentTheme()):
     row:
       button("Drawn")
@@ -4736,7 +4811,7 @@ do:
       radio("&Imperial (in, lb)", lookUnit, 1, boxed = true)
     row([70, 120, -1]):
       label "Height:"
-      spin(lookHeight, 50, 250, w = 120, h = 40, style = style(bold = true, size = 1.5))
+      spin(lookHeight, 50, 250, w = dp(120), h = dp(40), style = style(bold = true, size = 1.5))
       label "cm"
 
 example("sizes", "Sizes", "", 420, 200, [], @[ssNormal]):
@@ -4768,6 +4843,26 @@ opts(inline = true, looks = @[
   look("Windows 3.1's buttons (captionButtons = cbWin31)",
        proc () = (setTitle("Ledger"); setClassicFrame(true); captionButtons = cbWin31),
        proc () = (setClassicFrame(false); captionButtons = cbWin95))])
+
+example("unifiedframe", "The app's bar as the title bar", "", 440, 200, ["titleBarRoom"], @[ssNormal]):
+  captionBar()
+  menubar:
+    menu "&File": discard menuItem("&Open")
+    menu "&Edit": discard menuItem("&Copy")
+  toolbar:
+    discard toolButton(nfFolderOpen, "Open")
+    discard toolButton(nfSave, "Save")
+  label "One bar less over the page"
+opts(inline = true, looks = @[
+  look("Classic (frame = wfUnified)", proc () = (setTitle("Notes"); setUnifiedTitleBar(true)),
+       proc () = setUnifiedTitleBar(false)),
+  look("Windows 11's look", proc () = (setLook(lookLumen, false); setTitle("Notes"); setUnifiedTitleBar(true)),
+       proc () = (setUnifiedTitleBar(false); setLook(lookClassic, false))),
+  look("Glass, dark", proc () = (setLook(lookGlass, true); setTitle("Notes"); setUnifiedTitleBar(true)),
+       proc () = (setUnifiedTitleBar(false); setLook(lookClassic, false))),
+  look("Web, the buttons at the start", proc () = (setLook(lookWeb, false); setTitle("Notes");
+         titleButtons = titleButtonsOf("close,minimize,maximize:"); setUnifiedTitleBar(true)),
+       proc () = (setUnifiedTitleBar(false); titleButtons = standardTitleButtons; setLook(lookClassic, false)))])
 
 # Screen readers and input methods
 # ======================================================================================================
@@ -4850,8 +4945,7 @@ end; a control drawn by hand that keeps the focus itself says where it is.
 
 The names screen readers read are how the inspector (F12; `RETRO_INSPECT=1`)
 shows the controls, how a program uses an app from outside
-(`RETRO_DRIVE=PORT`, `retrokit drive PORT click OK`; README, "The inspector
-and the driver") and how a test finds them without coordinates:
+(`RETRO_DRIVE=PORT`, `retrokit drive PORT click OK`; [the manual](manual/inspector-and-driver.md)) and how a test finds them without coordinates:
 
 ```nim
 accessKeep = true                                   # the last frame's tree in accessLast
@@ -4920,7 +5014,8 @@ const apiModules = ["widgets", "extras", "business", "morecontrols", "records", 
   "view3d", "htmlview", "markdown", "richedit", "media", "qrcode", "pdfview", "core", "gfx",
   "platform", "files", "textfile", "mediagif", "imaging", "templates", "native", "canvas2d",
   "report", "tilemap", "gltf", "capture", "mediasession", "motion", "forcegraph", "forcelayout", "assistant", "aichat", "aiimage", "modelstore", "devicemodel", "llm", "meaning", "terminal", "mobile", "textengine", "modern", "barcode", "scanner",
-  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves", "dashboard", "shellparts", "mermaid", "parts"]
+  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves", "dashboard", "shellparts", "mermaid", "parts", "threadrow", "allow",
+  "systemall", "notify"]
   ## Where the API is read from; a name in several is shown from the first
   ## (or as "module.name").
 
@@ -5008,9 +5103,13 @@ proc cleanCode(code: string): string =
   for l in code.splitLines:
     if l.strip in ["aim()", "aimed = true"] or l.strip.startsWith("target = ") or
        l.strip.startsWith("aimAt("): continue
-    lines.add l.multiReplace((", enabled = shotEnabled", ""), ("enabled = shotEnabled", ""),
-                             ("(, ", "("))
-  lines.join("\n").strip
+    # (0.99.47: as a person writes it: Nim's own printer writes "app\'s" and "row([1, 2]) do:")
+    var l = l.multiReplace((", enabled = shotEnabled", ""), ("enabled = shotEnabled", ""),
+                           ("(, ", "("), ("\\'", "'"))
+    if l.endsWith(") do:"): l = l[0 ..< l.len - 4] & ":"
+    lines.add l
+  result = lines.join("\n").strip
+  if result == "discard": result = ""
 
 proc docText(d: string): string =
   ## The doc comment as Markdown: its code blocks kept as code.
@@ -5423,7 +5522,8 @@ proc section(s: Shot; api: Table[string, seq[ApiDoc]]; outDir: string; count: va
   if s.about.len > 0: result.add s.about & "\n\n"
   result.add pictureTables(s, outDir, count)
   var code = cleanCode(s.code)
-  if s.decls.len > 0: code = cleanCode(s.decls) & "\n\n" & code
+  let decls = cleanCode(s.decls)
+  if decls.len > 0: code = decls & "\n\n" & code
   result.add "```nim\n" & code & "\n```\n\n"
   var sigs = ""
   var shown: seq[string]
@@ -5534,7 +5634,7 @@ proc main() =
     # what is under them (tests/inkfaults); a grayed word -- what can't be used now -- is let be, and
     # what is not the scheme's: below. Ends with 1 when a word of a control does not read.)
     const content = ["datewheels", "wheelpicker", "postershelf", "bars3d", "schemeeditor", "appicon", "icons",
-                     "herobanner", "backdropheader", "buttonat", "aboutbox", "splashbox", "emptystate", "bottomsheet",
+                     "herobanner", "backdropheader", "buttonat", "aboutbox", "splashbox", "emptystate", "bottomsheet", "panesheet",
                      "drawer", "quicklook", "clockface"]
       ## (rows fading at a wheel's ends, words on a picture or a gradient, numbers a 3D bar stands
       ## before, a scheme being made, the page dimmed behind a sheet, a big faint symbol)
@@ -5874,9 +5974,10 @@ proc main() =
     "it) and screen readers (see\n" &
     "[Screen readers and input methods](#screen-readers-and-input-methods)).\n" &
     "How an app made of them behaves, on the desktop and on the phone, is in\n" &
-    "[the interface guidelines](hig.md); the [README](../README.md) tells the rest:\n" &
-    "files, mail, the image editor, the system's own APIs, Android and iOS. The\n" &
-    "reference of every module is made by `nimble docs` into `docs/api/`.\n\n" &
+    "[the interface guidelines](hig.md); [the manual](manual/README.md) tells the rest:\n" &
+    "files, mail, the image editor, the system's own APIs, Android and iOS. The calls\n" &
+    "most apps are made of are on [one page](everyday.md). The reference of every\n" &
+    "module is made by `nimble docs` into `docs/api/`.\n\n" &
     "-- Sultan Al Isaiee ([@foxoman](https://github.com/foxoman))\n\n"
   let md = "# Retro Nim UI: the guide\n\n" & relink(intro, "controls.md", "") &
     "## Contents\n\n" & contents & "\n---\n\n" &

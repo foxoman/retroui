@@ -407,6 +407,13 @@ template styled*(which: var ControlStyle; st: ControlStyle; body: untyped)
 The controls of `body` of that kind drawn in `st`: `styled(buttonStyle, pill): button("OK")`.
 
 ```nim
+proc fieldInk*(): Color
+```
+
+(0.99.47) The color of the words in a text field: the scheme's, or in `fieldStyle` its `ink`, else
+the one that reads on its face -- cream fields in a dark scheme had white words on them.
+
+```nim
 proc styleOn*(s: ControlStyle): bool {.inline.}
 ```
 

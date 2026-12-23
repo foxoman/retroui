@@ -229,7 +229,8 @@ var
   # fbdev, the test file
   fbFd: cint = -1
   # input
-  devices: seq[Device]
+  devicesKept = create(seq[Device])   # (behind a pointer, 0.99.47: the hook at exit closes them after
+                                      # the program's globals are let go of)
   lastScan = 0
   grab = true
   queue: seq[input.Event]
@@ -253,6 +254,8 @@ var
   clipboardText: string
   started = false
   rowBuf: seq[uint32]               ## (a row with the pointer drawn over it)
+
+template devices: untyped = devicesKept[]
 
 proc ticks(): int =
   var ts: Timespec

@@ -110,9 +110,9 @@ the screen. A `canvas` is yours, in real pixels: its own size too, so
 write `canvas(dp(120), dp(40))`, and `dp(12)` for 12 design pixels in it.
 
 ```nim
-spin(heightCm, 50, 250, w = 150, style = style(light = true, size = 2.0))   # (large light digits)
+spin(heightCm, 50, 250, w = dp(150), style = style(light = true, size = 2.0))   # (large light digits)
 if button("&Calculate BMI", isDefault = true, accent = true,
-          style = style(bold = true, size = 1.3), w = 190, h = 46):
+          style = style(bold = true, size = 1.3), w = dp(190), h = dp(46)):
   calculate()
 ```
 
@@ -128,6 +128,7 @@ if button("&Calculate BMI", isDefault = true, accent = true,
 | a tool bar | `toolSeparator(line = true)`, `toolSpace(20)`, `toolSpace()` (what follows: at the right end); with the glass effect the buttons between two separators are a group in one capsule of glass |
 | the 3.1 title bar | `app(..., frame = wfClassic, captionIcon = true, captionAlign = caLeft, captionStyle = style(...))` |
 | the title bars' buttons | `captionButtons = cbWin31` |
+| your own bar as the title bar (macOS, Windows, Linux) | `app(..., frame = wfUnified)`; on some systems only: `unifiedOn = {dsMacos}`; its buttons' place: `titleButtons`; a bar you draw: `titleBarRoom(bar)` |
 | every control | `uiLook = lookGlass`: the Glass look, frosted and rounded, in any scheme (`GlassLight`, `GlassDark` made for it); a control of your own asks `glassLook()` and draws with `glassFace(r, pressed, hot)` (a capsule's face), `glassWell(r)` (a field's), `glassAccent(r)` (the highlight's, a switch that is on), `fieldFace(r, back, enabled, focused)` (a field: rounded, the highlight's ring while it has the keys), `glassTrack(r)` (the track of a segmented choice), `glassCard()` (a card's color), `softShadow(r, radius)` (under what floats), `glassSurface(r, radius, tint)` (a pane of the modern glass -- `glassEffect`, `glassFx()` --: what is under it blurred, a sheen, its edge lit by `glassRim`), `glassBandFace(r)` (a bar of that glass at the window's top: the window's face, or what scrolled up under it blurred), `selectFill(r)` (a chosen row), `glassHair`, `glassRadius(r)`, `withAlpha(c, a)`, `roundFrame` and `roundRectShaded(r, radius, top, bottom)` (`retroui/gfx`: lit from above). `uiLook = lookGloss` (glossy, its bars and blue parts in the scheme's hue: `glossTone(s, v)`, `glossDetail()`; `GlossLight`, `GlossDark`) draws through the same procs; `glossLook()` tells it apart, `lookSchemes(look)` gives a look's own schemes, `titleBar(r, active)` a title bar's band, `barFace(r)` a tool bar's face, `tintedFace(r, color)` a button's face in a color of its own; Gloss's parts: `glossBarFill(r)` (a bar), `glossBarButton(r, pressed, back, done)`, `glossBlue(r)` (a chosen row), `glossButtonFace(r, pressed, primary)` (a push button: gray, the default one blue), `glossTwoTone(r, radius, top, mid, low, foot)` (a face lit as glass was then), `glossPopoverFrame(r, arrowX, arrowUp)` and `glossMenuEdge()` (a popover's dark frame, as Gloss's menus and dropped lists have), `buttonInk(pressed, enabled, primary)`, `buttonLabel`, `buttonBold`; `polygonShaded`, `discShaded` (`retroui/gfx`). `uiLook = lookHarmony` (flat: `HarmonyLight`, `HarmonyDark`) draws through the same procs too, each face one color; `flatLook()` tells it apart, `flatVeil(pressed, hot)` is the face of a button, a field or a track in it (the text's color, a little of it, over what is under it) `flatCard(nested)` a card's color and `flatInk()` a label's in the highlight |
 | the glass effect (liquid) | `glassTint = 0.0` clear (the most seen through) .. `1.0` tinted (the easiest to read) -- the user's "Glass: clear to tinted" --, `glassSolid = true` solid (reduced transparency: the system's setting followed), `glassLight` where the light comes from (0 left .. 1 right; it follows the pointer, and the phone's tilt with `glassTilt`); `glassParams()` the blur, the tint's alpha and the lens they make now. For a control of your own: `glassButton(label, prominent, clear, glyph)` (a capsule of glass: regular, tinted with the accent, or clear over pictures), `glassSurface(r, radius, tint, lift, clear)` (a pane: blurred, bent at its rim, a sheen and a glint), `glassKnob(k, down, enabled)` (a knob that swells into clear glass while dragged), `scrollEdge(r, top)` (content fading as it goes under a bar of your own), `concentric(outer, inset)` (an inner shape's radius round the same center), `backdropBlur(r, radius, tint, corner, lens)` (`lens`: how far in from its edges what is under it bends) |
 | the glass in the scheme's colors | as it comes (0.92): the glass's cards, bars and groups take the scheme's field, a little of its window in it (`glassRecipe()`); Glass Light and Glass Dark keep the glass as made; `glassFromScheme = false`: the recipes' own body in every scheme |
@@ -209,7 +210,7 @@ proc unitField(label: string; v: var int; lo, hi: int; unit: string): bool =
   let before = v
   row([70, 120, -1]):
     label label
-    spin(v, lo, hi, w = 120, h = 40, style = style(bold = true, size = 1.5))
+    spin(v, lo, hi, w = dp(120), h = dp(40), style = style(bold = true, size = 1.5))
     label unit
   v != before
 
@@ -501,8 +502,8 @@ How a change goes (AGENTS.md has the rules in full):
    naming every new exported proc; `nim c -r -d:release tools/shots.nim`
    draws docs/controls.md again. `python3 tools/controlscheck.py` says
    which exported control has none.
-7. **Said where people read:** CHANGELOG.md, README.md, this page,
-   `skills/retroui/SKILL.md`.
+7. **Said where people read:** CHANGELOG.md, this page, `docs/modules.md`
+   (a new module), `skills/retroui/`.
 
 ## BMI Studio, part by part
 
@@ -514,7 +515,7 @@ How a change goes (AGENTS.md has the rules in full):
 | Three cards of the glass material, glowing from their foot in the result's colour | `beginMaterialCard(classColor(), h = ..., pad = ...)` ... `endMaterialCard()` | 1 |
 | "YOUR MEASUREMENTS", "YOUR BMI" | `materialLabel(text)`; the labels in `materialMuted()` | 1 |
 | Metric / Imperial | `segmented(options, units, w = layoutWidth())`: the chosen one in the card's colour | 1 |
-| Height and weight in large light digits | `spin(..., w = 150, style = style(light = true, size = 2.0))` | 1 |
+| Height and weight in large light digits | `spin(..., w = dp(150), style = style(light = true, size = 2.0))` | 1 |
 | Calculate BMI: a capsule in the result's colour, lit from its top | `styled(buttonStyle, ControlStyle(face: paint(top, foot), radius: 999, shadow: 4, text: style(...))): button(...)` | 1 |
 | The dial: round-ended bands, a knob, the number inside | `gauge(title, value, lo, hi, bands)`, drawn so by the kit in the Glass look | 1 |
 | The classes in a bar, the result's lit | `rangeBar(bands, value, lo)` | 1 |

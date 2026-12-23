@@ -44,7 +44,7 @@ if not fileExists(shotPhoto):
   writeFile(shotPhoto, encodeJpeg(samplePicture(360, 240, 3), 85))
 
 row:
-  picture(shotPhoto, w = 180, h = 120)
+  picture(shotPhoto, w = dp(180), h = dp(120))
   shimmer(place(100, 120))
 ```
 
@@ -205,8 +205,6 @@ A Lottie animation -- After Effects' through Bodymovin, LottieFiles' -- played i
 | ![lottie: After Effects' animations, normal](../controls/lottie-normal.png) | ![lottie: After Effects' animations, touch screen](../controls/lottie-touch-screen.png) | ![lottie: After Effects' animations, dark scheme](../controls/lottie-dark-scheme.png) |
 
 ```nim
-discard
-
 lottie(shotLottieAnim, 120, 120, playing = false)
 ```
 

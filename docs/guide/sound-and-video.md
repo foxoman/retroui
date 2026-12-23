@@ -158,7 +158,7 @@ A video with play, pause, a position bar and the time: a file or a web address (
 ```nim
 let movie = getHomeDir() / "Videos" / "Harbour.avi"
 
-videoView(movie, height = 260)
+videoView(movie, height = dp(260))
 ```
 
 **API**
@@ -271,7 +271,7 @@ The camera's live picture in the window, drawn by the kit under its menus and di
 *The picture is the camera's.*
 
 ```nim
-let cam = cameraView(height = 240)
+let cam = cameraView(height = dp(240))
 row:
   if button("&Photo"):
     cameraPhoto("", "photo.jpg")
@@ -620,8 +620,6 @@ A sound played with nothing drawn, for an app that draws its own player (a music
 *It draws nothing: the app draws its player -- Retro Music's Now Playing (`examples/music/local.nim`).*
 
 ```nim
-discard
-
 let ev = audioPlayer(getHomeDir() / "Music" / "Morning bell.ogg", "music")
 setPlayerVolume("music", 0.8)
 setPlayerEqualizer("music", [4.0, 3, 0, 0, 0, 0, 0, 2, 3, 4])

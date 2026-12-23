@@ -485,6 +485,10 @@ when not defined(wasm):
     result = findAll(name, acted, nth)
     if result < 0: result = findAll(name, others, nth)
     if result < 0: result = findAll(name, {}, nth)
+    # (0.99.47: the name as the code has it, the app in another language)
+    if result < 0 and name.len > 0 and translating():
+      let said = plainName(tr(name))
+      if said != name: return findCtl(said, roles, nth)
 
   proc lookup(req: Req): int =
     ## (the control a command is for, in the last frame's tree; -1 none)

@@ -2145,7 +2145,7 @@ proc quickLook*(m: FolderModel; open: var bool;
   m.attention = ""                   # (the details pane beside it shows the same item)
   let n = m.items.len
   let f = m.items[m.sel]
-  let w = clamp(ui.w * 3 div 4, min(ui.w - dp(16), dp(320)), dp(1100))
+  let w = clamp(int(float(ui.w) * 0.75 / dpf(1.0)), 320, 1100)       # (design pixels, as a dialog's are)
   let h = clamp(ui.h * 3 div 4 - dp(60), dp(200), dp(900))
   dialog(open, f.name & "  (" & $(m.sel + 1) & " / " & $n & ")", w):
     # (its keys: the dialog's, the list under it takes none while it is open)

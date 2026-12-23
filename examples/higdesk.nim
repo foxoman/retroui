@@ -234,7 +234,7 @@ app "Retro Report", 720, 480:
       if moreOpen:
         row:
           label "&Lines of each:"
-          if spin(pLines, 1, 5, w = 60): propsChanged = true
+          if spin(pLines, 1, 5, w = dp(60)): propsChanged = true
   if answer in {saOk, saApply}: applySheet()
 
   if filePicker(saveDlg, picked, fmSave, ["*.report"], "Save As"):

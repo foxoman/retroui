@@ -346,6 +346,10 @@ proc readHdr*(data: string): tuple[w, h: int; light: seq[float32]] =
   let h = parseInt(parts[1])
   let w = parseInt(parts[3])
   if w <= 0 or h <= 0 or w > 30000 or h > 30000: raise newException(ValueError, "too big")
+  # (0.99.47: each row takes some bytes -- a file of 33 bytes that said 9,996 x 28,888 was given a
+  # gigabyte before it was found cut short)
+  let least = if w >= 8: min(4 * w, 4 + 8 * ((w + 126) div 127)) else: 4 * w
+  if h.int64 * least > int64(data.len - i): raise newException(ValueError, "cut short")
   var rgbe = newSeq[uint8](w * h * 4)
   var scan = newSeq[uint8](w * 4)
   for y in 0 ..< h:

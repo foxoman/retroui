@@ -1194,6 +1194,11 @@ proc readLayers(r: var Reader; doc: var PsdDoc; infoEnd: int) =
       # (the pixel mask; the vector mask is drawn from its outline)
       L.mask = realMasks[li]
       L.hasMask = true
+    # (0.99.47: a layer said to be thousands of pixels wide whose channels hold a few bytes -- deflate
+    # packs no tighter than 1,032 to 1 --: a file of 1.4 KB asked for minutes of empty layers)
+    var held = 0'i64
+    for (id, clen) in chans[li]: held += int64(clen)
+    if int64(L.w) * int64(L.h) > 65_536 + 1100 * held and not r.noPixels: fail("damaged layer data")
     if L.w * L.h > 0 and not r.noPixels:
       if alpha.len == 0 and L.adjustment.len == 0:
         alpha = newSeq[byte](L.w * L.h)

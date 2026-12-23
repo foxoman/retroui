@@ -8,17 +8,17 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.46, the 1.0 candidate: the names it uses are the ones 1.0 keeps
-(`tools/skillnames.py` checks each against the kit). This file has the rules, a first app and three recipes; the
+This skill is for 0.99.47: `tools/skillnames.py` checks each name in it against the kit. This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
 ## Read the latest docs first
 
 The kit changes between releases. Before writing code, read from the repository's main branch
-(or a clone) and follow them where they differ from this skill: README.md, docs/controls.md
-(every control, its signature and picture), docs/hig.md (the interface guidelines, each rule with
-its call), docs/syntax.md (the whole syntax, each form a small program), CHANGELOG.md (the top is
-the newest), BUILDING.md. When unsure of a proc's parameters, read its signature in
+(or a clone) and follow them where they differ from this skill: **docs/everyday.md (one page: the
+calls most apps are made of, and which of two to take; they do not change)**, docs/modules.md
+(which import has what), docs/controls.md (every control, its signature and picture), docs/hig.md
+(the interface guidelines, each rule with its call), docs/syntax.md, docs/system.md, CHANGELOG.md
+(the top is the newest), BUILDING.md. When unsure of a proc's parameters, read its signature in
 `src/retroui/*.nim` -- every exported name has a doc comment. Never guess.
 
 ## Install and start
@@ -43,17 +43,16 @@ code under its control, `var` lines at the top -- and never write a file it hold
    **Never bind a control to a copy made in the frame** (`var n = int(x); intEdit(n)`): its place
    is its id, not the same each frame -- bind it to what it edits, or to `keptCopy(x, int(x))`
    (`let n = addr keptCopy(x, int(x)); if intEdit(n[]): x = int8(n[])`). A debug build says
-   where one is, once, on stderr (0.99.42; `localIds()` counts them); since 0.99.43 such a
-   copy's id is its place among the others in every build, so it works -- but its state (a
-   caret, a drag) follows what it edits only when bound to it.
+   where one is, once, on stderr (`localIds()` counts them): it works, but its state (a caret, a drag) follows what it
+   edits only when bound to it.
 3. **The frame never waits.** Files, the network, anything slow: `job`, `fetch`, `query`,
    `runWhenStill` (references/async.md). The kit's own calls into the system already run off
    the frame.
 4. **A closure made in a loop gets the loop's last value** -- make it in a proc that takes the
-   value: `proc ask(i: int) = runWhenStill(proc () = use(i))`. In the `app` block (0.99.14 on) a
+   value: `proc ask(i: int) = runWhenStill(proc () = use(i))`. In the `app` block a
    closure keeps the block's `let`s and `var`s it uses.
 5. Rows take widths: a number is design pixels, `0` the control's own width, `-1` a share of
-   what is left: `row([50, -1]):`. A `col` in a plain `row` takes all the room (a debug build
+   what is left: `row([50, -1]):`. A control's own `w =` is the screen's: `w = dp(110)`. A `col` in a plain `row` takes all the room (a debug build
    says so once a row when a control comes after it: give the `col` a width).
 6. A control of your own: `let r = place(w, h)`, `let h = interact(idOf("dial"), r)`, draw with
    the kit's shapes, `accessNode(arSlider, "Volume", $v)` so a screen reader and a script find it.
@@ -62,24 +61,28 @@ code under its control, `var` lines at the top -- and never write a file it hold
    phone only; the mouse drags fine.
 7. Change how a control looks with its options, a look, a scheme or a `ControlStyle` -- never by
    drawing it by hand (it loses the keys, the focus and the screen reader). A dashboard's parts
-   are the kit's (0.99.32, `retroui/dashboard`): `surfaceCard`, `ringProgress`, `statTile`,
+   are the kit's (`retroui/dashboard`): `surfaceCard`, `ringProgress`, `statTile`,
    `legendDot`, `meterBar`, `trendChart`, `busyBar`, `noticeCard`; parts rising in as a page opens
    `risen(i):`, numbers gliding `countUp(v)`; a browser's (`retroui/shellparts`): `sidebar`,
    `sortableList`, `commandPalette`, `peekWindow`. Cells in rows that scroll (posters, channels,
-   tiles) are `for c in visibleCells(n, cellH, cellW, key = "..."): ...` (0.99.45): only those in
+   tiles) are `for c in visibleCells(n, cellH, cellW, key = "..."): ...` : only those in
    view made, the arrows and the focus the kit's -- never a grid of `row`s with keys of your own.
-   A feed's row that is tapped, swiped and held is one `feedRow(item.id, ...): body` (0.99.46).
+   A feed's row that is tapped, swiped and held is one `feedRow(item.id, ...): body`, a thread's
+   reply one `threadRow(id, depth, lines[i], ...): body`, a page over one pane `paneSheet`.
 8. The text size is the person's: `setBaseTextSize` for your 100 %, never `setTextScale(100)`.
    Words you draw yourself take the ink of what is under them: `hereInk()`, `hereMuted()`
-   (0.99.46: a bar, a chosen row and the page have each their own), not `ui.theme.text` or `.gray`.
+   (a bar, a chosen row and the page have each their own), not `ui.theme.text` or `.gray`.
 9. **An app at rest draws nothing**: frames only for input and for what moves (`animated`,
    `sprung`, `wakeInShown`). A frame that changed nothing makes nothing: no strings or seqs
    built each frame for what does not change -- keep `(n, text)` and make `text` when `n`
    changes (built with `-d:nimAllocStats`, `RETRO_SCRIPT="wait:2;frames:120;quit"` says how many
    its frames at rest made).
-10. Check it: `RETRO_SMOKE=14 ./app` runs it for real and says if it is busy at rest; the
+10. The system's features are `retroui/systemall`: a button for one only where `systemHas(sfShare)`;
+    a permission asked as the person presses what needs it, by its own name: `systemAllowed(spCamera)`,
+    `askSystem(spCamera)`.
+11. Check it: `RETRO_SMOKE=14 ./app` runs it for real and says if it is busy at rest; the
     speed log (`speedLog()`) gives one text from a phone (references/performance.md).
-11. **Never change the list a loop draws inside that loop** -- a feed's stories, a page's rows:
+12. **Never change the list a loop draws inside that loop** -- a feed's stories, a page's rows:
     a press in a row notes what to do (`var hide = -1` ... `if button(...): hide = i`) and the
     list changes after the loop (`if hide >= 0: stories.delete(hide)`), or in the next frame.
     Changed inside, Nim stops the `for` ("the length of the seq changed while iterating over
@@ -166,7 +169,7 @@ a strip, a wheel, pages -- that is thrown and springs to the nearest: `flung(h, 
 last)` (`retroui/motion`), its `.pos` the pixels to draw from.
 
 **A sheet of your own** -- placed and moved as the kit's bottom sheet, the page behind dimmed, a
-tap beside it, Esc and Back closing it (`sheetScrim`, 0.99.15), lifted over the keyboard:
+tap beside it, Esc and Back closing it (`sheetScrim`), lifted over the keyboard:
 
 ```nim
 import retroui, retroui/mobile
@@ -222,8 +225,8 @@ app "Notes", 900, 600:
 Each reference ends with its common mistakes (mistake, what happens, the fix) and itself in five
 lines. What changed in each release for app writers: `CHANGES.md`.
 
-Whole apps to read before you write one (0.99.18, in the kit's `examples/`): `dial.nim` -- a phone
-app in one file: four pages, alarms with the app closed, the speed log; `dhakira.nim` (0.99.32) --
+Whole apps to read before you write one (in the kit's `examples/`): `dial.nim` -- a phone
+app in one file: four pages, alarms with the app closed, the speed log; `dhakira.nim` --
 a dashboard on the kit's parts, pages that slide and rise in, root through `runAsRoot`, the
 kernel's numbers from `sysmon`, nothing hand-drawn; `navigator.nim` -- a browser: tabs in a
 sidebar, split view, a command palette, a peek window, tabs asleep, the engine chosen; `ramsatv/` -- an app of
@@ -235,6 +238,6 @@ window, glass over the wallpaper.
 
 Run it and look at it, in every look it runs in, light and dark (on a headless Linux under
 `Xvfb`). Try the text at 200 % (`setTextScale(200)`), a phone's size (`RETRO_SIZE=420x840
-RETRO_TOUCH=1 ./app`), a script (`RETRO_SCRIPT="click:Add;type:Milk;key:enter"`), the kit's
+RETRO_TOUCH=1 ./app`), a tablet (`RETRO_TOUCH=1`), a script (`RETRO_SCRIPT="click:Add;type:Milk;key:enter"`), the kit's
 headless harness (`tests/harness.nim`: `fakeDriver`, `run`, `click`, `px`). Then put it to the
 design check of docs/hig.md ("Before you keep a choice").

@@ -8,7 +8,7 @@
 ##   import retroui, retroui/[feed, picture]
 ##   for i in feed(posts.len, news):
 ##     label posts[i].author, bold = true
-##     picture(posts[i].photo, h = 220)                       # (the column's width, 220 tall)
+##     picture(posts[i].photo, h = dp(220))                       # (the column's width, 220 tall)
 ##     picture(posts[i].photo, 64, 64, dark = posts[i].photoNight, round = true)
 ##
 ## - The screen after the one in view is loaded ahead (a `feed` runs its rows), the rest not at all.

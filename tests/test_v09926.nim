@@ -99,6 +99,10 @@ block:
   check not f.predict(32_000 + 40_000, 8_000).ok, "one that has not moved for 40 ms: where it was"
   f.add(40_000, 24, 100)                                          # (back)
   check not f.predict(40_000, 8_000).ok, "one that turns back: where it was"
+  var sixty: FingerTrail
+  for i in 0 .. 4: sixty.add(int64(i) * 16_667, float(i) * 16.667, 100)      # (1 px a ms, read 60 times a second)
+  let s60 = sixty.predict(66_668, 8_000)
+  check s60.ok and abs(s60.x - 74.7) < 0.5, "a touch screen read 60 times a second: ahead too (" & $s60 & ")"
   var fast: FingerTrail
   for i in 0 .. 4: fast.add(int64(i) * 8000, float(i * 100), 0)   # (12 px a ms)
   let q = fast.predict(32_000, 8_000)
@@ -183,7 +187,7 @@ block:
   var start = 0
   var leadSeen = 0
   var inTime = false        # (0.99.38: a drag whose moves all came within 40 ms of each other)
-  # (0.99.33: a machine busy with other tests can hold a frame past the 40 ms after which a finger
+  # (0.99.33: a machine busy with other tests can hold a frame past the 18 ms after which a finger
   # counts as still -- no lead then, not a wrong one: the drag tried again, three times at most)
   for attempt in 0 ..< 3:
     if attempt > 0:
@@ -206,11 +210,11 @@ block:
       let now = getMonoTime()
       slowest = max(slowest, (now - last).inMilliseconds)
       last = now
-    if slowest < 40: inTime = true
+    if slowest < 18: inTime = true          # (three places in the 56 ms its way is fitted over)
     if leadSeen > 0: break
   if leadSeen == 0 and not inTime:
-    # (0.99.38: every try held past 40 ms a move -- the nightly's four tests at once: not checked)
-    echo "  (a feed dragged by a finger the system times: not checked -- this machine too busy, a move took 40 ms or more)"
+    # (0.99.38: every try held past 18 ms a move -- the nightly's four tests at once: not checked)
+    echo "  (a feed dragged by a finger the system times: not checked -- this machine too busy, a move took 18 ms or more)"
   else:
     check leadSeen > 0 and leadSeen <= 24, "a feed dragged by a finger the system times: shown ahead of it, " &
           "at most 24 points (" & $leadSeen & ")"

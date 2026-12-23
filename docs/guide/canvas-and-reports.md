@@ -624,11 +624,9 @@ What some drawing would put in `r` -- kit controls laid out there, text, shapes 
 | ![pictureOf, offscreen, normal](../controls/offscreen-normal.png) | ![pictureOf, offscreen, touch screen](../controls/offscreen-touch-screen.png) | ![pictureOf, offscreen, dark scheme](../controls/offscreen-dark-scheme.png) |
 
 ```nim
-discard
-
 let r = place(0, dp(70))
 let half = rect(r.x, r.y, r.w div 2, r.h)
-let pic = offscreen(half) do:
+let pic = offscreen(half):
   pushFrame(rect(half.x + dp(8), half.y + dp(8), half.w - dp(16), 0))
   discard button("Inside a picture")
   discard popFrame()

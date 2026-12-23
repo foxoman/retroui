@@ -370,7 +370,7 @@ app "Ledger", 820, 560:
       of 2: productsPage()
       else: reportsPage()
   else:
-    split(navW, -1):
+    split(navW, -1, 100, 300):
       tree(section, -1):
         branch "Sales", salesOpen:
           leaf "Invoices"

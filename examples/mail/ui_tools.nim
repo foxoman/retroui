@@ -111,7 +111,7 @@ const shortcutList = [
   ("Ctrl+1 ... Ctrl+5", "Mail, Calendar, People, To Do, Notes"), ("F7", "Spelling (while writing)")]
 
 proc shortcutsDialog() =
-  dialog shortcutsOpen, "Keyboard Shortcuts", dp(480):
+  dialog shortcutsOpen, "Keyboard Shortcuts", 480:
     var lines: seq[string]
     for (k, what) in shortcutList: lines.add k & "\t" & what
     var sel = -1

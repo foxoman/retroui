@@ -1172,13 +1172,15 @@ proc selectionRect(p: ref LayoutPage; v: ViewState; ox, oy: int): Rect =
   if x1 > x0 and y1 > y0: rect(x0, y0, x1 - x0, y1 - y0) else: rect(ui.mx, ui.my, 1, 1)
 
 proc selectionMenu(id: Id; p: ref LayoutPage; v: var ViewState; area: Rect; ox, oy: int;
-                   menu: openArray[string]): int =
+                   menu: openArray[string]; block1 = false): int =
   ## (0.99.43: the menu of a right click or a long press -- Copy, Select all, Share; 0.99.46: the
-  ## app's own items, `menu`, after them: which was picked, -1 none)
+  ## app's own items, `menu`, before them: which was picked, -1 none. 0.99.47: a right click on a
+  ## block of a page (`block1`) with none of its words chosen is what it lies on's -- its row's
+  ## menu --: this one had only Select all to offer)
   result = -1
   # (its name made only when a menu is open: a frame takes no memory)
   template menuKey: string = "html-menu:" & $uint32(id)
-  if canInput() and ui.rpressed and mouseIn(area):
+  if canInput() and ui.rpressed and mouseIn(area) and (v.hasSel or not block1 or (finger() and longPressed())):
     if finger() and longPressed() and v.hasSel:
       # (0.99.46: over the words chosen, or under their last line and its handle: it had opened over
       # them and hid it, Jamra)
@@ -1189,6 +1191,9 @@ proc selectionMenu(id: Id; p: ref LayoutPage; v: var ViewState; area: Rect; ox, 
     ui.rpressed = false             # (the press is the words': not the row's they are on, 0.99.46)
   if ui.popup != 0 and beginPopupMenuFor(menuKey):
     let some = v.hasSel
+    for i, m in menu:
+      if menuItem(m, enabled = some): result = i
+    if menu.len > 0: menuSeparator()
     if menuItem("&Copy", "Ctrl+C", enabled = some): putClipboardText(selectedText(p, v))
     if menuItem("Select &all", "Ctrl+A"):
       selectAllOf(p, v)
@@ -1196,10 +1201,6 @@ proc selectionMenu(id: Id; p: ref LayoutPage; v: var ViewState; area: Rect; ox, 
     # (Share on a touch screen, where the app has `retroui/system`'s: `shareTextHook`)
     if ui.touch and shareTextHook != nil and menuItem("&Share", enabled = some):
       discard shareTextHook(selectedText(p, v))
-    if menu.len > 0:
-      menuSeparator()
-      for i, m in menu:
-        if menuItem(m, enabled = some): result = i
     endMenu()
 
 proc drawPage(p: ref LayoutPage; ox, oy: int; clip: Rect; v: ptr ViewState; canClick: bool;
@@ -1537,7 +1538,8 @@ proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil
   ## (0.99.43) `selectable`: its text is chosen as `htmlView`'s -- dragged over with the mouse,
   ## a word by a double click, Ctrl+C and Ctrl+A --, and by a finger: held on a word, then the
   ## handles at its ends dragged; a right click or a long press has Copy, Select all and Share
-  ## (on a touch screen, with `retroui/system` imported).
+  ## (on a touch screen, with `retroui/system` imported). (0.99.47) A right click with nothing of it
+  ## chosen is left to what the text lies on: a row's own menu (`feedRow`'s, `takeHold`).
   ## (0.99.46) `selected`, `selection` and `picked` of the event say what is chosen and which of the
   ## app's own items (`menu`) was picked for it:
   ##
@@ -1632,7 +1634,7 @@ proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil
     beginKeepSides(r)
     touchSelectDraw(page, v, clip, r.x, r.y)
     endKeepSides()
-    result.picked = selectionMenu(id, page, v, clip, r.x, r.y, menu)
+    result.picked = selectionMenu(id, page, v, clip, r.x, r.y, menu, block1 = true)
     if v.hasSel and blockSel != id:
       # (a long press's word, Select all from its menu: this block's selection now)
       if blockSel != 0: views.del blockSel
@@ -1873,34 +1875,38 @@ type
     sbAt: int            ## (when they last changed: followed closely then)
     changedAt: int       ## (when the page last did something: looked at often then)
 
-var webEngines: seq[tuple[name: string; e: WebEngineProcs]]
-  ## (0.99.18) the engines registered, the system's first
+var webEnginesIn: seq[tuple[name: string; e: WebEngineProcs]]
+
+proc webEngines(): var seq[tuple[name: string; e: WebEngineProcs]] =
+  ## (the engines registered, the system's first -- put in as they are first asked for, 0.99.47: a
+  ## program that shows no web page is linked without what drives one, 84 KB)
+  if webEnginesIn.len == 0:
+    webEnginesIn.add ("system", WebEngineProcs(
+      available: webNativeAvailable, show: webNativeShow, hide: webNativeHide, close: webNativeClose,
+      suspend: webNativeSuspend, nav: webNativeNav, run: webNativeRun, allow: webNativeAllow,
+      take: webNativeTake, snap: webNativeSnap, permit: webNativePermit, mute: webNativeMute,
+      autoplay: webNativeAutoplay, focus: webNativeFocus, shutdown: webNativeShutdown,
+      frames: webNativeFrames, frame: webNativeFrame, picture: webNativePicture, input: webNativeInput,
+      told: (if webNativeTells: webNativeTold else: nil),
+      sleep: (when declared(webNativeSleep): webNativeSleep else: nil)))
+  webEnginesIn
 
 proc registerWebEngine*(name: string; e: WebEngineProcs) =
   ## (0.99.18) `e` shows the `webView`s that ask for it by `name` (`engineName`): an engine of a
   ## package's -- CEF, WPE WebKit -- beside the system's ("system", the kit's). The same name again
   ## replaces it.
-  for x in webEngines.mitems:
+  for x in webEngines().mitems:
     if x.name == name:
       x.e = e
       return
-  webEngines.add (name, e)
+  webEngines().add (name, e)
 
 proc webEngineNames*(): seq[string] =
   ## (0.99.18) The engines registered, in order ("system" first), those that can show a page here.
-  for x in webEngines:
+  for x in webEngines():
     if x.e.available == nil or x.e.available(): result.add x.name
 
-registerWebEngine("system", WebEngineProcs(
-  available: webNativeAvailable, show: webNativeShow, hide: webNativeHide, close: webNativeClose,
-  suspend: webNativeSuspend, nav: webNativeNav, run: webNativeRun, allow: webNativeAllow,
-  take: webNativeTake, snap: webNativeSnap, permit: webNativePermit, mute: webNativeMute,
-  autoplay: webNativeAutoplay, focus: webNativeFocus, shutdown: webNativeShutdown,
-  frames: webNativeFrames, frame: webNativeFrame, picture: webNativePicture, input: webNativeInput,
-  told: (if webNativeTells: webNativeTold else: nil),
-  sleep: (when declared(webNativeSleep): webNativeSleep else: nil)))
-
-template engOf(w: WebState): WebEngineProcs = webEngines[w.eng].e
+template engOf(w: WebState): WebEngineProcs = webEngines()[w.eng].e
 
 
 proc webEngineMissing(): string =
@@ -2175,7 +2181,7 @@ proc webStopAll() {.nimcall.} =
   for k, w in webs:
     if w.mode == wmRelay: discard systemCall("web.close", k)
   webs.clear()
-  for x in webEngines:
+  for x in webEnginesIn:
     if x.e.shutdown != nil: x.e.shutdown()
 
 proc callShim(token: string): string =
@@ -2477,7 +2483,7 @@ proc webAutoplay*(key: string; on: bool) =
   if useSystemWebView: discard systemCall("web.autoplay", key & "\t" & (if on: "1" else: "0"))
   else:
     let w = webs.getOrDefault(key, nil)
-    let e = if w != nil and w.mode == wmNative: w.engOf else: webEngines[0].e
+    let e = if w != nil and w.mode == wmNative: w.engOf else: webEngines()[0].e
     if e.autoplay != nil: e.autoplay(key, on)
 
 proc webFocus*(key: string) =
@@ -2491,7 +2497,7 @@ proc webFocus*(key: string) =
       if systemCall("web.focus", key) == "1": underFocus("web:" & key)
   else:
     let w = webs.getOrDefault(key, nil)
-    let e = if w != nil and w.mode == wmNative: w.engOf else: webEngines[0].e
+    let e = if w != nil and w.mode == wmNative: w.engOf else: webEngines()[0].e
     if e.focus != nil: e.focus(key)
 
 proc webStartScript*(key: string; js: string) =
@@ -2834,7 +2840,7 @@ proc webRules*(rules: openArray[WebRule]) =
     var l: seq[string]
     for r in rules: l.add ruleText(r)
     discard systemCall("web.rules", l.join("\2"))
-  for x in webEngines:
+  for x in webEngines():
     if x.e.rules != nil: x.e.rules(webRulesNow)
 
 proc webInject*(items: openArray[WebInjection]) =
@@ -2847,7 +2853,7 @@ proc webInject*(items: openArray[WebInjection]) =
       l.add it.site & "\3" & (if it.atStart: "1" else: "0") & "\3" &
             it.js.replace("\t", " ").replace("\2", " ") & "\3" & it.css.replace("\t", " ").replace("\2", " ")
     discard systemCall("web.inject", l.join("\2"))
-  for x in webEngines:
+  for x in webEngines():
     if x.e.inject != nil: x.e.inject(webInjectNow)
 
 proc webCapabilities*(engineName = ""): set[WebCapability] =
@@ -2859,7 +2865,7 @@ proc webCapabilities*(engineName = ""): set[WebCapability] =
       for k in WebCapability:
         if ($k)[2 .. ^1].toLowerAscii == c: result.incl k
     return
-  for x in webEngines:
+  for x in webEngines():
     if x.name == (if name.len == 0: "system" else: name):
       if x.e.available != nil and not x.e.available(): return
       if x.e.caps != nil: return x.e.caps()
@@ -3274,7 +3280,7 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
   # (0.99.18: `engineName`, a registered engine's -- `registerWebEngine` -- where it can show one)
   var eng = 0
   if engineName.len > 0 and engineName != "system":
-    for i, x in webEngines:
+    for i, x in webEngines():
       if x.name == engineName and (x.e.available == nil or x.e.available()):
         eng = i
         break
@@ -3286,8 +3292,8 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
   # (0.99.42: a run with no window of its own -- RETRO_SNAPSHOT's -- draws its pages in its frame;
   # 0.99.44: WebKitGTK's page with round corners, in the frame, drawn through them)
   let framed = (inFrame or headlessFrames or (w.radius > 0 and WebRoundsInFrame)) and
-               ((mode == wmNative and webEngines[eng].e.frames != nil and
-                 webEngines[eng].e.frames()) or (mode == wmRelay and relayFrames()))
+               ((mode == wmNative and webEngines()[eng].e.frames != nil and
+                 webEngines()[eng].e.frames()) or (mode == wmRelay and relayFrames()))
   if mode != w.mode or (mode == wmNative and eng != w.eng) or framed != w.framed:
     if w.shown: w.engHide(key)                 # (by the engine that showed it)
     if w.frameSent and not framed and w.mode == wmRelay: discard systemCall("web.frame", key & "\t0")

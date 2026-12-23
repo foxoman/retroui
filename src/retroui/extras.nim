@@ -218,9 +218,9 @@ proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = 
   # the label
   if lh > 0:
     let lx = whole.x + (if gl or icon.len > 0: indent else: 0)
-    text(lx, whole.y, tr(label), if enabled: ui.theme.text else: ui.theme.gray, lst)
+    text(lx, whole.y, tr(label), if enabled: hereInk() else: hereMuted(), lst)
     if required:
-      text(lx + textWidth(tr(label), lst) + dp(2), whole.y, "*", badInk(), lst)
+      text(lx + textWidth(tr(label), lst) + dp(2), whole.y, "*", readsHere(badInk(), 4.0), lst)
   # the box
   let focused = enabled and ui.focus == id
   let bad = error.len > 0 and enabled
@@ -267,7 +267,7 @@ proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = 
     let ny = fr.y + fr.h + g
     text(whole.x + (if gl or icon.len > 0: indent else: 0), ny,
          ellipsize(tr(note), whole.w - indent, cst),
-         if bad: badInk() else: quietInk(), cst)
+         if bad: readsHere(badInk(), 4.0) else: hereMuted(), cst)
   ui.lastId = id
   ui.lastRect = whole
 
@@ -697,7 +697,8 @@ proc segmentedImpl(options: openArray[string]; bits: var uint64; many: bool; id:
   widths.setLen(0)
   var total = 0
   for o in options:
-    widths.add labelWidth(o) + dp(20)
+    widths.add labelWidth(o) + max(dp(if flatLook() and not lumenLook(): 24 else: 20), FontH * 4 div 3)
+    # (0.99.47: Harmony's chosen one is bold; larger text, more room round it)
     total += widths[^1]
   if lumenLook() and not segmentStyle.styleOn and options.len > 0:
     # (0.99.46: WinUI's segments are as wide as each other: the longest word's)
@@ -1235,6 +1236,10 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
       # (iOS 6's tokens: pale blue lit along its top, black words; on: deep blue, white words)
       var stops = if on: [glossTint(color(78, 143, 255)), glossTint(color(64, 117, 255)), glossTint(color(50, 92, 255))]
                   else: [glossTint(color(221, 231, 248)), glossTint(color(205, 219, 245)), glossTint(color(189, 207, 241))]
+      # (0.99.47: deep enough for its white words in an accent of the app's own: 2.9 to 1 on amber)
+      if on:
+        while contrastOf(stops[0], color(255, 255, 255)) < 3.3:
+          for c in stops.mitems: c = mixColor(c, color(0, 0, 0), 0.06)
       if hit.down or hit.showsHover:
         for c in stops.mitems: c = mixColor(c, color(0, 0, 0), if hit.down: 0.14 else: 0.05)
       let rad = float(h) / 2
@@ -1271,7 +1276,7 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
         fg = mixColor(th.text, readableAccent(bg), t)
     else:
       let bg = if on: th.select elif hit.showsHover: th.face else: th.window
-      roundRect(r, h / 2, if on: th.select else: th.shadow)
+      roundRect(r, h / 2, if on: th.select elif lumaOfColor(th.window) < 128: th.edge else: th.shadow)
       roundRect(inset(r, 1), (h - 2) / 2, bg)
       fg = if on: th.selectText elif enabled: th.text else: th.gray
     if chipStyle.styleOn: text(r.x + dp(10), r.y + (h - lineHeight(chipStyle.text)) div 2, s, fg, chipStyle.text)
@@ -1311,7 +1316,8 @@ proc badge*(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255)) =
   let st = style(bold = true, size = 0.85)
   let tw = textWidth(s, st)
   let h = lineHeight(st) + dp(2)
-  let r = place(max(h, tw + dp(10)), h)
+  var r = place(max(h, tw + dp(10)), h)
+  r.w = min(r.w, max(h, tw + dp(10)))      # (0.99.47: in a form's field, a wide cell: its own width)
   ui.lastId = 0
   ui.lastRect = r
   if glossLook():
@@ -1628,10 +1634,18 @@ var
   toastIcon: string
   toastRect: Rect
 
+var toastHooked = false
+proc toastClick() {.nimcall.}
+proc drawToast() {.nimcall.}
+
 proc toast*(msg: string; ms = 3500; glyph = ""; title = "") =
   ## A notification in the style of the Windows 95 / 98 balloons: pale
   ## yellow, a black border, a tail pointing at the corner, an optional
   ## icon and bold `title`. It goes away by itself (or when clicked).
+  if not toastHooked:                # (0.99.47: with the first one: a program with none has no code for it)
+    toastHooked = true
+    beginFrameHooks.add toastClick
+    endFrameHooks.add drawToast
   toastMsg = tr(msg)
   toastTitle = tr(title)
   toastIcon = glyph
@@ -1762,9 +1776,6 @@ proc drawToast() {.nimcall.} =
   thickLine(float(cb.x + cb.w - m), float(cb.y + m), float(cb.x + m), float(cb.y + cb.h - m), 1.3, fg)
   popLayer()
   wakeIn(toastUntil - ui.now)
-
-beginFrameHooks.add toastClick
-endFrameHooks.add drawToast
 
 # ---- color and time ---------------------------------------------------------------------------
 
@@ -1911,6 +1922,9 @@ proc checkedFill*(r: Rect; c: Color) =
     inc k
   popClip()
 
+var cdlgHooked = false
+proc colorDialogBody() {.nimcall.}
+
 proc setDialogColor(c: Color) =
   let hsl = toHsl(c)
   if hsl.s > 0: cdlg.h = hsl.h
@@ -1922,6 +1936,9 @@ proc openColorDialog*(key: string; c: Color; title = "Color"; alpha = false) =
   ## Opens the Color dialog for `key` at color `c`; `colorDialogResult(key)`
   ## gives the color chosen (`colorWell` does both). `alpha`: its opacity too, to
   ## Transparent (the color chosen keeps it; else it is opaque).
+  if not cdlgHooked:                 # (0.99.47: with the first one)
+    cdlgHooked = true
+    endFrameHooks.add colorDialogBody
   cdlg.open = true
   cdlg.key = key
   cdlg.title = title
@@ -1939,7 +1956,7 @@ proc colorDialogResult*(key: string; c: var Color): bool =
     if cdlg.alpha: c.a = uint8(clamp(cdlg.a, 0, 255))
     return true
 
-proc colorDialogBody() =
+proc colorDialogBody() {.nimcall.} =
   ## (the dialog, drawn at the end of the frame -- over everything)
   if not cdlg.open: return
   var open = true
@@ -2084,8 +2101,6 @@ proc colorDialogBody() =
         open = false
       if button("Cancel", w = dp(80)): open = false
   if not open: cdlg.open = false
-
-endFrameHooks.add colorDialogBody
 
 proc colorWell*(c: var Color; key: string; w = 0; title = "Color"; enabled = true;
                 alpha = false): bool {.discardable.} =
@@ -2619,11 +2634,13 @@ proc banner*(msg: string; kind = bkInfo; actions: openArray[string] = [];
   ## A colored strip with an icon, a message and buttons ("Update", "Undo"):
   ## the button clicked (1-based), 0 when closed with its x, -1 if none.
   result = -1
+  # (0.99.47: where symbols are lines, a line's own -- a pixel icon's twin has a color of its own)
+  template mark(px, nf: string): string = (if lineIcons(): nf else: retroOr(px, nf))
   let (glyph, accent) = case kind
-    of bkInfo: (retroOr(pxInfo, nfInfo), infoColor())
-    of bkSuccess: (retroOr(pxCheck, nfCheckCircle), goodColor())
-    of bkWarning: (retroOr(pxWarning, nfWarning), warnColor())
-    of bkError: (retroOr(pxError, nfExclamation), badColor())
+    of bkInfo: (mark(pxInfo, nfInfo), infoColor())
+    of bkSuccess: (mark(pxCheck, nfCheckCircle), goodColor())
+    of bkWarning: (mark(pxWarning, nfWarning), warnColor())
+    of bkError: (mark(pxError, nfExclamation), badColor())
   let w = available()
   # (the text starts after the icon, however wide the icon is drawn)
   let tx = max(dp(34), dp(12) + textWidth(glyph) + dp(6))
@@ -2651,23 +2668,27 @@ proc banner*(msg: string; kind = bkInfo; actions: openArray[string] = [];
   let r = place(0, h, fill = true)
   ui.lastId = 0
   ui.lastRect = r
+  let back = if lumenLook() and kind == bkInfo: lumenColor(liCard)
+             else: mixColor(th.window, accent, if lumenLook(): (if lumenDark(): 0.18 else: 0.13) else: 0.12)
   if lumenLook():
     # (0.99.46: WinUI's info bar: a card tinted by what it is about, its mark in that color)
     let rad = lumenRadius(r)
-    roundRect(r, rad, if kind == bkInfo: lumenColor(liCard) else: mixColor(th.window, accent, if lumenDark(): 0.18 else: 0.13))
+    roundRect(r, rad, back)
     roundFrame(r, rad, 1, lumenColor(liCardLine))
   elif glassLook():
     # (0.99.46: the newer looks' a soft card too -- 3.1's strip had stayed)
     let rad = float(dp(if glossLook(): 6 else: 12))
-    roundRect(r, rad, mixColor(th.window, accent, 0.12))
+    roundRect(r, rad, back)
     roundFrame(r, rad, 1, mixColor(th.window, accent, 0.28))
   else:
-    fill(r, mixColor(th.window, accent, 0.12))
+    fill(r, back)
     fill(rect(r.x, r.y, dp(4), r.h), accent)
     box(r, mixColor(th.window, accent, 0.5))
   if accessOn:
     accessBegin(arAlert, tr(msg), r, idOfLabel("banner:", msg))
-  text(r.x + dp(12), r.y + dp(8), glyph, accent)
+  # (0.99.47: the mark reads on its strip: a warning's amber was 1.5 to 1 on its pale one)
+  text(r.x + dp(12), r.y + dp(8), glyph,
+       readsOn(accent, if back.a == 255: back else: mixColor(th.window, back, float(back.a) / 255)))
   var y = r.y + dp(8)
   for line in lines:
     text(r.x + tx, y, line, th.text)
@@ -2985,8 +3006,10 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int;
       lc = c
     else:
       if hit.showsHover and not on: fill(inset(cell, 2), hoverColor())
-      c = if on: readsOn(th.select, mixColor(th.face, th.select, 0.18)) else: th.gray
-      lc = if on: th.text else: th.gray
+      # (0.99.47: the others' gray darker, or lighter, until it reads on the bar's own gray)
+      let quiet = readsOn(th.gray, th.face, toward = th.text)
+      c = if on: readsOn(th.select, mixColor(th.face, th.select, 0.18)) else: quiet
+      lc = if on: th.text else: quiet
       if on:
         roundRect(rect(cell.x + cell.w div 2 - dp(28), cell.y + dp(4), dp(56),
                        lineHeight(gst) + dp(2)), (lineHeight(gst) + dp(2)) / 2,

@@ -243,7 +243,7 @@ proc lettersPage() =
                         else: "")
   row:
     label "Template:"
-    combo(names, tplSel, w = 300)
+    combo(names, tplSel, w = dp(300))
     if templateChanged(): label("(changed: Save to keep it)", color = color(200, 120, 0))
   if tplLoaded != live[tplSel]:
     if templateChanged(): saveTemplate()

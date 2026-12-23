@@ -744,7 +744,7 @@ when isMainModule and not declared(podcastUnderTest):
         status = "Exported " & $links.len & " shows to " & opmlPath.extractFilename
       except IOError: status = "Could not write " & opmlPath
     dialog(settingsOpen, "Settings", 460):
-      form(dp(150)):
+      form(150):
         field("Back by (seconds):"):
           if intEdit(lib.skipBack, lo = 5, hi = 120): dirty = true
         field("Ahead by (seconds):"):

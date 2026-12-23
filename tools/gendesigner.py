@@ -79,6 +79,7 @@ STD = {
                        "stopLocation", "speak", "stopSpeaking", "speaking", "deviceInfo",
                        "openAtLogin", "setOpenAtLogin", "requestAttention", "online",
                        "systemLanguage", "battery", "revealFile", "psOk", "psWaiting"},
+    "retroui/systemall": {"systemHas", "systemAllowed", "askSystem", "iconProgress"},
     "retroui/secrets": {"saveSecret", "loadSecret", "deleteSecret"},
     # (the window itself: the designer never floats or clears its own)
     "retroui/floating": {"floatingWindow", "canFloat", "askToFloat", "setFloatingWindow",

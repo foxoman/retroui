@@ -30,6 +30,8 @@ proc onDark(): bool {.inline.} = (int(th.window.r) * 77 + int(th.window.g) * 151
 
 # ---- the large title ----------------------------------------------------------------------------
 
+var barSays*: tuple[title: string; frame: int]
+  ## (0.99.47, `navBar`'s: the title the bar drew last, and when)
 var largeSeen*: tuple[title: string; frame: int; shown: bool]
   ## (the large title drawn last: its words, the frame, whether it was out from under the bars --
   ## `navBar` leaves its own title out while it is)
@@ -39,9 +41,17 @@ proc largeTitle*(title: string; subtitle = "") =
   ## (`subtitle`: a gray line under it -- a count, a date). It scrolls with the content; once it
   ## has gone up under the bars, the `navBar` of the same title shows its title, small, in its
   ## middle -- until then it leaves it out, the large one saying it. Put it first in the page's
-  ## panel.
-  let st = style(bold = true, size = 2.0)
+  ## panel. 0.99.47: 3.1's look has one title, the bar's: under a `navBar` of the same words only
+  ## the `subtitle` is drawn (the bar stood empty over it).
   let sst = style(size = 1.0)
+  if not glassLook() and barSays.title == title and barSays.frame >= ui.frameNo - 1:
+    let r = place(0, if subtitle.len > 0: lineHeight(sst) + dp(6) else: 1, fill = true)
+    if subtitle.len > 0:
+      if translating(): text(r.x, r.y + dp(2), tr(subtitle), secondaryText(), sst)
+      else: text(r.x, r.y + dp(2), subtitle, secondaryText(), sst)
+    if accessOn: accessNode(arHeading, title, r = r)
+    return
+  let st = style(bold = true, size = 2.0)
   let h = lineHeight(st) + (if subtitle.len > 0: lineHeight(sst) else: 0) + dp(6)
   let r = place(0, h, fill = true)
   let tx = r.x + (if glassLook(): dp(6) else: 0)
@@ -49,8 +59,8 @@ proc largeTitle*(title: string; subtitle = "") =
   if translating(): text(tx, r.y + dp(2), tr(title), th.text, st)
   else: text(tx, r.y + dp(2), title, th.text, st)
   if subtitle.len > 0:
-    if translating(): text(tx, r.y + dp(2) + lineHeight(st), tr(subtitle), th.gray, sst)
-    else: text(tx, r.y + dp(2) + lineHeight(st), subtitle, th.gray, sst)
+    if translating(): text(tx, r.y + dp(2) + lineHeight(st), tr(subtitle), secondaryText(), sst)
+    else: text(tx, r.y + dp(2) + lineHeight(st), subtitle, secondaryText(), sst)
   # (out from under the bars when its words' middle is below their foot)
   let barsFoot = if glassBand.frame >= ui.frameNo - 1: glassBand.r.y + glassBand.r.h else: ui.barY
   let shown = r.y + lineHeight(st) div 2 > barsFoot and clipRect().contains(point(r.x + 1, r.y + lineHeight(st) div 2))

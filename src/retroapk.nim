@@ -260,13 +260,15 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
     false
   template need(p, why: string) =
     if result.allIt(it.name != p): result.add ("android.permission." & p, why)
-  if uses("capture", ["cameraView", "cameraPhoto", "cameraFrame", "cameraRecord"]):
+  if uses("capture", ["cameraView", "cameraPhoto", "cameraFrame", "cameraRecord"]) or
+     uses("allow", ["askCamera"]):
     need("CAMERA", "the camera (retroui/capture)")
-  if uses("capture", ["recordSound", "cameraRecord"]):
+  if uses("capture", ["recordSound", "cameraRecord"]) or uses("allow", ["askMicrophone"]):
     need("RECORD_AUDIO", "recording sound (retroui/capture)")
-  if uses("notify", ["notify", "notifyAt", "setBadge"]) or uses("system", ["notify"]):
+  if uses("notify", ["notify", "notifyAt", "setBadge"]) or uses("system", ["notify"]) or
+     uses("allow", ["askNotifications"]):
     need("POST_NOTIFICATIONS", "notifications (retroui/notify)")
-  if uses("system", ["location"]):
+  if uses("system", ["location"]) or uses("allow", ["askPlace"]):
     need("ACCESS_COARSE_LOCATION", "the place (retroui/system's location)")
     need("ACCESS_FINE_LOCATION", "the place, precise (retroui/system's location)")
   if uses("media", ["audioView", "audioPlayer"]):

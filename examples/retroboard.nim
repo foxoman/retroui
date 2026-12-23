@@ -2117,7 +2117,7 @@ proc heading(f: var Flow; title: string) =
   ## (a section's name, small, over its buttons)
   f.newRow()
   if not f.measure and f.y + FontH > f.vis.y and f.y < f.vis.y + f.vis.h:
-    text(f.r.x + 5, f.y, title, th.gray)
+    text(f.r.x + 5, f.y, title, readsOn(th.gray, th.face, 4.0, toward = th.text))
   f.y += FontH + 1
 
 proc fillIcon(r: Rect; fl: BoardFill; c: BoardColor) =
@@ -2836,7 +2836,9 @@ proc zoomRect(): Rect =
       return rect(view.x + view.w - w - dp(8), view.y + dp(8), w, b + 6)
     return rect(view.x + view.w - w - dp(8), tl.y + tl.h + dp(6), w, b + 6)
   template l: untyped = barLayout()
-  rect(view.x + dp(8), l.bar.y + l.bar.h - b - 6, w, b + 6)
+  # (a narrow board beside the panels: over the tools' bar, not on its first tool)
+  let y = if view.x + dp(8) + w + dp(6) > l.bar.x: l.bar.y - b - 6 - dp(6) else: l.bar.y + l.bar.h - b - 6
+  rect(view.x + dp(8), y, w, b + 6)
 
 proc drawZoom() =
   let r = zoomRect()
@@ -3349,10 +3351,10 @@ proc dialogs() =
   if inputBox(findDlg, "Find", "Words on the board:", findWhat) == 1:
     findAt = 0
     findNext()
-  if beginDialog(posDlg, "Position and Size", dp(300)):
+  if beginDialog(posDlg, "Position and Size", 300):
     for (lbl, v) in [("&X:", addr posX), ("&Y:", addr posY), ("&Width:", addr posW), ("&Height:", addr posH),
                      ("&Angle:", addr posA)]:
-      row([dp(80), -1]):
+      row([80, -1]):
         label lbl
         discard spin(v[], (if lbl in ["&Width:", "&Height:"]: 1 elif lbl == "&Angle:": -360 else: -1000000),
                      (if lbl == "&Angle:": 360 else: 1000000), w = dp(120))
@@ -3366,7 +3368,7 @@ proc dialogs() =
     of 2: posDlg = false
     else: discard
     endDialog()
-  if beginDialog(statsDlg, "Stats", dp(360)):
+  if beginDialog(statsDlg, "Stats", 360):
     var kinds: array[ShapeKind, int]
     for s in bd.page.shapes: inc kinds[s.kind]
     var shapesAll = 0
@@ -3430,7 +3432,7 @@ proc dialogs() =
   modelStoreDialog(modelsDlg, {muChat})
   if exportPick and filePicker(exportPick, picked, fmSave, ["*" & exportExt()], "Export"):
     exportTo(picked)
-  if beginDialog(exportDlg, "Export", dp(330)):
+  if beginDialog(exportDlg, "Export", 330):
     label "Format:"
     row:
       radio("&PNG", exportFormat, 0)
@@ -3463,7 +3465,7 @@ proc dialogs() =
       exportShare()
     elif b == buttons.len: exportDlg = false
     endDialog()
-  if beginDialog(appearDlg, "Appearance", dp(400)):
+  if beginDialog(appearDlg, "Appearance", 400):
     let was = ui.theme
     if appearanceSettings():
       if ui.theme != was:
@@ -3477,7 +3479,7 @@ proc dialogs() =
     bd.page.name = renameText.strip
     bd.modified = true
     inc bd.ver
-  if beginDialog(keysDlg, "Keyboard Shortcuts", dp(420)):
+  if beginDialog(keysDlg, "Keyboard Shortcuts", 420):
     for line in [
         "V select   H hand   D draw   Shift+D highlighter   E eraser   K laser",
         "R rectangle   O ellipse   G the last shape   A arrow   L line",

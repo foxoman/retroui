@@ -362,7 +362,7 @@ proc eventDialog() =
   dialog evOpen, (if evTitle.strip.len > 0: evTitle.strip else: "Untitled") &
                  (if meeting: " - Meeting" else: " - Event"), dp(580):
     pushId("event" & $evNth)
-    form dp(96):
+    form 96:
       if accs.len > 1:
         field "&Calendar:":
           block:
@@ -396,11 +396,11 @@ proc eventDialog() =
       space dp(96)
       checkbox("All da&y", evAllDay, enabled = editable)
       checkbox(if acc.kind == akGraph: "Teams meetin&g" else: "&Google Meet", evOnline, enabled = editable)
-    form dp(96):
+    form 96:
       field "&Location:": edit(evWhere, enabled = editable)
       field "&Invite:": edit(evPeople, enabled = editable)
     if editable: suggestions(evPeople)
-    form dp(96):
+    form 96:
       field "&Repeat:":
         let names = repeatNames(evFrom)
         combo(if evRepeat == 5: names else: names[0 .. 4], evRepeat, w = dp(260),
@@ -512,8 +512,8 @@ proc calendarView() =
     return
   # (the month calendar whole in its pane, a finger's cells wider: Saturday was cut on a tablet)
   if calPaneW == 0: calPaneW = treeW
-  calPaneW = max(calPaneW, calendarSize().w + 2 * Pad + 2)
-  split(calPaneW, -1):
+  calPaneW = max(calPaneW, int(float(calendarSize().w + 2 * Pad + 2) / dpf(1.0)) + 1)     # (design pixels)
+  split(calPaneW, -1, 120, 300):
     calendar(calDay)
     space()
     label "Calendars", bold = true
@@ -533,7 +533,7 @@ proc peopleView() =
   if peopleVer != dataVer:
     peopleVer = dataVer
     peopleRows = store0.contacts(peopleFilter, 2000)
-  split(peopleW, -1):
+  split(peopleW, -1, 200, 200):
     row:
       if searchBox(peopleFilter, "Find people"):
         peopleVer = -1
@@ -556,7 +556,7 @@ proc peopleView() =
       pNotes = d.notes
     panel(-1):
       label "Contact", bold = true
-      form dp(90):
+      form 90:
         field "&Name:": edit pName
         field "E-ma&il:": edit pMail
         field "&Phone:": edit pPhone
@@ -593,14 +593,14 @@ proc peopleView() =
 proc todoView() =
   panel(-1):
     label "To Do", bold = true
-    row([-1, dp(90)]):
+    row([-1, 90]):
       edit taskText
       if button("&Add", isDefault = true, enabled = taskText.strip.len > 0):
         discard store0.addTask(taskText.strip)
         taskText = ""
     space()
     for t in store0.tasks():
-      row([-1, dp(30)]):
+      row([-1, 30]):
         var done = t.done
         if checkbox(t.title, done): store0.setTaskDone(t.id, done)
         if toolButton(pxDelete, "Delete"): store0.deleteTask(t.id)
@@ -610,14 +610,14 @@ proc todoView() =
     let flagged = store0.whereMessages("flagged = 1", none, 50)
     if flagged.len == 0: label "Nothing flagged", color = ui.theme.gray
     for m in flagged:
-      row([dp(110), -1]):
+      row([110, -1]):
         label shortDate(m.date), color = ui.theme.gray
         if link(fit(who(m) & ": " & m.subject, available())):
           goPlace(Place(kind: plFlagged))
 
 proc notesView() =
   let ns = store0.notes()
-  split(notesW, -1):
+  split(notesW, -1, 120, 200):
     if button("&New Note", pxNote):
       noteId = store0.saveNote(0, "New note", "")
       noteLoaded = -1

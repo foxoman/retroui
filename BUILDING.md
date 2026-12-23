@@ -32,13 +32,21 @@ nim c -r -d:release -d:useMalloc app.nim     # build and run on this computer (o
 retrokit small app.nim                       # the smallest: --opt:size, LTO, stripped
 retrokit small app.nim --lean                # ... and no Vulkan, no fonts carried, X11 alone (0.99.44),
                                              # no inspector or script driver (0.99.45)
+retrokit tiny app.nim --looks:classic        # the smallest there is (0.99.47): one look, the processor draws
 ```
 
-**The least program** (0.99.44): `retrokit small app.nim --lean` adds `-d:useOpenGl` (no
+**The least program**: `retrokit tiny app.nim --looks:classic` (0.99.47): 1.2 MB for a first
+app, half that compressed. `-d:retroTiny` -- the processor draws, no GPU renderer in it; no crash
+screen, old font kinds, or icons the app names none of (`-d:retroIcons`, `-d:retroPixelIcons`) --,
+`-d:retroLooks=classic,web` (the looks in it), what `--lean` leaves out, and on Linux Clang and LLD
+(`-Oz`, one program, equal code once) where they are there. A Defect ends the program
+(`--panics:on`).
+
+**A lean one** (0.99.44): `retrokit small app.nim --lean` adds `-d:useOpenGl` (no
 Vulkan: OpenGL's frames, or the CPU's), `-d:retroFonts=none` (the system's fonts, none carried)
 and, on Linux, `-d:x11` (uirelays: the X11 driver alone -- no Wayland, terminal or screen driver)
-and `--gc-sections` (what is never called left out). A first app is 1.9 MB so (6.2 MB as a usual
-release build, 4.3 MB `small`). What it does not leave out: the screen readers' AT-SPI and the
+and `--gc-sections` (what is never called left out). A first app is 2.3 MB so (4.4 MB
+`small`). What it does not leave out: the screen readers' AT-SPI and the
 drawing core. (0.99.45) Nor the inspector and the script driver: `-d:retroLean` keeps them out
 of `import retroui` (they hook into every frame as they load) -- 177 KB less; an app that drives
 itself imports `retroui/drive`. Measured on a two-core VM (Xvfb, the CPU drawing): a frame of a page that changes
@@ -221,8 +229,7 @@ over an app built without `-d:release` (or any build started with
 `RETRO_INSPECT=1`) shows why each frame ran, the control under the mouse
 and the frame's controls. An app started with `RETRO_DRIVE=7000` is used
 from outside by its controls' names: `retrokit drive 7000 click OK`,
-`retrokit drive 7000 type "Ada"`, `retrokit drive 7000 tree` (README,
-"The inspector and the driver"). Only 127.0.0.1 can connect. (0.99.45) Not in a
+`retrokit drive 7000 type "Ada"`, `retrokit drive 7000 tree` ([the manual](docs/manual/inspector-and-driver.md)). Only 127.0.0.1 can connect. (0.99.45) Not in a
 `retrokit small --lean` build (`-d:retroLean`), unless the app imports `retroui/drive` and
 `retroui/inspect` itself. On Android:
 
@@ -263,7 +270,7 @@ flipbook; Retro Mail against
 `build/tasks`. An AI agent drags too (`ui_drag`).
 
 **The system's web view needs nothing at build time either**
-(`webView(url, engine = weSystem)`, README "Web and HTML"): the engine is
+(`webView(url, engine = weSystem)`, [the manual](docs/manual/web-and-html.md)): the engine is
 loaded when the first page is shown, and without it the kit's own engine
 shows the page.
 
@@ -447,7 +454,9 @@ WebAssembly under Node), `python3
 tools/writecheck.py` (no `var` or `result` given a value in a loop and
 then another: Nim 2.4.4 still leaks the first; `docs/nim-bugs.md` 5) and
 `python3 tools/addcheck.py` (no `s.add` given something read from
-`s[^1]`: Nim 2.4 -- 2.4.2, 2.4.4 -- reads it after `add` has moved the seq) and `python3
+`s[^1]`: Nim 2.4 -- 2.4.2, 2.4.4 -- reads it after `add` has moved the seq), `python3
+tools/scalecheck.py` (no row's column, dialog or form given `dp(...)`: design pixels already, scaled
+twice on a tablet) and `python3
 tools/arabiccheck.py` (every text Retro Atelier shows has its Arabic in
 `examples/photo/lang_ar.nim`: a fixed part glued to a value too).
 The kit is built, tested and released with Nim 2.4.4 (since 0.99.27), and needs it: 2.4.4 or later
@@ -1774,14 +1783,14 @@ starts.
 | `RETRO_TERM=kitty` / `cells` | (0.99.34) the terminal driver's way: pictures or half-block cells (else the terminal says: KITTY_WINDOW_ID, TERM, TERM_PROGRAM; `setTerminalWay`) |
 | `RETRO_TERM_SCALE=4` | (0.99.34) the terminal driver's cells: the app's pixels a cell's width (1-16; `setTerminalScale`) |
 | `RETRO_TERM_EDITS=0` | (0.99.35) the terminal driver sends kitty each frame whole, not an edit of the part that changed (`setTerminalEdits(false)`) |
-| `RETRO_FRAME=classic` / `system` | the 3.1 frame the kit draws, or the system's |
+| `RETRO_FRAME=classic` / `unified` / `system` | the 3.1 frame the kit draws, the app's own bar in the title bar's place (0.99.47), or the system's |
 | `RETRO_CAPTION=1` | the phone's title bar on a desktop (`setPhoneCaption`) |
 | `RETRO_CEF_GPU=1` | (0.99.20, packages/retro_cef) Chromium draws with the GPU; else in software (`--disable-gpu`) |
 | `RETRO_SIZE=420x840` | the window this many design pixels (to try layouts; `startApp`'s size) |
 | `RETRO_SCALE=150` | everything this percent of its size, the window too (`setUiScale`) |
 | `RETRO_TEST=1` | a test's run (`setTestMode`, 0.99.4): the window exactly `RETRO_SIZE`, the controls exactly `RETRO_SCALE`, nothing the user kept brought back |
 | `RETRO_ZOOM=2` | whole driver pixels per design pixel (1-4; `setZoom`) |
-| `RETRO_TOUCH=1`, `RETRO_CONTROLS=touch` / `desktop` / `auto` | as on a touch screen; the controls' sizes only (`setTouchScreen`, `setControlSizes`) |
+| `RETRO_TOUCH=1`, `RETRO_CONTROLS=touch` / `desktop` / `auto` | a finger, finger-sized controls (a phone, a tablet); the controls' sizes only: `RETRO_TOUCH=1 RETRO_CONTROLS=auto` is a laptop with a touch screen, or a tablet in Classic (`setTouchScreen`, `setControlSizes`) |
 | `RETRO_SCROLL=ios` / `android` / `desktop` | scrolling as that system's: a flick's slowing, a pull past an end (`scrollFeel = platformScrollFeel(...)`, 0.99.4) |
 | `RETRO_THEME=Dark` | a built-in theme; `light` or `dark`: the look's own colors (`ui.theme`) |
 | `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss`, `harmony`, (0.99.44) `web` or (0.99.46) `lumen` (`uiLook`) |

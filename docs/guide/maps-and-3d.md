@@ -19,7 +19,7 @@ More states:
 ```nim
 var worldMap = MapState()
 
-mapView(worldMap, height = 300, values = [("OM", 120.0), ("AE", 340.0),
+mapView(worldMap, height = dp(300), values = [("OM", 120.0), ("AE", 340.0),
     ("SA", 510.0), ("IN", 800.0), ("GB", 380.0), ("US", 950.0)],
         markers = [cityMarker("Muscat", size = 6), cityMarker("London")], routes = [
     MapRoute(fromLat: 23.59, fromLon: 58.41, toLat: 51.51, toLon: -0.13)],
@@ -113,7 +113,7 @@ A country's regions in place of the world (0.99.43): `MapState(shapes: regionSha
 var omanMap = MapState(shapes: regionShapes("OM"))
 var omanChosen = @["OM-MA"]
 
-let ev = mapView(omanMap, height = 300, chosen = omanChosen, values = [
+let ev = mapView(omanMap, height = dp(300), chosen = omanChosen, values = [
     ("Muscat", 120.0), ("Dhofar", 40.0), ("Al Batinah North", 80.0)],
                  legendTitle = "Guests")
 if ev.clicked and ev.code.len > 0:
@@ -251,7 +251,7 @@ A street map from any map service (OpenStreetMap, Google, Azure Maps, Mapbox, HE
 ```nim
 var coast = TileMapState(lat: 23.59341, lon: 58.40332, zoom: 13.25)
 let coastTiles = folderSource(sampleRoot / "tiles", "pbf", maxZoom = 12,
-                              attribution = "The guide\'s own map")
+                              attribution = "The guide's own map")
 
 tileMap(coast, coastTiles, height = 300,
         markers = [MapMarker(lat: 23.59046, lon: 58.38512, label: "Office")], shapes = [MapShape(

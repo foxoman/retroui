@@ -467,11 +467,11 @@ proc recordsTab() =
         field "&Period:": dateRange(fromDay, toDay)
         field "Accounts:": dualList(accounts, chosenAccounts, rows = 5)
       row:
-        if button("&New company...", w = 140):
+        if button("&New company...", w = dp(140)):
           wizardOpen = true
           wizardStep = 0
     of 2:
-      let changed = propertyGrid(props, propSel, height = 300)
+      let changed = propertyGrid(props, propSel, height = dp(300))
       if changed >= 0: status = props[changed].name & " is " & valueText(props[changed])
     else:
       discard treeGrid(accCols, accRows, accSel, height = 10)
@@ -519,9 +519,9 @@ var
 
 proc windowsTab() =
   row:
-    if button("Ca&scade", w = 90): mdiCascade("gallery")
-    if button("&Tile", w = 90): mdiTile("gallery")
-    if button("&Open all", w = 90):
+    if button("Ca&scade", w = dp(90)): mdiCascade("gallery")
+    if button("&Tile", w = dp(90)): mdiTile("gallery")
+    if button("&Open all", w = dp(90)):
       win1.open = true
       win2.open = true
       win3.open = true
@@ -2395,12 +2395,12 @@ proc guidelinesTab() =
       helpText "Mixed: part of what is chosen is bold. A click makes all of it bold, another none."
       row([90, -1]):
         label "&Minutes:"
-        spin(gMinutes, 0, 59, w = 70, wrap = true)
+        spin(gMinutes, 0, 59, w = dp(70), wrap = true)
         label "Type si&ze:"
         numberSpin(gSize, 1, 400, sizes = [8.0, 9, 10, 12, 14, 18, 24, 36, 48, 72])
       label "A code in four boxes (each goes on to the next when full):"
       row:
-        for i in 0 ..< 4: edit(gCode[i], w = 56, maxLen = 4, autoExit = true)
+        for i in 0 ..< 4: edit(gCode[i], w = dp(56), maxLen = 4, autoExit = true)
       unfoldButton("&Options", gMore)
       if gMore: checkbox("Match &case", gCase)
       label ellipsizePath("/home/sultan/Documents/Reports/2026/November/annual-report.pdf", dp(260))
@@ -2737,8 +2737,8 @@ app "Control Gallery", 760, 540, look = "retro-gallery":
             discard button("Disabled", enabled = false)
             if button("&Delete..."): showDelete = true
           row:
-            if button("R&un", w = 72): running = not running
-            if button("Reset", w = 72):
+            if button("R&un", w = dp(72)): running = not running
+            if button("Reset", w = dp(72)):
               progress = 0.0
               running = false
           # (a picture and a label: four looks)
@@ -2841,23 +2841,23 @@ app "Control Gallery", 760, 540, look = "retro-gallery":
       let e = chart(chartKindNames[ChartKind(chKind)], ChartKind(chKind), chMonths,
                     [series("2025", [12.0, 15, 14, 18, 21, 25]),
                      series("2026", [14.0, 17, 19, 22, 20, 28])],
-                    height = 240, opts = ChartOpts(palette: @businessColors, target: 25,
+                    height = dp(240), opts = ChartOpts(palette: @businessColors, target: 25,
                     format: NumFormat(prefix: "$", suffix: "K")))
       if e.clicked: chEvent = "Clicked " & chMonths[e.index mod chMonths.len]
       adaptive(220):
         card("Cash flow"):
           chart("", chWaterfall, ["Start", "Sales", "Rent", "Salaries", "Tax"],
-                [series("", [120.0, 80, -30, -90, -25])], height = 190,
+                [series("", [120.0, 80, -30, -90, -25])], height = dp(190),
                 opts = ChartOpts(totalAt: @[0], dataLabels: true))
         card("Pipeline"):
           chart("", chFunnel, ["Leads", "Qualified", "Proposals", "Won"],
-                [series("", [1200.0, 640, 310, 75])], height = 190)
+                [series("", [1200.0, 640, 310, 75])], height = dp(190))
         card("Target"):
           gauge("Sales vs target", 78, hi = 100, target = 90,
-                format = NumFormat(suffix: "%"), height = 190)
+                format = NumFormat(suffix: "%"), height = dp(190))
         card("Share"):
           chart("", chDonut, ["North", "South", "East", "West"],
-                [series("Sales", [42.0, 28, 18, 12])], height = 190,
+                [series("Sales", [42.0, 28, 18, 12])], height = dp(190),
                 opts = ChartOpts(palette: @businessColors))
     of 4:
       adaptive(420):
