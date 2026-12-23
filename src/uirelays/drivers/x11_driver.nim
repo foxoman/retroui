@@ -741,8 +741,11 @@ proc XCloseDisplay(dpy: pointer): cint
 # ---- Xft and XRender, optional ----
 #
 # Only libX11 is needed to start. Xft (with fontconfig) draws the system's
-# fonts and XRender blends translucent fills and pictures; both are found
-# when the display is opened (`loadXftRender`). Without them the window
+# fonts and XRender blends translucent fills and pictures; XRender is found
+# when the display is opened (`loadRender`), Xft with the first text the
+# system's fonts draw (`loadXft`: with it come fontconfig, FreeType and three
+# more libraries, 750 KB of memory for a program that draws its own text).
+# Without them the window
 # still opens and draws every picture it is given: system-font text is not
 # drawn (an app's own fonts are pictures), an opaque fill is drawn by Xlib,
 # a translucent one opaque, a picture with alpha is refused (`blitRGBA` false:
@@ -776,7 +779,7 @@ var
   XftDrawSetClip: XftDrawSetClipProc
   gXft = false                 ## libXft was found, with every call used here
   gRender = false              ## ... libXrender
-  gXftTried = false
+  gXftTried, gRenderTried = false
 
 # ---- Helpers ----
 
@@ -869,10 +872,10 @@ var
   XRenderFillRectangle: XRenderFillRectangleProc
   XRenderSetPictureClipRectangles: XRenderSetPictureClipRectanglesProc
 
-proc loadXftRender() =
-  ## libXft and libXrender, when the system has them (once: see above).
-  if gXftTried: return
-  gXftTried = true
+proc loadRender() =
+  ## libXrender, when the system has it (once: see above).
+  if gRenderTried: return
+  gRenderTried = true
   let render = loadOptional("libXrender.so.1", "libXrender.so")
   if render != nil:
     template get(f: untyped; name: string) =
@@ -888,6 +891,11 @@ proc loadXftRender() =
               XRenderCreatePicture != nil and XRenderFreePicture != nil and
               XRenderComposite != nil and XRenderFillRectangle != nil and
               XRenderSetPictureClipRectangles != nil
+
+proc loadXft() =
+  ## libXft, when the system has it (once: see above).
+  if gXftTried: return
+  gXftTried = true
   let xft = loadOptional("libXft.so.2", "libXft.so")
   if xft != nil:
     template get(f: untyped; name: string) =
@@ -1039,14 +1047,13 @@ proc mixFrameText(t: cstring; len: cint) =
 # ---- Back-buffer management ----
 
 proc recreateBackBuffer() =
-  loadXftRender()
+  loadRender()
   if gBackPixmap != None:
     if gXftDraw != nil: XftDrawDestroy(gXftDraw)
     gXftDraw = nil
     discard XFreePixmap(gDisplay, gBackPixmap)
   gBackPixmap = XCreatePixmap(gDisplay, gWindow,
     gWidth.cuint, gHeight.cuint, gDepth.cuint)
-  if gXft: gXftDraw = XftDrawCreate(gDisplay, gBackPixmap, gVisual, gColormap)
   # Clear to black
   discard XSetForeground(gDisplay, gGC, 0)
   discard XFillRectangle(gDisplay, gBackPixmap, gGC, 0, 0,
@@ -2096,7 +2103,6 @@ proc newPixmapOf(w: var X11Win) =
     w.xft = nil
     discard XFreePixmap(gDisplay, w.pixmap)
   w.pixmap = XCreatePixmap(gDisplay, w.win, max(1, w.w).cuint, max(1, w.h).cuint, gDepth.cuint)
-  if gXft: w.xft = XftDrawCreate(gDisplay, w.pixmap, gVisual, gColormap)
   discard XSetForeground(gDisplay, gGC, 0)
   discard XFillRectangle(gDisplay, w.pixmap, gGC, 0, 0, max(1, w.w).cuint, max(1, w.h).cuint)
   w.forced = true
@@ -3341,7 +3347,7 @@ proc ensureDisplay(): bool =
     gDisplay = XOpenDisplay(nil)
     if gDisplay == nil: return false
     gScreen = XDefaultScreen(gDisplay)
-  loadXftRender()
+  loadRender()
   true
 
 proc x11OpenFont(path: string; size: int; style: FontStyles;
@@ -3389,6 +3395,7 @@ proc x11OpenFont(path: string; size: int; style: FontStyles;
   if isBold: pattern &= ":weight=bold"
   if isItalic: pattern &= ":slant=italic"
 
+  loadXft()
   if not gXft: return screen.Font(0)       # (no libXft: no system fonts)
   let f = XftFontOpenName(gDisplay, gScreen, cstr(pattern))
   if f == nil: return screen.Font(0)
@@ -3418,6 +3425,11 @@ proc paintText(fp: ptr XftFont; x, y: int; t: cstring; len: cint;
                w: cuint; fg, bg: screen.Color) =
   ## The drawing both entry points below share, once the width of the
   ## background is known -- by measuring, or because the caller said so.
+  if gXftDraw == nil and gXft and gBackPixmap != None:
+    # (the first text drawn on this pixmap: its Xft side, clipped as the rest is)
+    gXftDraw = XftDrawCreate(gDisplay, gBackPixmap, gVisual, gColormap)
+    if gXftDraw != nil and rgbaClipActive:
+      discard XftDrawSetClipRectangles(gXftDraw, 0, 0, addr rgbaClip, 1)
   if gXftDraw == nil: return
   gDamageAll = true
   mixFrame(3); mixFrame(cast[int](fp)); mixFrame(x); mixFrame(y)
@@ -3512,12 +3524,12 @@ proc x11FillRect(r: coords.Rect; color: screen.Color) =
   c.color.red = ((c.color.red.uint32 * alpha + 127) div 255).cushort
   c.color.green = ((c.color.green.uint32 * alpha + 127) div 255).cushort
   c.color.blue = ((c.color.blue.uint32 * alpha + 127) div 255).cushort
-  if not gRender or gXftDraw == nil:
-    # (without XRender and Xft: Xlib's own fill, the color as it is)
+  if color.a == 255 or not gRender:
+    # (Xlib's own fill; without XRender a translucent color as it is)
     discard XSetForeground(gDisplay, gGC, toPixel(color))
     discard XFillRectangle(gDisplay, gBackPixmap, gGC, r.x.cint, r.y.cint, r.w.cuint, r.h.cuint)
-  elif color.a < 255:
-    # XftDrawRect replaces destination pixels; translucent fills need Over.
+  else:
+    # Translucent fills need Over.
     let format = XRenderFindVisualFormat(gDisplay, gVisual)
     if format == nil:
       raise newException(ValueError, "Cannot find the XRender destination format")
@@ -3529,8 +3541,6 @@ proc x11FillRect(r: coords.Rect; color: screen.Color) =
       XRenderSetPictureClipRectangles(gDisplay, dest, 0, 0, addr rgbaClip, 1)
     XRenderFillRectangle(gDisplay, 3, dest, addr c.color,
       r.x.cint, r.y.cint, r.w.cuint, r.h.cuint)
-  else:
-    XftDrawRect(gXftDraw, addr c, r.x.cint, r.y.cint, r.w.cuint, r.h.cuint)
 
 proc x11DrawLine(x1, y1, x2, y2: int; color: screen.Color) =
   gDamageAll = true

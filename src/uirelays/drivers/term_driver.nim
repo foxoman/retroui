@@ -43,7 +43,9 @@ var
   cellW, cellH = 1             # (the app's pixels a cell)
   kitty = false                # (pictures, not cells)
   localTerm = true             # (kitty itself on this computer: a frame through a file)
-  frameFiles: seq[string]      # (the frames' files not yet known read: the oldest taken away)
+  frameFilesKept = create(seq[string])   # (the frames' files not yet known read: the oldest taken away;
+                               # 0.99.47: behind a pointer -- the hook at exit reads them after the
+                               # program's globals are let go of)
   scale = 4                    # (cells: the app's pixels a cell's width)
   cells: seq[uint64]           # (cells: what each shows, its two colours)
   queue: seq[input.Event]
@@ -106,6 +108,8 @@ proc termSize() =
   pb.attach(cast[ptr UncheckedArray[uint32]](addr shadow[0]), scrW, scrH, scrW)
   cells = newSeq[uint64](cols * rows)
   for c in cells.mitems: c = high(uint64)       # (none shown yet: all written)
+
+template frameFiles: untyped = frameFilesKept[]
 
 proc onWinch(sig: cint) {.noconv.} = resized = true
 

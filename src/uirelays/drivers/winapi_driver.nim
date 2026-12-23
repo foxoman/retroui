@@ -998,6 +998,8 @@ proc penMessage(hwnd: HWND; msg: UINT; wp: WPARAM): bool =
 # of its own.
 
 var gSystemFrame = true   ## Windows draws the frame (else the app does)
+var gUnified = false      ## ... its title bar's place the app's (0.99.47: `setUnified`): the
+                          ## borders, the shadow, the round corners and the snapping are Windows'
 var gCursor: HCURSOR      ## the pointer the app asked for (nil: the class's)
 
 proc workArea(hwnd: HWND): tuple[monitor, work: WINAPIRECT] =
@@ -1297,6 +1299,17 @@ proc wndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT {.stdcall.}
     return 1  # we handle erasing via double buffer
 
   of WM_NCCALCSIZE:
+    if gUnified and gSystemFrame and not gFull:
+      # The app's client area goes up over the title bar: Windows takes its
+      # borders off the left, the right and the bottom, and the top is put
+      # back where it was. Maximized, a window reaches over its monitor's top
+      # by the border it would have: that is cut off.
+      let r = if wp != 0: addr cast[ptr NCCALCSIZE_PARAMS](lp).rgrc[0]
+              else: cast[ptr WINAPIRECT](lp)
+      let top = r.top
+      discard DefWindowProcW(hwnd, msg, wp, lp)
+      r.top = if IsZoomed(hwnd) != 0: max(top, workArea(hwnd).work.top) else: top
+      return 0
     if not gSystemFrame:
       # All of the window is the app's: the client area is the window's
       # rectangle as proposed (the first of NCCALCSIZE_PARAMS, or -- when the
@@ -1359,6 +1372,20 @@ proc wndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT {.stdcall.}
       return 0
 
   of WM_NCHITTEST:
+    # The app's bar in the title bar's place: Windows answers for its borders;
+    # over the bar's top edge the window is sized, over the app's maximize
+    # button Windows 11 shows its snap layouts, the rest is the app's.
+    if gUnified and gSystemFrame and not gFull:
+      let r = DefWindowProcW(hwnd, msg, wp, lp)
+      if windowPartAt == nil or (r != LRESULT(HTCLIENT) and r != LRESULT(HTCAPTION)): return r
+      var pt = WINAPIPOINT(x: LONG(xParam(lp)), y: LONG(yParam(lp)))
+      if ScreenToClient(hwnd, addr pt) == 0: return LRESULT(HTCLIENT)
+      return LRESULT(case windowPartAt(pt.x.int, pt.y.int)
+                     of wpMaxButton: HTMAXBUTTON
+                     of wpTop: HTTOP
+                     of wpTopLeft: HTTOPLEFT
+                     of wpTopRight: HTTOPRIGHT
+                     else: HTCLIENT)
     # An app that draws its own frame: its maximize button is answered as
     # Windows' own, so Windows 11 shows its snap layouts over it. The mouse
     # there then comes as WM_NC* messages, given to the app below.
@@ -1372,7 +1399,7 @@ proc wndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT {.stdcall.}
     # (the app's maximize button, told to Windows as its own: the mouse over
     # it is the app's, not Windows' -- which would draw a button of its own;
     # a press takes the mouse, so the release comes as WM_LBUTTONUP)
-    if not gSystemFrame and uint(wp) == HTMAXBUTTON:
+    if (gUnified or not gSystemFrame) and uint(wp) == HTMAXBUTTON:
       var pt = WINAPIPOINT(x: LONG(xParam(lp)), y: LONG(yParam(lp)))
       discard ScreenToClient(hwnd, addr pt)
       var e = input.Event(kind: MouseMoveEvent, hasMods: true, mods: getModifiers(),
@@ -1730,7 +1757,9 @@ proc winCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
       rc = WINAPIRECT(left: int32(kept.x), top: int32(kept.y),
                       right: int32(kept.x + w), bottom: int32(kept.y + h))
     # (without Windows' frame the window is all inside)
+    let inTop = rc.top
     if gSystemFrame: discard AdjustWindowRectEx(addr rc, frameStyle(), 0, 0)
+    if gUnified and gSystemFrame: rc.top = inTop     # (no title bar over the app's)
     if kept.found:
       x = rc.left
       y = rc.top
@@ -2269,6 +2298,14 @@ proc restyle() =
 proc winSetSystemFrame(on: bool): bool =
   if on != gSystemFrame:
     gSystemFrame = on
+    restyle()
+  true
+
+proc winSetUnified(on: bool): bool =
+  ## (0.99.47: the app's drawing up over the title bar, or the title bar back)
+  if on != gUnified or (on and not gSystemFrame):
+    gUnified = on
+    if on: gSystemFrame = true
     restyle()
   true
 
@@ -2990,7 +3027,7 @@ proc initWinapiDriver*() =
     setMaximized: winSetMaximized, maximized: winMaximized,
     setFullScreen: winSetFullScreen, active: winActive,
     menuItem: winMenuItem, menuItemChosen: winMenuItemChosen,
-    setResizable: winSetResizable)
+    setUnified: winSetUnified, setResizable: winSetResizable)
   systemRelays.minimize = winMinimize
   systemRelays.call = proc (name, arg: string): string {.gcsafe.} =
     {.cast(gcsafe).}: winCall(name, arg)
