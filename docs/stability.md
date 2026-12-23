@@ -52,6 +52,7 @@ their parameters in a minor version.
 | `flowkit` (`unlocked`, `bought`, `allowed`, `signedIn`, `updateFound`, `fetchedUpdate`, `downloaded`, `keepChanges`) | new in 0.98: more of the kit's waits will come as steps; what is there keeps its shape |
 | `powerwatch` (`followPowerSaving`, `savingNow`, `pretendPowerSaving`, core's `wakeFloorMs`) | new in 0.98: how few frames a saving device gets may be tuned |
 | `openFace`, `fontMapped` | new in 0.98: more kinds of font may be mapped instead of read |
+| surfaces and their inks (`InkSurface`, `beginInk`, `endInk`, `withInk`, `hereInk`, `hereMuted`, `hereFace`, `inkOver`, `readsHere`), `feedRow`, `takeHold`, `keepPress`, `warmFont`, `leftOut` | new in 0.99.46: their names and parameters stay; which color a surface has follows the looks |
 | the words that read and the system's sizes: `secondaryText`, `goodInk`, `smallText`, `moreContrast`, `macTextKeys`, `macRoleOf`, `contentSizeScale`, `systemText`, `fontSizeOf`, `desktopFontScale` | new in 0.95: their colors follow the schemes and the guidelines; a system's size is read where more systems say it |
 
 ## How a change reaches you

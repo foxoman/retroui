@@ -149,7 +149,7 @@ proc takeSample() =
   tUptime = (if h >= 24: $(h div 24) & " d " else: "") & $(h mod 24) & " h " & $(int(s.uptime) mod 3600 div 60) & " min"
   tZram = if s.zramSize <= 0: "Not readable"
           else: bytesText(s.zramSize) & (if s.zramAlgorithm.len > 0: ", " & s.zramAlgorithm else: "") &
-                (if s.zramCompressed > 0: ", " & formatFloat(s.zramStored / s.zramCompressed, ffDecimal, 1) & "x smaller" else: "")
+                (if s.zramCompressed > 0: ", " & formatFloat(float(s.zramStored) / float(s.zramCompressed), ffDecimal, 1) & "x smaller" else: "")
   tSwappy = if s.swappiness >= 0: $s.swappiness else: "Not readable"
   tPressure = if s.pressure >= 0: formatFloat(s.pressure, ffDecimal, 2) & " % stalled" else: ""
   if not swappySet and s.swappiness >= 0: (wantSwappy, swappySet) = (s.swappiness, true)

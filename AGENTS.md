@@ -512,7 +512,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   extras, a notification's buttons or how a system's text size is read keeps it true.
 - `docs/desktop-audit.md` -- the desktop audit (0.94): what was checked of the mouse, the keys,
   the menus, the windows in the app, the focus, the tooltips and the names, how
-  (`tests/audit_desktop.nim`: every probe in each of the four looks, PASS or FINDING with the
+  (`tests/audit_desktop.nim`: every probe in each of the six looks, PASS or FINDING with the
   look and a repro), each finding with its
   priority, cost, fix and test, what is kept on purpose, and what was not tested. A change to
   how the kit takes the keys or the mouse runs the probes again (`nim c -r
@@ -567,7 +567,15 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `styledFace`, `styledInk`, `styledKnob`, `styledField`, `fillPaint`); `styleAll` sets them all
   from a few colors, `styleNone` clears them -- a new style goes in both and in the guide's entry,
   and (0.99.44) in `eachStyle` and the Web look's `webStyleOf` (its index there is its place in
-  `eachStyle`).
+  `eachStyle`; 0.99.46: the Lumen look's `lumenStyleOf` too).
+- The Lumen look (0.99.46), Windows 11's: what it draws in `lumen.nim` (its inks by name,
+  `LumenInk`, with WinUI's alphas; every face, line, mark and shadow a proc), its schemes and
+  accent in `core.nim` (`LumenLight`, `LumenDark`, `lumenSchemes`, `useLumenAccent`), its sizes in
+  `fitMetrics` (`lumenRoomy`), its styles in `lumenStyleOf` (`webStyles` puts them, as the Web
+  look's), a branch in each control that is shaped otherwise (`lumenLook()`). A change to one is
+  drawn beside WinUI's own first, light and dark.
+- The Glass look's measures (0.99.46) are iOS 26 and 27's, taken from its screens: `GlassTextEm`,
+  `GlassMargin`, `glassRoomy` in `fitMetrics`, `glassCard`, `liquidFace`, `liquidPlatter`.
 - The Web look (0.99.44): its tokens and schemes in `core.nim` (`WebTokens`, `webTokens`,
   `webAccent`, `webScheme`, `useWebTokens`, `useWebAccent`, `webRadius`), its styles in
   `widgets.nim` (`webStyleOf`, `webStyles` in `beginFrameHooks`), its sizes in `fitMetrics`
@@ -1978,6 +1986,41 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.46 taught** (keep to it):
+  - A look that copies a system's is checked against the system's own picture: the same page drawn
+    by both at the same size, put side by side, colors read off by the pixel. Numbers from a page
+    about it are where to start, not the proof.
+  - After a look changes, every guide example is drawn in it, light, dark and with a finger
+    (`SHOTS_AUDIT_LOOK=lumen SHOTS_AUDIT_ALL=dir`), and looked at: the tests passed while
+    `button(accent = true)` was white on white in Glass for two releases.
+  - A look drawn by styles needs its own branch wherever a control's shape differs, not only its
+    color: 3.1's triangles, dotted focus and embossed gray words stayed in the newer looks until
+    each was asked for by the look (`dropArrow`, `ringForDots`, `boxChevron`).
+  - A see-through color is drawn as what it comes out over (`lumenWords`): words and nine-patches
+    take no alpha here, and a card in another scheme's colors (`withTheme`) must not let the
+    page's through.
+  - Ink belongs to a surface, not to the scheme: a bar or a row says its ink with `beginInk(kind,
+    ink, face, muted)` ... `endInk`, never by setting `th.text` for its body -- a control with a face
+    of its own on it then took the bar's white on its white. A control asks `bareInk`, `hereInk`,
+    `hintInk` for words on what is under it and `inkOver(face)` on a face it drew; every new control
+    goes in `tests/test_inks.nim`'s list and passes there.
+  - Two options of a control are tested together, not each alone: `isDefault` and `accent` each read in
+    Harmony, both at once were white on white for months. The guide's examples, measured whole
+    (`SHOTS_INKS`), found it and twenty more that a list of controls had not.
+  - Black is not a color to give a symbol on an accent: `image` takes pure black as "the text's own"
+    where symbols are lines, white in a dark scheme. A scheme's on-accent black is `color(1, 1, 1)`.
+  - A card in a color of the app's own takes the look's other scheme (`schemeOn`), not a control by
+    control repair: the looks' dark controls are already right on dark.
+  - A press has one owner, and the order is docs/hig.md's "One press, one owner": a control asks for a
+    hold with `takeHold(r)` (not `ui.rpressed`), says its drag has begun with `keepPress()`, and
+    `tests/test_presses.nim` plays it. A new gesture is a row in that table and in that test first.
+  - A cache with a fixed count is counted against what one screen may show: eight pages of HTML were
+    kept, nine blocks on a page laid each other out anew every frame, and no test saw more than a
+    slow scroll. What is on the screen is never let go.
+  - What four parts of one drawing each decide by themselves they will decide differently in one
+    frame (`liftMenu`'s blur by its cost): it is decided once, for the frame, and handed to them.
+  - A dialog's room is asked of its last row before it is laid out (`setFootGap`), not found
+    after: a frame drawn twice to find it is a frame that jumps.
 - **What 0.99.45 taught** (keep to it):
   - A module the web builds without threads is checked so before a release: `nim check
     --threads:off src/retroui/<module>.nim` for each one a change touched (0.99.44's `jobs` used
@@ -2790,7 +2833,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   constant has one (what it does, parameters and defaults, what it
   returns). `nimble docs` must build without warnings. A new control goes
   into `docs/controls.md` (`tools/controlscheck.py` fails otherwise) with
-  its example in `tools/shots.nim`.
+  its example in `tools/shots.nim`, and into the list of `tests/test_inks.nim`
+  (0.99.46: its words read on every surface, in every look).
 - **Keep these up to date with every change** to the API, the build or
   the behaviour: `skills/retroui/` (how to build apps with the kit, 0.99.15: `SKILL.md` under 15
   KB -- the rules, a first app, three recipes and the table of which reference to read;

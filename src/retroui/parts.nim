@@ -33,18 +33,21 @@ proc darkNow(): bool {.inline.} = lumaOfColor(th.window) < 128
 proc partRadius(r: Rect): float =
   ## (a part's corners: the app's button style's, the Web look's, a rounded look's, square in 3.1)
   if buttonStyle.styleOn: styleRadius(buttonStyle, r)
+  elif lumenLook(): lumenRadius(r)
   elif glassLook(): float(min(dp(8), r.h div 2))
   else: 0.0
 
 proc partLine(): Color =
   ## (the line round a part)
   if buttonStyle.styleOn and buttonStyle.border.a != 0: buttonStyle.border
+  elif lumenLook(): lumenColor(liStroke)
   elif glassLook(): (if th.edge.a != 0: th.edge else: th.line)
   else: th.frame
 
 proc partFace(r: Rect; hot, down: bool; chosen = false) =
   ## (a part's face: the app's button style, the newer looks' card, 3.1's button)
   if buttonStyle.styleOn: styledFace(buttonStyle, r, down, hot, chosen)
+  elif lumenLook(): lumenButton(r, down, hot, chosen)
   elif glassLook():
     let rad = partRadius(r)
     let f = if chosen: mixColor(th.field, accentColor(), 0.14)
@@ -60,6 +63,7 @@ proc popupFace(r: Rect) =
   ## looks' rounded card with its shadow, 3.1's square one with its frame)
   if menuStyle.styleOn:
     styledFace(menuStyle, r)
+  elif lumenLook(): dropFace(r)
   elif glassLook():
     let rad = float(dp(10))
     roundRect(rect(r.x, r.y + 2, r.w, r.h), rad, withAlpha(color(0, 0, 0), 30))
@@ -84,10 +88,11 @@ proc buttonGroup*(labels: openArray[string]; w = 0; enabled = true; key = ""): i
   result = -1
   if labels.len == 0: return
   let pad = dp(14)
+  let strong = not lumenLook()
   var widths = newSeq[int](labels.len)
   var total = 0
   for i, s in labels:
-    widths[i] = labelWidth(s, true) + 2 * pad
+    widths[i] = labelWidth(s, strong) + 2 * pad
     total += widths[i]
   if w > 0:
     let extra = (w - total) div labels.len
@@ -98,7 +103,8 @@ proc buttonGroup*(labels: openArray[string]; w = 0; enabled = true; key = ""): i
   let rad = partRadius(r)
   # (the group: one outline, the parts' faces inside it, a line between them)
   if glassLook() or buttonStyle.styleOn:
-    roundRect(r, rad, if buttonStyle.styleOn: buttonStyle.face.color else: th.field)
+    if lumenLook() and not buttonStyle.styleOn: lumenButton(r, enabled = enabled)
+    else: roundRect(r, rad, if buttonStyle.styleOn: buttonStyle.face.color else: th.field)
   var x = r.x
   if accessOn: accessBegin(arGroup, "", r, makeId(fnv(key, fnv(labels[0], static(fnv("bgroup:"))))))
   for i, s in labels:
@@ -113,12 +119,12 @@ proc buttonGroup*(labels: openArray[string]; w = 0; enabled = true; key = ""): i
       if i > 0: vline(br.x, br.y + 1, br.h - 2, partLine())
     else:
       buttonFace(br, hit.down, hot = enabled and hit.hover)
-    let tw = labelWidth(s, true)
-    drawLabel(br.x + (br.w - tw) div 2, br.y + (br.h - FontH) div 2, s, partInk(enabled), true)
+    let tw = labelWidth(s, strong)
+    drawLabel(br.x + (br.w - tw) div 2, br.y + (br.h - FontH) div 2, s, partInk(enabled), strong)
     if hit.focused: focusDots(inset(br, 2))
     if (hit.clicked or (enabled and mnemonicHit(s))) and enabled: result = i
     x += widths[i]
-  if glassLook() or buttonStyle.styleOn: roundFrame(r, rad, 1, partLine())
+  if (glassLook() and not lumenLook()) or buttonStyle.styleOn: roundFrame(r, rad, 1, partLine())
   if accessOn: accessEnd()
   ui.lastRect = r
 
@@ -137,8 +143,10 @@ proc inputGroup*(s: var string; lead = ""; trail = ""; action = ""; placeholder 
   let r = place(w, EditH, fill = w <= 0)
   let face = if fieldStyle.styleOn: fieldStyle.face.color else: th.field
   let rad = if fieldStyle.styleOn: styleRadius(fieldStyle, r) elif glassLook(): fieldRadius(r) else: 0.0
-  roundRect(r, rad, face)
-  let quiet = mixColor(th.fieldText, face, 0.45)
+  let lumen = lumenLook() and not fieldStyle.styleOn
+  if lumen: lumenField(r, ui.focus == makeId(fnv(key, fnv(lead, fnv(trail, static(fnv("igroup:")))))), enabled and hovered(r), enabled)
+  else: roundRect(r, rad, face)
+  let quiet = if lumen: secondaryText() else: mixColor(th.fieldText, face, 0.45)
   var x = r.x + dp(10)
   if lead.len > 0:
     let lw = textWidth(lead)
@@ -177,7 +185,8 @@ proc inputGroup*(s: var string; lead = ""; trail = ""; action = ""; placeholder 
   # (its line: the field's, the ring while it has the keys)
   let line = if fieldStyle.styleOn and fieldStyle.border.a != 0: fieldStyle.border
              elif glassLook(): (if th.edge.a != 0: th.edge else: th.line) else: th.frame
-  if glassLook() or fieldStyle.styleOn:
+  if lumen: discard
+  elif glassLook() or fieldStyle.styleOn:
     roundFrame(r, rad, 1, line)
     if focused and enabled:
       let ring = if fieldStyle.styleOn and fieldStyle.selected.color.a != 0: fieldStyle.selected.color
@@ -225,7 +234,7 @@ proc otpEdit*(code: var string; digits = 6; enabled = true; key = ""; secret = f
   let since = ui.now - otpMoved.t
   let blinking = hit.focused and ui.active31 and since < CaretBlinkFor
   let rad = if fieldStyle.styleOn: float(min(dp(int(fieldStyle.radius)), bw div 2))
-            elif glassLook(): float(dp(8)) else: 0.0
+            elif lumenLook(): lumenRadius(r) elif glassLook(): float(dp(8)) else: 0.0
   let face = if fieldStyle.styleOn: fieldStyle.face.color else: th.field
   let line = if fieldStyle.styleOn and fieldStyle.border.a != 0: fieldStyle.border
              elif glassLook(): (if th.edge.a != 0: th.edge else: th.line) else: th.frame
@@ -317,9 +326,14 @@ proc multiSelect*(options: openArray[string]; chosen: var seq[int]; placeholder 
   let r = place(w, EditH, fill = w <= 0)
   let hit = control(id, r, arComboBox, placeholder, enabled = enabled)
   let open = multiOpen.id == id and multiOpen.open
-  partFace(r, enabled and hit.hover and not open, false)
+  if glassLook() or lumenLook() or buttonStyle.styleOn: partFace(r, enabled and hit.hover and not open, false)
+  else:
+    fill(r, th.field)                  # (3.1's: a box to pick in, as a drop-down's)
+    box(r, th.edge)
   var x = r.x + dp(6)
-  let cy = r.y + (r.h - dp(22)) div 2
+  # (0.99.46: a chip inside its box, whose height is the look's -- 3.1's is lower than a chip was)
+  let ch = min(dp(22), r.h - dp(4))
+  let cy = r.y + (r.h - ch) div 2
   var gone = -1
   if chosen.len == 0:
     text(r.x + dp(10), r.y + (r.h - FontH) div 2, placeholder, secondaryText())
@@ -330,16 +344,16 @@ proc multiSelect*(options: openArray[string]; chosen: var seq[int]; placeholder 
     if x + cw > r.x + r.w - dp(24):
       text(x, r.y + (r.h - FontH) div 2, "+" & $(chosen.len - k), secondaryText())
       break
-    let c = rect(x, cy, cw, dp(22))
-    roundRect(c, float(dp(6)), if chipStyle.styleOn: chipStyle.face.color else: mixColor(th.field, th.text, 0.08))
+    let c = rect(x, cy, cw, ch)
+    roundRect(c, float(if glassLook() or lumenLook(): dp(6) else: dp(2)), if chipStyle.styleOn: chipStyle.face.color else: mixColor(th.field, th.text, 0.08))
     text(c.x + dp(8), c.y + (c.h - FontH) div 2, s, th.text)
     let xr = rect(c.x + c.w - dp(20), c.y, dp(18), c.h)
     let xh = interact(makeId(fnv(i, uint32(id))), xr, focusable = false, enabled = enabled)
     text(xr.x + (xr.w - textWidth(nfTimes)) div 2, xr.y + (xr.h - FontH) div 2, nfTimes,
-         if xh.hover: th.text else: th.gray)
+         if not enabled: th.gray elif xh.hover: th.text else: secondaryText())
     if xh.clicked: gone = k
     x += cw + dp(4)
-  text(r.x + r.w - dp(20), r.y + (r.h - FontH) div 2, nfChevronDown, th.gray)
+  dropArrow(r.x + r.w - dp(14), r.y + r.h div 2, if enabled: secondaryText() else: th.gray)
   if hit.focused: focusDots(inset(r, 2))
   if gone >= 0:
     chosen.delete(gone)
@@ -433,9 +447,9 @@ proc navMenu*(items: openArray[string]; key = ""): int =
     let hit = control(makeId(fnv(i, uint32(id))), ir, arMenuItem, s)
     let open = navMenuState.open == i
     if hit.hover or open:
-      roundRect(ir, float(dp(6)), mixColor(th.window, th.text, if open: 0.08 else: 0.05))
-    drawLabel(ir.x + dp(10), ir.y + (ir.h - FontH) div 2, s, th.text, true)
-    text(ir.x + ir.w - dp(16), ir.y + (ir.h - FontH) div 2, nfChevronDown, th.gray)
+      roundRect(ir, float(dp(6)), withAlpha(hereInk(), if open: 21 else: 13))
+    drawLabel(ir.x + dp(10), ir.y + (ir.h - FontH) div 2, s, hereInk(), true)
+    text(ir.x + ir.w - dp(16), ir.y + (ir.h - FontH) div 2, nfChevronDown, hereMuted())
     if hit.focused: focusDots(inset(ir, 1))
     if hit.hover and not ui.touch:
       navMenuState.open = i
@@ -619,7 +633,7 @@ proc marker*(s: string; c = Color(); bold = false) =
   # (the pen's ends: a little past the band, thinner)
   roundRect(rect(band.x - dp(2), band.y + dp(1), dp(4), band.h - dp(2)), float(dp(2)), withAlpha(ink, 120))
   roundRect(rect(band.x + band.w - dp(2), band.y + dp(2), dp(4), band.h - dp(3)), float(dp(2)), withAlpha(ink, 110))
-  text(r.x + dp(3), r.y + (r.h - FontH) div 2, s, th.text, st)
+  text(r.x + dp(3), r.y + (r.h - FontH) div 2, s, inkOver(mixColor(th.window, ink, 0.75)), st)
   if accessOn: accessNode(arLabel, s, r = r)
   ui.lastRect = r
 
@@ -651,7 +665,7 @@ proc statusDot*(s: string; tone = stGood) =
     disc(cx, cy, float(d) / 2 + t * float(d) * 0.6, withAlpha(c, int(90 * (1 - t))))
     wakeIn(40)
   disc(cx, cy, float(d) / 2, c)
-  text(r.x + d + dp(6), r.y + (r.h - lineHeight(st)) div 2, s, th.text, st)
+  text(r.x + d + dp(6), r.y + (r.h - lineHeight(st)) div 2, s, hereInk(), st)
   if accessOn: accessNode(arLabel, s, r = r)
   ui.lastRect = r
 
@@ -668,8 +682,9 @@ proc statusPill*(s: string; tone = stInfo; glyph = "") =
   let back = mixColor(th.window, c, if darkNow(): 0.22 else: 0.1)
   roundRect(r, float(r.h) / 2, back)
   roundFrame(r, float(r.h) / 2, 1, mixColor(th.window, c, if darkNow(): 0.5 else: 0.3))
-  text(r.x + dp(8), r.y + (r.h - lineHeight(gst)) div 2, g, c, gst)
-  text(r.x + dp(8) + gw + dp(4), r.y + (r.h - lineHeight(st)) div 2, s, c, st)
+  let ink = readsOn(c, back)
+  text(r.x + dp(8), r.y + (r.h - lineHeight(gst)) div 2, g, ink, gst)
+  text(r.x + dp(8) + gw + dp(4), r.y + (r.h - lineHeight(st)) div 2, s, ink, st)
   if accessOn: accessNode(arLabel, s, r = r)
   ui.lastRect = r
 
@@ -851,10 +866,10 @@ proc stepTrack*(steps: openArray[string]; states: openArray[StepState]; notes: o
       thickLine(fx - rad * 0.3, fy, fx + rad * 0.3, fy, max(1.6, float(dp(2))), th.gray)
     let now = state == ssWorking
     let lw = textWidth(s, now)
-    text(cx - lw div 2, r.y + d + dp(6), s, (if state == ssWaiting: th.gray else: th.text), now)
+    text(cx - lw div 2, r.y + d + dp(6), s, (if state == ssWaiting: hereMuted() else: hereInk()), now)
     if hasNotes and i < notes.len and notes[i].len > 0:
       let nw = textWidth(notes[i], nst)
-      text(cx - nw div 2, r.y + d + dp(6) + FontH + dp(2), notes[i], th.gray, nst)
+      text(cx - nw div 2, r.y + d + dp(6) + FontH + dp(2), notes[i], hereMuted(), nst)
     if accessOn:
       let k = accessNode(arListItem, s, value = $state, id = id, r = cr,
                          states = (if now: {asSelected} else: {}))
@@ -978,7 +993,7 @@ proc workingDots*(label = "Working"; small = true) =
   let dotsW = gap * 2 + d * 2
   let lw = if label.len > 0: textWidth(label, st) + dp(8) else: 0
   let r = place(dotsW + lw, lh + dp(4))
-  let ink = secondaryText()
+  let ink = hereMuted()
   let phase = if smoothScrolling: float(ui.now mod 1200) / 1200.0 else: 1.0
   for i in 0 .. 2:
     let p = phase - float(i) * 0.18

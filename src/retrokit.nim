@@ -25,6 +25,7 @@
 ##                     localhost and opened in the browser (with --watch,
 ##                     built again on every save and the page reloaded)
 ##   retrokit small app.nim           the smallest build (optimized for size, stripped)
+##   retrokit small app.nim --why     ... and what each module adds to it
 ##   retrokit web app.nim [options]   a web page: WebAssembly made by clang
 ##                                    alone (no Emscripten), installable
 ##                                    and working offline (see retroweb)
@@ -52,7 +53,7 @@
 ##
 ## No dependencies but Nim and a C compiler.
 
-import std/[os, osproc, strutils, sequtils, times, hashes]
+import std/[os, osproc, strutils, sequtils, times, hashes, tables, algorithm]
 when not defined(windows):
   import std/dynlib
 import retroweb, retrostore
@@ -110,6 +111,9 @@ retrokit -- start, check and build Retro Nim UI apps
   retrokit small APP.nim       the smallest build: optimized for size, stripped
                                (--lean: no Vulkan, no fonts carried, X11 alone on Linux,
                                no inspector or script driver)
+        --why          what takes the room in it: each of the kit's modules, the
+                       app's, Nim's, C's, in KB, what brought each in and how to
+                       leave it out (0.99.46; Linux, Termux, Windows with MinGW)
   retrokit fast APP.nim [--pgo] [--seconds:N] [--native] [options]
       the fastest build (0.97): optimized for speed as one program (LTO; thin
       in Termux); --pgo: built once to learn, run N seconds (12) as people
@@ -129,7 +133,8 @@ retrokit -- start, check and build Retro Nim UI apps
         --gpu          frames drawn with the GPU where the browser has a real
                        one (WebGL 2); ?gpu=1 in the address tries it anyway
         --threads[:N]  a second build with threads, taken where the browser
-                       allows them (Web Workers on one memory)
+                       allows them (Web Workers on one memory); without it one
+                       build, which runs in every browser (0.99.46)
         --threads-only with threads alone (an app that needs them)
         --jobs:N       N C compilers at once (else as the memory allows; at
                        most 4 in Termux, where Android stops builds with
@@ -566,6 +571,168 @@ proc build(app: string; extra: openArray[string]; run: bool): int =
   result = p.waitForExit()
   p.close()
   buildEnded(cache)
+
+# ---- small --why: what each module adds (0.99.46) --------------------------------------------
+
+proc moduleOfObject*(path: string): string =
+  ## (the module an object file is of, by the name Nim gives it: `@pretroui@score.nim.c.o` is
+  ## retroui/core; a C file's its own name)
+  var n = path
+  let paren = n.find('(')                   # (a library's member: libc.a(printf.o))
+  if paren > 0 and n.endsWith(")"): n = n[paren + 1 .. ^2]
+  n = n[max(n.rfind('/'), n.rfind('\\')) + 1 .. ^1]
+  let nim = n.find(".nim.c")
+  if nim < 0:
+    let at = n.rfind("@s")
+    if at >= 0: n = n[at + 2 .. ^1]
+    let dot = n.find('.')
+    return "C: " & (if dot > 0: n[0 ..< dot] else: n)
+  let package = n.startsWith("@p")
+  n = n[0 ..< nim]
+  # (@m the program's own folder, @p a package's, @h .., @s /, @d ., @c :)
+  n = n.multiReplace(("@m", ""), ("@p", ""), ("@h", "../"), ("@s", "/"), ("@d", "."), ("@c", ":"), ("@@", "@"))
+  for lead in ["src/retroui/", "retroui/"]:
+    let i = n.rfind(lead)
+    if i >= 0: return "retroui/" & n[i + lead.len .. ^1]
+  let lib = n.rfind("/lib/")
+  if lib >= 0: "Nim: " & n[lib + 5 .. ^1]
+  elif package and ('/' notin n or n.split('/')[0] in ["std", "system", "pure", "core", "impure"]): "Nim: " & n
+  else: n
+
+proc sizesInMap*(map: string): seq[tuple[module: string; code, data: int]] =
+  ## The linker's map (GNU ld's, LLVM lld's) as what each module put in the program: code, and what
+  ## it carries (constants, tables, fonts), the biggest first; what the linker left out is not in it.
+  var by: OrderedTable[string, (int, int)]
+  template put(obj, section: string; size: int) =
+    if size > 0:
+      let m = moduleOfObject(obj)
+      var e = by.getOrDefault(m)
+      if section.startsWith(".text"): e[0] += size
+      elif section.startsWith(".rodata") or section.startsWith(".data") or section.startsWith(".rdata"): e[1] += size
+      by[m] = e
+  let lld = "Symbol" in map[0 ..< min(map.len, 200)] and "VMA" in map[0 ..< min(map.len, 200)]
+  var on = lld
+  var held = ""                             # (GNU's: a section's name too long for its line)
+  for line in map.splitLines:
+    if not on:
+      if line.startsWith("Linker script and memory map"): on = true
+      continue
+    if lld:
+      # (VMA LMA Size Align file.o:(.text.name))
+      let f = line.splitWhitespace(maxsplit = 4)
+      if f.len == 5 and ":(" in f[4] and f[4].endsWith(")"):
+        let k = f[4].rfind(":(")
+        put(f[4][0 ..< k], f[4][k + 2 .. ^2], (try: parseHexInt(f[2]) except ValueError: 0))
+      continue
+    if line.len < 3 or line[0] != ' ': (held = ""; continue)
+    if line[1] == '.':
+      let f = line.splitWhitespace(maxsplit = 3)
+      if f.len == 1: held = f[0]
+      elif f.len == 4 and f[1].startsWith("0x") and f[2].startsWith("0x"):
+        put(f[3], f[0], (try: parseHexInt(f[2]) except ValueError: 0))
+        held = ""
+      else: held = ""
+    elif held.len > 0:
+      let f = line.splitWhitespace(maxsplit = 2)
+      if f.len == 3 and f[0].startsWith("0x") and f[1].startsWith("0x"):
+        put(f[2], held, (try: parseHexInt(f[1]) except ValueError: 0))
+      held = ""
+  for m, e in by: result.add (m, e[0], e[1])
+  result.sort(proc (a, b: tuple[module: string; code, data: int]): int = cmp(b.code + b.data, a.code + a.data))
+
+proc whoBrings(app: string; rest: openArray[string]): Table[string, string] =
+  ## (each module, and the one nearest the app that imports it: `nim genDepend`'s graph walked from
+  ## the app)
+  let dot = app.changeFileExt("dot")
+  let had = fileExists(dot)
+  discard execCmdEx(quoteShellCommand(@["nim", "genDepend", "--hints:off", "--warnings:off"] &
+                                              rest.filterIt(it.startsWith("-d:") or it.startsWith("--path") or it.startsWith("-p:")) & @[app]))
+  # (its picture is drawn by Graphviz, where it is: the text is all that is wanted)
+  if not fileExists(dot): return
+  var imports: Table[string, seq[string]]
+  for l in lines(dot):
+    let q = l.split('"')
+    if q.len >= 5 and "->" in q[2]:
+      imports.mgetOrPut(q[1].split('/')[^1], @[]).add q[3].split('/')[^1]
+  if not had:
+    for ext in ["dot", "png", "deps"]: removeFile(app.changeFileExt(ext))
+    removeFile(app.splitFile.name & ".deps")
+  var queue = @[app.splitFile.name]
+  var i = 0
+  while i < queue.len:
+    for m in imports.getOrDefault(queue[i]):
+      if m notin result and m != queue[0]:
+        result[m] = queue[i]
+        queue.add m
+    inc i
+
+const LeaveOut = {
+  "vulkan": "-d:useOpenGl (--lean)", "vkvideo": "-d:useOpenGl (--lean)",
+  "fontsdata": "-d:retroFonts=none (--lean): the system's fonts", "fontdata": "-d:retroFonts=none (--lean): the system's fonts",
+  "inspect": "-d:retroLean (--lean)", "drive": "-d:retroLean (--lean)",
+  "wayland_driver": "-d:x11 (--lean)", "wayland": "-d:x11 (--lean)"}.toTable
+  ## (how a build leaves a module out, where it has a switch of its own; an umbrella's by name:
+  ## `-d:retroWithout=...`)
+
+const UmbrellaParts* = ["view3d", "mapview", "media", "report", "charts", "planning", "canvas2d",
+  "codeedit", "mermaid", "markdown", "htmlview", "dock", "typeforms", "records", "filewidgets",
+  "dashboard", "designmd", "lorem", "zip", "docfs", "undo", "pages", "templates", "shellparts", "pdf"]
+  ## (the parts of `import retroui` that `-d:retroWithout` can leave out)
+
+proc whyBuild(app: string; flags: openArray[string]): int =
+  ## (`retrokit small --why`: the small build linked once more with each proc in a section of its
+  ## own and the linker's map kept -- not as one program, `-d:lto` mixes the modules --, and the map
+  ## read)
+  when defined(macosx):
+    echo "retrokit: --why reads GNU ld's or lld's map: Linux, Termux, or Windows with MinGW"
+    return 1
+  else:
+    let dir = "build" / "why"
+    createDir(dir)
+    let map = dir / app.splitFile.name & ".map"
+    let exe = dir / app.splitFile.name.addFileExt(ExeExt)
+    var args = @["--opt:size", "--passC:-ffunction-sections", "--passC:-fdata-sections",
+                 "--passL:-Wl,--gc-sections", "--passL:-Wl,-Map=" & map, "-o:" & exe,
+                 "--nimcache:" & (dir / "cache")]
+    for f in flags:
+      if f notin ["-d:lto", "--opt:size"] and "gc-sections" notin f and "-sections" notin f: args.add f
+    result = build(app, args, false)
+    if result != 0 or not fileExists(map): return
+    let sizes = sizesInMap(readFile(map))
+    let brings = whoBrings(app, flags)
+    var code, data, kit, app0, nimlib, c = 0
+    for s in sizes:
+      code += s.code
+      data += s.data
+      let n = s.code + s.data
+      if s.module.startsWith("retroui/"): kit += n
+      elif s.module.startsWith("Nim: "): nimlib += n
+      elif s.module.startsWith("C: "): c += n
+      else: app0 += n
+    template kb(n: int): string = align($((n + 512) div 1024), 6)
+    echo ""
+    echo exe, ": ", getFileSize(exe) div 1024, " KB -- code ", (code + 512) div 1024, " KB, what it carries ",
+         (data + 512) div 1024, " KB (as `small` makes it, one program, it is smaller: the shares hold)"
+    echo "the kit's modules ", (kit + 512) div 1024, " KB, the app's ", (app0 + 512) div 1024, ", Nim's ",
+         (nimlib + 512) div 1024, ", C's ", (c + 512) div 1024
+    echo ""
+    echo "    KB   code  carried  module                      brought in by"
+    var small, smallN = 0
+    for s in sizes:
+      let n = s.code + s.data
+      if n < 6 * 1024:
+        small += n
+        inc smallN
+        continue
+      let short = s.module.split({'/', ' '})[^1]
+      let by = brings.getOrDefault(short)
+      let out0 = if short in LeaveOut: "   leave out: " & LeaveOut[short]
+                 elif s.module.startsWith("retroui/") and short in UmbrellaParts and
+                      (by == "retroui" or sizes.anyIt(it.module == "retroui/" & by)): "   leave out: -d:retroWithout=" & short
+                 else: ""
+      echo kb(n), " ", kb(s.code), "  ", kb(s.data), "  ", alignLeft(s.module, 26), "  ",
+           alignLeft((if by.len > 0: by else: ""), 12), out0
+    echo kb(small), "                  (", smallN, " more, under 6 KB each)"
 
 # ---- fast: optimized as one program, and from how it runs (0.97) ----------------------------
 
@@ -1565,6 +1732,7 @@ proc main() =
     if args.len < 2: quit usage
     var flags = @["--opt:size", "-d:lto", "--passL:-s"]
     var rest: seq[string]
+    var why = false
     for a in args[2 .. ^1]:
       if a == "--lean":
         # (0.99.44: the least -- no Vulkan, no fonts carried (the system's), on Linux the X11
@@ -1574,7 +1742,9 @@ proc main() =
         when defined(linux):
           flags.add ["-d:x11", "--passC:-ffunction-sections", "--passC:-fdata-sections",
                      "--passL:-Wl,--gc-sections"]
+      elif a == "--why": why = true
       else: rest.add a
+    if why: quit whyBuild(args[1], flags & rest)
     let code = build(args[1], flags & rest, false)
     let exe = args[1].changeFileExt(ExeExt)
     if code == 0 and fileExists(exe):

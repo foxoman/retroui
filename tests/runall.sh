@@ -37,6 +37,7 @@ if [ "${1:-}" = "--one" ]; then
     test_fontfallback-none) src=test_fontfallback; flags="-d:retroFonts=none" ;;
     test_appfontonly) flags="-d:retroFonts=none -d:retroAppFontDastkhat" ;;
     test_noalloc) flags="-d:nimAllocStats -d:nimOrcStats" ;;
+    test_inks) flags="-d:retroInkCheck" ;;
   esac
   log="$OUT/$job.log"
   # (a short path, in the system's temporary folder: tests lay out paths

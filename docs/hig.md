@@ -420,6 +420,30 @@ bar the kit leaves the room (0.98); `build/drive/tour --touch` finds those that 
   instead.
 - The actions at the top of an item's lift menu are the same as its swipe actions.
 
+### One press, one owner
+
+A finger that comes down on a row could mean six things. Only one of them gets the press, and the
+kit settles which, always in this order (0.99.46):
+
+| # | Who | When it takes the press |
+|---|---|---|
+| 1 | **A control or a link on the row** -- a button, a switch, a star, a link in its words | at once, where it is: the row under it does nothing |
+| 2 | **Words that can be chosen** (`selectable`) | a mouse drags across them; a finger is held on them |
+| 3 | **A swipe** of the row (`swipeCommit`, `swipeRow`) | the finger went 8 points, more across than down: the page does not scroll from then on |
+| 4 | **The page's scroll** | the finger went 8 points, more down than across: the row lets go |
+| 5 | **A hold** (`liftMenu`, `contextMenu`, `tableItem`'s `menu`) | nothing moved for half a second: once taken, no other row, page or menu under it takes the same hold |
+| 6 | **A tap** | the finger is lifted and none of the above took it |
+
+- A row with more than one of these is one call: `feedRow` (0.99.46), whose swipes, menu and tap
+  never answer the same press. Its result says which it was: `clicked`, `done` or `action`.
+- A control of the app's own drawn on such a row keeps the order with three calls: `press` for what
+  it takes at once, `keepPress()` when its drag has begun (nothing under it scrolls until the finger
+  is lifted), and `takeHold(r)` for a hold -- true once, for the first that asks.
+- Everything a swipe or a hold does is somewhere else too: a button, the item's page, a menu. A
+  mouse has the row's right click, a keyboard its Menu key, a screen reader the row's actions.
+
+`tests/test_presses.nim` plays every gesture on one such row, by finger and by mouse, in every look.
+
 ## Bars
 
 ![The navigation bar](controls/navbar-gloss.png)
@@ -626,6 +650,10 @@ scheme, or More contrast, in Appearance. An app keeps it so:
 - Secondary words -- a detail, a date, a hint -- in `secondaryText()`, 4.5 to 1 on the window and
   the fields in every scheme; `Theme.gray` only for what can't be used now. Small words in
   `style(size = smallText(0.8))`: never under 10 points on a desktop, 11 with a finger (0.95).
+- Words and icons on a bar, a chosen row or a card in a color of the app's own take that surface's
+  ink (`hereInk`, `withInk`, 0.99.46), never the window's: 3 to 1 at least on what is under them, 4.5
+  for small ones. A color that says a state goes through `readsHere`: its green on white is not its
+  green on black.
 - A button that is only an icon is named by its `tooltip`; the kit's own glyphs name themselves
   (a magnifier "Search", a gear "Settings"), and a debug build writes the ones it can't name
   (0.94).

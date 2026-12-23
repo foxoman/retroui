@@ -10,10 +10,10 @@ base, and packs them for the stores itself. The
 package and its module are called `retroui`: `nimble install retroui`, `import retroui`.
 
 **Every platform, a look for each.** On a computer an app comes up in
-Windows 3.1's look (Classic); on a phone or a tablet (Android, iOS) in iOS 6's
-glossy look (Gloss), light or dark as the phone is. Neither is the only one:
-five looks -- Classic, Glass, Gloss, the flat Harmony and (0.99.44) Web -- go with any of 41
-color schemes, and the user picks them in the app's Appearance settings
+Windows 3.1's look (Classic); on a phone or a tablet (Android, iOS) in Glass,
+today's iOS at its own measures, light or dark as the phone is. Neither is the only one:
+six looks -- Classic, Glass, Gloss (iOS 6's), the flat Harmony, Web and (0.99.46) Lumen, Windows
+11's -- go with any of 43 color schemes, and the user picks them in the app's Appearance settings
 (`appearanceSettings`), the developer with `uiLook` and `theme`. The phone
 controls take the scheme's colors -- their bars, the status bar over them,
 the tab bar, the side menu -- and an app gives them colors and sizes of its own
@@ -186,7 +186,7 @@ cd myapp && nimble run
 | `retrokit new NAME --kind:K` | a folder with `NAME.nim`, `NAME.nimble` (tasks run, small, apk) and an icon |
 | `retrokit doctor` | checks Nim, the C compiler, the screen libraries, the Android tools, what Retro Designer needs, and says how to fix what is missing |
 | `retrokit run app.nim` | builds in release mode and runs it |
-| `retrokit small app.nim` | the smallest build (optimized for size, stripped), and its size |
+| `retrokit small app.nim` | the smallest build (optimized for size, stripped), and its size; `--why`: what each module adds to it |
 | `retrokit apk app.nim` | an Android APK (the `retroapk` tool, below) |
 | `retrokit aab app.nim` | an Android App Bundle for Google Play, signed with your upload key |
 | `retrokit web app.nim` | the app as a web page: installable, offline ([Apps as web pages](#apps-as-web-pages)); `retrokit run --web --watch` serves it and reloads on every save |
@@ -439,6 +439,18 @@ grays lean to its hue, the words on it are dark or light as it is bright -- or s
 do (`useWebTokens(webTokens(wbSlate, wcBlue), webTokens(wbSlate, wcBlue, dark = true))`, any
 token changed). `RETRO_LOOK=web RETRO_ACCENT=e89b3c ./app` tries it on any app.
 
+**Lumen.** (0.99.46) Windows 11's own look: a button near white with a darker line along its foot,
+a text box whose foot line turns to the accent with the keys, a switch of 40 by 20, a slider's
+white knob with the accent in it, the chosen row marked by a short bar, a drop-down's list opening
+over its box, tabs with a line under the chosen one, a dialog with its title large in it and its
+buttons in equal widths on a strip at its foot, corners of 4 and of 8 for what floats, thin scroll
+bars, controls 32 high and text of 14 -- each drawn beside WinUI's until they agreed, light and
+dark. `uiLook = lookLumen` (or the user, in `appearanceSettings`); `useLumenAccent(color(16, 137,
+62))` takes the accent a person picks in Windows' settings, a shade deeper on the light scheme and a
+tint of it on the dark; an app's own style still wins, as in the Web look. A control of your own is
+drawn in it with `lumenButton`, `lumenField`, `lumenCard`, `lumenRow`. On Windows it writes in Segoe
+UI, its titles in the semibold. `RETRO_LOOK=lumen RETRO_ACCENT=108943 ./app` tries it on any app.
+
 **A design from a DESIGN.md.** (0.99.44) The design systems of well-known products, written as
 DESIGN.md files for coding agents -- github.com/VoltAgent/awesome-design-md has Linear's,
 Stripe's, Claude's, Notion's and a hundred more -- are the Web look's in one call:
@@ -620,7 +632,7 @@ app "Ledger", 900, 600,
 
 A misspelled option is a compile error that lists them all.
 $RETRO_FRAME, $RETRO_GPU, $RETRO_SCALE, $RETRO_THEME, $RETRO_LOOK (classic, glass,
-gloss, harmony), $RETRO_SIZE and
+gloss, harmony, web, lumen), $RETRO_SIZE and
 $RETRO_ZOOM win over the options when the app starts (tests, screenshots);
 $RETRO_SCALE makes the window larger with everything in it.
 $RETRO_WINDOW=1 opens the app as a window in its 3.1 frame, in the middle of
@@ -710,13 +722,13 @@ retrokit designer app.nim       # app.nim's windows (a new file when there is no
   finger drags items. Hover effects appear only for a real mouse; Glass
   and Gloss light text boxes, check boxes and radio buttons under it.
 - **Looks.** The 3.1 look (bevels, X check boxes, navy selections, group
-  boxes, bold menus) in thirty-seven color schemes (`builtinThemes`:
+  boxes, bold menus) in forty-three color schemes (`builtinThemes`:
   Classic, Gray, Dark, OLED Black, Ocean, Desert, Plum, Hot Dog, Paper,
   High Contrast, High Contrast White, Midnight, Emerald, Rose, Slate,
   Mahogany, Amber, Green Screen, ten made for a phone's screen, from
   white to dark: Notes, Snow, Mint, Sky, Blossom, Lavender, Sunset,
   Graphite, Dusk, Night Notes, a light and a dark one for each of the
-  Glass, Gloss and Harmony looks, Gloss Onyx, and Cheddar, Twilight, Tangerine and Sage),
+  Glass, Gloss, Harmony, Web and Lumen looks, Gloss Onyx, and Cheddar, Twilight, Tangerine and Sage),
   or your own `Theme` (`ui.theme = Dark`).
   While the system asks for high contrast the app is in High Contrast (or
   High Contrast White in a light system), the user's own colors back when
@@ -1329,6 +1341,21 @@ app "Notes", 420, 300:
   bar, `barInk`, `bleed` exported), `tableItem` (a row whose content is its body), `tableHeader`,
   `swipeCommit` (a swipe that does it), split bars in the look's style with a grip; 0.99.44's web
   build fixed.
+- **Windows 11's look, iOS's measures** (0.99.46): `lookLumen` draws every control as Windows 11's
+  own apps do, at their sizes and colors, light and dark, in the accent a person picks
+  (`useLumenAccent`); the Glass look at iOS 26 and 27's measures -- text of 17 with a finger, rows
+  of 52 on plain cards, a switch of 63 by 28, bar buttons of 44, a tab bar of 62, alerts, action
+  sheets and menus as the system's --; symbols drawn as lines and titles in the semibold in both;
+  `button(accent = true)` in Glass in its color again.
+- **Each surface its ink, one owner for a press** (0.99.46, Jamra 0.8.18's findings): the page, a
+  bar, a chosen row and a control's own face each have their ink (`hereInk`, `withInk`), and 72
+  controls and the guide's 315 examples are measured on what is under them in every look
+  (`tests/test_inks.nim`, `SHOTS_INKS`: no control's words under 3 to 1);
+  `feedRow`, a feed's row in one call -- tap, swipe, hold and scroll never answer the same press,
+  the order written in docs/hig.md --; `split` with a smallest size for each side, the arrow keys and
+  a finger's room; the chosen text of an `htmlBlock` given to the app, with items of its own in its
+  menu; `warmFont`; long threads of blocks no longer laid out anew every frame; `retrokit small
+  --why`, what each module adds to a program; the web build one program unless `--threads`.
 - **0.99.40's CI on Android** (0.99.41): `homePressed` told on Android 15 and 16 too (the app
   started, not only focused); the launcher check's notification listener named right; the
   WebView's typing check's field fills its view -- the tap had landed under it.
@@ -5429,6 +5456,9 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_landkeep` | 0.99.44 (Rate Monitor's 27, 29-31): `landTiles` -- the sea and the land where they are, Sohar to the street with every tile come and nothing fetched, Oman's 1:10m coast in place of the world's --; `keepArea` keeping a dense screen's tiles and then the plain ones, `keepProgress`'s counts and a wrong key's "HTTP 401", a kept tile's time the day it is kept until, a map reading kept tiles with none asked again, an old tile shown when the service is down (a tile server of the test's own) |
 | `test_webreadgtk` | 0.99.44 (Rate Monitor's 28): `webRead` over WebKitGTK with no window and no X server (the run's own Xvfb): a value a script puts on the page once ready, an object as JSON, the script's error, never ready, a `ready` that throws, a page that did not come, a read from a thread of the app's own; skipped where WebKitGTK is not there |
 | `test_oracle` | 0.99.44 (after GPUI Fast): the frame as drawn -- only what changed, scrolled views moved -- the same to the pixel as the frame drawn whole, after each step of a random history (clicks, keys, drags, the wheel) in a window of menus, text boxes, a slider, a switch, a stepper, tabs, a scrolled page, a list and a grid of 1,000 rows, in Classic, Glass and Web; `ORACLE_SEED`, `ORACLE_STEPS`, `ORACLE_DUMP=path` |
+| `test_inks` | 0.99.46: 72 controls in the six looks' schemes, light and dark, alone, on a bar, in a card, in a pane, in a chosen row, in a feed's row, chosen and read, and on a card in a color of the app's own: each line of words found in the frame and measured on what is under it, 3 to 1 at least; `INKS_TOUCH=1` with a finger's sizes, `INKS_ONLY=gloss`, `INKS_CONTROL=searchBox`; built with `-d:retroInkCheck` |
+| `test_presses` | 0.99.46: every gesture on one row with a button, words to choose, a swipe each way, a menu and a page that scrolls, by finger and by mouse, in every look: one of them answers, the one docs/hig.md names; a lifted row's dimming in one piece; a split bar's keys, least sizes and a finger's grab |
+| `test_v09946` | 0.99.46: the Lumen look -- its schemes, a button, a text box and a drop-down 32 high, a switch 40 by 20, the foot lines, the list over its box, the accent picked, the app's own style first, a dialog's strip, an alert, its styles taken back --; Glass at iOS's measures -- text of 17, a switch of 63 by 28, rows of 52, plain cards, a held row, Back's circle, the tab bar, the alert, the action sheet, the accent button's face, symbols as lines, the side menu's chosen place |
 | `test_v09945` | 0.99.45: `visibleCells` -- only the cells in view, as many a row as fit, a tap, Right and Down, End and Home scrolled into view, Enter, one a row with `cellW` 0 --; `memoAgain` for one memo and for all; the glass's pacing (`framesWaiting`, `GlassPace`: none held while frames are on time, eight with one waiting hold the next, the frames given before a hold not counted, a hold that brought none sooner teaching the least, another refresh rate learnt anew); Jamra 0.8.15's: a selectable block in a feed's row chooses with a drag and a finger held on a word, a click that chose nothing the row's tap, one band a line across the spaces, Gloss's side menu items readable off the charcoal, a desktop's finger (`fromFinger`) a finger's -- held, no hover, the mouse after it hovering again --; `composer` one line at rest, Enter sending and emptying it, Shift+Enter a line taller, growing to its lines at most, a stop button while busy; `sideMenuSection` folding; `workingDots`; Jamra 0.8.16's: a dimming blurred cheaply stays a dimming, `liftMenu` with one key for every row drawn and chosen once, `MobileStyle.systemNavBar`'s band, the Web look's status bar the window's color, a word's tool button a pill in Glass, Gloss's side menu charcoal whatever the accent; Jamra 0.8.17's: `appBar` in its bar's ink and back to the page's after, `bleed` to the window's edges, `tableItem` as tall as its body, clicked as a whole, a button in it its own, chosen in the highlight's ink, `swipeCommit` armed past its line and done let go there, back short of it, the Web look's split bar with its grip seen |
 | `test_v09944` | 0.99.44 (Ramsa TV's too: a deck let go in a memo glides on to its stop, a search bar's `hasKeys`, a word set from outside while the box has the keys taken and the keyboard's composed one dropped, a bottom sheet dragged by its top -- with the finger, the page behind lighter, springing back, sliding away past a third or flicked --, a web view's rounded corners): a DESIGN.md's tokens, corners and scheme read and put on (`useDesignMd`), Liquid Glass's green switch; the Web look's styles put on every kind, its corners and its sizes, an app's own style kept and the look's taken back; a scheme from one color (its words dark on a bright color, light on a deep one, warm grays for amber, neutral for a gray), shadcn/ui's presets, `RETRO_ACCENT`; Harmony's black main button; a button group's clicks, a one-time code typed whole, a text box's group acting on Enter, several chosen kept; a book's and a laptop's fold, its halves, a dialog moved off it, a split's divider on it |
 | `test_gridrange`, `test_calendarmore` | a grid's frozen columns and its range of cells (Shift, a drag, Ctrl+A, Ctrl+C as tab-separated text); calendars of several months, days that cannot be picked, the months' and the years' views |

@@ -197,7 +197,8 @@ block:
   run(4)
   let k = findNode(accessLast, "Copy", {arMenuItem})
   let h = if k >= 0: nodeRect(accessLast[k]).h else: 0
-  check h >= dp(44), "a phone's menu row: 44 at least (" & $h & ")"
+  # (0.99.46: iOS 27's own, 42 -- 44 before)
+  check h >= dp(42), "a phone's menu row: 42 at least (" & $h & ")"
   accessKeep = false
   setControlSizes(csAuto)
   uiLook = lookClassic

@@ -1264,12 +1264,14 @@ proc hotkeyEdit*(keys: var string; w = 0; enabled = true): bool {.discardable.} 
         result = true
       ui.keyUsed = true
     ui.typed.setLen(0)                       # (the letter does not go anywhere else)
-  fill(r, if enabled: th.field else: th.face)
-  box(r, if enabled: th.edge else: th.gray)
+  if glassLook(): fieldFace(r, th.field, enabled, hit.focused, hot = enabled and hovered(r))   # (0.99.46: a text box's)
+  else:
+    fill(r, if enabled: th.field else: th.face)
+    box(r, if enabled: th.edge else: th.gray)
   let shown = if keys.len > 0: keys elif hit.focused: "Press a key..." else: "None"
-  text(r.x + dp(4), r.y + (r.h - FontH) div 2, shown,
+  text(r.x + (if glassLook(): max(dp(4), textInset(r)) else: dp(4)), r.y + (r.h - FontH) div 2, shown,
        if keys.len == 0 or not enabled: th.gray else: th.fieldText)
-  if hit.focused: focusDots(inset(r, 2))
+  if hit.focused and not glassLook(): focusDots(inset(r, 2))
   if accessOn:
     accessNode(arTextField, value = (if keys.len > 0: keys else: "None"), id = id, r = r,
                states = accessStates(enabled) + {asReadOnly}, help = "Press a key")

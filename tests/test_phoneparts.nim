@@ -559,7 +559,7 @@ block glassEffectTabBar:
     if navBar("Glass", back = "Back") == npBack: inc backs
     barR = ui.lastRect
     beginPanel(-1, "underbar", plain = true)
-    let r = place(0, dp(60), fill = true)
+    let r = place(0, dp(120), fill = true)       # (0.99.46: a notch is longer with iOS's text of 17)
     fill(r, color(230, 20, 20))
     redTop = r
     if button("Row", w = W - 40): inc rowTaps

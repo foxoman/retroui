@@ -31,6 +31,7 @@ RETRO_APP=photo nimble exe                                     # a kit example f
 retroapk app.nim --name:"My App" --id:com.me.myapp             # Android APK: no SDK, no NDK needed
 retroios app.nim --simulator --run                             # iOS, on a Mac with Xcode
 retrokit small app.nim                                         # smallest desktop build
+retrokit small app.nim --lean --why                            # ... and what each module adds, who brings it, how to leave it out
 retrokit web app.nim                                           # a web page (clang + lld, no Emscripten)
 retrokit web app.nim --threads                                 # ... and a build with threads where the browser allows
 retrokit run --web --watch app.nim                             # ... served, rebuilt on every save

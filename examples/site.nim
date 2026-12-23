@@ -295,6 +295,8 @@ proc desktop() =
       if menuItem("&Glass", checked = uiLook == lookGlass): setLook(lookGlass, dark)
       if menuItem("G&loss", checked = uiLook == lookGloss): setLook(lookGloss, dark)
       if menuItem("&Harmony", checked = uiLook == lookHarmony, hint = "Flat"): setLook(lookHarmony, dark)
+      if menuItem("&Web", checked = uiLook == lookWeb, hint = "Today's web apps'"): setLook(lookWeb, dark)
+      if menuItem("L&umen", checked = uiLook == lookLumen, hint = "Windows 11's"): setLook(lookLumen, dark)
       menuSeparator()
       if menuItem("&Dark", checked = dark, hint = "Light text on dark"): setLook(uiLook, not dark)
     menu "&Help":

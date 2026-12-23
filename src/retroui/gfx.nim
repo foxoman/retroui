@@ -882,8 +882,13 @@ proc line*(x1, y1, x2, y2: int; c: Color) =
     add Cmd(kind: ckLine, color: pack(c), r: rect(x1, y1, x2, y2),
             clip: curClip)
 
+var dotsInLook*: proc (r: Rect; c: Color): bool {.nimcall.}
+  ## (0.99.46) The focus rectangle as the look draws it, true when it did: `dots` asks it first. The
+  ## kit's own (a newer look's ring in place of 3.1's dots, retroui/widgets).
+
 proc dots*(r: Rect; c: Color) =
-  ## The dotted focus rectangle.
+  ## The dotted focus rectangle. (0.99.46: in the newer looks their own ring.)
+  if dotsInLook != nil and dotsInLook(r, c): return
   if intersect(r, curClip).w > 0:
     add Cmd(kind: ckDots, color: pack(c), r: r, clip: curClip)
 
@@ -1060,6 +1065,19 @@ proc setUiFont*(f: UiFont) =
   # (0.99.24: FreeSans's bold unpacked ahead for the UI, let go of when the UI's text is another's)
   forgetSoonBut([styled(uiBase(), true, false)])
   setTextSize(float(textEm))
+
+var systemSemibold* = false
+  ## (0.99.46) The system font's bold is its semibold: what iOS and Windows 11 write their titles
+  ## and headers in, so the Glass and Lumen looks do. Set by the look (`useSystemSemibold`).
+
+proc useSystemSemibold*(on: bool) =
+  ## (0.99.46: the system's font read again with the other bold, when it is the one in use)
+  if on == systemSemibold: return
+  systemSemibold = on
+  if systemFontIn:
+    let was = uiFontSel
+    systemFontIn = false
+    if was == ufSystem: setUiFont(ufSystem)
 
 proc systemFontRead*(): bool = systemFontIn
   ## The system's font was read: `ufSystem` draws in it (not FreeSans).
@@ -1597,7 +1615,8 @@ for t in textAhead.mitems: t.s = newStringOfCap(80)   # (a line's room made once
 proc noteTextAhead(x, y: int; s: string; c: Color; st: TextStyle; outline: int; everywhere = false) =
   ## (a line just out of view: held for `prepareTextAhead`, once; `everywhere`: `warmText`'s, for
   ## wherever it will be drawn)
-  if s.len > 400 or hasPixIcons(s) or not (plainAscii(s) or hasGlyphs(s, faceOf(st))): return
+  if s.len > 400 or hasPixIcons(s) or
+     not (plainAscii(s) or not faceMade(faceOf(st)) or hasGlyphs(s, faceOf(st))): return
   var k = 0xcbf29ce484222325'u64 xor uint64(cast[uint32](sizeOf(st))) xor (uint64(flagsOf(st)) shl 40) xor
           (uint64(ord(st.bold)) shl 60) xor uint64(x and 3) shl 56
   for ch in s: k = (k xor ord(ch).uint64) * 0x100000001B3'u64
@@ -1617,6 +1636,37 @@ proc noteTextAhead(x, y: int; s: string; c: Color; st: TextStyle; outline: int; 
   textAhead[i].size = sizeOf(st)
   textAhead[i].everywhere = everywhere
   inc aheadCount
+
+var facesAhead: seq[FaceId]      # (`warmFont`'s: unpacked on a thread, read while nothing moves)
+
+proc warmFont*(st = TextStyle()) =
+  ## (0.99.46) The font text in `st` is drawn in made ready before a frame needs it: unpacked on a
+  ## thread of its own now, read while nothing moves. A font of the kit's is unpacked by the first
+  ## frame that measures or draws in it -- 8 to 10 ms for FreeMono, 17 on a phone, the longest frame
+  ## of a scroll that brings the first line of code (Jamra). Call it when a page that may have such
+  ## text opens, or at the start; asked again it costs nothing. `warmText` does it for its style by
+  ## itself. (`-d:retroFonts` without that font: nothing.)
+  ##
+  ## .. code-block:: nim
+  ##   warmFont(style(mono = true))            # (a thread that may have code in it)
+  let id = faceOf(st)
+  if faceMade(id) or id in facesAhead: return
+  unpackSourceSoon(id)
+  facesAhead.add id
+
+proc fontsAheadWaiting*(): int = facesAhead.len
+  ## (0.99.46) The fonts `warmFont` has still to read.
+
+proc prepareFontsAhead*(budgetMs = 3.0) =
+  ## (0.99.46; the kit calls it while the app waits for input and nothing moves) `warmFont`'s fonts
+  ## read, those a thread has unpacked meanwhile.
+  let t0 = getMonoTime()
+  var i = 0
+  while i < facesAhead.len and float((getMonoTime() - t0).inMicroseconds) < budgetMs * 1000:
+    if faceUnpacked(facesAhead[i]):
+      discard face(facesAhead[i])
+      facesAhead.del i
+    else: inc i
 
 proc warmText*(texts: openArray[string]; st = TextStyle(); color = Color(r: 0, g: 0, b: 0, a: 255)) =
   ## (0.99.15) The glyphs of `texts` in `st` made while nothing moves (`prepareTextAhead`), and on
@@ -1640,10 +1690,20 @@ proc warmText*(texts: openArray[string]; st = TextStyle(); color = Color(r: 0, g
   ## styles as this takes them ("size 0.75, 12 px"). Words not known at the first frames -- the
   ## GPU's name before it is up, a list being read -- are warmed once they are: after
   ## `framesShown() >= 3`, say, not at the start.
+  warmFont(st)                       # (0.99.46: its font unpacked on a thread, not by the first line made)
   for s in texts: noteTextAhead(0, 0, s, color, st, 0, everywhere = true)
 
 proc textAheadWaiting*(): int = aheadCount
   ## (0.99.7) Lines out of view whose glyphs `prepareTextAhead` has still to make.
+
+when defined(retroInkCheck):
+  var inkSeen*: seq[tuple[r: Rect; s: string; c: Color; size: float32]]
+    ## (0.99.46, `-d:retroInkCheck`, tests/test_inks: every line of words drawn, what of it shows,
+    ## its color)
+  var inkHidden*: bool
+    ## (... and with this on, none drawn: the faces under them alone)
+  var inkPaint*: Color
+    ## (... all drawn in this color: those of which nothing shows are under something)
 
 proc textWith(x, y: int; s: string; c: Color; st: TextStyle; outline = 0): bool =
   ## (`text`; `outline` > 0: its letters' outline that many logical pixels thick, drawn as one --
@@ -1664,6 +1724,10 @@ proc textWith(x, y: int; s: string; c: Color; st: TextStyle; outline = 0): bool 
     return true
   let w = textWidth(s, st)
   if intersect(rect(x - outline, y - outline, w + 2 * outline, h + 2 * outline), curClip).w == 0: return true
+  when defined(retroInkCheck):
+    if outline == 0: inkSeen.add (intersect(rect(x, y, w, h), curClip), s, c, float32(sizeOf(st)))
+    if inkHidden: return true
+    let c = if inkPaint.a != 0: inkPaint else: c
   let kind = if plainAscii(s) or hasGlyphs(s, faceOf(st)): ckVText else: ckSysText
   if outline > 0 and kind != ckVText: return false
   let a = arena.len
@@ -2296,6 +2360,14 @@ proc softRoundRect*(r: Rect; radius, blur: float; c: Color; hollow = false) =
   let a = beginPath()
   roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad)
   endPath(a, c, round = rad, soft = blur, hollow = hollow)
+
+proc patchSoftRect*(i: int; r: Rect; radius, blur: float; c: Color) =
+  ## The fill `i` from `reserveFill` made a shadow (`softRoundRect`, hollow) in the clip of now: one
+  ## under a surface whose size is known only once what is on it is drawn (0.99.46).
+  if i < 0 or i >= layers[curLayer].len: return
+  let n = layers[curLayer].len
+  softRoundRect(r, radius, blur, c, hollow = true)
+  if layers[curLayer].len > n: layers[curLayer][i] = layers[curLayer].pop()
 
 proc roundFrame*(r: Rect; radius, width: float; c: Color; smooth = smoothCorners) =
   ## The outline of a rectangle with rounded corners, `width` thick, inside `r` (a hairline:
@@ -3030,7 +3102,9 @@ proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0;
     let solid = if dimming: tint
                 elif tint.a > 1: Color(r: tint.r, g: tint.g, b: tint.b, a: 255)
                 else: Color(r: 236, g: 236, b: 240, a: 255)
-    if corner >= 0.5: roundRect(r, corner, solid) else: fill(r, solid)
+    # (0.99.46: a squircle's corners reach further along the sides than a circle's as round: drawn
+    # as a circle's they were cut deep inside the pane's own rim)
+    if corner >= 0.5: roundRect(r, corner, solid, smooth = squircle) else: fill(r, solid)
     return
   add Cmd(kind: ckBlur, r: r, clip: curClip, mag: int32(clamp(radius, 1, 64)),
           color: pack(tint) or (uint32(tint.a) shl 24), size: cornerOf(r, corner),

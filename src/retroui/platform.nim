@@ -723,15 +723,23 @@ proc installedFonts*(again = false): seq[InstalledFont] =
 
 proc readSystemFont(): bool =
   ## (the system's font into the font from a file's faces: `gfx`'s `loadSystemFont`)
-  let f = systemFontFiles()
+  var f = systemFontFiles()
   if f.regular.len == 0: return false
+  # (0.99.46: Glass's and Lumen's titles in the semibold, as iOS's and Windows 11's)
+  systemSemibold = uiLook in {lookGlass, lookLumen}
+  when defined(windows):
+    if systemSemibold and not f.variable:
+      let dir = f.regular.parentDir
+      if f.regular.extractFilename == "segoeui.ttf" and fileExists(dir / "seguisb.ttf"):
+        f.bold = dir / "seguisb.ttf"
+        f.boldItalic = firstFile([dir / "seguisbi.ttf", f.boldItalic])
   try:
     # (0.99.21: the files mapped from the disk -- the system's pages, shared with every program
     # that draws in them --, not read into this one's memory: `fontFileBytes`)
     let data = fontFileBytes(f.regular)
     let family = fontFamily(data)          # (its names alone: no outline read, 0.99.22)
     if f.variable and data.size > 0:
-      setUiFontVariable(data, 400.0, 700.0)
+      setUiFontVariable(data, 400.0, if systemSemibold: 600.0 else: 700.0)
     else:
       proc style(p: string): FontBytes = (if p.len > 0: fontFileBytes(p) else: nil)
       setUiFontFile(data, style(f.bold), style(f.italic), style(f.boldItalic))
@@ -899,6 +907,7 @@ proc restoreAppearance*(s: Settings) =
   of "gloss": uiLook = lookGloss
   of "harmony", "flat": uiLook = lookHarmony
   of "web": uiLook = lookWeb
+  of "lumen": uiLook = lookLumen
   else: discard
   if s.hasKey("look.frosted"): frostedGlass = s.getBool("look.frosted", true)
   if s.hasKey("look.glassfx"): glassEffect = s.getBool("look.glassfx", true)

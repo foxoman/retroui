@@ -214,7 +214,7 @@ Cancel or Esc (once, closing it).
 
 ## dialog
 
-A dialog of your own: any controls in its body. Esc closes it. Something a control in it opens over it -- a page of choices, a dialog of its own -- is drawn as the dialog ends with `afterDialog(proc () = ...)`, so it lies over the dialog and not under the rest of its content (a settings row's page of choices does it by itself).
+A dialog of your own: any controls in its body. Esc closes it. Something a control in it opens over it -- a page of choices, a dialog of its own -- is drawn as the dialog ends with `afterDialog(proc () = ...)`, so it lies over the dialog and not under the rest of its content (a settings row's page of choices does it by itself). Before it (0.99.46): `noCloseButton()` -- it waits for one of its buttons, Esc nothing --, `dialogAsAlert()` -- a small box even where dialogs are whole pages. In the Lumen look its last row of buttons stands on a strip at its foot.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -258,6 +258,18 @@ proc afterDialog*(draw: proc () {.closure.})
 Draws `draw` -- a dialog or a page of its own, opened from a control in a dialog (a settings
 row's page of choices) -- as the dialog it is called in ends, so it lies over that dialog
 and not under the rest of its content; outside a dialog, now.
+
+```nim
+proc noCloseButton*()
+```
+
+(0.99.46) The next `dialog` waits for one of its buttons: its close button grayed, Esc nothing.
+
+```nim
+proc dialogAsAlert*()
+```
+
+(0.99.46) The next `dialog` a small box even where dialogs are whole pages (`dialogPages`).
 
 ## progressBox
 

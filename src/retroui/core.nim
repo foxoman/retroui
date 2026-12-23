@@ -32,7 +32,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.45"
+const RetroVersion* = "0.99.46"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -471,30 +471,30 @@ const
     link: color(255, 214, 80), face2: color(62, 62, 68))
     ## Notes at night: near black, with the marker's yellow.
   GlassLight* = Theme(
-    window: color(235, 241, 250), text: color(24, 30, 42),
-    face: color(250, 251, 253), light: color(255, 255, 255),
-    shadow: color(176, 186, 204), frame: color(88, 98, 118),
-    select: color(14, 106, 232), selectText: color(255, 255, 255),
-    gray: color(130, 139, 158), field: color(255, 255, 255),
-    fieldText: color(24, 30, 42), scroll: color(228, 235, 245),
-    tip: color(252, 253, 255), tipText: color(24, 30, 42),
-    line: color(214, 222, 235), edge: color(176, 186, 204), link: color(14, 96, 220),
-    hover: color(222, 234, 253), face2: color(252, 253, 255),
-    inactiveTitle: color(235, 241, 250), inactiveTitleText: color(104, 112, 130))
-    ## For the Glass look (`uiLook`): a light blue-white, white glass on it, a vivid blue to choose
-    ## with.
+    window: color(242, 242, 247), text: color(0, 0, 0),
+    face: color(255, 255, 255), light: color(255, 255, 255),
+    shadow: color(199, 199, 204), frame: color(142, 142, 147),
+    select: color(0, 136, 255), selectText: color(255, 255, 255),
+    gray: color(138, 138, 142), field: color(255, 255, 255),
+    fieldText: color(0, 0, 0), scroll: color(229, 229, 234),
+    tip: color(255, 255, 255), tipText: color(0, 0, 0),
+    line: color(198, 198, 200), edge: color(198, 198, 200), link: color(0, 104, 214),
+    hover: color(226, 241, 255), face2: color(255, 255, 255),
+    inactiveTitle: color(242, 242, 247), inactiveTitleText: color(138, 138, 142))
+    ## For the Glass look (`uiLook`): iOS's own colors -- its gray page, white cards, its blue
+    ## (0.99.46: a blue-white of the kit's before).
   GlassDark* = Theme(
-    window: color(15, 18, 26), text: color(236, 240, 247),
-    face: color(46, 51, 63), light: color(88, 95, 112),
-    shadow: color(8, 10, 14), frame: color(4, 5, 8),
-    select: color(30, 110, 240), selectText: color(255, 255, 255),
-    gray: color(118, 126, 144), field: color(30, 34, 44),
-    fieldText: color(236, 240, 247), scroll: color(26, 30, 39),
-    tip: color(40, 45, 56), tipText: color(236, 240, 247),
-    line: color(54, 60, 74), edge: color(70, 77, 94), link: color(112, 172, 255),
-    hover: color(34, 50, 84), face2: color(58, 64, 78),
-    inactiveTitle: color(15, 18, 26), inactiveTitleText: color(150, 158, 176))
-    ## ... and its dark one: deep blue-black, smoked glass.
+    window: color(0, 0, 0), text: color(255, 255, 255),
+    face: color(44, 44, 46), light: color(72, 72, 74),
+    shadow: color(28, 28, 30), frame: color(0, 0, 0),
+    select: color(0, 145, 255), selectText: color(255, 255, 255),
+    gray: color(142, 142, 147), field: color(28, 28, 30),
+    fieldText: color(255, 255, 255), scroll: color(28, 28, 30),
+    tip: color(44, 44, 46), tipText: color(255, 255, 255),
+    line: color(61, 61, 65), edge: color(72, 72, 74), link: color(86, 178, 255),
+    hover: color(16, 48, 78), face2: color(58, 58, 60),
+    inactiveTitle: color(0, 0, 0), inactiveTitleText: color(142, 142, 147))
+    ## ... and its dark one: a black page, near-black cards, its blue a little brighter.
   HarmonyLight* = Theme(
     window: color(241, 243, 245), text: color(24, 36, 49),
     face: color(229, 232, 236), light: color(255, 255, 255),
@@ -633,6 +633,38 @@ const
     inactiveTitle: color(9, 9, 11), inactiveTitleText: color(161, 161, 170),
     accent: color(250, 250, 250), accentText: color(24, 24, 27), bad: color(220, 38, 38))
     ## ... and its dark one: zinc-950, the words and the main button near white.
+  LumenLight* = Theme(
+    window: color(243, 243, 243), text: color(26, 26, 26),
+    face: color(251, 251, 251), light: color(255, 255, 255),
+    shadow: color(204, 204, 204), frame: color(204, 204, 204),
+    select: color(0, 103, 192), selectText: color(255, 255, 255),
+    gray: color(155, 155, 155), field: color(251, 251, 251),
+    fieldText: color(26, 26, 26), scroll: color(243, 243, 243),
+    tip: color(249, 249, 249), tipText: color(26, 26, 26),
+    line: color(229, 229, 229), edge: color(229, 229, 229), link: color(0, 62, 146),
+    hover: color(234, 234, 234), face2: color(251, 251, 251),
+    inactiveTitle: color(243, 243, 243), inactiveTitleText: color(134, 134, 134),
+    accent: color(0, 103, 192), accentText: color(255, 255, 255),
+    good: color(15, 123, 15), warn: color(157, 93, 0), bad: color(196, 43, 28), info: color(0, 120, 212),
+    goodBack: color(223, 246, 221), warnBack: color(255, 244, 206), badBack: color(253, 231, 233),
+    infoBack: color(246, 246, 246))
+    ## (0.99.46) For the Lumen look (`uiLook`): Windows 11's light colors as they lie on its page.
+  LumenDark* = Theme(
+    window: color(32, 32, 32), text: color(255, 255, 255),
+    face: color(45, 45, 45), light: color(69, 69, 69),
+    shadow: color(0, 0, 0), frame: color(69, 69, 69),
+    select: color(76, 194, 255), selectText: color(1, 1, 1),   # (black itself: "a symbol's own ink", line icons')
+    gray: color(113, 113, 113), field: color(43, 43, 43),
+    fieldText: color(255, 255, 255), scroll: color(32, 32, 32),
+    tip: color(44, 44, 44), tipText: color(255, 255, 255),
+    line: color(50, 50, 50), edge: color(50, 50, 50), link: color(153, 235, 255),
+    hover: color(45, 45, 45), face2: color(43, 43, 43),
+    inactiveTitle: color(32, 32, 32), inactiveTitleText: color(150, 150, 150),
+    accent: color(76, 194, 255), accentText: color(1, 1, 1),
+    good: color(108, 203, 95), warn: color(252, 225, 0), bad: color(255, 153, 164), info: color(76, 194, 255),
+    goodBack: color(57, 61, 27), warnBack: color(67, 53, 25), badBack: color(68, 39, 38),
+    infoBack: color(39, 39, 39))
+    ## ... and its dark ones.
   builtinThemes* = [(name: "Classic", theme: Classic), (name: "Gray", theme: Gray),
                     (name: "Dark", theme: Dark), (name: "OLED Black", theme: Oled),
                     (name: "Ocean", theme: Ocean),
@@ -655,7 +687,8 @@ const
                     (name: "Twilight", theme: Twilight), (name: "Tangerine", theme: Tangerine),
                     (name: "Sage", theme: Sage),
                     (name: "Harmony Light", theme: HarmonyLight), (name: "Harmony Dark", theme: HarmonyDark),
-                    (name: "Web Light", theme: WebLight), (name: "Web Dark", theme: WebDark)]
+                    (name: "Web Light", theme: WebLight), (name: "Web Dark", theme: WebDark),
+                    (name: "Lumen Light", theme: LumenLight), (name: "Lumen Dark", theme: LumenDark)]
     ## The color schemes that come with the toolkit, by name (new ones go at
     ## the end: settings keep a scheme's number and its name, `keptScheme`).
 
@@ -1089,27 +1122,45 @@ const
   TouchSlop* = 8
     ## How far a finger moves, in design pixels, before its press is a drag (Android's touch slop).
 
+var glassRoomy = false ## (0.99.46: the Glass look on: Apple's sizes, with a finger)
+
 proc smallText*(k: float): float32 =
   ## A size for small words -- a badge, a tab bar's labels, a chart's axis --: `k` times the
   ## text's, but never under the least that reads: 10 points on a desktop, 11 with a finger
   ## (Apple's least, the kit's text at 12 and 15), 0.95. For `style(size = ...)`.
-  float32(max(k, if fingers(): 11.0 / TouchTextEm else: 10.0 / DesktopTextEm))
+  float32(max(k, if fingers(): 11.0 / (if glassRoomy: 17.0 else: TouchTextEm) else: 10.0 / DesktopTextEm))
 
 var webRoomy = false   ## (the Web look on: its controls' sizes in `fitMetrics`)
+var lumenRoomy = false ## (0.99.46: the Lumen look on: Windows 11's sizes)
+const LumenTextEm = 14.0   ## (its text at 100 %: WinUI's Body)
+const
+  GlassTextEm* = 17.0    ## (0.99.46) The Glass look's text at 100 % with a finger: iOS's Body.
+  GlassMargin* = 16      ## (0.99.46) ... and what it keeps either side of the page, iOS's.
 
 proc fitMetrics() =
   ## Every size from the text size: a bigger font makes bigger controls.
   let em = (if ui.baseEm > 0: ui.baseEm
-            elif fingers(): TouchTextEm else: DesktopTextEm) * ui.k * float(ui.textScale) / 100
+            elif fingers(): (if glassRoomy: GlassTextEm else: TouchTextEm)
+            elif lumenRoomy: LumenTextEm else: DesktopTextEm) * ui.k * float(ui.textScale) / 100
   setTextSize(em)
   if ui.metricsSet:
     if ui.bare: ui.m.pad = 0
     return
   let L = FontH
   var m =
-    if fingers():
+    if fingers() and glassRoomy:
+      # (0.99.46, iOS's: 16 either side of the page, a button 34 high, a field 42, a list's row 44,
+      # a menu's 42 -- higher only where the text is)
+      Metrics(pad: dp(GlassMargin), gap: dp(8), ctrlH: max(dp(34), L + dp(12)), editH: max(dp(42), L + dp(14)),
+              itemH: max(dp(44), L + dp(16)), menuH: max(dp(42), L + dp(16)), sbW: dp(22))
+    elif fingers():
       Metrics(pad: dp(8), gap: dp(8), ctrlH: L + dp(16), editH: L + dp(14),
               itemH: L + dp(12), menuH: L + dp(14), sbW: dp(22))
+    elif lumenRoomy:
+      # (0.99.46, WinUI's: a button and a text box 32 high, a list's row 40, a menu bar 40, 16
+      # round the page and 8 between -- higher only where the text is)
+      Metrics(pad: dp(16), gap: dp(8), ctrlH: max(dp(32), L + dp(11)), editH: max(dp(32), L + dp(11)),
+              itemH: max(dp(40), L + dp(16)), menuH: max(dp(40), L + dp(16)), sbW: dp(12))
     elif webRoomy:
       # (0.99.44: the Web look roomier, as a web page's controls are -- a button 36 high at 14
       # points, a field 34, a row 28)
@@ -1637,6 +1688,26 @@ proc hover*(r: Rect): bool = canInput() and mouseIn(r)
 proc longPressed*(): bool = ui.longFired
   ## The press now (or the last one) was held long enough to become a right
   ## click (a menu): its release is not a click.
+
+proc takeHold*(r: Rect): bool =
+  ## (0.99.46) A press held on `r` this frame -- a finger half a second still, a right click --,
+  ## taken: true for the first that asks, and nobody under it gets it (a word chosen in a row's
+  ## text, then not the row's menu). Ask it after what lies on `r` is drawn. `Hit.held` and
+  ## `ui.rpressed` say the same without taking it.
+  if ui.rpressed and canInput() and mouseIn(r):
+    ui.rpressed = false
+    result = true
+
+proc keepPress*() =
+  ## (0.99.46) The press held now belongs to the control asking, whichever way it moves: the page
+  ## under it does not pan with it, and no long press comes of it -- a row going aside under a
+  ## finger, a knob, from the moment it is told from a scroll.
+  if not ui.mouseDown: return
+  ui.dragsActive = true
+  ui.panning = false
+  ui.panX = 0
+  ui.panY = 0
+  ui.panOwner = 0
 
 iterator controlPlaces*(): Rect =
   ## Where the controls that take a click or a tap were drawn last frame (logical pixels): a
@@ -2454,6 +2525,12 @@ type UiLook* = enum
                            ## the look's colors and corners named by its tokens (`WebTokens`,
                            ## `useWebTokens`), its controls drawn by its styles, which an app's own
                            ## win (`buttonStyle`...). `WebLight`, `WebDark`
+  lookLumen = "lumen"      ## (0.99.46) as Windows 11's apps draw theirs (WinUI 3): soft layers of
+                           ## near white, corners of 4 and 8, a button's foot a shade darker, a
+                           ## text box underlined in the accent while it has the keys, a short bar
+                           ## of the accent beside what is chosen, knobs that grow under the
+                           ## pointer -- from WinUI's own measures (`retroui/lumen`).
+                           ## `LumenLight`, `LumenDark`, `useLumenAccent`
 
 var uiLook* = when defined(android) or defined(ios): lookGlass else: lookClassic
   ## The look of the controls (`UiLook`): Windows 3.1's (Classic) on a computer, Glass (in
@@ -2528,11 +2605,16 @@ proc glossLook*(): bool {.inline.} =
   ## The controls drawn in the Gloss look now (`uiLook`; not with a high-contrast scheme).
   uiLook == lookGloss and glassLook()
 
+proc lumenLook*(): bool {.inline.} =
+  ## (0.99.46) The controls drawn in the Lumen look now (`uiLook`; not with a high-contrast
+  ## scheme): Windows 11's, by `retroui/lumen`.
+  uiLook == lookLumen and glassLook()
+
 proc flatLook*(): bool {.inline.} =
   ## The controls drawn in the Harmony look now (`uiLook`; not with a high-contrast scheme): the
   ## newer looks' shapes (`glassLook`), each face one plain color -- no outline, light, shine or
   ## shadow, nothing blurred. (0.99.44) The Web look is flat too (`webLook`), its lines its styles'.
-  uiLook in {lookHarmony, lookWeb} and glassLook()
+  uiLook in {lookHarmony, lookWeb, lookLumen} and glassLook()
 
 proc webLook*(): bool {.inline.} =
   ## (0.99.44) The controls drawn in the Web look now (`uiLook`; not with a high-contrast scheme):
@@ -2626,6 +2708,8 @@ type
 var
   webSchemes*: tuple[light, dark: Theme] = (WebLight, WebDark)
     ## (0.99.44) The Web look's two schemes (`lookSchemes(lookWeb)`), `useWebTokens`'.
+  lumenSchemes*: tuple[light, dark: Theme] = (LumenLight, LumenDark)
+    ## (0.99.46) The Lumen look's two schemes (`lookSchemes(lookLumen)`), `useLumenAccent`'s.
   webRadius* = 10.0
     ## (0.99.44) The Web look's corners, design pixels (shadcn/ui's --radius: 0.625rem): a button's,
     ## a field's, a menu's; a card's six more, a sheet's ten more; a badge, a switch, a slider round.
@@ -2731,6 +2815,7 @@ proc lookSchemes*(look: UiLook): tuple[light, dark: Theme] =
   of lookGloss: (GlossLight, GlossDark)
   of lookHarmony: (HarmonyLight, HarmonyDark)
   of lookWeb: webSchemes
+  of lookLumen: lumenSchemes
 
 proc useWebTokens*(light, dark: WebTokens; radius = webRadius) =
   ## (0.99.44) The Web look's two schemes made from tokens -- `webTokens(wbSlate, wcBlue)` and its
@@ -2752,6 +2837,34 @@ proc useWebAccent*(accent: Color; radius = webRadius) =
   ## (0.99.44) The Web look in one color: its light and dark schemes made from it (`webAccent`),
   ## and its corners -- `useWebTokens(webAccent(accent), webAccent(accent, dark = true), radius)`.
   useWebTokens(webAccent(accent), webAccent(accent, dark = true), radius)
+
+proc useLumenAccent*(accent: Color) =
+  ## (0.99.46) The Lumen look's accent, one color as a person picks it in Windows' settings: a
+  ## shade deeper to fill with on the light scheme, a tint of it on the dark one, deeper and
+  ## lighter again for links -- and white or black words on it as each reads. Before `app`, or
+  ## when the user picks one. Its own is Windows' blue.
+  ##
+  ## .. code-block:: nim
+  ##   uiLook = lookLumen
+  ##   useLumenAccent(color(16, 137, 62))     # green
+  let was = lumenSchemes
+  let (h, s, l) = toHsl(accent)
+  proc ink(c: Color): Color =
+    if (int(c.r) * 299 + int(c.g) * 587 + int(c.b) * 114) div 1000 > 140: color(1, 1, 1) else: color(255, 255, 255)
+  let fillL = fromHsl(h, s, min(l * 0.905, 0.46))
+  let fillD = fromHsl(h, s, clamp(l + (1 - l) * 0.4, 0.55, 0.8))
+  lumenSchemes = (LumenLight, LumenDark)
+  template put(t: var Theme; c, words: Color) =
+    t.select = c
+    t.selectText = ink(c)
+    t.accent = c
+    t.accentText = ink(c)
+    t.link = words
+  put(lumenSchemes.light, fillL, fromHsl(h, s, min(l * 0.69, 0.3)))
+  put(lumenSchemes.dark, fillD, fromHsl(h, s, clamp(l + (1 - l) * 0.66, 0.7, 0.9)))
+  if ui.theme == was.light: ui.theme = lumenSchemes.light
+  elif ui.theme == was.dark: ui.theme = lumenSchemes.dark
+  ui.force = true
 
 var captionButtons* = cbWin95
   ## The title bars' buttons (`CaptionButtons`). Set it before `startApp`
@@ -4685,11 +4798,24 @@ proc keepWithNext*() =
 
 var fillTold: seq[Id]        # (0.99.38: the rows told of a cell after one that filled them -- a debug build's)
 
+var footGap*: tuple[depth, at, add: int; put: bool] = (0, -1, 0, false)
+  ## (0.99.46, the Lumen look: in the frame `depth` deep, the room `add` put before the cell that
+  ## begins `at` pixels down it -- the last row of a dialog's buttons, on its own strip --; `put`
+  ## once it was)
+
+proc setFootGap*(at, add: int) =
+  ## `footGap` in the frame laid out in now (`at` below 0: none).
+  footGap = (ui.frames.len, at, add, false)
+
 proc beginCell*(w: int; fill = false): Rect =
   ## Reserve the next layout cell; its height is given later to `endCell`.
   let f = top()
   case f.kind
   of lkCol, lkGroup:
+    if footGap.at >= 0 and ui.frames.len == footGap.depth and f.cy - f.y == footGap.at:
+      f.cy += footGap.add
+      footGap.at = -1
+      footGap.put = true
     let ww = if fill or w <= 0 or w > f.w: f.w else: w
     result = rect(if f.center: f.x + (f.w - ww) div 2 else: f.x, f.cy, ww, 0)
   of lkRow:
@@ -5201,6 +5327,20 @@ proc layoutOrigin*(): (int, int) =
   if ui.frames.len == 0: (0, 0) else: (top().x, top().y)
 
 proc layoutY*(): int = top().cy
+proc besideColumns*(): tuple[before, after: bool] =
+  ## (0.99.46) The cells go down a column of a row -- a pane beside another --: whether another
+  ## stands before it on its line, and room for one after it.
+  let n = ui.frames.len
+  if n < 2 or ui.frames[n - 1].kind != lkCol or ui.frames[n - 2].kind != lkRow: return
+  template c: untyped = ui.frames[n - 1]
+  template r: untyped = ui.frames[n - 2]
+  (c.x > r.x + 1, c.x + c.w < r.x + r.w - 1)
+proc barToTop*(gap: int) =
+  ## (0.99.46) What comes next is a bar at the page's top: its cell `gap` under the bars over it, the
+  ## page's margin given back. Nothing where the column has begun, or is not the page's.
+  if ui.frames.len > 0 and top().kind == lkCol and top().cy == top().y and
+     top().cy + top().dy <= ui.barY + Pad + 1 and top().x <= ui.winX + ui.safe.left + Pad + 1:
+    top().cy -= max(0, Pad - gap)
   ## Where the current column's next cell starts (in a row: its line's top).
 
 proc layoutX*(): int = top().cx
@@ -5889,7 +6029,8 @@ proc textScale*(): int = ui.textScale
 
 proc setBaseTextSize*(em: float) =
   ## The text size at 100%, logical pixels per em (default `DesktopTextEm`,
-  ## 12, on desktops and tablets; `TouchTextEm`, 15, on phones).
+  ## 12, on desktops and tablets; `TouchTextEm`, 15, on phones; since 0.99.46 `GlassTextEm`, 17,
+  ## with a finger in the Glass look and `LumenTextEm`, 14, in Lumen).
   if em == ui.baseEm: return
   ui.baseEm = em
   fitMetrics()
@@ -6594,7 +6735,9 @@ proc aheadPoll(): bool {.nimcall.} =
   if pageMoving(): return false
   var most = 8.0
   if ui.wakeAt > 0 and not ui.paused: most = float(ui.wakeAt - getTicks()) - 2
-  if most >= 0.5: discard prepareTextAhead(3.0, most)
+  if most >= 0.5:
+    if fontsAheadWaiting() > 0: prepareFontsAhead(min(3.0, most))      # (0.99.46: `warmFont`)
+    if fontsAheadWaiting() == 0: discard prepareTextAhead(3.0, most)
   false
 
 proc pollerOn(p: proc (): bool {.nimcall.}; on: bool) =
@@ -6951,6 +7094,17 @@ var
 proc captionTitleStyle*(): TextStyle =
   ## The style the title bar's title is drawn in.
   if captionStyle == TextStyle(): style(bold = true) else: captionStyle
+
+const retroWithout* {.strdefine.} = ""
+  ## (0.99.46) The parts of the kit a build leaves out, by module name with commas:
+  ## `-d:retroWithout=markdown,mermaid` -- of `import retroui`, and where one part calls another (a
+  ## web page's `.md` link, Markdown's diagrams). What an app never calls the linker leaves out by
+  ## itself; `retrokit small app.nim --why` says what each part adds and which can go.
+
+func leftOut*(part: string): bool =
+  ## (0.99.46) True when `-d:retroWithout` names `part`: for `when leftOut("mermaid"): ...`.
+  for p in retroWithout.split(','):
+    if cmpIgnoreStyle(p.strip, part) == 0: return true
 
 const retroFrame* {.strdefine.} = "system"
   ## The window's frame on desktops, chosen when the app is built:
@@ -7334,7 +7488,7 @@ endFrameHooks.add proc () =
   if ui.mouseDown or scrollAnims.len > 0: motionAt = ui.now
   pollerOn(stillPoll, stillWork.len > 0)
   pollerOn(warmPoll, gpuWarmWanted())
-  pollerOn(aheadPoll, textAheadWaiting() > 0)
+  pollerOn(aheadPoll, textAheadWaiting() > 0 or fontsAheadWaiting() > 0)
 
 var
   statT0: MonoTime
@@ -7895,20 +8049,22 @@ proc smokeFrame() =
 proc themeFromEnv*() =
   ## `RETRO_THEME` (a built-in theme's name, "OLED Black", or its number; "light" or "dark":
   ## the look's own, `lookSchemes`) overrides the colors chosen: for tests and screenshots.
-  ## `RETRO_LOOK` (classic, glass, gloss, harmony, web) the look; (0.99.44) `RETRO_ACCENT` (a hex
-  ## color) the Web look's one color (`useWebAccent`).
+  ## `RETRO_LOOK` (classic, glass, gloss, harmony, web, lumen) the look; (0.99.44) `RETRO_ACCENT` (a
+  ## hex color) the Web look's one color (`useWebAccent`), (0.99.46) or Lumen's accent.
   case getEnv("RETRO_LOOK").toLowerAscii
   of "classic": uiLook = lookClassic
   of "glass": uiLook = lookGlass
   of "gloss": uiLook = lookGloss
   of "harmony", "flat": uiLook = lookHarmony
   of "web", "shadcn": uiLook = lookWeb
+  of "lumen": uiLook = lookLumen
   else: discard
   # (0.99.44: `RETRO_ACCENT` -- "e89b3c", "#e89b3c" -- the Web look in that one color, `useWebAccent`)
   let a = getEnv("RETRO_ACCENT").strip(chars = {'#', ' '})
   if a.len == 6:
-    try: useWebAccent(color(uint8(parseHexInt(a[0 .. 1])), uint8(parseHexInt(a[2 .. 3])),
-                            uint8(parseHexInt(a[4 .. 5]))))
+    try:
+      let c = color(uint8(parseHexInt(a[0 .. 1])), uint8(parseHexInt(a[2 .. 3])), uint8(parseHexInt(a[4 .. 5])))
+      if uiLook == lookLumen: useLumenAccent(c) else: useWebAccent(c)
     except ValueError: discard
   let t = getEnv("RETRO_THEME")
   if t.len == 0: return
@@ -7925,8 +8081,9 @@ proc themeFromEnv*() =
 type IconStyle* = enum
   ## How pixel icons are drawn: as they are (`isPixel`), as their line twins
   ## (`isLine`: Nerd Fonts symbols in the text's color), or line icons in a
-  ## dark theme -- where black outlines would not show -- and pixels in a
-  ## light one (`isAuto`, the default).
+  ## dark theme -- where black outlines would not show -- and in the Glass and
+  ## Lumen looks (0.99.46: iOS's and Windows 11's symbols are lines of one
+  ## color), pixels in the other light ones (`isAuto`, the default).
   isAuto, isPixel, isLine
 
 var iconStyleSel = isAuto
@@ -7948,7 +8105,7 @@ proc themeIsDark*(t: Theme): bool =
 
 proc applyIconStyle() =
   let on = case iconStyleSel
-           of isAuto: themeIsDark(ui.theme)
+           of isAuto: themeIsDark(ui.theme) or (uiLook in {lookGlass, lookLumen} and glassLook())
            of isPixel: false
            of isLine: true
   setLineIcons(on, ui.theme.text)
@@ -8111,9 +8268,12 @@ proc frameSetup(main: bool) =
   # opened, so that key is not the new frame's)
   if main and userFrameChoice and frameMenuItemChosen(): chooseClassicFrame(not ui.ownFrame)
   if uiFont() != layoutFont or uiLook != layoutLook:
+    if uiLook != layoutLook: useSystemSemibold(uiLook in {lookGlass, lookLumen})     # (0.99.46)
     layoutFont = uiFont()                  # the font changed: sizes follow it
     layoutLook = uiLook                    # (the look too: Gloss is finger-sized on Android and iOS)
     webRoomy = uiLook == lookWeb
+    lumenRoomy = uiLook == lookLumen
+    glassRoomy = uiLook == lookGlass
     fitMetrics()
     ui.force = true
   if main:

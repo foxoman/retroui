@@ -4,15 +4,15 @@
 
 ## Themes
 
-Thirty-seven color schemes come with the kit (`builtinThemes`): Classic,
+Forty-three color schemes come with the kit (`builtinThemes`): Classic,
 Gray, Dark, OLED Black, Ocean, Desert, Plum, Hot Dog, Paper, High Contrast,
 High Contrast White, Midnight, Emerald, Rose, Slate, Mahogany, Amber and
 Green Screen -- ten made for a phone's screen, from white to dark:
 Notes (a notepad's cream paper and amber marker), Snow (white, a blue
 highlight), Mint, Sky, Blossom, Lavender and Sunset (pale, each with a
 colour of its own), and the dark Graphite, Dusk and Night Notes -- and a
-light and a dark one for each of the looks: Glass and Gloss (shown
-here in their looks), and Gloss Onyx -- and three more in two or three
+light and a dark one for each of the looks: Glass, Gloss, Harmony, Web and
+Lumen (shown here in their looks), and Gloss Onyx -- and three more in two or three
 colours each: Cheddar (cheddar, iron-ore red and pine green), Twilight
 (violet carmine and a meadow teal), Tangerine (tangerine and sailor
 blue) and Sage (sage with honey oak). Gloss draws its bars, its blue parts and its
@@ -103,9 +103,13 @@ the window, the fields, the buttons and the highlight (4.5 to 1 or more).
 |---|---|
 | ![Themes: Harmony Dark](../controls/themes-harmony-dark.png) | ![Themes: Web Light](../controls/themes-web-light.png) |
 
-| Web Dark |
+| Web Dark | Lumen Light |
+|---|---|
+| ![Themes: Web Dark](../controls/themes-web-dark.png) | ![Themes: Lumen Light](../controls/themes-lumen-light.png) |
+
+| Lumen Dark |
 |---|
-| ![Themes: Web Dark](../controls/themes-web-dark.png) |
+| ![Themes: Lumen Dark](../controls/themes-lumen-dark.png) |
 
 ## A look of your own
 

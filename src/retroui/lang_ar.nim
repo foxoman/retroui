@@ -139,6 +139,7 @@ const toolkitArabic* = [
   ("Harmony (flat)", "انسجام (مسطّح)"),
   ("Harmony", "انسجام"),
   ("Web", "ويب"),
+  ("Lumen (Windows 11)", "لومن (ويندوز 11)"),
   ("&Light", "&فاتح"),
   ("&Dark", "&داكن"),
   ("&System", "&النظام"),

@@ -22,7 +22,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[locks, strutils]
+import std/locks
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core
 
@@ -67,7 +67,7 @@ proc plainItem(s: string): string =
 # ---- Windows: Shell_NotifyIcon, from a thread and a window of its own ---------------------------
 
 when defined(windows):
-  import std/widestrs
+  import std/[widestrs, strutils]
   import imaging
   import uirelays/drivers/winapi_driver
 

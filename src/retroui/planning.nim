@@ -49,8 +49,8 @@ proc tintOf(s: string): Color =
   ## A color of its own for a name (the same name, the same color).
   tints[int(cast[uint](hash(s)) mod uint(tints.len))]
 
-proc good(): Color = color(0, 128, 0)
-proc bad(): Color = color(200, 0, 0)
+proc good(): Color = readsOn(color(0, 128, 0), th.field)
+proc bad(): Color = readsOn(color(200, 0, 0), th.field)     # (0.99.46: on a dark card too)
 
 proc smallSt(bold = false): TextStyle = style(bold = bold, size = 0.85)
 
@@ -896,9 +896,10 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     let y = lst.y + k * rowH - sy
     let rr = rect(lst.x, y, lst.w, rowH)
     let isSel = i == sel
-    if isSel: fill(rr, if focused: th.select else: mixColor(th.field, th.select, 0.2))
+    if isSel and focused and glassLook(): selectFill(rr)      # (0.99.46: the look's own row)
+    elif isSel: fill(rr, if focused: th.select else: mixColor(th.field, th.select, 0.2))
     hline(rr.x, y + rowH - 1, rr.w, th.face)
-    let fg = if isSel and focused: th.selectText else: th.fieldText
+    let fg = if isSel and focused and glassLook(): selectInk() elif isSel and focused: th.selectText else: th.fieldText
     let parts = hasParts(tasks, i)
     let ix = lst.x + dp(4) + tasks[i].level * dp(14)
     if parts:
@@ -908,11 +909,11 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     let s = gSpan[i]
     let days = if tasks[i].milestone: "0d" else: $(s.hi - s.lo + 1) & "d"
     text(lst.x + lst.w - durW, y + (rowH - FontH) div 2, days,
-         if isSel and focused: th.selectText else: th.gray)
+         if isSel and focused: fg else: th.gray)
     text(nx, y + (rowH - FontH) div 2,
          ellipsize(tasks[i].name, max(10, lst.x + lst.w - durW - nx - dp(6)), style(bold = parts)),
          fg, parts)
-    if isSel and focused: dots(inset(rr, 1), th.selectText)
+    if isSel and focused and not glassLook(): dots(inset(rr, 1), th.selectText)
   popClip()
   vline(r.x + lw, r.y, r.h - (if hBar: SbW else: 0), th.edge)
   # the time line: weekends, lines, today, the rows

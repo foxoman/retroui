@@ -1,5 +1,154 @@
 # Changes
 
+## 0.99.46
+
+Windows 11's look, **Lumen**; the Glass look at iOS's own measures, checked against its screen;
+accent buttons in Glass in their color again. Every surface its own ink, tested for every control
+in every look; `feedRow`, one owner for a press; Jamra 0.8.18's seventeen.
+
+**Lumen: Windows 11's look**
+
+- `uiLook = lookLumen` (Lumen (Windows 11) in `appearanceSettings`; `RETRO_LOOK=lumen`): the
+  controls as Windows 11's own apps draw them, at their sizes -- 32 high, text of 14, corners of 4,
+  8 for what floats --, light and dark (`LumenLight`, `LumenDark`; `lookSchemes(lookLumen)`). A
+  button near white, the line along its foot darker; a text box whose foot line is the accent's,
+  two high, with the keys; a check box, a radio button and a switch (40 by 20) whose knob grows
+  under the pointer; a slider's white knob with the accent in it; a thin progress bar; a list's, a
+  tree's and a side menu's chosen row a faint veil with a short bar of the accent; tabs with a line
+  under the chosen one, document tabs joined to their page; an expander; an information bar; a
+  number box with its two arrows in it; a calendar's round days; thin scroll bars that widen under
+  the pointer.
+- A drop-down's list opens over its box with the chosen row on it, and the press that opened it
+  picks nothing when it is let go in place. Menus are a pane of near-white with corners of 8 and a
+  deep soft shadow, their rows with corners of 4.
+- A dialog is a panel in the middle over the dimmed page: its title large in it, no title bar, its
+  last row of buttons in equal widths on a strip of the page's gray. `alertBox` is one.
+- `useLumenAccent(color)`: the accent a person picks in Windows' settings -- a shade deeper to
+  fill with on the light scheme, a tint of it on the dark, words on it black or white as they
+  read --; `RETRO_ACCENT` gives one to any app in it.
+- Every kind of control takes a style of the look's own (as the Web look's), so an app's
+  (`buttonStyle = ...`) still wins, and the look's go when another look comes. Its pieces are for
+  a control of your own: `lumenButton`, `lumenField`, `lumenCard`, `lumenRow`, `lumenThumb`,
+  `lumenTrack`, `lumenShadow`, `lumenColor` (retroui/lumen).
+- Compared by drawing the kit and a web copy of WinUI 3's controls (github.com/winuihub/winonweb,
+  read for its numbers; no code of it here) at the same places in the same font: sizes within a
+  pixel, colors within a step or two of 255. On Windows the text is Segoe UI, titles in its
+  semibold; elsewhere the system's own font. The symbols are the kit's, not Segoe Fluent's.
+
+**The Glass look at iOS's measures**
+
+- Glass, the default on Android and iOS, takes iOS 26 and 27's own sizes and colors, drawn beside a
+  screen of iOS 27 until they agreed: the page's gray and black, white and near-black cards, blue
+  and green. With a finger: text of 17 (15 before: `setBaseTextSize(15)` keeps an app's), the page
+  16 in, rows of 52 on plain cards with corners of 26, separators in from both sides, a switch of
+  63 by 28, a slider's knob of 38 by 24 on a bar of 6, tabs 32 high, menus' rows of 42 with their
+  icons first, buttons of 34.
+- `navBar`: Back a chevron in a round glass of 44, the other buttons' words in the text's color, not
+  the accent's. `bottomNav`: 62 high and 21 in from the edges, the chosen place on a faint veil.
+  `searchBar`: a round X in place of Cancel.
+- `alertBox` and `actionSheet` are one platter of glass: words at the start, capsules 48 high.
+  A sheet's corners 38, the page dimmed as much as iOS's.
+- Glass is for what floats: cards, group boxes and pages of tabs are plain, with no line round
+  them. A settings slider's value is gray at the end of its title's line, the bar under both.
+- A wheel picker has no box round it: its rows on the page, fading, a round gray band across them.
+- The side menu's chosen place is a quiet gray capsule, its icon in the accent (white on blue
+  before); the focus ring is the accent's, not black or white.
+
+**In both, and fixed**
+
+- **`button(accent = true)` in Glass was white words on white glass since 0.99.44**: the accent's
+  face again.
+- Symbols drawn as lines of one color in Glass and Lumen, light too (`setIconStyle(isPixel)`, or
+  the user's choice, keeps the pixels). Titles and headers in the system font's semibold
+  (`systemSemibold`), as iOS and Windows 11 write them.
+- 3.1's marks gone from the newer looks where they had stayed: the triangle of a drop-down cell, a
+  split button, an expander and an accordion is a thin chevron (`dropArrow`), at the header's end;
+  the dotted focus is the look's ring; a grayed word has no light copy behind it. A split button is
+  one face with a line in it. `maskedEdit`, `hotkeyEdit` and `comboEdit` are the look's text boxes.
+  The tree grid's, the property grid's and the Gantt chart's chosen rows are the look's.
+- A pane of glass where a blur costs too much -- a weak GPU, the CPU drawing a big one -- had its
+  face cut deep inside its own rim at the four corners (since 0.86): as round as the rim now.
+- A slider with no marks has its bar in the middle of its line, level with the words beside it.
+- The desktop audit's probes run in six looks: 109, no findings.
+
+**Each surface its own ink (Jamra 0.8.18's 1, 14, 15)**
+
+- A window, a bar, a chosen row and a control's own face are four surfaces, each with its ink, its
+  softer ink and its face. A bar or a row gives its ink to what lies on it and to nothing else: a
+  search box, a button, a chip or a card on Gloss's bar keeps the ink of its own face (its glyphs
+  and hint were white on white). `ui.theme.text` is the page's again inside `appBar` and
+  `tableItem`: what an app draws there by hand asks `hereInk()`, `hereMuted()`, `hereFace()`.
+- `withInk(ink, face): ...` for a face of the app's own -- a card in a brand's color, a picture --:
+  labels, icons and links in `ink`, buttons and text boxes in the look's scheme that reads there
+  (`schemeOn(face)`: its dark one on a dark card of a light page). `inkOver(face)` is the ink that
+  reads on a face, `beginInk`/`endInk` for a body in pieces.
+- `tests/test_inks.nim`: 72 controls, in the six looks' schemes, light and dark, alone, on a bar,
+  in a card, in a pane, in a chosen row, in a feed's row, chosen and read, and on a card in a color
+  of the app's own; each line of words is found in the frame itself and must read 3 to 1 on what is
+  under it. Its first run found 455 lines that did not; there are none now, of 16,000 at a desktop's
+  sizes and as many at a finger's.
+- The guide's 315 examples are measured the same way (`SHOTS_INKS=file`, tools/shots.nim). What that
+  found, and is fixed:
+  - `button(isDefault = true, accent = true)` in Harmony was white on white. In Gloss `button(accent =
+    true)` was washed out at its top on a light window and a plain gray pill in Onyx: the default
+    button's face now, in the scheme's hue. A default button with an icon has the main button's face,
+    as one with words alone.
+  - The Web look's chosen row of a tree and of a property grid, and its open menu's title: the row's
+    ink, not the highlight's. A tree's icons in Lumen too.
+  - Black on Lumen's light blue accent in the dark scheme: a message box's Send, a round button, a
+    number's axis tab (white before).
+  - Reds and greens on a dark card (a form's error, `kpiTile`, a late card of `kanban`), a status
+    pill's words, a notice's symbol, a message's time in Gloss, the tabs not in front in Gloss's dark
+    scheme, an inactive window's title in Gloss, a side menu's counts, the sidebar's headers in 3.1's
+    gray and the count and close mark of its chosen row, the chosen place of `bottomNav` in the dark
+    3.1 scheme, a chosen chip's close mark, "+3" of `avatarGroup` and five of the avatars' colors.
+  - A `multiSelect` in 3.1's look is a drop-down's white box with its chips inside it: they were
+    taller than it.
+
+**One owner for a press (6, 7, 8, 16)**
+
+- `feedRow(key, selected, read, trailing, leading, menu): body` -- a row of a feed as tall as its
+  content, in the look's own states, that owns its press: a tap (`clicked`), a swipe that does it
+  (`done`), a hold's menu (`action`), a scroll that is the page's.
+- Who wins when is written down (docs/hig.md, "One press, one owner") and played, every gesture on
+  one row, by `tests/test_presses.nim`. For a control of the app's own: `takeHold(r)` takes a hold
+  once, `keepPress()` keeps the page from scrolling with a drag.
+- `swipeCommit`'s line is two fifths of the row and never more than 140 points away (`swipeLine`),
+  so a tablet's wide row is a short swipe.
+- `HtmlEvent.selected` and `.selection`: the text chosen in an `htmlView` or an `htmlBlock`, when it
+  changes; `menu = ["Reply with quote", "Search"]` puts the app's own items first in its menu
+  (`picked`); `htmlSelection()` at any time.
+
+**Bars, panes, menus (2 to 5, 9, 10)**
+
+- `appBar` in a pane reaches the pane's own edges on each side (`bleed`), with 6 points over and
+  under its controls; `appBar` and `tableItem` measure their body, `feedRow` too.
+- `liftMenu` settles once for the page whether what is behind it is blurred or only dimmed (four
+  parts had each settled it, so some were blurred and some not), and dims the lifted item's corners
+  up to its curve.
+- A held word's menu opens over the words, or under their last line, never on them:
+  `openPopupMenuBeside(key, r)` for one of the app's own.
+- `split(pos, height, minLeft, minRight)`, `vsplit(pos, height, minUpper, minLower)`: a smallest size
+  for each side, those and `pos` in design pixels (`split(pos, height)` keeps its pixels). Every
+  split's bar is a stop of Tab between its panes (arrows, Shift, Home, End), a slider to a screen
+  reader, with 14 points of grab beside it for a finger.
+
+**Speed, memory, size (11 to 13)**
+
+- `warmFont(style(mono = true))`: a font unpacked on a thread of its own and read while nothing
+  moves, so the first line of code in a scroll costs no frame its 8 to 10 ms. `warmText` does it
+  for its style.
+- **A long `htmlBlock` thread was laid out anew every frame**: the engine kept eight pages, so nine
+  blocks on a screen pushed each other out, and a selection was lost with its page. A page on the
+  screen is never let go now.
+- `retrokit small app.nim --why`: what each module puts in the program, who brought it in and how to
+  leave it out. `-d:retroWithout=markdown,mermaid` leaves out what one part of the kit calls from
+  another, and those names of `import retroui`. In a `small` build SQLite is compiled for size: 354 KB
+  less, reading 11 to 28 % slower and writing 42 % (a release build keeps its
+  speed). Jamra: 5.9 MB from 6.5 with both.
+- The web build makes one program, without threads -- `--threads` adds the second, for the browsers
+  that may use it (`--threads-only`: that one alone). It built both by default, twice the time.
+
 ## 0.99.45
 
 Cells that scroll, made in a line; a memo told to run again; the window's queue kept to one frame

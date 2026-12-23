@@ -100,20 +100,28 @@
 ##       edit name
 ##     if button("&Greet", isDefault = true): echo "Hello, ", name
 
-import retroui/[core, widgets, business, extras, markdown, mermaid, icons, nerdicons,
-                pixelicons, platform, files, docfs, imaging, zip, background,
-                textfile, filewidgets, charts, memwatch, thumbcache, systemfiles]
-export core, widgets, business, extras, markdown, mermaid, icons, nerdicons, pixelicons,
-       platform, files, docfs, imaging, zip, background, textfile, filewidgets, charts,
-       memwatch, thumbcache, systemfiles
-import retroui/[records, desktop, planning, view3d, mapview, htmlview, native, media,
-                report, pdf, templates, canvas2d, morecontrols, dock, toolcustom,
-                undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile,
-                modern, nif, persist, appstate, powerwatch, dashboard, shellparts, envread, parts, designmd]
-export records, desktop, planning, view3d, mapview, htmlview, native, media,
-       report, pdf, templates, canvas2d, morecontrols, dock, toolcustom,
-       undo, pages, typeforms, codeedit, uistrings, commandhud, lorem, mobile, modern, nif,
-       persist, appstate, powerwatch, dashboard, shellparts, envread, parts, designmd
+import retroui/[core, widgets, business, extras, icons, nerdicons, pixelicons, platform, files,
+                imaging, background, textfile, memwatch, thumbcache, systemfiles]
+export core, widgets, business, extras, icons, nerdicons, pixelicons, platform, files, imaging,
+       background, textfile, memwatch, thumbcache, systemfiles
+import retroui/[desktop, native, uistrings, commandhud, mobile, modern, nif, persist, appstate,
+                powerwatch, morecontrols, envread, parts, toolcustom]
+export desktop, native, uistrings, commandhud, mobile, modern, nif, persist, appstate, powerwatch,
+       morecontrols, envread, parts, toolcustom
+
+import std/macros as umbrellaMacros
+
+macro umbrella(names: varargs[untyped]): untyped =
+  ## (the modules `names` of the kit imported and given on, but those `-d:retroWithout` names)
+  result = newStmtList()
+  for n in names:
+    if leftOut($n): continue
+    result.add nnkImportStmt.newTree(infix(ident"retroui", "/", n))
+    result.add nnkExportStmt.newTree(n)
+
+umbrella(markdown, mermaid, docfs, zip, filewidgets, charts, records, planning, view3d, mapview, htmlview,
+         media, report, pdf, templates, canvas2d, dock, undo, pages, typeforms, codeedit, lorem,
+         dashboard, shellparts, designmd)
 when not defined(retroLean):
   # (0.99.45: the inspector and the script driver are the maker's and the tests' -- a build for the
   # store, `retrokit small --lean`, leaves them out; an app that drives itself imports
@@ -342,9 +350,10 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   if systemKept.len == 0: systemKept = fontCacheDir / "system-prefs.txt"  # (0.99.44)
   startApp(title, w, h, theme, zoom)
   # (0.99.44: `RETRO_DESIGN=DESIGN.md` -- a design from a DESIGN.md tried on the app, `useDesignMd`)
-  let designFile = getEnv("RETRO_DESIGN")
-  if designFile.len > 0 and fileExists(designFile):
-    try: useDesignMd(readFile(designFile)) except IOError: discard
+  when declared(useDesignMd):               # (left out: `-d:retroWithout=designmd`)
+    let designFile = getEnv("RETRO_DESIGN")
+    if designFile.len > 0 and fileExists(designFile):
+      try: useDesignMd(readFile(designFile)) except IOError: discard
   # (the system's settings for every app: less movement, larger text --
   # what the user chose in the app's own look, below, comes over them)
   let sp = systemPrefs()

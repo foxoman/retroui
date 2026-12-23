@@ -526,7 +526,7 @@ proc styleNone*()
 
 ## control: a control of your own
 
-For a control you draw yourself: `control(id, r, role, label)` gives what happened to it this frame -- the pointer over it, held, clicked or tapped, the keyboard's focus (Tab and Shift+Tab reach it in the order controls are drawn), Space or Enter as a click while it has it -- and a screen reader reads it as `role` named `label` (its `value`, `checked`, `chosen`) and can press it. Draw it by what it says; `focusDots` round it shows the focus.
+For a control you draw yourself: `control(id, r, role, label)` gives what happened to it this frame -- the pointer over it, held, clicked or tapped, the keyboard's focus (Tab and Shift+Tab reach it in the order controls are drawn), Space or Enter as a click while it has it -- and a screen reader reads it as `role` named `label` (its `value`, `checked`, `chosen`) and can press it. Draw it by what it says; `focusDots` round it shows the focus. The looks' own pieces are for it too (0.99.46): `dropArrow` the arrow of what opens, `boxChevron` one at the end of a box, `dropFace` the face of what drops from it, `slideBar` a slider's bar and knob, `cardLine` whether the look puts a line round a card, `liquidSwell` how far a glass button swells while it is held.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -576,6 +576,49 @@ Shift+Tab reach it in the order the controls are drawn), Space or Enter as a cli
 has it --; a screen reader reads it as `role` named `label` (its `value`; `checked`,
 `chosen`) and can press it. Draw it after, by what it says; `focusDots` round it shows the
 focus. Keys of its own: `keyHit` while `hit.focused`.
+
+```nim
+proc dropArrow*(cx, cy: int; ink = Color(); d = dDown; size = 0)
+```
+
+(0.99.46) The arrow of what opens (below; `d`: another way), its middle at `cx`, `cy`: a thin
+chevron in the newer looks, 3.1's triangle in the others. `ink`: its color (else the text's).
+
+```nim
+proc boxChevron*(r: Rect; hot, down, enabled: bool; up = false; color = Color())
+```
+
+(0.99.46) The chevron at the end of a box that drops a list or steps its number, in `r`, as the
+newer looks draw it: a veil under the pointer, a thin chevron (in `color`; without it the look's gray).
+
+```nim
+proc dropFace*(r: Rect)
+```
+
+(0.99.46) The face of what drops from a box -- its list, its slider -- as the look draws it: a
+shadow, corners, what is under it blurred through it in the looks that do so; 3.1's square one.
+
+```nim
+proc slideBar*(r: Rect; at: float; key: Id; hot, down, enabled: bool; from0 = 0.0; knob = true)
+```
+
+(0.99.46) A slider's bar and knob across the middle of `r` in the look now, `at` (0 to 1) of the
+way: what a player's position, a dropped slider, a range is drawn with (`slider`'s own is the
+same). `from0`: where its filled part starts; `knob` false: the bar alone.
+
+```nim
+proc cardLine*(): bool {.inline.}
+```
+
+(0.99.46) Whether a card wants a hairline round it: not in Glass, as iOS's -- its white (or its
+near-black) stands off the page by itself -- but where the scheme has the two alike.
+
+```nim
+proc liquidSwell*(r: Rect): Rect
+```
+
+(0.99.46) A Liquid Glass button's place while a finger holds it: 16 points more along its longer
+side, a third at the most, and as much more, in part, the other way.
 
 ## menuButton, splitButton
 

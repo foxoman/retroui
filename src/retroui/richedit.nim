@@ -2366,7 +2366,7 @@ proc colorButton(d: var RichDoc; s: RichStyle) =
   let bar = rect(bx, r.y + r.h - dp(7) + o, bw, max(3, dp(4)))
   fill(bar, c)
   box(bar, th.shadow)
-  arrow(r.x + r.w - dp(6) + o, r.y + r.h div 2 + o, dDown, th.text)
+  dropArrow(r.x + r.w - dp(6) + o, r.y + r.h div 2 + o)
   if accessOn:
     accessNode(arButton, "Text color", id = id, r = r,
                states = {asExpandable} + (if open: {asExpanded} else: {}))
@@ -2390,7 +2390,7 @@ proc sizeButton(d: var RichDoc; s: RichStyle) =
   let st = style(size = 1.15)
   let g = nfFormatSize
   text(r.x + dp(4) + o, r.y + (r.h - lineHeight(st)) div 2 + o, g, th.text, st)
-  arrow(r.x + r.w - dp(6) + o, r.y + r.h div 2 + o, dDown, th.text)
+  dropArrow(r.x + r.w - dp(6) + o, r.y + r.h div 2 + o)
   if accessOn:
     accessNode(arButton, "Text size", id = id, r = r,
                states = {asExpandable} + (if open: {asExpanded} else: {}))

@@ -234,17 +234,19 @@ proc contrast(a, b: Color): float =
   let (x, y) = (lum(a), lum(b))
   (max(x, y) + 0.05) / (min(x, y) + 0.05)
 
-doAssert builtinThemes.len == 41          # (0.99.44: Web Light and Web Dark)
+doAssert builtinThemes.len == 43          # (0.99.44: Web Light and Web Dark; 0.99.46: Lumen's)
 var names: seq[string]
 for (name, t) in builtinThemes:
   doAssert name notin names, name
   names.add name
   ui.theme = t
   doAssert contrast(t.text, t.window) >= 4.5, name & ": text on the window"
-  doAssert contrast(t.selectText, t.select) >= 4.5, name & ": the highlight"
+  # (0.99.46: iOS's own blue with white on it is 3.5 to 1: large, bold words, as Apple has them)
+  let onBlue = if name in ["Glass Light", "Glass Dark"]: 3.0 else: 4.5
+  doAssert contrast(t.selectText, t.select) >= onBlue, name & ": the highlight"
   doAssert contrast(t.fieldText, t.field) >= 4.5, name & ": a field"
   doAssert contrast(t.text, t.face) >= 4.5, name & ": a button"
-  doAssert contrast(accentInk(), accentColor()) >= 4.5, name & ": the accent button"
+  doAssert contrast(accentInk(), accentColor()) >= onBlue, name & ": the accent button"
   for c in [goodColor(), warnColor(), badColor(), infoColor()]:
     doAssert contrast(c, t.window) >= 1.25, name & ": a state colour seen on the window"
   for c in [goodBack(), warnBack(), badBack(), infoBack()]:
@@ -298,7 +300,8 @@ for look in [lookGlass, lookGloss, lookHarmony]:
     uiLook = lookClassic
     invalidate()
     run(3)
-    doAssert px(gb.x, gb.y) != win or not want, "Classic again: square " & $gb & " " & $px(gb.x, gb.y)
+    # (0.99.46: Glass's dark page is iOS's black, as 3.1's frame round the button: its edge inside it)
+    doAssert px(gb.x, gb.y) != win or px(gb.x + 3, gb.y + 3) != win or not want, "Classic again: square " & $gb & " " & $px(gb.x, gb.y)
 ui.theme = before
 
 # ---- a font list: the fonts used last, then all of them from A to Z ---------------------------------

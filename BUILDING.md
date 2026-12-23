@@ -47,6 +47,29 @@ after the start (the desktop's font and settings kept from the start before, 0.9
 drawing 7 ms at 1080p; the program's own memory 6.5 MB, 17 MB with the system's libraries and the
 frame in shared memory (a 1080p frame alone is 8 MB).
 
+**What an app's size is made of** (0.99.46): `retrokit small app.nim --why` builds it once more with
+each proc apart (in `build/why`, a few minutes), reads the linker's map and lists each module with
+the code and the tables it puts in the program, the module that brought it in, and how to leave it
+out where it can go (GNU ld's and lld's maps: Linux, Termux, MinGW):
+
+```
+    KB   code  carried  module                      brought in by
+   742    614     129  C: sqlite3
+   521    510      11  retroui/gfx                 feed
+   147    130      17  retroui/htmlview            jamra
+   110    102       8  retroui/mermaid             markdown       leave out: -d:retroWithout=mermaid
+```
+
+What an app never calls the linker leaves out by itself. `-d:retroWithout=markdown,mermaid` is for
+what one part of the kit calls from another -- a web view shows a `.md` page with the Markdown view,
+the Markdown view draws Mermaid's diagrams: without them the page is its text, the diagram its
+code -- and it takes those modules' names out of `import retroui` (`UmbrellaParts` in
+`src/retrokit.nim` lists what can go; `leftOut("mermaid")` asks in code). A Hacker News reader
+(5.9 MB with `--lean`): 189 KB less without the two, and 354 KB less by SQLite
+compiled for size in a `small` build. That SQLite reads a table 11 % slower, finds a row by its key
+28 % slower (1.7 microseconds each) and writes 200,000 rows in 156 ms, not 110; a release build
+keeps `-O2`.
+
 The photo engine's hottest loops (`retroui/simd`: the layers mixed,
 the tables looked up, blurs, resampling) and the kit's own
 (`retroui/simdkit`: the UI renderer's fills and blends, JPEG's inverse
@@ -340,10 +363,10 @@ kit's fonts, fetched when a face is first used), `app/` (`--files`),
 manifest, the icons and `sw.js` (the service worker: the page's own files
 alone -- another app's page in a folder below it has its own).
 
-**Threads:** a page built (`retrokit web`) has threads unless it is
-told `--no-threads` (one build, without them); `retrokit run --web`,
-built to try, has none unless it is told `--threads`. `--threads` builds the app twice, `app.wasm` and
-`app-threads.wasm` (`--threads:on`, WebAssembly's atomics, one shared
+**Threads:** a page is one build, `app.wasm`, without threads, and runs in
+every browser (0.99.46; until then `retrokit web` linked the app twice
+unless told `--no-threads`: twice the time and the room). `--threads` adds
+the second, `app-threads.wasm` (`--threads:on`, WebAssembly's atomics, one shared
 memory of up to 1 GB) -- `retrokit run --web --threads` once, with
 threads only (its server lets the page use them); the page takes the second where the browser lets
 it share memory with Web Workers (crossOriginIsolated: the server sends
@@ -395,7 +418,7 @@ that failed (`quick`: the longer ones left out).
 
 **Testing it all**, in a clone: `nimble test` (headless, as many at once
 as there are cores: `sh tests/runall.sh`), `nim c -r tests/audit_desktop.nim`
-(the desktop audit's probes in each of the four looks, docs/desktop-audit.md:
+(the desktop audit's probes in each of the six looks, docs/desktop-audit.md:
 PASS, or FINDING with the look and the steps to see it), `sh tools/soak.sh` (each app an
 hour under random input, its memory watched; one that fails prints the
 end of its own log; 0.99.39: what one holds, and where it was made -- `cc -O2 -shared -fPIC
@@ -496,6 +519,15 @@ nim c -r --hints:off --cc:clang -d:useMalloc --debugger:native \
 
 `tests/tsan.supp` (0.99.36) leaves out what is Nim's own, not the kit's: `getAllocStats` reading
 the allocator's counters as another thread counts (the tests built with `-d:nimAllocStats`).
+
+**Do its words read?** (0.99.46) `nim c -r -d:retroInkCheck tests/test_inks.nim` draws every control in
+every look and scheme, alone and on each surface -- a bar, a card, a pane, a chosen row, a feed's row
+--, finds each line of words in the frame (`-d:retroInkCheck` keeps the lines drawn and lets a frame
+be drawn without them) and measures it on what is under it: 3 to 1 at least. `INKS_ONLY=gloss`,
+`INKS_CONTROL=searchBox`, `INKS_TOUCH=1`, `INKS_ALL=1`. The guide's examples the same way, before a
+release: `nim c -d:release -d:retroInkCheck -o:shots tools/shots.nim`, then `SHOTS_INKS=inks.tsv
+./shots` (half a minute; it ends with 1 when a control's words do not read, and the file has every
+line under 3 to 1, a picture's and a wheel's fading rows too).
 
 ---
 
@@ -1752,8 +1784,8 @@ starts.
 | `RETRO_TOUCH=1`, `RETRO_CONTROLS=touch` / `desktop` / `auto` | as on a touch screen; the controls' sizes only (`setTouchScreen`, `setControlSizes`) |
 | `RETRO_SCROLL=ios` / `android` / `desktop` | scrolling as that system's: a flick's slowing, a pull past an end (`scrollFeel = platformScrollFeel(...)`, 0.99.4) |
 | `RETRO_THEME=Dark` | a built-in theme; `light` or `dark`: the look's own colors (`ui.theme`) |
-| `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss`, `harmony` or (0.99.44) `web` (`uiLook`) |
-| `RETRO_ACCENT=e89b3c` | (0.99.44) the Web look made from that one color (`useWebAccent`; `setAccentAtStart`) |
+| `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss`, `harmony`, (0.99.44) `web` or (0.99.46) `lumen` (`uiLook`) |
+| `RETRO_ACCENT=e89b3c` | (0.99.44) the Web look made from that one color (`useWebAccent`; `setAccentAtStart`); (0.99.46) the Lumen look's accent (`useLumenAccent`) |
 | `RETRO_DESIGN=DESIGN.md` | (0.99.44) the Web look in a DESIGN.md's colors and corners -- awesome-design-md's (`useDesignMd`) |
 | `RETRO_FOLD=book:600` | (0.99.44) a foldable's fold across the window: `book:X`, `tabletop:Y`, `flat:X`; `:20` after it a hinge's width (`foldState`, `simulateFold`; `setFoldAtStart`) |
 | `RETRO_FONT_LOOKUP=1` | (0.99.44) the desktop's font looked up as the app starts, not taken from the font cache (`setFontLookup`) |

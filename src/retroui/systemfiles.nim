@@ -32,7 +32,7 @@
 
 import std/[os, times, monotimes, strutils, algorithm, tables]
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
-import uirelays/services  # (systemCall; standardFolder)
+when not defined(ios): import uirelays/services   # (systemCall; standardFolder)
 
 type
   SystemFilesBackend* = object

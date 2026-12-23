@@ -27,10 +27,11 @@
 ##                    the page takes where the browser allows them -- the
 ##                    kit's drawing, pictures and maps on every core, the
 ##                    app's own `createThread` -- N Web Workers started with
-##                    the page (the computer's cores, at most 8, else). The
-##                    default for a page built (`retrokit web`); one build
-##                    without them for `run --web`, quick to try
-##   --no-threads     one build, without threads (quicker to build)
+##                    the page (the computer's cores, at most 8, else). Not
+##                    the default since 0.99.46: a page is one build, without
+##                    threads, and runs in every browser -- the second one
+##                    takes as long and as much room again
+##   --no-threads     one build, without threads: the default
 ##   --threads-only   with threads alone: no build without them (an app that
 ##                    cannot do without, Retro Mail); a browser that will not
 ##                    keep the page apart from other sites gets a message
@@ -455,9 +456,8 @@ proc buildWeb*(app: string; o: WebOptions): int =
   ## The page of `app` in `o.outDir` (build/web): index.html, retro.js,
   ## app.wasm, the manifest, the icons, the service worker, app/... .
   var o = o
-  # (threads too, unless asked otherwise: the page takes them where the browser gives them,
-  # the build without them elsewhere; a page only tried, one quick build)
-  if not o.threadsSet and not o.dev: o.threads = 0
+  # (0.99.46: one build, unless asked: without threads, it runs in every browser. `--threads` links
+  # the program a second time, with them -- minutes and as many megabytes again, Jamra's)
   if not fileExists(app):
     say "no file " & app
     return 1

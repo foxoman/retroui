@@ -666,7 +666,7 @@ proc noticeCard*(glyph, title, text: string; kind = bkInfo; key = "") =
   beginSurfaceCard("", tint = tint, key = if key.len > 0: key else: title)
   let gw = if glyph.len > 0: textWidth(glyph, style(size = 1.2)) + dp(10) else: 0
   let (x, y) = (layoutX(), layoutY())
-  if glyph.len > 0: text(x, y, glyph, c, style(size = 1.2))
+  if glyph.len > 0: text(x, y, glyph, readsOn(c, tint), style(size = 1.2))
   pushFrame(rect(x + gw, y, layoutWidth() - gw, 0))
   if title.len > 0: label title, bold = true
   if text.len > 0: paragraph(text, color = secondaryText())

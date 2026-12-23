@@ -157,7 +157,7 @@ proc formOf*[T: object](v: var T; labelW = 110; showErrors = true): bool {.disca
             label tr(f.getCustomPragmaVal(help)), color = ui.theme.gray
         if err.len > 0:
           field(""):
-            label err, color = color(192, 0, 0)
+            label err, color = readsHere(color(192, 0, 0))
 
 proc cellText[F](f: F): string =
   ## (a field's value as a grid cell)

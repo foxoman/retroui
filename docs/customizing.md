@@ -392,6 +392,7 @@ What 0.99.15 adds (from Dial's speed logs and Now Playing):
 | a control named for a screen reader and a script | `accessNode(arButton, label)` after its `interact` |
 | its id from a kind and a label, no string made | `idOfLabel("dial:", key)`, `pushIdOf("list:", key)` |
 | a page's words ready before it shows | `warmText(lines, style)`: their glyphs made, and sent to the GPU, while nothing moves |
+| a font ready before the first line in it | `warmFont(style(mono = true))` (0.99.46): unpacked on a thread, read while nothing moves; else the frame that brings it waits 8 to 17 ms |
 | a part of the frame timed in one line | `profiledCall("dial", drawDial)` |
 | what it costs, from a phone | `speedLog()` (`retroui/speedlog`): Record, Stop, Copy, Share -- the findings in words |
 

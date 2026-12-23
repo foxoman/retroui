@@ -1,10 +1,52 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.45 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.46 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.46
+
+- `dropArrow(cx, cy)`: the arrow of what opens, as the look draws it; `boxChevron(r, hot, down,
+  enabled)` with its veil, for the end of a box; `slideBar(r, at, key, hot, down, enabled)` a
+  slider's bar and knob for a player or a range of your own; `dropFace(r)` the
+  face of what drops from a box.
+- An `expander` and an `accordion` have their chevron at the end in the newer looks; a `splitButton`
+  is one face with a line in it.
+- **The ink of what you draw is the surface's**: `hereInk()`, `hereMuted()` softer, `hereFace()`
+  under it -- on the page, an `appBar`, a chosen `tableItem` or `feedRow` alike. A face of your own:
+
+  ```nim
+  roundRect(r, float(dp(12)), brand)
+  withInk(inkOver(brand), brand):       # (labels, icons and links on it read)
+    label "Tonight"
+    discard button("Book")              # (the look's dark one on a dark card: `schemeOn(brand)`)
+  ```
+
+  A color of your own as words: `readsHere(green)`, kept where it reads, else moved till it does.
+- **A feed's row is `feedRow`**, one call that owns its press (tap, swipe, hold, scroll -- the order
+  in docs/hig.md, "One press, one owner"):
+
+  ```nim
+  for i in feed(stories.len, news):
+    let s = stories[i]
+    let h = feedRow(s.id, selected = s.id == open, read = s.id in seen, trailing = "Save",
+                    leading = "Hide", menu = ["Save", "Copy link", "Share"]):
+      label(s.site, color = hereMuted())
+      paragraph(s.title)
+    if h.clicked: shown = s.id
+    if h.done == sdLeft or h.action == 0: save(s)
+    elif h.done == sdRight: hide(s)
+  ```
+
+  Every option by name; the first argument is the item's own key. A control of your own on it:
+  `keepPress()` when its drag has begun, `takeHold(r)` for its hold.
+- `split(pos, -1, 240, 400): ... do: ...`: the least each side is left, those and `pos` in design
+  pixels (`split(pos, -1)`: pixels); the bar answers the arrows, Shift, Home and End.
+- `openPopupMenuBeside(key, r)`: a menu over `r`, or under it, never on it.
+- `htmlBlock(..., selectable = true, menu = ["Reply with quote"])`: `e.selected` when the chosen
+  text changed, `e.selection` it, `e.picked` your item.
 
 ## New in 0.99.45
 
@@ -821,6 +863,8 @@ costs what its visible rows cost.
 | A ring, a tile or a meter drawn by hand on a dashboard | one look only, no screen reader, text made each frame | `ringProgress`, `statTile`, `meterBar` (0.99.32) |
 | A bar of the app's controls drawn with `titleBar` under a `row` | the band guessed, the words' color wrong on Gloss's bar | `appBar: row(...): ...` (0.99.45) |
 | A rich list row drawn by hand (source, headline, counts) | no pressed or chosen state, no separators, the look not followed | `tableItem(key, chosen, read): body` in a `tableGroup` (0.99.45) |
+| `ui.theme.text` for words drawn in an `appBar` or on a chosen row | the page's ink on the bar's face: black on blue | `hereInk()`, `hereMuted()` (0.99.46) |
+| A feed's row of `swipeCommit`, `liftMenu` and a backdrop `interact` put together by hand | two of them answer one press; the hold blurs once a row | `feedRow(key, ...): body` (0.99.46) |
 | A chat's box made of an `edit` and a Send button | a tall box or a cramped one, Enter a new line, no stop | `composer(draft, "Message", busy = answering)` (0.99.45) |
 | A grid of cells drawn with `row`s and arrow keys of the app's own | every cell made each frame; the focus lost as it scrolls; no ring, no screen reader | `for c in visibleCells(n, cellH, cellW, key = ...)` (0.99.45) |
 | A page's parts timed from a `pageAt` of your own | one more variable to set at every page change | `risen(i): body` (0.99.32): timed from the page's opening by itself |

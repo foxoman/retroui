@@ -193,7 +193,7 @@ grayed (Done until the form is filled).
 
 ## appBar
 
-The look's bar with the app's own controls on it (0.99.45) -- a reader's tool buttons and a title of two lines, a search box --: laid out as its body says, on the bar's face from one side of the pane to the other and up to the bars over it (`bleed`, the band `navBar` takes), as tall as its controls. The kit's labels and tool buttons on it take its ink (`barInk()`): white on Gloss's bar. `appBar(key, tools = true)`: a pane's tools on a tool bar's face.
+The look's bar with the app's own controls on it (0.99.45) -- a reader's tool buttons and a title of two lines, a search box --: laid out as its body says, on the bar's face from one side of the pane to the other and up to the bars over it (`bleed`, the band `navBar` takes), as tall as its controls. The kit's labels and tool buttons on it take its ink (`barInk()`, `hereInk()`): white on Gloss's bar -- and what has a face of its own on it, a search box, a button, a chip, keeps the ink of that face (0.99.46). In a pane it reaches the pane's own edges, with a little air over and under its controls. `appBar(key, tools = true)`: a pane's tools on a tool bar's face.
 
 | Gloss | Glass |
 |---|---|
@@ -260,8 +260,9 @@ proc endAppBar*()
 proc barInk*(): Color
 ```
 
-(0.99.45) The color of words on the bar being drawn (`appBar`): its title's -- white on Gloss's
-bar, the text's on Harmony's.
+(0.99.45) The color of words on the bar being drawn (`appBar`): white on Gloss's dark one, the
+page's text in the flat looks; the text's outside one. (0.99.46: `hereInk`, by its name on
+a bar.)
 
 ```nim
 proc bleed*(cell: Rect): Rect
@@ -269,8 +270,9 @@ proc bleed*(cell: Rect): Rect
 
 A bar placed at the content's own edges, drawn from one side of the window to the other, up
 to the bars over it or to the cell before it -- as a phone's bars are, `navBar`'s and
-`appBar`'s (0.99.45: the app's own bands sized as theirs); `cell` as it is where it is not at
-both edges of the window.
+`appBar`'s (0.99.45: the app's own bands sized as theirs). (0.99.46) In a pane -- a column of a
+`row`, a side of a `split`, a panel -- to the pane's own edges, each side by itself: a reader's
+bar beside a list had a gap at each end. `cell` as it is where neither side is an edge (a card's).
 
 ## wheelPicker
 
@@ -620,7 +622,7 @@ if s.action == 0: hide(story)
 
 ## swipeCommit
 
-A row swiped to do something at once, as a phone's mail has it (0.99.45): dragged across -- with the mouse too -- its content goes with the finger and a band behind it names the action, gray until the finger is past two fifths of the row, then in its color (red toward the start, green toward the end by default), felt once; let go past that line it is done (`done`: `sdLeft` the `trailing` action, `sdRight` the `leading` one), else it glides back. Draw the row's content at `face`. `swipeActions` shows buttons instead.
+A row swiped to do something at once, as a phone's mail has it (0.99.45): dragged across -- with the mouse too -- its content goes with the finger and a band behind it names the action, gray until the finger is past two fifths of the row, then in its color (red toward the start, green toward the end by default), felt once; let go past that line -- `swipeLine(w)`: never more than 140 points away, on a tablet's wide row too (0.99.46) -- it is done (`done`: `sdLeft` the `trailing` action, `sdRight` the `leading` one), else it glides back. Draw the row's content at `face`. `swipeActions` shows buttons instead.
 
 | Gloss | Glass |
 |---|---|
@@ -660,7 +662,8 @@ proc swipeCommit*(r: Rect; key: string; trailing = ""; leading = ""; trailColor 
 
 (0.99.45) A row swiped to do something at once -- archive, mark read, save --, as a phone's
 mail has it: dragged across (with the mouse too), its content goes with the finger and a band
-behind it names the action, gray until the finger is past the line (two fifths of the row),
+behind it names the action, gray until the finger is past the line (two fifths of the row, 140
+design pixels at most: `swipeLine`),
 then in its color (`trailColor`: red, `leadColor`: green by default), felt once; let go past
 it, it is done (`done`), else it glides back. `trailing`: swiped toward its start; `leading`:
 toward its end; "" none that way. Draw the row's content after it, at `face`, over a fill of
@@ -677,6 +680,14 @@ popClip()
 if s.done == sdLeft: hide(story)
 elif s.done == sdRight: save(story)
 ```
+
+```nim
+proc swipeLine*(w: int): int
+```
+
+(0.99.46) How far a row `w` wide is swiped before letting go does it: two fifths of it, 140
+design pixels at the most -- on a tablet's wide list two fifths was a drag across half the
+screen (Jamra).
 
 ## actionSheet
 
@@ -909,7 +920,7 @@ middle -- red when `destructive`. True when clicked.
 
 ## tableItem, tableHeader
 
-A row whose content is its body (0.99.45) -- a story's source, its headline, its points and comments --, as tall as it, pressed, chosen (`selected`, the page shown beside the list) and its line to the next drawn by the look as a `tableRow`'s; `read`: its words softer. The kit's labels in it take the row's ink, white on the highlight; controls in it take their own presses. `tableHeader(title)`: a header in a group's style alone, over cards.
+A row whose content is its body (0.99.45) -- a story's source, its headline, its points and comments --, as tall as it, pressed, chosen (`selected`, the page shown beside the list) and its line to the next drawn by the look as a `tableRow`'s; `read`: its words softer. The kit's labels in it take the row's ink, white on the highlight (`hereInk()`, `hereMuted()` for what the app draws itself, 0.99.46); controls in it take their own presses. `tableHeader(title)`: a header in a group's style alone, over cards.
 
 | Gloss | Glass |
 |---|---|
@@ -992,6 +1003,215 @@ proc tableHeader*(header: string)
 
 (0.99.45) A header in a table group's style alone -- over a section of cards, not of rows
 (Jamra drew an empty group for it): as `tableGroup`'s header, in the look's.
+
+## feedRow
+
+A row of a feed -- a story, a message, a post -- in one call (0.99.46): its content is the body, the row as tall as it; the look draws it held, under the pointer, `selected` (the page beside the list shows it), `read` (softer) and the line to the next. One call owns the press on it: a tap opens it (`clicked`), a swipe does `trailing` or `leading` at once (`done`), a hold or a right click lifts it with its `menu` (`action`), a scroll is the page's, and a button on it takes its own. The first argument tells the rows apart: the item's own id.
+
+| Gloss | Glass |
+|---|---|
+| ![feedRow: Gloss](../controls/feedrow-gloss.png) | ![feedRow: Glass](../controls/feedrow-glass.png) |
+
+| Gloss, dark | Harmony |
+|---|---|
+| ![feedRow: Gloss, dark](../controls/feedrow-gloss-dark.png) | ![feedRow: Harmony](../controls/feedrow-harmony.png) |
+
+```nim
+var newsOpen = 0
+var newsSaved = [false, true, false]
+
+for i, (site, head) in [("news.example.com",
+                         "A reader for the news, made in Nim"), (
+    "blog.example.org", "Frames that wait for the glass"), ("lab.example.net",
+    "A font with two scripts, one hand")]:
+  let h = feedRow("news" & $i, selected = newsOpen == i, read = i == 2,
+                  trailing = "Save", leading = "Hide",
+                  menu = ["Save", "Copy link", "Share"]) do:
+    row([-1, 0]):
+      label(site, color = hereMuted())
+      if toolButton(nfBookmark, "Save", down = newsSaved[i]):
+        newsSaved[i] = not newsSaved[i]
+    label(head, bold = true)
+  if h.clicked:
+    newsOpen = i
+  if h.done == sdLeft or h.action == 0:
+    newsSaved[i] = true
+```
+
+**API**
+
+```nim
+macro feedRow*(args: varargs[untyped]): untyped
+```
+
+(0.99.46) A row of a feed -- a story, a message, a post -- whose content is the body, the row as
+tall as it, in the look's own states: held, under the pointer, `selected` (the page beside the
+list shows it), `read` (its words softer), the line between rows. One call owns the press on it:
+a tap opens it (`clicked`; Enter and Space too), a swipe does something at once (`trailing`
+toward its start, `leading` toward its end: `done`), a hold -- or a right click -- lifts it with
+its `menu` (`action`, `destructive` in red), and a scroll is the page's; who wins when is in
+docs/hig.md, "One press, one owner". A button, a link, selectable text on it take their own
+presses. A screen reader offers the swipes and the menu as actions. The first argument, its
+`key`, tells the rows apart: the item's own (a story's id).
+
+All its options, by name: `selected`, `read`, `trailing`, `leading`, `menu`, `destructive`,
+`enabled`, `label` (what a screen reader says), `plain` (no face and no line: a card of the
+app's own), `trailColor`, `leadColor` -- `beginFeedRow`'s, `endFeedRow` for a body in pieces.
+
+```nim
+for i in feed(stories.len, news):
+  let s = stories[i]
+  let h = feedRow($s.id, selected = s.id == open, read = s.id in seen, trailing = "Save",
+                  leading = "Hide", menu = ["Save", "Copy link", "Share"]):
+    label(s.site, color = hereMuted())
+    paragraph(s.title)
+  if h.clicked: openStory(s)
+  if h.done == sdLeft or h.action == 0: save(s)
+  elif h.done == sdRight: hide(s)
+```
+
+```nim
+proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; leading = "";
+                   menu: openArray[string] = []; destructive = -1; enabled = true; label = "";
+                   plain = false; trailColor = Color(); leadColor = Color())
+```
+
+(0.99.46) Starts a `feedRow`.
+
+```nim
+proc endFeedRow*(): FeedRowHit {.discardable.}
+```
+
+(0.99.46) Ends a `beginFeedRow`: what happened to the row.
+
+## hereInk, withInk, beginInk
+
+Each surface has its own ink (0.99.46): the page's, a bar's, a chosen row's, a control's own face. The kit's words and icons take the one of the surface they lie on; for what the app draws, `hereInk()` is the ink that reads here, `hereMuted()` the softer one, `hereFace()` the face under it -- not `ui.theme.text`, which is the page's. A face of your own: `withInk(ink, face)` round what lies on it -- its buttons and text boxes come in the look's scheme that reads there, `schemeOn(face)` --, or `inkOver(face)` for the ink alone. A color of your own -- a state's green, a link's blue -- is kept where it reads and moved toward white or black where it does not by `readsHere(c)` (on what is under it now) and `readsOn(c, face)`; `bareInk(c)` is what `label` makes of the color it is given, `hintInk()` a box's hint, `inkSurface()` which surface this is.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![hereInk, withInk, beginInk, normal](../controls/hereink-normal.png) | ![hereInk, withInk, beginInk, touch screen](../controls/hereink-touch-screen.png) | ![hereInk, withInk, beginInk, dark scheme](../controls/hereink-dark-scheme.png) |
+
+```nim
+discard
+
+let band = color(24, 60, 92)
+let r = place(0, 2 * ItemH + dp(32), fill = true)
+roundRect(r, float(dp(12)), band)
+windowBox(inset(r, dp(12))):
+  withInk(inkOver(band), band):
+    row([-1, 0]):
+      col(0):
+        label("On a face of the app\'s own", bold = true)
+        label("the kit\'s words read on it", color = hereMuted())
+      discard button("Open")
+```
+
+**API**
+
+```nim
+proc hereInk*(): Color
+```
+
+(0.99.46) The color of words drawn right on what is under them now: the scheme's text on the
+window, a card, a dialog; white on Gloss's bar and its chosen row. A control with a face of
+its own -- a button, a text box -- writes in that face's ink instead (`inkOver`), whatever it
+stands on. Words an app draws itself with `text` take this.
+
+```nim
+proc hereMuted*(): Color
+```
+
+(0.99.46) `hereInk`'s softer: a detail, a date, a count (`secondaryText` on the window).
+
+```nim
+proc hereFace*(): Color
+```
+
+(0.99.46) The color of what is under the controls drawn now, about (a bar's, a chosen row's).
+
+```nim
+template withInk*(inkColor, faceColor: Color; body: untyped)
+```
+
+(0.99.46) `body`'s controls on a face of the app's own -- a card in the brand's color, a
+picture --: their labels, check boxes' words, icons and links in `inkColor`; buttons, text boxes
+and the like keep faces and inks of their own, of the look's scheme that reads on `faceColor`
+(`schemeOn`: its dark one on a dark card of a light page).
+
+```nim
+fill(r, color(120, 20, 60))
+withInk(color(255, 255, 255), color(120, 20, 60)):
+  label "Tonight"
+  checkbox "Late check-out", late
+  button "Book"
+```
+
+```nim
+proc beginInk*(kind: InkSurface; ink = Color(); face = Color(); muted = Color())
+```
+
+(0.99.46) What is drawn from here to `endInk` stands on a surface of its own, its color
+`face`: words right on it in `ink` (`muted`: softer ones, else worked out from both). With
+no `ink`: the window's again -- a card on a bar.
+
+```nim
+proc endInk*()
+```
+
+(0.99.46) Ends a `beginInk`.
+
+```nim
+proc inkOver*(face: Color; own = Color()): Color
+```
+
+(0.99.46) The color of words on a face `face` -- a control's, a card's of the app's own --:
+`own` (the scheme's text) where it reads there, 3 to 1 at least; else the ink of the surface it
+stands on, or white or black, whichever does. A face that is a faint veil (alpha under half):
+the surface's ink.
+
+```nim
+proc readsHere*(c: Color; ratio = 3.5): Color
+```
+
+(0.99.46) `readsOn` what is under the controls drawn now (`hereFace`), moved toward its ink.
+
+```nim
+proc readsOn*(c, face: Color; ratio = 3.5; toward = Color()): Color
+```
+
+(0.99.46) `c` -- the accent, a link's blue, a state's green -- as words or a glyph on `face`
+read it: as it is where it does (3 to 1 and a little: a glyph, large words), else moved
+`toward` white or black, the one further from `face`, until it does.
+
+```nim
+proc bareInk*(c: Color; enabled = true): Color
+```
+
+(0.99.46) The ink of words drawn right on the surface, asked for in `c` (none: the surface's
+own): the scheme's text, gray and secondary colors come out as the surface has them, any other
+as it is. What `label`, `paragraph` and `icon` draw with.
+
+```nim
+proc hintInk*(): Color
+```
+
+(0.99.46) The hint in an empty box: `secondaryText`, or -- in a chosen row, whose color shows
+through a field of glass -- the field's words softened over it.
+
+```nim
+proc inkSurface*(): InkSurface
+```
+
+(0.99.46) What the controls drawn now are on.
+
+```nim
+proc schemeOn*(face: Color): Theme
+```
+
+(0.99.46) The scheme whose controls read on `face`: the one on now, or -- a dark card in a light
+scheme, a light one in a dark -- the look's other (`lookSchemes`), with the app's own accent.
+`withInk` takes it by itself; for a part of the window drawn in it whole: `withTheme`.
 
 ## editTableGroup, tableMoved
 

@@ -22,7 +22,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[tables, math, unicode, algorithm, hashes]
+import std/[tables, math, unicode, algorithm, hashes, macros]
 from std/strutils import nil
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import gfx, core, widgets, business, desktop, extras, platform, nerdicons, modern
@@ -88,16 +88,43 @@ type NavPick* = enum
 proc bleed*(cell: Rect): Rect =
   ## A bar placed at the content's own edges, drawn from one side of the window to the other, up
   ## to the bars over it or to the cell before it -- as a phone's bars are, `navBar`'s and
-  ## `appBar`'s (0.99.45: the app's own bands sized as theirs); `cell` as it is where it is not at
-  ## both edges of the window.
+  ## `appBar`'s (0.99.45: the app's own bands sized as theirs). (0.99.46) In a pane -- a column of a
+  ## `row`, a side of a `split`, a panel -- to the pane's own edges, each side by itself: a reader's
+  ## bar beside a list had a gap at each end. `cell` as it is where neither side is an edge (a card's).
   result = cell
-  if cell.x <= ui.winX + ui.safe.left + Pad + 1 and
-     cell.x + cell.w >= ui.winX + ui.w - ui.safe.right - Pad - 1:
-    result.x = ui.winX
-    result.w = ui.w
-    let top = if cell.y - Pad <= ui.barY + 1: ui.barY else: cell.y - Gap
-    result.h += cell.y - top
-    result.y = top
+  let clip = clipRect()
+  let beside = besideColumns()
+  let near = Pad + Gap
+  let winL = ui.winX
+  let winR = ui.winX + ui.w
+  let r0 = cell.x + cell.w
+  var left = cell.x
+  var right = r0
+  if cell.x <= winL + ui.safe.left + Pad + 1: left = winL
+  elif clip.x > winL and cell.x >= clip.x and cell.x - clip.x <= near: left = clip.x
+  elif beside.before: left = cell.x - Gap
+  if r0 >= winR - ui.safe.right - Pad - 1: right = winR
+  elif clip.x + clip.w < winR and r0 <= clip.x + clip.w and clip.x + clip.w - r0 <= near: right = clip.x + clip.w
+  elif beside.after: right = r0 + Gap
+  # (a card, a dialog: neither end an edge -- as it is)
+  if left == cell.x or right == r0: return
+  result.x = left
+  result.w = right - left
+  let top = if cell.y - Pad <= ui.barY + 1: ui.barY
+            elif clip.y > ui.barY and cell.y >= clip.y and cell.y - clip.y <= near: clip.y
+            else: cell.y - Gap
+  result.h += cell.y - top
+  result.y = top
+
+proc topBarGap() =
+  ## (0.99.46: iOS's bar begins at the status bar's foot, not the page's margin of 16 under it)
+  if modernGlass() and fingers(): barToTop(if ui.safe.top > 0: 0 else: dp(4))
+
+proc barGlass(r: Rect; radius: float; down: bool) =
+  ## (0.99.46: a bar's button of glass -- on a dark page a little lighter than it, as iOS's)
+  let tint = if onDarkWindow(): (if down: color(90, 90, 96) else: color(52, 52, 56))
+             elif down: mixColor(th.field, th.text, 0.06) else: th.field
+  if glassFx(): glassSurface(r, radius, tint, lift = 2) else: glassPlate(r, radius, tint, lift = 2)
 
 proc navButton(id: Id; r: Rect; label: string; back, primary: bool; bg: Color; enabled: bool): bool =
   ## (a bar's button: 3.1's raised one; Glass its label alone in the highlight;
@@ -123,23 +150,17 @@ proc navButton(id: Id; r: Rect; label: string; back, primary: bool; bg: Color; e
     if hit.focused: focusDots(inset(r, 3))
     if accessOn: accessNode(arButton, label, id = id, r = r, states = offIf(enabled))
     return hit.clicked
-  elif modernGlass() and not back:
-    # (Glass: a pill of glass on the bar, its label in the highlight; the one that finishes the
-    # page the highlight's glowing blue, its label white)
-    let pr = float(r.h) / 2
+  elif modernGlass():
+    # (Glass, as iOS's bars -- 0.99.46: a capsule of glass, its label or Back's chevron in the text's
+    # color; the one that finishes the page one plain blue, its label white; held, it swells)
+    let g = if hit.down: liquidSwell(r) else: r
+    let pr = float(g.h) / 2
     if primary:
-      glassBlue(r, pr, hit.down, glow = false)
+      liquidFace(g, pr, hit.down, tint = if enabled: accentColor() else: mixColor(accentColor(), bg, 0.5))
       ink = white
-    elif glassFx():
-      glassSurface(r, pr, if hit.down: mixColor(th.field, th.text, 0.08) else: th.field, lift = 2)
-      ink = accentText()
     else:
-      glassPlate(r, pr, if hit.down: mixColor(th.field, th.text, 0.08) else: th.field, lift = 2)
-      ink = accentText()
-  elif glassFx() and back:
-    # (the modern glass effect: Back a capsule of glass too, its point and label in the highlight)
-    glassSurface(r, float(r.h) / 2, if hit.down: mixColor(th.field, th.text, 0.08) else: th.field, lift = 2)
-    ink = accentText()
+      barGlass(g, pr, hit.down)
+      ink = th.text
   elif flatLook() and back:
     # (Harmony: Back an arrow alone, in the text's color, on a veil while pressed)
     if hit.down or hit.showsHover:
@@ -166,8 +187,15 @@ proc navButton(id: Id; r: Rect; label: string; back, primary: bool; bg: Color; e
   if mobileStyle.bar.a != 0 and glassLook() and (back or not modernGlass()):
     ink = titleColors(true).fg
   if not enabled: ink = mixColor(ink, bg, 0.55)
+  if modernGlass() and back:
+    # (0.99.46: the chevron alone, as iOS 26's -- its label said by a screen reader)
+    chevron(r.x + r.w div 2 - dp(1), r.y + r.h div 2, if fingers(): dp(18) else: max(dp(10), FontH * 3 div 4), true, ink,
+            max(1.6, dpf(if fingers(): 2.4 else: 1.8)))
+    if hit.focused: focusDots(inset(r, 2))
+    if accessOn: accessNode(arButton, label, id = id, r = r, states = offIf(enabled))
+    return hit.clicked
   let cw = if back: dp(11) else: 0
-  let bold = modernGlass() and not back
+  let bold = false
   let tw = labelWidth(label, bold)
   let x0 = r.x + (r.w - tw - cw) div 2
   if back:
@@ -191,7 +219,8 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
   ## no `back`): a plain button at its start -- Cancel on a sheet that asks for something, with
   ## Done or Save as `action` -- returning `npBack`. `actionEnabled` false: the button at its end
   ## grayed (Done until the form is filled).
-  let h = if fingers(): dp(44) else: max(dp(32), CtrlH + dp(8))
+  let h = if fingers(): dp(if modernGlass(): 52 else: 44) else: max(dp(32), CtrlH + dp(8))   # (0.99.46: iOS's buttons of 44)
+  topBarGap()
   let cell = place(0, h, fill = true)
   let full = bleed(cell)
   let r = rect(full.x, cell.y, full.w, h)     # (its buttons and title: in the cell's height)
@@ -227,26 +256,27 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
   # (Gloss: iOS 6's buttons -- 29 high on a 44 bar, 10 either side of their label, at least
   # 32 for it; Back's point 13 wide, 8 after its label)
   let bh = if glossLook(): min(h - dp(10), if fingers(): dp(29) else: CtrlH)
-           elif modernGlass() and action.len > 0: min(h - dp(12), if fingers(): dp(32) else: CtrlH)
+           elif modernGlass(): (if fingers(): dp(44) else: CtrlH)
            else: h - (if fingers(): dp(12) else: dp(8))
   let by = r.y + (h - bh) div 2
   let gloss = glossLook()
   let bst = glossButtonStyle()
-  let glassPill = if fingers(): dp(34) else: CtrlH        # (Glass: its round buttons)
+  let glassPill = if fingers(): dp(44) else: CtrlH        # (Glass: its round buttons)
   let leftW = if back.len == 0 and cancel.len > 0:
                 (if gloss: max(dp(32), labelWidth(cancel, bst)) + dp(20)
-                 elif modernGlass(): max(dp(40), labelWidth(cancel, true) + dp(28))
+                 elif modernGlass(): max(glassPill, labelWidth(cancel) + dp(28))
                  else: labelWidth(cancel) + dp(18))
               elif back.len == 0: (if menu: (if gloss: dp(40) elif modernGlass(): glassPill else: dp(36)) else: 0)
               elif gloss: min(bh div 2, dp(13)) + max(dp(24), labelWidth(back, bst)) + dp(10)
               elif flatLook(): h - (if fingers(): dp(8) else: dp(4))     # (Harmony: the arrow alone)
+              elif modernGlass(): glassPill             # (0.99.46: iOS 26's, a circle)
               else: labelWidth(back) + dp(11) + dp(18)
   let rightW = if action.len == 0: 0
                elif gloss: max(dp(32), labelWidth(action, bst)) + dp(20)
-               elif modernGlass(): max(dp(40), labelWidth(action, true) + dp(28))
+               elif modernGlass(): max(glassPill, labelWidth(action) + dp(28))
                else: labelWidth(action) + dp(18)
-  let edge = if gloss: dp(5) elif modernGlass(): dp(8) else: dp(6)
-  let backH = if modernGlass(): h - (if fingers(): dp(12) else: dp(8)) else: bh
+  let edge = if gloss: dp(5) elif modernGlass(): dp(if fingers(): GlassMargin else: 8) else: dp(6)
+  let backH = if modernGlass(): glassPill else: bh
   if back.len > 0 and navButton(idOfLabel("navbar:", title, ":back"), rect(r.x + edge, r.y + (h - backH) div 2, leftW, backH),
                                 back, true, false, bg, enabled):
     result = npBack
@@ -263,11 +293,10 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
     var ink = fg
     if gloss: glossBarButton(mr, mh.down)
     elif modernGlass():
-      # (a round button of glass, its lines in the highlight)
-      if glassFx(): glassSurface(mr, float(mr.h) / 2, if mh.down: mixColor(th.field, th.text, 0.1) else: th.field,
-                                 lift = 2)
-      else: glassPlate(mr, float(mr.h) / 2, if mh.down: mixColor(th.field, th.text, 0.1) else: th.field, lift = 2)
-      ink = accentText()
+      # (a round button of glass, its lines in the text's color -- 0.99.46, as iOS's bars)
+      let mg = if mh.down: liquidSwell(mr) else: mr
+      barGlass(mg, float(mg.h) / 2, mh.down)
+      ink = th.text
     elif glassLook():
       if mh.down or mh.showsHover: roundRect(mr, glassRadius(mr), withAlpha(th.text, if mh.down: 40 else: 18))
       ink = accentText()
@@ -289,7 +318,7 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
   # the title in the middle of the bar, short of the buttons
   let flat = flatLook()
   let st = if glossLook(): style(bold = true, size = if fingers(): 1.333 else: 1.2)
-           elif modernGlass(): style(bold = true, size = if fingers(): 1.2 else: 1.1)
+           elif modernGlass(): style(bold = true, size = if fingers(): 1.0 else: 1.1)     # (0.99.46: iOS's 17)
            elif flat: style(bold = true, size = if fingers(): 1.3 else: 1.15)
            else: style(bold = true)
   # (a large title of the page's on the screen says it: the bar's own left out, `largeTitle`;
@@ -329,20 +358,31 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
 
 var
   appBars: Table[Id, int]          # (each bar's height, as its controls took it last frame)
-  appBarStack: seq[tuple[id: Id; y0: int; theme: Theme]]
-  barInkNow = Color()
+  appBarStack: seq[tuple[id: Id; y0: int]]
+  appBarsSeen: tuple[frame, n: int]     # (0.99.46: which of the frame's bars this is: two with no
+                                        # key had kept one height between them)
 
 proc barInk*(): Color =
-  ## (0.99.45) The color of words on the bar being drawn (`appBar`): its title's -- white on Gloss's
-  ## bar, the text's on Harmony's.
-  if barInkNow.a != 0: barInkNow else: th.text
+  ## (0.99.45) The color of words on the bar being drawn (`appBar`): white on Gloss's dark one, the
+  ## page's text in the flat looks; the text's outside one. (0.99.46: `hereInk`, by its name on
+  ## a bar.)
+  hereInk()
 
 proc beginAppBar*(key = ""; tools = false) =
   ## (0.99.45) Starts an `appBar`.
-  let id = makeId(fnv(key, static(fnv("appbar"))))
+  if appBarsSeen.frame != ui.frameNo: appBarsSeen = (ui.frameNo, 0)
+  inc appBarsSeen.n
+  let id = makeId(fnv(if key.len > 0: 0 else: appBarsSeen.n, fnv(key, static(fnv("appbar")))))
   let h = appBars.getOrDefault(id, if fingers(): dp(44) else: max(dp(32), CtrlH + dp(8)))
+  topBarGap()
+  # (0.99.46: a few pixels over its controls where the bar would start at them, under another bar)
+  let over = layoutY() - bleed(rect(layoutX(), layoutY(), layoutWidth(), 1)).y
+  if over < dp(6): skipDown(dp(6) - over)
   let y0 = layoutY()
-  let full = bleed(rect(layoutX(), y0, layoutWidth(), h))
+  var full = bleed(rect(layoutX(), y0, layoutWidth(), h))
+  if over < dp(6) and full.y == y0:
+    full.y -= dp(6) - over
+    full.h += dp(6) - over
   let own = mobileStyle.bar.a != 0
   var ink: Color
   if tools:
@@ -366,18 +406,21 @@ proc beginAppBar*(key = ""; tools = false) =
     hline(full.x, full.y + full.h - 1, full.w, th.frame)
     ink = th.text
   if mobileStyle.barText.a != 0 and not tools: ink = mobileStyle.barText
-  # (the controls on it in its words' color: a label, a tool button's glyph, a two-line title)
-  appBarStack.add (id, y0, th)
-  barInkNow = ink
-  ui.theme.text = ink
-  ui.theme.gray = mixColor(ink, titleColors(true).bg, 0.4)
+  # (what stands right on it in its words' color: a label, a glyph alone, a two-line title. 0.99.46:
+  # not the scheme's text changed -- a button, a tool button and a search box on it have faces of
+  # their own, and wrote white on their white, Jamra)
+  appBarStack.add (id, y0)
+  let face = if own and not tools: mobileStyle.bar
+             elif tools or not glassLook(): th.face
+             else: titleColors(true).bg
+  # (Gloss's softer words as its others: the bar's top is too light for less)
+  beginInk(isBar, ink, face, muted = if glossLook() and not tools: ink else: Color())
 
 proc endAppBar*() =
   ## (0.99.45) Ends a `beginAppBar`: its height kept for the next frame's face.
   if appBarStack.len == 0: return
   let b = appBarStack.pop()
-  ui.theme = b.theme
-  barInkNow = if appBarStack.len > 0: barInkNow else: Color()
+  endInk()
   let used = layoutY() - b.y0
   if used > 0 and appBars.getOrDefault(b.id, -1) != used:
     appBars[b.id] = used
@@ -478,6 +521,9 @@ proc drumFace(r: Rect; enabled, focused: bool) =
     let u = inset(r, drumFrame())
     glossDrumFrame(r, u)
     drumColumn(u)
+  elif modernGlass():
+    # (0.99.46, iOS's: no box round it, its rows on the page itself)
+    if focused: focusHalo(r, float(dp(12)))
   elif glassLook(): fieldFace(r, th.field, enabled, focused)
   else: fieldFace(r, th.field, enabled)
 
@@ -505,6 +551,9 @@ proc drumOverlay(inner, band: Rect; enabled, focused: bool) =
     hline(band.x, band.y, band.w, withAlpha(black, 166))
     hline(band.x, band.y + 1, band.w, withAlpha(white, 26))
     hline(band.x, band.y + band.h - 1, band.w, withAlpha(black, 100))
+  elif modernGlass():
+    # (0.99.46: iOS's round gray band; the rows fade by their ink)
+    roundRect(band, float(min(band.h div 2, dp(17))), withAlpha(color(118, 118, 128), if dark: 61 else: 31))
   elif glassLook():
     # (the rows fading into the field toward its top and its foot)
     fade(rect(inner.x, inner.y, inner.w, third), th.field, 210, 0)
@@ -540,7 +589,7 @@ proc wheelImpl(items: openArray[string]; gen: proc (i: int): string; count: int;
   # (in a group: its face alone, the group's frame and band round them all at its end)
   let grouped = wheelGroupOn and glassLook()
   if grouped:
-    fill(r, drumColor())             # (Gloss: its sides drawn with the group's, `endWheelGroup`)
+    if not modernGlass(): fill(r, drumColor())             # (Gloss: its sides drawn with the group's, `endWheelGroup`)
     wheelRects.add (r, hit.focused)
   else: drumFace(r, enabled, hit.focused)
   if n == 0: return
@@ -665,11 +714,12 @@ proc wheelImpl(items: openArray[string]; gen: proc (i: int): string; count: int;
     let reach = rad * PI / 2 / float(rh) + 1
     for i in max(0, int(floor(t.pos - reach))) .. min(n - 1, int(ceil(t.pos + reach))):
       let ang = (float(i) - t.pos) * float(rh) / rad
-      if abs(ang) >= PI / 2: continue
+      if abs(ang) >= (if modernGlass(): 1.22 else: PI / 2): continue
       let y = float(cy) + rad * sin(ang)
       # (Gloss: black, as iOS 6's -- the drum's shading darkens the rows toward its ends)
       let c = if pass == 2: bandInk
               elif glossLook(): mixColor(fieldInk, drumColor(), min(0.4, (1 - cos(ang)) * 0.45))
+              elif modernGlass(): mixColor(fieldInk, th.window, min(0.95, 0.24 + (1 - cos(ang)) * 1.08))
               else: mixColor(fieldInk, drumColor(), min(0.82, 0.3 + (1 - cos(ang)) * 0.9))
       let st = wheelStyle()
       template row(s: string) =
@@ -725,7 +775,7 @@ proc endWheelGroup*() =
     let b = wheelRects[i].r
     if b.x > a.x + a.w:
       let gap = rect(a.x + a.w, u.y, b.x - a.x - a.w, u.h)
-      fill(gap, drumColor())
+      if not modernGlass(): fill(gap, drumColor())
       if glossLook():
         pushClip(gap)
         glossWheelBand(band)
@@ -743,7 +793,7 @@ proc endWheelGroup*() =
   if glossLook():
     let f = drumFrame()
     glossDrumFrame(rect(u.x - f, u.y - f, u.w + 2 * f, u.h + 2 * f), u)
-  else:
+  elif not modernGlass():
     roundFrame(rect(u.x - 1, u.y - 1, u.w + 2, u.h + 2), float(dp(6)), 1,
                mixColor(th.field, th.fieldText, if onDarkWindow(): 0.34 else: 0.28))
   for (r, focused) in wheelRects:
@@ -992,7 +1042,7 @@ proc quantity*(v: var int; lo, hi: int; step = 1; w = 0; enabled = true; label =
            if enabled and on: th.text else: th.gray)
   let s = $v
   if not glassLook(): fieldFace(rect(mid.x - 1, mid.y, mid.w + 2, mid.h), th.field, enabled)
-  let ink = if not enabled: th.gray elif glassLook(): th.text else: th.fieldText
+  let ink = if not glassLook(): (if enabled: th.fieldText else: th.gray) else: bareInk(Color(), enabled)
   # (its digits all as wide: counting up or down, the number does not shift -- 0.94)
   let bst = style(bold = true)
   let sw = tabularWidth(s, bst)
@@ -1283,30 +1333,17 @@ type SwipeCommit* = object
 
 var commitDrag: tuple[id: Id; x, y, mode: int; armed: bool]
 
-proc swipeCommit*(r: Rect; key: string; trailing = ""; leading = ""; trailColor = Color();
-                  leadColor = Color(); label = ""): SwipeCommit =
-  ## (0.99.45) A row swiped to do something at once -- archive, mark read, save --, as a phone's
-  ## mail has it: dragged across (with the mouse too), its content goes with the finger and a band
-  ## behind it names the action, gray until the finger is past the line (two fifths of the row),
-  ## then in its color (`trailColor`: red, `leadColor`: green by default), felt once; let go past
-  ## it, it is done (`done`), else it glides back. `trailing`: swiped toward its start; `leading`:
-  ## toward its end; "" none that way. Draw the row's content after it, at `face`, over a fill of
-  ## its own, inside `pushClip(r)`. `swipeActions` shows buttons instead; offer the same actions
-  ## in the row's menu, for the keys and screen readers.
-  ##
-  ## .. code-block:: nim
-  ##   let r = place(0, dp(72), fill = true)
-  ##   let s = swipeCommit(r, $story.id, trailing = "Hide", leading = "Save")
-  ##   pushClip(r)
-  ##   fill(s.face, ui.theme.window)
-  ##   drawStory(s.face, story)
-  ##   popClip()
-  ##   if s.done == sdLeft: hide(story)
-  ##   elif s.done == sdRight: save(story)
-  let id = makeId(fnv(key, static(fnv("swipecommit:"))))
+proc swipeLine*(w: int): int =
+  ## (0.99.46) How far a row `w` wide is swiped before letting go does it: two fifths of it, 140
+  ## design pixels at the most -- on a tablet's wide list two fifths was a drag across half the
+  ## screen (Jamra).
+  clamp(w * 2 div 5, dp(72), dp(140))
+
+proc swipeStep(id: Id; r: Rect; hit: var Hit; trailing, leading: string;
+               trailColor, leadColor: Color): SwipeCommit =
+  ## (a row's swipe this frame: how far it is, the band it leaves behind drawn, done or gliding back)
   var st = state(id)              # (aux: how far it is slid now -- gliding back once let go)
-  let line = max(dp(96), r.w * 2 div 5)
-  var hit = interact(id, r)
+  let line = swipeLine(r.w)
   if hit.down and ui.pressed: commitDrag = (id, ui.mx, ui.my, 0, false)
   if commitDrag.id == id:
     if ui.mouseDown:
@@ -1314,9 +1351,9 @@ proc swipeCommit*(r: Rect; key: string; trailing = ""; leading = ""; trailColor 
       let dy = ui.my - commitDrag.y
       if commitDrag.mode == 0 and max(abs(dx), abs(dy)) > dp(8):
         let way = (dx < 0 and trailing.len > 0) or (dx > 0 and leading.len > 0)
-        commitDrag.mode = if abs(dx) > abs(dy) and way: 1 else: 2
+        commitDrag.mode = if abs(dx) > abs(dy) and way and not longPressed(): 1 else: 2
       if commitDrag.mode == 1:
-        ui.dragsActive = true
+        keepPress()                      # (0.99.46: across: the row's, the page stays where it is)
         st.aux = clamp(dx, (if trailing.len > 0: -r.w else: 0), (if leading.len > 0: r.w else: 0))
         let armed = abs(st.aux) >= line
         if armed != commitDrag.armed:
@@ -1331,7 +1368,7 @@ proc swipeCommit*(r: Rect; key: string; trailing = ""; leading = ""; trailColor 
       commitDrag.id = 0
       ui.redraw = true
   elif st.aux != 0:
-    st.aux = st.aux * 3 div 5                     # (back to its place, gliding)
+    st.aux = if smoothScrolling: st.aux * 3 div 5 else: 0     # (back to its place, gliding)
     if abs(st.aux) < dp(2): st.aux = 0
     wakeIn(16)
   state(id) = st
@@ -1349,12 +1386,37 @@ proc swipeCommit*(r: Rect; key: string; trailing = ""; leading = ""; trailColor 
     let lx = if start: max(r.x + dp(16), band.x + band.w - lw - dp(16))
              else: min(r.x + r.w - lw - dp(16), band.x + dp(16))
     pushClip(band)
-    drawLabel(lx, r.y + (r.h - FontH) div 2, act, white)
+    drawLabel(lx, r.y + (r.h - FontH) div 2, act, contrastInk(c, white, black))
     popClip()
   result.face = rect(r.x + st.aux, r.y, r.w, r.h)
   result.armed = commitDrag.id == id and abs(st.aux) >= line
   result.clicked = hit.clicked
   result.down = hit.down and not (commitDrag.id == id and commitDrag.mode == 1)
+
+proc swipeCommit*(r: Rect; key: string; trailing = ""; leading = ""; trailColor = Color();
+                  leadColor = Color(); label = ""): SwipeCommit =
+  ## (0.99.45) A row swiped to do something at once -- archive, mark read, save --, as a phone's
+  ## mail has it: dragged across (with the mouse too), its content goes with the finger and a band
+  ## behind it names the action, gray until the finger is past the line (two fifths of the row, 140
+  ## design pixels at most: `swipeLine`),
+  ## then in its color (`trailColor`: red, `leadColor`: green by default), felt once; let go past
+  ## it, it is done (`done`), else it glides back. `trailing`: swiped toward its start; `leading`:
+  ## toward its end; "" none that way. Draw the row's content after it, at `face`, over a fill of
+  ## its own, inside `pushClip(r)`. `swipeActions` shows buttons instead; offer the same actions
+  ## in the row's menu, for the keys and screen readers.
+  ##
+  ## .. code-block:: nim
+  ##   let r = place(0, dp(72), fill = true)
+  ##   let s = swipeCommit(r, $story.id, trailing = "Hide", leading = "Save")
+  ##   pushClip(r)
+  ##   fill(s.face, ui.theme.window)
+  ##   drawStory(s.face, story)
+  ##   popClip()
+  ##   if s.done == sdLeft: hide(story)
+  ##   elif s.done == sdRight: save(story)
+  let id = makeId(fnv(key, static(fnv("swipecommit:"))))
+  var hit = interact(id, r)
+  result = swipeStep(id, r, hit, trailing, leading, trailColor, leadColor)
   if accessOn: accessNode(arButton, (if label.len > 0: label else: key), id = id, r = r)
 
 proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "";
@@ -1390,7 +1452,7 @@ proc swipeRow*(title: string; actions: openArray[string]; detail = ""; glyph = "
   var tx = face.x + Pad
   if glyph.len > 0:
     let gs = style(size = 1.3)
-    text(tx, face.y + (face.h - lineHeight(gs)) div 2, glyph, accentColor(), gs)
+    text(tx, face.y + (face.h - lineHeight(gs)) div 2, glyph, readsHere(accentColor()), gs)
     tx += textWidth(glyph, gs) + dp(10)
   let room = face.x + face.w - Pad - tx
   if two:
@@ -1449,7 +1511,7 @@ proc sideGlass(r: Rect): Rect =
   let m = dp(10)
   rect(r.x + (if ui.rtl: 0 else: m), r.y + ui.safe.top + m, r.w - m, r.h - ui.safe.top - ui.safe.bottom - 2 * m)
 
-proc tableRowPad(): int {.inline.} = (if fingers(): dp(12) else: dp(10))
+proc tableRowPad(): int {.inline.} = (if fingers(): dp(if modernGlass(): 16 else: 12) else: dp(10))
   ## How far a table row's words are in from its sides.
 
 proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: int;
@@ -1568,7 +1630,10 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
   if kind != skPopover:
     # (what is behind it, dimmed: Gloss as iOS 6 dimmed it, by half; 0.99.44: a bottom sheet
     # dragged down lightens it in step)
-    let dim = if glossLook(): 128 elif onDarkWindow(): 120 else: 80
+    # (0.99.46, Glass: iOS's: 17 % under a sheet, 21 under an alert; 43 and 47 in the dark)
+    let dim = if glossLook(): 128
+              elif modernGlass(): (if onDarkWindow(): (if kind == skMiddle: 119 else: 109) elif kind == skMiddle: 53 else: 43)
+              elif onDarkWindow(): 120 else: 80
     let k = if kind == skBottom and st.scrollY > 0: max(0.0, 1 - st.scrollY / max(1, h)) else: 1.0
     fill(room, withAlpha(black, max(1, int(float(dim) * k))))
   notePlaced(r)
@@ -1633,7 +1698,7 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
   # its face: 3.1's frame with a shadow; the newer looks' rounded, a soft shadow under it (a
   # bottom one's corners rounded at its top only)
   let rad = if kind == skSide or fullForm: 0.0
-            elif floatSheet: float(dp(28))
+            elif floatSheet: float(dp(38))            # (0.99.46: iOS's)
             elif glassLook(): float(if kind == skPopover: dp(10) else: dp(14)) else: 0.0
   let fr = if kind == skBottom and not floatSheet: rect(r.x, r.y, r.w, r.h + int(rad)) else: r
   sheetRect = r
@@ -1701,7 +1766,7 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
       fill(rect(ax - half - 1, yy, 1, 1), line)
       fill(rect(ax + half + 1, yy, 1, 1), line)
   if handle:
-    roundRect(rect(r.x + r.w div 2 - dp(18), r.y + dp(7), dp(36), dp(5)), float(dp(5)) / 2,
+    roundRect(rect(r.x + r.w div 2 - dp(18), r.y + dp(if modernGlass(): 5 else: 7), dp(36), dp(5)), float(dp(5)) / 2,
               mixColor(th.window, th.text, 0.3))
   # (a drawer along a side, or from the top: under the status bar)
   let topIn = if kind == skDrawer and drawerAt != deBottom: max(0, ui.safe.top - (r.y - ui.winY)) else: 0
@@ -1753,6 +1818,85 @@ proc endSheet() =
   popLayer()
   ui.curDialog = s.was
 
+proc liquidPlatter(open: var bool; sid: Id; title, message: string; labels: openArray[string]; last: string;
+                   primary, destructive, cancel: int; stacked: bool; anchor = Rect()): int =
+  ## (0.99.46: iOS's alert and its action sheet, one platter of glass: 320 wide, corners of 34, its
+  ## title and message at the start -- 30 in --, its buttons capsules 48 high, 16 in and 8 apart --
+  ## two side by side where they fit, else one under another. `last`: a label more (Cancel's);
+  ## `primary`: the one in the accent; `cancel`: what Esc says, -1 nothing. The one pressed, -1.)
+  result = -1
+  let n = labels.len + ord(last.len > 0)
+  template labelAt(i: int): string = (if i < labels.len: labels[i] else: last)
+  let pop = anchor.w > 0 and anchor.h > 0
+  let was = open
+  if not beginSheet(open, sid, "", if pop: skPopover else: skMiddle, if pop: 260 else: 320, anchor = anchor,
+                    drawFace = false, tapCloses = pop or stacked, escCloses = cancel >= 0 or stacked):
+    if was and not open: result = cancel
+    return
+  defer: endSheet()
+  let r = sheetRect
+  let rad = float(dp(34))
+  if not frostedFace(r, sheetGlass(), rad):
+    softShadow(r, rad, 6)
+    roundRect(r, rad, sheetGlass())
+  let inX = dp(14)                         # (its words: 30 from its side, 14 past the buttons')
+  space(dp(6))
+  for which in 0 .. 1:
+    let tp = if which == 0: unsafeAddr title else: unsafeAddr message
+    template txt: string = tp[]
+    if txt.len == 0: continue
+    let bold = which == 0
+    let st = style(bold = bold, size = if bold or not fingers(): 1.0 else: 0.94)
+    let lh = lineHeight(st) + dp(2)
+    let room = cellRoom() - 2 * inX
+    let lines = if uiLanguageCode() in ["", "en"]: wrapLinesKept(txt, room, bold) else: wrapLinesKept(tr(txt), room, bold)
+    let br = place(0, lines[].len * lh, fill = true)
+    for i in 0 ..< lines[].len:
+      template ln: string = lines[][i]
+      let tx = if textIsRtl(ln): br.x + br.w - inX - textWidth(ln, st) else: br.x + inX
+      text(tx, br.y + i * lh, ln, if bold: th.text else: secondaryText(), st)
+  space(dp(4))
+  let bh = if fingers(): dp(48) else: CtrlH + dp(8)
+  let bst = style(bold = true)
+  var side = n == 2 and not stacked and not pop
+  if side:
+    # (side by side only where both fit)
+    for i in 0 ..< n:
+      if labelWidth(labelAt(i)) + dp(28) > (cellRoom() - dp(8)) div 2: side = false
+  let pair = if side: place(0, bh, fill = true) else: Rect()
+  if canInput() and ui.focus == 0 and n > 0: ui.focus = sid + Id(1 + (if primary >= 0: primary else: 0))
+  var focusedAt = -1
+  for i in 0 ..< n:
+    let br = if side: rect(pair.x + i * ((pair.w - dp(8)) div 2 + dp(8)), pair.y, (pair.w - dp(8)) div 2, bh)
+             else: place(0, bh, fill = true)
+    let bid = sid + Id(1 + i)
+    var hit = interact(bid, br)
+    spaceKey(bid, hit)
+    if hit.focused:
+      focusedAt = i
+      ui.takesEnter = true
+      if keyHit(KeyEnter): hit.clicked = true
+    template lab: string = labelAt(i)
+    if mnemonicHit(lab): hit.clicked = true
+    let rr = float(br.h) / 2
+    if i == primary:
+      roundRect(br, rr, withAlpha(if i == destructive: badColor() else: accentColor(), if hit.down: 102 else: 255))
+    else:
+      roundRect(br, rr, withAlpha(color(120, 120, 128), (if onDarkWindow(): 82 else: 41) + (if hit.down: 40 elif hit.showsHover: 14 else: 0)))
+    let ink = if i == primary: white elif i == destructive: badColor() else: th.text
+    let st = if i == primary: bst else: style()
+    drawLabel(br.x + (br.w - labelWidth(lab, st)) div 2, br.y + (br.h - lineHeight(st)) div 2, lab, ink, st)
+    if hit.focused and ui.focusCues: focusDots(inset(br, 3))
+    if accessOn: accessNode(arButton, lab, id = bid, r = br)
+    if hit.clicked:
+      result = i
+      open = false
+  if focusedAt >= 0 and canInput() and not ui.keyUsed:
+    let to = if ui.key in {KeyDown, KeyRight}: focusedAt + 1 elif ui.key in {KeyUp, KeyLeft}: focusedAt - 1 else: -1
+    if to >= 0 and to < n:
+      ui.keyUsed = true
+      ui.focus = sid + Id(1 + to)
+
 proc actionSheet*(open: var bool; title: string; actions: openArray[string]; destructive = -1;
                   cancel = "Cancel"; message = ""; anchor = Rect()): int =
   ## A phone's action sheet, shown while `open`: what can be done to something, a button each
@@ -1768,6 +1912,11 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
   let pop = anchor.w > 0 and anchor.h > 0
   let compact = sizeClass() == scCompact or ui.touch
   let sid = makeId(fnv(actions.len, fnv(title, fnv("actionsheet:"))))   # (idOf of them glued, not glued)
+  if modernGlass() and not onMaterialNow():
+    # (0.99.46: iOS 26's -- the alert's platter, its actions capsules one under another, Cancel the
+    # last; from its button, a narrower one with no Cancel)
+    let k = liquidPlatter(open, sid, title, message, actions, if pop: "" else: cancel, -1, destructive, -1, true, anchor)
+    return if k >= actions.len: -1 else: k
   let gloss = glossLook() and not pop
   let cards = glassLook() and not glossLook() and not pop
   if not beginSheet(open, sid, "", (if pop: skPopover elif compact: skBottom else: skMiddle),
@@ -1804,7 +1953,7 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
   # (Glass: the actions one block, a line between them; Cancel apart)
   let joined = cards or pop
   let blockR = if joined and actions.len > 0: place(0, bh * actions.len, fill = true) else: Rect()
-  let cardRad = float(dp(14))
+  let cardRad = if lumenLook(): lumenRadius(rect(0, 0, 100, 100), true) else: float(dp(14))
   if cards and actions.len > 0:
     let top = if title.len > 0: titleR.y - dp(6) elif message.len > 0: messageR.y - dp(6) else: blockR.y
     let card = rect(blockR.x, top, blockR.w, blockR.y + blockR.h - top)
@@ -1853,7 +2002,7 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
           pushClip(r)
           roundRect(blockR, cardRad, withAlpha(th.text, 24))
           popClip()
-      ink = if i == destructive: badColor() else: accentText()
+      ink = if i == destructive: badColor() elif lumenLook(): th.text else: accentText()
     elif pop:
       # (in a popover: rows, a line between them, the destructive one in red)
       if hit.down: fill(r, mixColor(th.window, accentColor(), 0.25))
@@ -1977,7 +2126,7 @@ proc sheetFace*(r: Rect) =
     fillPaint(fr, rad, ss.face)
     if ss.border.a != 0: roundFrame(fr, rad, max(1.0, dpf(if ss.borderWidth > 0: ss.borderWidth else: 1.0)), ss.border)
     return
-  let rad = if floatSheet: float(dp(28)) elif glassLook(): float(dp(14)) else: 0.0
+  let rad = if floatSheet: float(dp(38)) elif glassLook(): float(dp(14)) else: 0.0
   let fr = if not floatSheet: rect(r.x, r.y, r.w, r.h + int(rad)) else: r
   if glassLook():
     softShadow(fr, rad, 6)
@@ -2171,6 +2320,12 @@ proc drawSideHeader(r: Rect; title: string; st: TextStyle): tuple[x, w: int; ink
     text(r.x + dp(12), r.y + (h - lineHeight(st)) div 2 + 1, tr(title), withAlpha(black, 120), st)
     text(r.x + dp(12), r.y + (h - lineHeight(st)) div 2, tr(title), color(196, 198, 202), st)
     (r.x + dp(12), textWidth(tr(title), st), color(196, 198, 202))
+  elif lumenLook():
+    # (0.99.46: WinUI's: the title as it is, strong, at the items' start)
+    let words = tr(title)
+    let ls = style(bold = true)
+    text(r.x + dp(16), r.y + (h - FontH) div 2, words, th.text, ls)
+    (r.x + dp(16), textWidth(words, ls), th.text)
   else:
     let words = tr(title).toUpper
     text(r.x + dp(12), r.y + h - lineHeight(st) - dp(2), words, secondaryText(), st)
@@ -2180,7 +2335,7 @@ proc sideMenuHeader*(title: string) =
   ## A section's header in a side menu (or a column of its items): Gloss a lighter bar, its
   ## title gray; the other looks the title small, gray.
   let st = style(bold = true, size = 0.85)
-  let h = lineHeight(st) + dp(8)
+  let h = if lumenLook(): dp(40) - (if fingers(): 0 else: Gap) else: lineHeight(st) + dp(8)
   let r = place(0, h, fill = true)
   discard drawSideHeader(r, title, st)
   if accessOn: accessNode(arHeading, title, r = r)
@@ -2194,7 +2349,7 @@ proc sideMenuSection*(title: string; open: var bool; key = ""): bool {.discardab
   ##   if sideMenuSection("Recents", showRecents):
   ##     for c in recents: discard sideMenuItem(c.title, detail = c.ago)
   let st = style(bold = true, size = 0.85)
-  let h = max(lineHeight(st) + dp(8), if fingers(): dp(36) else: 0)
+  let h = max(lineHeight(st) + dp(8), if fingers(): dp(36) elif lumenLook(): dp(40) - Gap else: 0)
   let r = place(0, h, fill = true)
   let id = makeId(fnv(if key.len > 0: key else: title, static(fnv("sidemenusection:"))))
   var hit = interact(id, r)
@@ -2210,8 +2365,8 @@ proc sideMenuSection*(title: string; open: var bool; key = ""): bool {.discardab
   if (showsHover(hit) or hit.down) and not glossLook():
     roundRect(rect(r.x + dp(4), r.y + dp(1), r.w - dp(8), r.h - dp(2)), float(dp(6)),
               withAlpha(th.text, if hit.down: 26 else: 12))
-  let cy = if glossLook(): r.y + h div 2 else: r.y + h - lineHeight(st) div 2 - dp(2)
-  arrow(t.x + t.w + dp(9), cy, (if open: dDown elif ui.rtl: dLeft else: dRight), t.ink)
+  let cy = if glossLook() or lumenLook(): r.y + h div 2 else: r.y + h - lineHeight(st) div 2 - dp(2)
+  dropArrow(t.x + t.w + dp(9), cy, t.ink, if open: dDown elif ui.rtl: dLeft else: dRight)
   if hit.focused: focusDots(inset(r, 2))
   if accessOn:
     accessNode(arButton, title, id = id, r = r, states = {asExpandable} + (if open: {asExpanded} else: {}))
@@ -2227,7 +2382,7 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
   ## along its top and a dark one under it, the chosen one darker with the highlight's bar at
   ## its edge -- in a `sideMenu` or over a `sideMenuBack`; (0.99.45) elsewhere, a column of the
   ## app's own on the window, the window's ink as a list's rows, the chosen one in the highlight.
-  let h = if fingers(): dp(44) else: FontH + dp(16)
+  let h = if lumenLook(): dp(40) - (if fingers(): 0 else: Gap) elif fingers(): dp(44) else: FontH + dp(16)
   let r = place(0, h, fill = true)
   let id = makeId(if key.len > 0: fnv(key, static(fnv("sidemenuitem:"))) else: fnv(title, static(fnv("sidemenuitem:"))))
   var hit = interact(id, r, enabled = enabled)
@@ -2259,27 +2414,34 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
     sub = color(150, 152, 158)
   elif modernGlass():
     let p = rect(r.x + dp(6), r.y + dp(3), r.w - dp(12), r.h - dp(6))
-    if selected: glassBlue(p, float(min(dp(12), p.h div 2)), hit.down, glow = false)
-    elif hit.down: roundRect(p, float(min(dp(12), p.h div 2)), withAlpha(th.text, 26))
-    ink = if selected: white elif enabled: th.text else: th.gray
-    sub = if selected: withAlpha(white, 210) else: th.gray
+    # (0.99.46: as iOS 26's sidebar -- the chosen place a quiet gray capsule, its words the text's, its
+    # icon the accent's)
+    if selected or hit.down:
+      roundRect(p, float(p.h) / 2, withAlpha(color(120, 120, 128), if onDarkWindow(): 82 else: 46))
+    ink = if enabled: th.text else: th.gray
+    sub = if selected and enabled: mixColor(th.text, th.window, 0.3) else: secondaryText()
+  elif lumenLook():
+    # (its veil 36 of the 40 a row and the room under it take, as WinUI's)
+    lumenRow(rect(r.x, r.y + (r.h - dp(40)) div 2, r.w, dp(40)), selected, enabled and hit.showsHover, hit.down)
+    ink = if enabled: th.text else: th.gray
+    sub = secondaryText()
   elif glassLook():
     if on: roundRect(inset(r, dp(4)), float(dp(8)), withAlpha(accentColor(), if hit.down: 70 else: 46))
     ink = if enabled: th.text else: th.gray
-    sub = th.gray
+    sub = if on and enabled: mixColor(th.text, th.window, 0.3) else: secondaryText()
   else:
     if on: fill(r, th.select)
     ink = if on: th.selectText elif enabled: th.text else: th.gray
     sub = if on: th.selectText else: th.gray
-  if mobileStyle.sideMenuText.a != 0 and enabled and not (modernGlass() and selected):
+  if mobileStyle.sideMenuText.a != 0 and enabled:
     ink = mobileStyle.sideMenuText
     sub = mixColor(ink, sideMenuFace(), 0.35)
-  var x = r.x + dp(14)
+  var x = r.x + dp(if lumenLook(): (if glyph.len > 0: 12 else: 16) else: 14)
   if glyph.len > 0:
-    let gs = style(size = 1.15)
+    let gs = style(size = if lumenLook(): 1.0 else: 1.15)
     let gw = max(dp(24), textWidth(glyph, gs))
     let gc = if gloss: (if on: white else: color(186, 188, 194))
-             elif modernGlass() and selected: white
+             elif lumenLook(): ink
              elif glassLook() and not on: accentText()
              elif modernGlass(): accentText()
              else: ink
@@ -2343,7 +2505,8 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
     let pill = rect(ir.x + (rw - dp(56)) div 2, ir.y + dp(6), dp(56), dp(30))
     let accent = if glossLook(): color(36, 112, 216) else: accentColor()
     let flat = flatLook()
-    if on and not flat: roundRect(pill, float(pill.h div 2), withAlpha(accent, if glossLook(): 255 else: 52))
+    if lumenLook(): lumenRow(rect(ir.x, ir.y, ir.w, ir.h - dp(2)), on, hit.hover and canHover(), hit.down)   # (0.99.46)
+    elif on and not flat: roundRect(pill, float(pill.h div 2), withAlpha(accent, if glossLook(): 255 else: 52))
     elif on: roundRect(pill, float(pill.h div 2),
                        withAlpha(accent, if lumaOfColor(th.window) < 128: 46 else: 30))
     elif hit.down or (hit.hover and canHover()):
@@ -2351,6 +2514,7 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
     # (Harmony: the chosen place's icon and name in the accent, darker so it reads, on a soft
     # capsule of it; the others gray -- as its tab bar, `flatChosen`)
     let ink = if glossLook(): (if on: white else: color(190, 192, 198))
+              elif lumenLook(): (if on: th.text else: secondaryText())
               elif flat: (if on: flatChosen() else: th.gray)
               elif on: accentText() else: th.text
     if i < glyphs.len and glyphs[i].len > 0:
@@ -2384,6 +2548,24 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
 
 # ---- an alert ------------------------------------------------------------------------------------
 
+proc lumenAlert(open: var bool; title, message: string; buttons: openArray[string]; cancel: int): int =
+  ## (0.99.46: an alert in the Lumen look: its dialog -- the title, the message, the buttons on their
+  ## strip, the one that matters first and in the accent, as Windows 11 puts it)
+  result = -1
+  let was = open
+  if cancel < 0: noCloseButton()
+  dialogAsAlert()
+  if beginDialog(open, title, 380):
+    if message.len > 0: label(message)
+    beginRow([-1, -1, -1].toOpenArray(0, clamp(buttons.len, 1, 3) - 1))
+    for i in countdown(buttons.high, 0):
+      if button(buttons[i], isDefault = i == buttons.high):
+        result = i
+        open = false
+    endRow()
+    endDialog()
+  if was and not open and result < 0: result = cancel
+
 proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[string] = ["OK"];
                cancel = -1): int =
   ## A phone's alert while `open`: a title, a message, its buttons -- two side by side, more one
@@ -2393,7 +2575,11 @@ proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[s
   ## glossy box of its time; Glass: frosted, its buttons in the highlight;
   ## Classic: a 3.1 message box.
   result = -1
+  if lumenLook(): return lumenAlert(open, title, message, buttons, cancel)
   let sid = makeId(fnv(message, fnv("\x1F", fnv(title, fnv("alert:")))))   # (idOf of the three glued, not glued)
+  if modernGlass() and not onMaterialNow():
+    return liquidPlatter(open, sid, title, message, buttons, "", if buttons.len > 0: buttons.high else: -1, -1,
+                         cancel, buttons.len > 2)
   let wasOpen = open
   if not beginSheet(open, sid, "", skMiddle, if glossLook(): 276 else: 284, drawFace = false, tapCloses = false,
                     escCloses = cancel >= 0):
@@ -2531,13 +2717,14 @@ proc tableRadius*(): float =
   elif mobileStyle.cardCorner < 0: 0.0
   elif mobileStyle.cardCorner > 0: dpf(mobileStyle.cardCorner)   # (the cards' own, 0.93)
   elif glossLook(): float(dp(9))
-  elif glassFx(): float(dp(20))             # (the glass effect's: rounder, as its controls are)
+  elif modernGlass(): float(dp(if fingers(): 26 else: 14))   # (0.99.46: iOS's 26)
+  elif lumenLook(): lumenRadius(rect(0, 0, 100, 100), true)
   elif flatLook(): float(dp(18))            # (Harmony's cards: rounder too)
   elif glassLook(): float(dp(14)) else: 0.0
 
 proc tableRowH(two: bool): int =
   let base = if mobileStyle.rowHeight > 0: dp(mobileStyle.rowHeight)
-             elif fingers(): dp(if glassFx(): 48 else: 44)       # (the glass effect's: roomier)
+             elif fingers(): dp(if modernGlass(): 52 else: 44)     # (0.99.46: iOS's 52)
              else: max(dp(if glassFx(): 34 else: 30), FontH + dp(14))
   if two: max(base + dp(10), 2 * FontH + dp(14)) else: base
 
@@ -2552,6 +2739,7 @@ proc tableHeader*(header: string) =
   if header.len > 0:
     let gloss = glossLook()
     let st = if gloss: style(bold = true, size = 1.05)
+             elif modernGlass() and fingers(): style(bold = true)      # (0.99.46: iOS's headers, its Body in bold)
              elif glassLook(): style(bold = true, size = smallText(0.8))
              else: style(bold = true, size = 0.9)
     let hr = place(0, lineHeight(st) + dp(if fingers(): 10 else: 4), fill = true)
@@ -2566,7 +2754,7 @@ proc tableHeader*(header: string) =
     # 0.99.16: one with no translation drawn as it is -- a day's header was copied every frame)
     if glassLook() and not gloss and not glassFx():
       # (0.99.32: the capitals kept -- made each frame before, Harmony's headers too)
-      headerText(keptText(hash(header) !& hash(uiLanguageCode()), tr(header).toUpper))
+      headerText(keptText(hash(header) !& hash(uiLanguageCode()) !& ord(lumenLook()), (if lumenLook(): tr(header) else: tr(header).toUpper)))
     elif translating():
       let t = tr(header)
       headerText(t)
@@ -2592,7 +2780,7 @@ proc beginTableGroup*(header = ""; footer = ""; editing = false; reorder = false
     if glassLook() and not glossLook(): glassPlate(cell, rad, mobileStyle.group)
     else: roundRect(cell, rad, mobileStyle.group)
   elif glossLook(): roundRect(cell, rad, if onDarkWindow(): th.field else: color(247, 247, 247))   # (an off-white, as then)
-  elif glassFx() and modernGlass(): glassMaterial(cell, rad, show = gsSolid, lift = 0)
+  elif modernGlass(): roundRect(cell, rad, glassCard())     # (0.99.46: content: a plain card, as iOS's lists)
   elif glassLook(): glassPlate(cell, rad, th.field)
   else: fill(cell, th.field)
   tableGroups.add (id, cell, 0, st.aux2, ui.m.gap, footer, editing, reorder and editing)
@@ -2693,17 +2881,24 @@ proc rowFrame(r: Rect; pressed: bool): tuple[first, last: bool; ink, sub, link: 
              elif gloss: (if onDarkWindow(): mixColor(th.field, white, 0.08) else: color(217, 217, 217))
              elif glassLook(): glassHair()
              else: mixColor(th.field, th.fieldText, 0.14)
-    let lx = if glassLook() and not gloss: r.x + dp(14) else: r.x + 1
-    hline(lx, r.y, r.x + r.w - 1 - lx, lc)
+    let lx = if modernGlass() and fingers(): r.x + dp(16) elif glassLook() and not gloss: r.x + dp(14) else: r.x + 1
+    # (0.99.46, Glass: from the words to as far in at its end, as iOS 26's)
+    let rx = if modernGlass(): r.x + r.w - (lx - r.x) else: r.x + r.w - 1
+    hline(lx, r.y, rx - lx, lc)
     # (Gloss: a white line under it, as iOS 6's rows)
     if gloss and not onDarkWindow() and not pressed: hline(lx, r.y + 1, r.x + r.w - 1 - lx, withAlpha(white, 204))
   if pressed:
     pushClip(r)
     if gloss: glossBlue(g, rad)
+    elif lumenLook():
+      roundRect(rect(r.x + dp(4), r.y + dp(2), r.w - dp(8), r.h - dp(4)), lumenRadius(r), lumenColor(liSubtleHot))
     elif flatLook():
       # (Harmony: a pale wash of the highlight, rounded inside the card; its text as it was)
       let pr = rect(r.x + dp(4), r.y + dp(2), r.w - dp(8), r.h - dp(4))
       roundRect(pr, float(min(dp(12), pr.h div 2)), withAlpha(accentColor(), if onDarkWindow(): 70 else: 44))
+    elif modernGlass():
+      # (0.99.46: iOS's -- the row gray from side to side while it is held, its words as they were)
+      roundRect(g, rad, if onDarkWindow(): color(58, 58, 60) else: color(209, 209, 214))
     elif glassLook():
       popClip()
       let pr = rect(r.x + dp(5), r.y + dp(3), r.w - dp(10), r.h - dp(6))
@@ -2712,7 +2907,7 @@ proc rowFrame(r: Rect; pressed: bool): tuple[first, last: bool; ink, sub, link: 
     else: fill(r, th.select)
     popClip()
   let classicPressed = pressed and not glassLook()
-  let lit = pressed and (gloss or modernGlass())
+  let lit = pressed and gloss                  # (0.99.46: Glass's as iOS's, gray)
   result.first = first
   result.last = last
   result.ink = if lit or classicPressed: (if lit: white else: th.selectText)
@@ -2725,6 +2920,22 @@ proc rowFrame(r: Rect; pressed: bool): tuple[first, last: bool; ink, sub, link: 
                 elif glassLook(): th.gray
                 else: th.gray
   if mobileStyle.rowText.a != 0 and not lit and not classicPressed: result.ink = mobileStyle.rowText
+
+proc rowFaceColor(pressed: bool): Color =
+  ## (a row's face, about: the highlight held or chosen where the look fills it, the card's)
+  if not pressed or lumenLook(): th.field
+  elif flatLook(): mixColor(th.field, accentColor(), if onDarkWindow(): 0.27 else: 0.17)
+  elif modernGlass(): (if onDarkWindow(): color(58, 58, 60) else: color(209, 209, 214))
+  else: th.select
+
+proc rowMuted(ink, sub, face: Color): Color =
+  ## (0.99.46: a row's softer words as they read on its face: the look's own where that is 4 to 1)
+  if sub.a == 255 and contrastOf(sub, face) >= 4: return sub
+  var k = 0.45
+  result = mixColor(ink, face, k)
+  while contrastOf(result, face) < 4 and k > 0:
+    k -= 0.05
+    result = mixColor(ink, face, max(0.0, k))
 
 proc rowChevron(cx, cy: int; c: Color) =
   # (Gloss's bolder, as phones drew it then)
@@ -2752,7 +2963,7 @@ proc rowGlyph(r: Rect; x: var int; glyph: string; tint: Color; pressed: bool; in
     let t = rect(x, r.y + (r.h - d) div 2, d, d)
     let rad = float(dp(6))
     if gloss:
-      let c = if tint.a != 0: tint else: color(142, 142, 148)
+      let c = if tint.a != 0: tint else: color(124, 124, 130)
       roundRect(rect(t.x, t.y + 1, t.w, t.h), rad, withAlpha(black, 60))
       roundRect(t, rad, mixColor(c, black, 0.45))
       roundRectShaded(inset(t, 1), rad - 1, mixColor(c, white, 0.3), mixColor(c, black, 0.12))
@@ -2789,7 +3000,7 @@ proc textAtEnd(endX, y: int; s: string; maxW: int; c: Color): int =
 
 # ---- a row of the app's own content (0.99.45) -----------------------------------------------------
 
-var itemStack: seq[tuple[id: Id; r: Rect; y0, vpad: int; theme: Theme; hit: Hit; enabled: bool;
+var itemStack: seq[tuple[id: Id; r: Rect; y0, vpad: int; hit: Hit; enabled: bool;
                          label: string]]
 
 proc beginTableItem*(key: string; selected = false; read = false; enabled = true; label = "") =
@@ -2810,10 +3021,8 @@ proc beginTableItem*(key: string; selected = false; read = false; enabled = true
   let (_, _, ink0, sub, _) = rowFrame(r, pressed)
   # (its words in the row's ink: on the highlight white, a story read softer, a grayed one gray)
   let ink = if not enabled: th.gray elif read and not pressed: mixColor(ink0, sub, 0.55) else: ink0
-  itemStack.add (id, r, layoutY(), vpad, th, hit, enabled, label)
-  ui.theme.text = ink
-  ui.theme.fieldText = ink
-  ui.theme.gray = sub
+  itemStack.add (id, r, layoutY(), vpad, hit, enabled, label)
+  beginInk(isRow, ink, rowFaceColor(pressed), muted = rowMuted(ink, sub, rowFaceColor(pressed)))      # (0.99.46: its own ink, the scheme's kept)
   pushClip(r)
   let pad = tableRowPad()
   pushFrame(rect(r.x + pad, r.y + vpad, r.w - 2 * pad, 0), filled = true)
@@ -2824,7 +3033,7 @@ proc endTableItem*(): TableHit =
   let it = itemStack.pop()
   let used = popFrame()
   popClip()
-  ui.theme = it.theme
+  endInk()
   var st = state(it.id)
   let h = max(tableRowH(false), used + 2 * it.vpad)
   if h != st.aux:
@@ -2870,6 +3079,193 @@ template tableItem*(key: string; selected: bool; body: untyped): TableHit =
 template tableItem*(key: string; body: untyped): TableHit =
   ## (0.99.45) A `tableItem` neither chosen nor read.
   tableItem(key, false, false, body)
+
+# ---- a feed's row (0.99.46) -------------------------------------------------------------------------
+
+type FeedRowHit* = object
+  ## (0.99.46) What happened to a `feedRow` this frame.
+  clicked*: bool       ## tapped, clicked, Enter or Space on it: open it
+  done*: SwipeDir      ## swiped and let go past the line: `sdLeft` its `trailing` done, `sdRight` its
+                       ## `leading`; `sdNone` meanwhile
+  action*: int         ## which of its `menu` was picked, -1 none
+  down*: bool          ## held now, neither swiped nor a page being scrolled
+  r*: Rect             ## where it is, its whole width
+
+var feedRows: seq[tuple[id: Id; key: string; r: Rect; y0, x, w, mark, vpad: int; hit: Hit;
+                        swipe: SwipeCommit; slid: int; selected, enabled, plain: bool;
+                        trailing, leading, label: string; menu: seq[string]; destructive: int]]
+var feedRowsN = 0          # (how many are open: their strings' room kept)
+
+proc feedFace(r: Rect; selected, down, hot: bool) =
+  ## (a feed row's face in the look: chosen -- the page beside shows it --, held, under the pointer)
+  if glossLook():
+    if selected or down: glossBlue(r, 0)
+  elif lumenLook():
+    if selected or down or hot: lumenRow(inset(r, dp(2)), selected, hot, down)
+  elif not glassLook():
+    if selected: fill(r, th.select)
+    elif down or hot: fill(r, if down: mixColor(th.window, th.select, 0.18) else: hoverColor())
+  else:
+    let pr = rect(r.x + dp(4), r.y + dp(1), r.w - dp(8), r.h - dp(3))
+    let rad = float(min(dp(if fingers(): 14 else: 10), pr.h div 2))
+    if selected:
+      roundRect(pr, rad, if modernGlass(): withAlpha(color(118, 118, 128), if onDarkWindow(): 82 else: 46)
+                         else: withAlpha(accentColor(), if onDarkWindow(): 70 else: 40))
+      if down: roundRect(pr, rad, withAlpha(th.text, 14))
+    elif down: roundRect(pr, rad, withAlpha(th.text, if onDarkWindow(): 30 else: 20))
+    elif hot: roundRect(pr, rad, withAlpha(th.text, if onDarkWindow(): 16 else: 9))
+
+proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; leading = "";
+                   menu: openArray[string] = []; destructive = -1; enabled = true; label = "";
+                   plain = false; trailColor = Color(); leadColor = Color()) =
+  ## (0.99.46) Starts a `feedRow`.
+  let id = makeId(fnv(key, static(fnv("feedrow:"))))
+  var st = state(id)                       # (aux: how far it is slid; aux2: its height last frame)
+  let y0 = layoutY()
+  # (from side to side of the page it is in, its words where the page's are; in a card or a narrow
+  # column as wide as that, its words in from its sides)
+  let (cx, cw) = (layoutX(), layoutWidth())
+  let clip = clipRect()
+  let near = Pad + Gap
+  let pad = if lumenLook(): dp(16) else: tableRowPad()       # (Lumen: past the short bar of a chosen one)
+  let wide = cx - clip.x in 0 .. near and clip.x + clip.w - cx - cw in 0 .. near + SbW
+  let face = if wide: rect(clip.x, y0, clip.w - (if clip.x + clip.w - cx - cw >= SbW: SbW else: 0), max(0, st.aux2))
+             else: rect(cx, y0, cw, max(0, st.aux2))
+  let inX = if wide: max(cx, face.x + pad) else: cx + pad
+  let inW = max(dp(20), min((if wide: cx + cw else: cx + cw - pad), face.x + face.w - (if wide: min(pad, cx - clip.x) else: pad)) - inX)
+  var hit = Hit()
+  var sw = SwipeCommit(face: face)
+  if st.aux2 > 0:
+    # (0.99.46: asked before what is on it, as wide and as tall as it was: its controls take their
+    # own presses, `whole`)
+    hit = interact(id, face, enabled = enabled, whole = true)
+    if enabled:
+      spaceKey(id, hit)
+      if hit.focused:
+        ui.takesEnter = true
+        if keyHit(KeyEnter): hit.clicked = true
+      sw = swipeStep(id, face, hit, trailing, leading, trailColor, leadColor)
+      hit.clicked = sw.clicked
+      st = state(id)
+  let slid = st.aux
+  let down = sw.down
+  if slid != 0: fill(sw.face, th.window)       # (its own ground, over the band it leaves behind)
+  if not plain: feedFace(sw.face, selected, down and enabled, hit.hover and canHover() and slid == 0)
+  # (its words in the ink of the face it has: chosen, on the highlight in some looks)
+  let lit = not plain and ((selected and (glossLook() or not glassLook())) or (down and glossLook()))
+  let ink0 = if lit: (if glossLook(): white else: th.selectText) else: th.text
+  let ground = if lit: th.select
+               elif selected and not plain and modernGlass(): mixColor(th.window, color(118, 118, 128), if onDarkWindow(): 0.32 else: 0.18)
+               elif selected and not plain and flatLook() and not lumenLook(): mixColor(th.window, accentColor(), if onDarkWindow(): 0.27 else: 0.16)
+               else: th.window
+  let sub = rowMuted(ink0, if lit: withAlpha(ink0, 254) else: secondaryText(), ground)
+  let ink = if not enabled: th.gray elif read and not lit: mixColor(ink0, sub, 0.7) else: ink0
+  beginInk(isRow, ink, ground, muted = sub)
+  let vpad = if fingers(): dp(10) else: dp(8)
+  if feedRowsN == feedRows.len: feedRows.setLen(feedRowsN + 1)
+  template f: untyped = feedRows[feedRowsN]
+  f.id = id
+  f.key.setLen(0); f.key.add key
+  f.r = face
+  (f.y0, f.x, f.w, f.mark, f.vpad) = (y0, inX, inW, cmdMark(), vpad)
+  f.hit = hit
+  f.swipe = sw
+  f.slid = slid
+  (f.selected, f.enabled, f.plain) = (selected, enabled, plain)
+  f.trailing.setLen(0); f.trailing.add trailing
+  f.leading.setLen(0); f.leading.add leading
+  f.label.setLen(0); f.label.add label
+  f.destructive = destructive
+  f.menu.setLen(menu.len)
+  for i, m in menu:
+    if f.menu[i] != m: f.menu[i] = m
+  inc feedRowsN
+  pushFrame(rect(inX + slid, y0 + vpad, inW, 0), filled = true)
+
+proc endFeedRow*(): FeedRowHit {.discardable.} =
+  ## (0.99.46) Ends a `beginFeedRow`: what happened to the row.
+  result.action = -1
+  if feedRowsN == 0: return
+  dec feedRowsN
+  template f: untyped = feedRows[feedRowsN]
+  let used = popFrame()
+  endInk()
+  let h = max(dp(if fingers(): TouchTarget else: 28), used + 2 * f.vpad)
+  let id = f.id
+  var st = state(id)
+  if h != st.aux2:
+    st.aux2 = h
+    state(id) = st
+    ui.redraw = true                       # (its face, as tall as it: next frame)
+  let r = rect(f.r.x, f.y0, f.r.w, h)
+  result.r = r
+  if f.slid != 0: clipSpan(f.mark, cmdMark(), r)
+  # (the line between it and the next, from its words to its end)
+  if not f.plain and not f.selected:
+    let c = if glossLook(): (if onDarkWindow(): mixColor(th.window, white, 0.12) else: color(217, 217, 217))
+            elif glassLook(): glassHair()
+            else: th.line
+    let lx = if glossLook() or not glassLook(): r.x else: f.x
+    hline(lx, r.y + r.h - 1, r.x + r.w - lx, c)
+  skipDown(h)
+  result.clicked = f.hit.clicked and f.enabled
+  result.done = f.swipe.done
+  result.down = f.swipe.down
+  if f.hit.focused and f.slid == 0: focusDots(inset(r, 2))
+  ui.lastId = id
+  ui.lastRect = r
+  if accessOn:
+    accessNode(arButton, (if f.label.len > 0: f.label else: f.key), id = id, r = r, states = offIf(f.enabled))
+    # (what a swipe or a hold does, for who can do neither)
+    let (t, l) = (f.trailing.len > 0, f.leading.len > 0)
+    var k = if t and l: accessActions([f.trailing, f.leading], f.menu)
+            elif t: accessActions([f.trailing], f.menu)
+            elif l: accessActions([f.leading], f.menu)
+            else: accessActions(f.menu)
+    if k >= 0:
+      if t:
+        if k == 0: result.done = sdLeft
+        dec k
+      if l and result.done == sdNone:
+        if k == 0: result.done = sdRight
+        dec k
+      if result.done == sdNone: result.action = k
+    ui.lastId = id
+  if f.menu.len > 0 and f.enabled and f.slid == 0:
+    let a = liftMenu(r, f.key, f.menu, f.destructive)
+    if a >= 0: result.action = a
+    ui.lastId = id
+    ui.lastRect = r
+
+macro feedRow*(args: varargs[untyped]): untyped =
+  ## (0.99.46) A row of a feed -- a story, a message, a post -- whose content is the body, the row as
+  ## tall as it, in the look's own states: held, under the pointer, `selected` (the page beside the
+  ## list shows it), `read` (its words softer), the line between rows. One call owns the press on it:
+  ## a tap opens it (`clicked`; Enter and Space too), a swipe does something at once (`trailing`
+  ## toward its start, `leading` toward its end: `done`), a hold -- or a right click -- lifts it with
+  ## its `menu` (`action`, `destructive` in red), and a scroll is the page's; who wins when is in
+  ## docs/hig.md, "One press, one owner". A button, a link, selectable text on it take their own
+  ## presses. A screen reader offers the swipes and the menu as actions. The first argument, its
+  ## `key`, tells the rows apart: the item's own (a story's id).
+  ##
+  ## All its options, by name: `selected`, `read`, `trailing`, `leading`, `menu`, `destructive`,
+  ## `enabled`, `label` (what a screen reader says), `plain` (no face and no line: a card of the
+  ## app's own), `trailColor`, `leadColor` -- `beginFeedRow`'s, `endFeedRow` for a body in pieces.
+  ##
+  ## .. code-block:: nim
+  ##   for i in feed(stories.len, news):
+  ##     let s = stories[i]
+  ##     let h = feedRow($s.id, selected = s.id == open, read = s.id in seen, trailing = "Save",
+  ##                     leading = "Hide", menu = ["Save", "Copy link", "Share"]):
+  ##       label(s.site, color = hereMuted())
+  ##       paragraph(s.title)
+  ##     if h.clicked: openStory(s)
+  ##     if h.done == sdLeft or h.action == 0: save(s)
+  ##     elif h.done == sdRight: hide(s)
+  if args.len < 2: error("feedRow needs its key and a body: feedRow($story.id): ...", args)
+  let begin = newCall(bindSym"beginFeedRow")
+  for i in 0 ..< args.len - 1: begin.add args[i]
+  result = newStmtList(begin, args[^1], newCall(bindSym"endFeedRow"))
 
 proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
                enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
@@ -2947,7 +3343,7 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
   let pressed = (hit.down and not ih.down) or (selected and enabled)
   let (_, _, ink0, sub, link) = rowFrame(r, pressed)
   let gloss = glossLook()
-  let lit = pressed and (gloss or modernGlass())     # (on the blue: white)
+  let lit = pressed and gloss     # (on the blue: white; 0.99.46: Glass's rows are gray while held)
   var ink = if not enabled: th.gray else: ink0
   if accessory == taCheck and gloss and not pressed: ink = link
   var x = r.x + pad
@@ -3117,7 +3513,7 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
   let r = place(0, tableRowH(two), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
   let id = Id(mixId(uint32(gid), (if key.len > 0: fnv(key, static(fnv("checkrow:"))) else: fnv(title, static(fnv("checkrow:"))))))
-  let pad = if fingers(): dp(12) else: dp(10)
+  let pad = tableRowPad()
   let d = if fingers(): dp(24) else: max(dp(18), FontH + dp(2))
   let cr = rect(r.x + pad, r.y + (r.h - d) div 2, d, d)
   let ch = interact(id + 1, inset(cr, -dp(8)), focusable = false, enabled = enabled)
@@ -3198,7 +3594,7 @@ proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled
   let r = place(0, tableRowH(two), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
   let id = Id(mixId(uint32(gid), fnv(title, static(fnv("tableswitch:")))))
-  let pad = if fingers(): dp(12) else: dp(10)
+  let pad = tableRowPad()
   var hit = interact(id, r, enabled = enabled)
   if enabled:
     spaceKey(id, hit)
@@ -3266,7 +3662,7 @@ proc settingRow(title, detail: string; controlW: int; stack: var bool; ctlH = -1
   ## face lit while it is down.
   let inGroup = tableGroups.len > 0
   let ch = if ctlH < 0: CtrlH else: ctlH
-  let pad = if not inGroup: dp(8) elif fingers(): dp(12) else: dp(10)
+  let pad = if not inGroup: dp(8) elif fingers(): dp(if modernGlass(): 16 else: 12) else: dp(10)
   let w = available()
   stack = controlW > w * 11 div 20
   let textW = if stack: w - 2 * pad else: w - controlW - 3 * pad
@@ -3277,7 +3673,8 @@ proc settingRow(title, detail: string; controlW: int; stack: var bool; ctlH = -1
   let nLines = if detail.len > 0: linesOf()[].len else: 0
   let textH = FontH + nLines * lineHeight(st) + (if inGroup and nLines > 0: dp(2) else: 0)
   let minH = if inGroup: tableRowH(nLines > 0) elif fingers(): dp(52) else: dp(36)
-  let h = if stack: textH + ch + dp(20) else: max(minH, max(textH, ch) + dp(14))
+  let airy = stack and inGroup and modernGlass() and fingers()     # (0.99.46: iOS's rows, more air in them)
+  let h = if airy: textH + ch + dp(34) elif stack: textH + ch + dp(20) else: max(minH, max(textH, ch) + dp(14))
   let r = place(0, h, fill = true)
   ui.lastRect = r
   if pid != Id(0):
@@ -3297,9 +3694,9 @@ proc settingRow(title, detail: string; controlW: int; stack: var bool; ctlH = -1
     ink = f.ink
     sub = f.sub
     result.link = f.link
-    result.lit = pressed and (glossLook() or modernGlass())
+    result.lit = pressed and glossLook()
   if not enabled: ink = th.gray
-  var y = if stack: r.y + dp(6) else: r.y + (r.h - textH) div 2
+  var y = if airy: r.y + dp(14) elif stack: r.y + dp(6) else: r.y + (r.h - textH) div 2
   drawLabel(r.x + pad, y, title, ink, inGroup and glossLook())
   if accessOn:
     accessLabelFor(title)
@@ -3445,7 +3842,7 @@ proc settingCombo*(title: string; options: openArray[string]; v: var int;
     var stack = false
     let c = settingRow(title, detail, chevW + vw, stack, ctlH = FontH, pid = id, enabled = enabled)
     let r = c.r
-    let pad = if fingers(): dp(12) else: dp(10)
+    let pad = tableRowPad()
     let endX = r.x + r.w - pad
     rowChevron(endX - dp(4), r.y + r.h div 2,
                if c.lit: white elif glossLook(): color(123, 123, 123) else: th.gray)
@@ -3474,7 +3871,8 @@ proc settingCombo*(title: string; options: openArray[string]; v: var int;
     return
   var widest = 0
   for o in options: widest = max(widest, labelWidth(o))
-  let cw = widest + SbW + dp(20)
+  # (0.99.46: in Lumen its words are 12 in and its chevron takes 38)
+  let cw = widest + (if lumenLook(): dp(54) else: SbW + dp(20))
   var stack = false
   let c = settingRow(title, detail, cw, stack)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
@@ -3489,6 +3887,20 @@ proc settingSlider*(title: string; v: var int; lo, hi: int; detail = "";
   ## A settings row with a slider and its value ("120%").
   var stack = false
   let vw = textWidth($hi & suffix) + dp(8)
+  if modernGlass() and fingers() and tableGroups.len > 0:
+    # (0.99.46, as iOS's: the title and its value, gray, in one line, the bar under them from side to
+    # side)
+    let c = settingRow(title, detail, layoutWidth(), stack, ctlH = dp(28), enabled = enabled)
+    let n = settingCopy("slider", title, v)
+    pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
+    result = slider(n[], lo, hi, w = c.ctl.w, ticks = 0, enabled = enabled)
+    discard popFrame()
+    if result: v = n[]
+    let t = keptText(makeId(fnv(v, fnv(suffix, fnv(title, static(fnv("settingvalue:")))))), $v & suffix)
+    let ty = c.r.y + dp(14)
+    text(c.ctl.x + c.ctl.w - textWidth(t), ty, t, secondaryText())
+    ui.lastRect = c.r
+    return
   let c = settingRow(title, detail, dp(200) + vw, stack)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
   row:
@@ -3527,7 +3939,7 @@ proc settingLink*(title: string; detail = ""; glyph = nfChevronRight;
   let c = settingRow(title, detail, gw, stack, ctlH = FontH, pid = id, enabled = enabled)
   let r = c.r
   if tableGroups.len > 0 and glyph == nfChevronRight:
-    let pad = if fingers(): dp(12) else: dp(10)
+    let pad = tableRowPad()
     rowChevron(r.x + r.w - pad - dp(4), r.y + r.h div 2,
                if c.lit: white elif glossLook(): color(123, 123, 123) else: th.gray)
   else:
@@ -3624,7 +4036,7 @@ proc appearanceRows(): bool =
             else: ""):
     # (the controls' look, in whatever scheme: Windows 3.1's, or frosted glass)
     var lk = ord(uiLook)
-    if settingCombo("Look", ["Classic (Windows 3.1)", "Glass", "Gloss", "Harmony (flat)", "Web"], lk):
+    if settingCombo("Look", ["Classic (Windows 3.1)", "Glass", "Gloss", "Harmony (flat)", "Web", "Lumen (Windows 11)"], lk):
       let was = uiLook
       uiLook = UiLook(lk)
       # (a look picked with a scheme of before, or with another look's own: its own colors with
@@ -3917,7 +4329,7 @@ proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool 
   ## A phone's search bar, the width of the row: the search box on its bar, and while it has
   ## the keys or text, `cancel` beside it -- it empties the box and lets the keyboard go ("":
   ## none). True when the text changed. Gloss: the steel-blue bar, a capsule in it.
-  let h = if fingers(): dp(44) else: EditH + dp(12)
+  let h = if fingers(): (if modernGlass(): EditH + dp(10) else: dp(44)) else: EditH + dp(12)
   let cell = place(0, h, fill = true)
   let full = bleed(cell)
   let r = rect(full.x, cell.y, full.w, h)
@@ -3944,15 +4356,17 @@ proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool 
     hline(full.x, full.y, full.w, th.light)
     hline(full.x, full.y + full.h - 1, full.w, th.shadow)
   let bst = if gloss: glossButtonStyle() else: style()
+  let side = dp(if modernGlass() and fingers(): GlassMargin else: 8)
   let cw = if not showCancel: 0
            elif gloss: max(dp(55), labelWidth(cancel, bst) + dp(20))
+           elif modernGlass(): EditH            # (0.99.46: iOS 26's -- a round button, an X)
            else: labelWidth(cancel, bst) + dp(16)
-  pushFrame(rect(r.x + dp(8), r.y + (h - EditH) div 2, r.w - dp(16) - (if cw > 0: cw + dp(8) else: 0), 0))
+  pushFrame(rect(r.x + side, r.y + (h - EditH) div 2, r.w - 2 * side - (if cw > 0: cw + dp(8) else: 0), 0))
   result = searchBox(s, placeholder)
   discard popFrame()
   if showCancel:
     let bh = if gloss: min(h - dp(12), if fingers(): dp(30) else: CtrlH) else: EditH
-    let cr = rect(r.x + r.w - dp(8) - cw, r.y + (h - bh) div 2, cw, bh)
+    let cr = rect(r.x + r.w - side - cw, r.y + (h - bh) div 2, cw, bh)
     let cid = boxId + 9
     var ch = interact(cid, cr, focusable = false)
     var ink = accentText()
@@ -3962,11 +4376,19 @@ proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool 
     elif not glassLook():
       buttonFace(cr, ch.down, 1)
       ink = th.text
+    elif modernGlass():
+      let g = if ch.down: liquidSwell(cr) else: cr
+      barGlass(g, float(g.h) / 2, ch.down)
+      let (cx, cy, k) = (float(cr.x) + float(cr.w) / 2, float(cr.y) + float(cr.h) / 2, float(cr.h) * 0.16)
+      let t = max(1.6, dpf(2.2))
+      thickLine(cx - k, cy - k, cx + k, cy + k, t, th.text)
+      thickLine(cx - k, cy + k, cx + k, cy - k, t, th.text)
     elif ch.down: roundRect(cr, glassRadius(cr), withAlpha(th.text, 30))
-    let lw = labelWidth(cancel, bst)
-    let ly = cr.y + (cr.h - lineHeight(bst)) div 2
-    if gloss: drawLabel(cr.x + (cr.w - lw) div 2, ly - 1, cancel, withAlpha(black, 102), bst)
-    drawLabel(cr.x + (cr.w - lw) div 2, ly, cancel, ink, bst)
+    if not modernGlass():
+      let lw = labelWidth(cancel, bst)
+      let ly = cr.y + (cr.h - lineHeight(bst)) div 2
+      if gloss: drawLabel(cr.x + (cr.w - lw) div 2, ly - 1, cancel, withAlpha(black, 102), bst)
+      drawLabel(cr.x + (cr.w - lw) div 2, ly, cancel, ink, bst)
     if accessOn: accessNode(arButton, cancel, id = cid, r = cr)
     if ch.clicked:
       if s.len > 0:
@@ -4169,13 +4591,13 @@ proc roundFace(cx, cy: float; d: int; kind: RoundKind; down, enabled: bool; upri
     disc(cx, cy, f, base)
     # (its shine: the top two thirds, white fading)
     pushClip(rect(int(cx - rad), int(cy - f), int(2 * rad) + 1, int(f * 1.28)))
-    discShaded(cx, cy, f, mixColor(base, white, 0.4), mixColor(base, white, 0.16))
+    discShaded(cx, cy, f, mixColor(base, white, 0.32), mixColor(base, white, 0.1))
     popClip()
     signOf(-0.6, withAlpha(black, 60))
     signOf(0.0, white)
   elif glassLook():
     disc(cx, cy, rad, base)
-    signOf(0.0, white)
+    signOf(0.0, inkOver(base, white))
   else:
     disc(cx, cy, rad, th.frame)
     disc(cx, cy, rad - 1, if down: th.shadow else: th.face)
@@ -4183,7 +4605,7 @@ proc roundFace(cx, cy: float; d: int; kind: RoundKind; down, enabled: bool; upri
       pushClip(rect(int(cx - rad), int(cy - rad), int(rad * 2) + 1, int(rad)))
       ring(cx, cy, rad - 1, 1.4, th.light)
       popClip()
-    signOf(0.0, if enabled: roundColor(kind) else: th.gray)
+    signOf(0.0, if enabled: readsOn(roundColor(kind), th.face) else: th.gray)
 
 proc indexBar*(letters: openArray[string]; h = 0): int =
   ## The letters down the side of a long list -- A to Z, a contacts list's: touch one, or drag
@@ -4319,7 +4741,8 @@ proc messageBubble*(text: string; kind = bkTheirs; time = ""; maxW = 0) =
   if time.len > 0:
     let tw2 = textWidth(time, small)
     let tx = if mine: b.x + b.w - tw2 else: b.x
-    let tc = if gloss and not dark: glossTint(color(136, 146, 165)) else: th.gray
+    # (0.99.46: iOS 6's gray-blue, darker: it stood 2 to 1 off its window)
+    let tc = if gloss and not dark: readsOn(glossTint(color(136, 146, 165)), th.window) else: secondaryText()
     if gloss and not dark: text(tx, b.y + b.h + dp(2) + 1, time, withAlpha(white, 204), small)
     text(tx, b.y + b.h + dp(2), time, tc, small)
   if accessOn:
@@ -4805,13 +5228,13 @@ proc bigButton*(label: string; tone = btGray; enabled = true; key = ""): bool =
   let base = if modernGlass():
                (case tone
                 of btGray: color(139, 139, 139)
-                of btGreen: color(36, 178, 84)
+                of btGreen: color(29, 160, 73)       # (0.99.46: its white words 3.4 to 1, 2.7 before)
                 of btRed: color(232, 58, 58)
                 of btBlue: accentColor())
              else:
                (case tone
-                of btGray: color(139, 139, 139)
-                of btGreen: color(7, 177, 22)
+                of btGray: color(128, 128, 128)
+                of btGreen: color(5, 150, 20)
                 of btRed: color(178, 12, 14)
                 of btBlue: glossTint(color(37, 98, 217)))
   var c = if enabled: base else: mixColor(base, th.window, 0.55)
@@ -4838,14 +5261,24 @@ proc bigButton*(label: string; tone = btGray; enabled = true; key = ""): bool =
       else: glassPlate(r, pr, if hit.down: mixColor(th.field, th.text, 0.1) else: th.field)
       ink = if enabled: th.text else: th.gray
     else: glassBlue(r, pr, hit.down, c = c, glow = enabled)
+  elif lumenLook():
+    # (0.99.46: Windows 11's button, taller: the gray one its plain one, the others their color)
+    if tone == btGray:
+      lumenButton(r, hit.down, enabled and hovered(r), enabled = enabled)
+      ink = if not enabled: th.gray elif hit.down: secondaryText() else: th.text
+    else:
+      let rad = lumenRadius(r, false)
+      let f = if tone == btBlue: accentColor() else: c
+      roundRect(r, rad, if hit.down: mixColor(f, th.window, 0.2) elif enabled and hovered(r): mixColor(f, th.window, 0.1) else: f)
+      if tone == btBlue: ink = lumenOnAccent()
   elif glassLook():
     roundRect(r, float(dp(12)), c)
     if tone == btGray: ink = th.text
   else:
     buttonFace(r, hit.down)
     ink = if enabled: (case tone
-                       of btGreen: color(0, 128, 0)
-                       of btRed: color(170, 0, 0)
+                       of btGreen: readsOn(color(0, 128, 0), th.face)
+                       of btRed: readsOn(color(170, 0, 0), th.face)
                        of btBlue: th.select
                        of btGray: th.text)
           else: th.gray
@@ -4915,7 +5348,7 @@ proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true): bool 
       roundRectShaded(ti, trad - 1, glossTint(color(46, 89, 168)), glossTint(color(109, 159, 232)))
     else:
       roundRectShaded(tr, trad, color(120, 120, 120), color(160, 160, 160))
-      roundRectShaded(ti, trad - 1, color(150, 150, 150), color(200, 200, 200))
+      roundRectShaded(ti, trad - 1, color(112, 112, 116), color(150, 150, 154))
     popClip()
     pushClip(rect(tr.x, tr.y, tr.w, max(0, cy - tr.y)))
     if dark:
@@ -4934,6 +5367,12 @@ proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true): bool 
     pushClip(rect(int(kcx) - kd, int(kcy) - kd, 2 * kd, kd div 2))
     ring(kcx, kcy, float(kd) / 2 - 1, 1, withAlpha(white, 178))
     popClip()
+  elif lumenLook():
+    # (0.99.46: WinUI's, standing)
+    let tr = rect(cx - dp(2), track.y, dp(4), track.h)
+    roundRect(tr, float(dp(2)), lumenColor(if enabled: liStrong else: liStrongOff))
+    roundRect(rect(tr.x, cy, tr.w, tr.y + tr.h - cy), float(dp(2)), lumenAccent(false, false, enabled))
+    lumenThumb(float(cx), float(cy), uint32(id), enabled and hovered(r), hit.down, enabled)
   elif glassLook():
     let tk = dp(4)
     let tr = rect(cx - tk div 2, track.y, tk, track.h)
@@ -5090,7 +5529,7 @@ proc rowSay(kind: string; title: string; at, count: int) =
 proc editRowParts(r: Rect; deletable, movable, confirming: bool):
     tuple[minus, grip, del: Rect; x, endX: int] =
   ## (where a row's parts are: its minus, its grip, its Delete, its text between)
-  let pad = if fingers(): dp(12) else: dp(10)
+  let pad = tableRowPad()
   let d = if fingers(): dp(23) else: max(dp(18), FontH + dp(2))
   result.x = r.x + pad
   result.endX = r.x + r.w - pad
@@ -5485,7 +5924,7 @@ proc wordsRows(items: openArray[string]; bullet: bool) =
   ## (rows of words in a `tableGroup`, each wrapped -- a paragraph's text --, a dot before each
   ## when `bullet`)
   withTextStyle(style(read = true)):
-    let pad = if fingers(): dp(12) else: dp(10)
+    let pad = tableRowPad()
     let dot = if bullet: dp(16) else: 0
     for it in items:
       let w = available()

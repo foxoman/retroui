@@ -99,6 +99,12 @@ proc unpackSoon*(packed: string): int =
       createThread(worker, work)
       started = true
 
+proc unpackDone*(ticket: int): bool =
+  ## (0.99.46) `unpackSoon`'s `ticket` is ready: `unpacked` gives it without waiting (without
+  ## threads: it unpacks it then).
+  withLock lk:
+    result = not Threads or ticket < 0 or ticket >= jobs.len or jobs[ticket].state notin {0, 1}
+
 proc forgetUnpacked*(ticket: int) =
   ## (0.99.24) `unpackSoon`'s `ticket` not wanted after all: its bytes let go of (or never made).
   withLock lk:

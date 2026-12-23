@@ -36,12 +36,13 @@ proc rowChosenFace(r: Rect) =
   ## (the chosen row: 3.1's highlight; Harmony's a soft capsule of its color; Glass's and
   ## Gloss's the accent faint)
   if not glassLook(): fill(r, ui.theme.select)
+  elif lumenLook(): lumenRow(rect(r.x - dp(4), r.y - dp(2), r.w + dp(8), r.h + dp(4)), chosen = true)
   elif flatLook(): roundRect(r, float(dp(10)), withAlpha(flatChosen(), if dark(): 60 else: 36))
   else: roundRect(r, float(dp(8)), withAlpha(accentColor(), if dark(): 70 else: 46))
 
 proc rowInk(chosen: bool): Color =
   if not glassLook() and chosen: ui.theme.selectText
-  elif flatLook() and chosen: flatChosen()
+  elif flatLook() and chosen and not lumenLook(): flatChosen()
   else: ui.theme.text
 
 # ---- a sidebar -------------------------------------------------------------------------------------
@@ -314,6 +315,8 @@ proc sortableList*(rows: var seq[SortRow]; sel: var int; closable = false; key =
   # (drawn: the sections' headers, the rows -- the one dragged following the pointer)
   y = r.y
   let st0 = style(bold = true, size = smallText(0.8))
+  # (0.99.46: quieter words that read on 3.1's gray panel; on the chosen row, that row's own ink)
+  let quiet = if glassLook(): secondaryText() else: readsOn(secondaryText(), ui.theme.face)
   var dragY = -1
   for k, i in sortVisible:
     let row = rows[i]
@@ -326,7 +329,7 @@ proc sortableList*(rows: var seq[SortRow]; sel: var int; closable = false; key =
       y += h
       continue
     if row.section:
-      drawLabel(r.x + dp(6), y + h - lineHeight(st0) - dp(3), row.title, secondaryText(), st0)
+      drawLabel(r.x + dp(6), y + h - lineHeight(st0) - dp(3), row.title, quiet, st0)
     else:
       let chosen = i == sel
       let face = rect(rr.x, rr.y + 1, rr.w, rr.h - 2)
@@ -334,21 +337,22 @@ proc sortableList*(rows: var seq[SortRow]; sel: var int; closable = false; key =
       elif mouseIn(rr) and canInput(): roundRect(face, if glassLook(): float(dp(8)) else: 0.0, hoverColor())
       var x = r.x + dp(6) + row.depth * dp(16)
       let ink = rowInk(chosen)
+      let soft = if chosen: ink else: quiet
       let mid = y + (h - FontH) div 2
       if row.folder:
-        text(x, mid, if row.open: nfChevronDown else: nfChevronRight, secondaryText())
+        text(x, mid, if row.open: nfChevronDown else: nfChevronRight, soft)
         x += dp(18)
       if row.glyph.len > 0 or row.folder:
         text(x, mid, if row.glyph.len > 0: row.glyph elif row.open: nfFolderOpen else: nfFolder, ink)
         x += dp(22)
       var room = r.x + r.w - x - dp(6)
       if closable and (chosen or mouseIn(rr)):
-        text(r.x + r.w - dp(22), mid, nfTimes, secondaryText())
+        text(r.x + r.w - dp(22), mid, nfTimes, soft)
         room -= dp(24)
       if row.detail.len > 0:
         let dw = textWidth(row.detail)
         text(r.x + r.w - dp(6) - (if closable and (chosen or mouseIn(rr)): dp(24) else: 0) - dw, mid,
-             row.detail, secondaryText())
+             row.detail, soft)
         room -= dw + dp(8)
       text(x, mid, ellipsizeKept(row.title, max(dp(10), room))[], ink, chosen and not glassLook())
     if accessOn:

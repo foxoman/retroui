@@ -32,7 +32,8 @@ import std/[os, strutils, tables]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 
 const
-  sqliteFlags = "-O2 -DSQLITE_ENABLE_FTS5 -DSQLITE_THREADSAFE=1 " &
+  sqliteFlags = (when compileOption("opt", "size"): "-Os" else: "-O2") &
+    " -DSQLITE_ENABLE_FTS5 -DSQLITE_THREADSAFE=1 " &
     "-DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DQS=0 -DSQLITE_OMIT_LOAD_EXTENSION " &
     "-DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_SHARED_CACHE " &
     "-DSQLITE_LIKE_DOESNT_MATCH_BLOBS -DSQLITE_DEFAULT_WAL_SYNCHRONOUS=1" &
@@ -41,7 +42,8 @@ const
     (when defined(android): " -DSQLITE_TEMP_STORE=3" else: "")
 
 # (-O2 always: in a debug build the C would otherwise be compiled without
-# optimization, and SQLite would be several times slower)
+# optimization, and SQLite would be several times slower. 0.99.46: -Os in a
+# build for size, `retrokit small`: a third less of it)
 {.compile("vendor/sqlite/sqlite3.c", sqliteFlags).}
 {.compile("cryptvfs.c", "-O2").}      # (an encrypted database: openDb's key)
 import vault                          # (Monocypher, which it seals the pages with)

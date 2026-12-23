@@ -3,6 +3,37 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.46 (Windows 11's look, iOS's measures, each surface its ink)
+
+- Windows 11's look: `uiLook = lookLumen` before `app` (with `theme = lookSchemes(lookLumen).light`
+  or `systemColors = true`), `useLumenAccent(color(...))` for its accent. Nothing else changes in
+  the app: sizes, dialogs and menus follow. A control of your own: `if lumenLook(): lumenButton(r,
+  pressed, hot)`, `lumenField`, `lumenCard`, `lumenRow(r, chosen, hot)`.
+- Glass on a phone writes at 17 and keeps 16 at the page's sides (15 and 8 before): look at pages
+  with fixed heights or widths; take `FontH`, `CtrlH`, `ItemH`, `Pad`, never numbers. An app that
+  must keep the old size: `setBaseTextSize(15)`.
+- `button(accent = true)` works in Glass again: drop a work-around (`glassButton(prominent)`).
+- Your own drop-down arrow: `dropArrow(cx, cy)` -- a chevron or 3.1's triangle as the look has it.
+- Icons are lines of one color in Glass and Lumen by themselves; `setIconStyle(isPixel)` for the
+  pixel art.
+- **Words you draw in an `appBar` or a `tableItem`: `hereInk()`, `hereMuted()`** -- `ui.theme.text`
+  is the page's ink there now (it was the bar's for the body's length). `label` and the kit's other
+  controls need nothing. On a face of your own: `withInk(inkOver(face), face): ...`.
+- A feed's row: `let h = feedRow(item.id, selected = ..., read = ..., trailing = "Save", leading =
+  "Hide", menu = ["Save", "Share"]): ...`, then `h.clicked`, `h.done`, `h.action` -- drop a
+  `swipeCommit` with a `liftMenu` and an `interact(..., backdrop = true)` put together by hand.
+- A press of your own beside those: `takeHold(r)` for a hold, `keepPress()` once a drag has begun.
+- Text chosen in an `htmlBlock`: `e.selected`, `e.selection`; your items in its menu: `menu =
+  ["Reply with quote"]`, `e.picked`.
+- `split(pos, -1, 240, 400): ... do: ...`: a least size for each side -- drop a clamp of your own.
+  In this form `pos` is in design pixels too (`split(pos, -1)` keeps its pixels): start it with
+  300, not `dp(300)`.
+- `warmFont(style(mono = true))` when a page that may have code in it opens.
+- An app too big: `retrokit small app.nim --lean --why` says what each module adds; what one part of
+  the kit calls from another goes with `-d:retroWithout=markdown,mermaid`.
+- `retrokit web` makes one program, without threads: add `--threads` if the app was published with
+  both.
+
 ## 0.99.45 (cells that scroll, the window's queue kept to one)
 
 - Cells in rows that scroll -- posters, channels, tiles, a list of your own rows -- are

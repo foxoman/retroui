@@ -24,10 +24,12 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[json, strutils]
+import std/json
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
-import uirelays/services
-when not androidApp: import webnative
+when androidApp:
+  import std/strutils
+  import uirelays/services
+else: import webnative
 
 type WebRead* = object
   ## What `webRead` brought back.

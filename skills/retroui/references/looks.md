@@ -1,9 +1,26 @@
 # Looks, text and the window
 
-(Retro Nim UI 0.99.44 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.46 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
-How the app looks: the schemes and the looks (Classic, Glass, Gloss, Harmony, Web), fonts and
+How the app looks: the schemes and the looks (Classic, Glass, Gloss, Harmony, Web, Lumen), fonts and
 text size, the window's frame, the glass material, pictures drawn as nine-patches.
+
+## New in 0.99.46
+
+- The Lumen look, Windows 11's: `uiLook = lookLumen` (`lumenLook()`; `flatLook()` too; dialogs are
+  panels in the middle with their buttons on a strip). Its schemes `LumenLight`, `LumenDark`
+  (`lookSchemes(lookLumen)`); `useLumenAccent(color(16, 137, 62))` the accent a person picks, both
+  schemes made from it (`RETRO_LOOK=lumen RETRO_ACCENT=108943 ./app` to try). An app's own style
+  wins. Controls 32 high, text of 14 on a desktop. For a Windows app, or a desktop app that should
+  look of today; Glass for a phone's; Web for a brand's color.
+- A control of your own in Lumen: `lumenButton(r, pressed, hot, primary, enabled)`,
+  `lumenField(r, focused, hot, enabled)`, `lumenCard(r)`, `lumenRow(r, chosen, hot, down)`,
+  `lumenShadow(r, radius)`, inks by name `lumenColor(liText2)`; words take `lumenWords(liText2)`
+  (solid).
+- Glass has iOS 26 and 27's measures with a finger: text 17, page margins 16, rows 52, a switch 63
+  by 28, bar buttons 44, the tab bar 62. Content is plain cards, glass only what floats:
+  don't put `glassSurface` behind a list. `setBaseTextSize(15)`: the text as before.
+- `systemSemibold`: Glass and Lumen write bold in the system font's semibold.
 
 ## New in 0.99.44
 

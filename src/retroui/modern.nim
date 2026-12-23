@@ -127,6 +127,24 @@ proc skeletonRows*(count: int; lines = 2; picture = true) =
 
 # ---- an item lifted with its menu ---------------------------------------------------------------
 
+proc cornersOutside(r: Rect; rad: float; c: Color) =
+  ## (what of `r`'s four corners is outside its rounded outline filled with `c`: line by line, its
+  ## last pixel as much as the curve leaves of it)
+  let n = int(ceil(rad))
+  for k in 0 ..< n:
+    let dy = rad - (float(k) + 0.5)
+    let cut = rad - sqrt(max(0.0, rad * rad - dy * dy))      # (how far in the curve is on this line)
+    let whole = int(cut)
+    let rest = cut - float(whole)
+    for y in [r.y + k, r.y + r.h - 1 - k]:
+      if whole > 0:
+        fill(rect(r.x, y, whole, 1), c)
+        fill(rect(r.x + r.w - whole, y, whole, 1), c)
+      let edge = withAlpha(c, int(float(c.a) * rest))
+      if edge.a > 1:
+        fill(rect(r.x + whole, y, 1, 1), edge)
+        fill(rect(r.x + r.w - whole - 1, y, 1, 1), edge)
+
 var lifting: tuple[key: string; r: Rect; at: int; hi: int]   # (the item lifted, where, since when)
 
 proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -1;
@@ -140,13 +158,11 @@ proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -
   ## first, as the guide asks. `radius` (0.99.45): the item's corners, its outline's (-1: 12 design
   ## pixels; 0 a square row's). One key for all the rows works too: only the row lifted draws it.
   result = -1
-  if lifting.key.len == 0 and canInput() and r.contains(point(ui.mx, ui.my)) and
-     clipRect().contains(point(ui.mx, ui.my)):
-    if (ui.touch and longPressed() and ui.mouseDown) or finger() and longPressed() and ui.mouseDown or
-       ui.rpressed:
-      lifting = (key, intersect(r, clipRect()), ui.now, -1)
-      ui.redraw = true
-      if ui.rpressed: ui.rpressed = false
+  # (0.99.46: the hold taken once, `takeHold` -- one that chose a word in the item's own text is the
+  # text's)
+  if lifting.key.len == 0 and takeHold(intersect(r, clipRect())):
+    lifting = (key, intersect(r, clipRect()), ui.now, -1)
+    ui.redraw = true
   if lifting.key != key: return
   # (0.99.45: the row lifted alone -- a list's rows given one key each drew it once a row, Jamra)
   if not r.contains(point(lifting.r.x + lifting.r.w div 2, lifting.r.y + lifting.r.h div 2)): return
@@ -169,17 +185,21 @@ proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -
   let top0 = if ui.winY == 0: ui.captionH else: ui.winY     # (under the kit's own title bar)
   let room = rect(ui.winX, top0, ui.w, ui.h - top0)
   let dim = withAlpha(black, int(90.0 * e))
+  # (0.99.45: where a blur costs too much the dimming alone, as it is -- its cheap form had made the
+  # page black on a tablet, Jamra. 0.99.46: asked once, for the whole page: each part by itself, a
+  # small one was blurred and the large ones only dimmed)
+  let blur = not glassSolid and not cheapGlass and not (cheapGlassAuto and blurCostly(room))
   for part in [rect(room.x, room.y, room.w, item.y - room.y),
                rect(room.x, item.y + item.h, room.w, room.y + room.h - item.y - item.h),
                rect(room.x, item.y, item.x - room.x, item.h),
                rect(item.x + item.w, item.y, room.x + room.w - item.x - item.w, item.h)]:
     if part.w > 0 and part.h > 0:
-      # (0.99.45: where a blur costs too much the dimming alone, as it is -- its cheap form had
-      # made the page black on a tablet, Jamra)
-      if not glassSolid and not cheapGlass and not (cheapGlassAuto and blurCostly(part)):
-        backdropBlur(part, max(1, int(float(dp(6)) * e)), dim, 0)
+      if blur: backdropBlur(part, max(1, int(float(dp(6)) * e)), dim, 0)
       else: fill(part, dim)
-  let rad = if radius < 0: float(dp(12)) else: radius
+  let rad = min(if radius < 0: float(dp(12)) else: radius, float(min(item.w, item.h)) / 2)
+  # (0.99.46: a square row under a rounded outline: its corners, outside the curve, dimmed as the
+  # page is -- they showed there on a light page, Jamra)
+  if rad >= 1: cornersOutside(item, rad, dim)
   softShadow(item, max(rad, float(dp(4))), max(1, int(10.0 * e)))
   # (its outline seen on a light page too: the page's ink faint there, white on a dark one)
   roundFrame(item, rad, 1, if onDark(): withAlpha(white, 120) else: withAlpha(th.text, 40))

@@ -1116,7 +1116,7 @@ again; the same look again, nothing).
 
 ## Splitters: split, vsplit
 
-Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings. `setSplitLook(slQuiet)` (0.99.38) draws every bar of the app in the window's colour, a small grip in its middle lit under the pointer (`splitLook()`); `slAuto`, the default (0.99.45), the look's -- 3.1's raised bar in Classic, in the newer looks a hairline with a grip seen at rest --; `slRaised` 3.1's in every look.
+Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings. `setSplitLook(slQuiet)` (0.99.38) draws every bar of the app in the window's colour, a small grip in its middle lit under the pointer (`splitLook()`); `slAuto`, the default (0.99.45), the look's -- 3.1's raised bar in Classic, in the newer looks a hairline with a grip seen at rest --; `slRaised` 3.1's in every look. `split(pos, height, minLeft, minRight)` (0.99.46) gives each side a smallest size, and then `pos` is in design pixels as they are, so a place kept in the settings stays right at every scale; `beginSplit` has every option by name. The bar is a stop of Tab between its two panes: the arrows move it, Shift by more, Home and End to its ends; a finger takes it from 14 points beside it; a screen reader finds a slider (`label` names it).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -1127,7 +1127,7 @@ var split1 = 140
 var splitFruits = @["Apple", "Banana", "Cherry", "Dates", "Figs", "Grapes"]
 var splitFruit = 1
 
-split(split1, 100):
+split(split1, 100, 90, 120):
   listbox(splitFruits, splitFruit, rows = -1)
 do:
   paragraph("Drag the bar between the panes.")
@@ -1149,10 +1149,37 @@ do:
 ```
 
 ```nim
+template split*(pos: var int; height, minLeft, minRight: int; left, right: untyped)
+```
+
+(0.99.46) `split` with the least each side is left: `pos` and both in design pixels, as a
+row's widths are -- `split(listW, -1, 240, 400): ... do: ...`: a list never under 240, the page
+beside it never under 400, on every screen.
+
+```nim
+template vsplit*(pos: var int; height, minUpper, minLower: int; upper, lower: untyped)
+```
+
+(0.99.46) `vsplit` with the least each side is left, all in design pixels.
+
+```nim
 template vsplit*(pos: var int; height: int; upper, lower: untyped)
 ```
 
 Two panes above each other; drag the bar between them.
+
+```nim
+proc beginSplit*(pos: var int; height: int; vertical = false; minFirst = 0; minSecond = 0;
+                 design = false; label = "")
+```
+
+Starts two panes (see `split` / `vsplit`): the first one's widgets
+follow, then `splitNext`, the second's, and `endSplit`. A pane whose
+content is taller than it scrolls. (0.99.46) `minFirst`, `minSecond`: the least each side is
+left (30 pixels when 0); `design`: `pos` and both in design pixels -- the same share on every
+screen, and what an app keeps in its settings --, else logical ones; `label`: what a screen
+reader calls the bar. The bar is a stop of Tab and a slider to a screen reader: the arrows
+move it (Shift: further), Home and End to its ends; a finger takes it from 14 points beside it.
 
 ```nim
 proc splitBar*(): int

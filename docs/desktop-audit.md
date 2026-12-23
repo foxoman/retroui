@@ -1,8 +1,8 @@
 # The desktop audit (0.94)
 
 A review of the kit as a desktop toolkit: its controls' shapes, its windows, menus, the
-keyboard, the mouse, the focus and what a screen reader hears -- in all four looks (Classic,
-Glass, Gloss, Harmony), light and dark, and high contrast. Every finding says how to see it
+keyboard, the mouse, the focus and what a screen reader hears -- in all six looks (Classic,
+Glass, Gloss, Harmony, and since 0.99.46 Web and Lumen), light and dark, and high contrast. Every finding says how to see it
 again, what it costs a person, the smallest fix, and where that fix is tested. What could not be
 tested here is said plainly at the end.
 
@@ -23,7 +23,7 @@ tested here is said plainly at the end.
 1. **The probes** (`tests/audit_desktop.nim`): each a short, scripted use of the controls as a
    person makes it -- presses, drags, the wheel, Tab, Alt, the arrows, Esc, Shift+F10 --, in a
    window kept in memory. Each prints PASS, or FINDING with what it saw, the look it saw it in
-   and how to see it again. Since 0.95 every probe runs in each of the four looks -- the
+   and how to see it again. Since 0.95 every probe runs in each of the looks (six since 0.99.46) -- the
    program runs itself once a look --, the focus ring in each look's light and dark schemes
    too (Gloss's Dark and Onyx among them):
 
@@ -34,7 +34,7 @@ tested here is said plainly at the end.
    ```
 
    On 0.93: 32 probes, 4 findings. On 0.94: 32 probes, none. Since 0.95, in four looks: 73
-   probes, none.
+   probes, none; 0.99.46, in six: 109, none.
 2. **By eye**: every control of the gallery in each look and scheme, light and dark; the
    pictures of docs/controls.md made again (`tools/shots.nim`).
 3. **The tour** (`tests/drive/run.sh`, `TOUR_STRICT=1`): the gallery's every page driven by
@@ -151,7 +151,7 @@ Marked so because the probes run in a window kept in memory, with input made up:
 
 ## Checks to run again
 
-- `nim c -r tests/audit_desktop.nim`: 73 probes in four looks, no findings.
+- `nim c -r tests/audit_desktop.nim`: 109 probes in six looks, no findings (0.99.46).
 - `tests/test_v094.nim`: the fixes above, kept fixed; `tests/test_glossfeel.nim`: Gloss's share
   of them (0.95).
 - `TOUR_STRICT=1 sh tests/drive/run.sh`: every page by its names; buttons named; targets apart.

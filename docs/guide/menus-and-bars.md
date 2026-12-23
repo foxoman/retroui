@@ -215,7 +215,7 @@ widget drawn last opens.
 
 ## popupMenu, openPopupMenu
 
-A menu dropped where you say: under a button, at the mouse. `openPopupMenu(key, x, y)` opens it, `popupMenu(key)` draws its items.
+A menu dropped where you say: under a button, at the mouse. `openPopupMenu(key, x, y)` opens it, `popupMenu(key)` draws its items. `openPopupMenuBeside(key, r)` (0.99.46) opens it over `r` -- some chosen words, a row --, or under it where there is no room above: what it is about stays in sight.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -252,6 +252,14 @@ Opens the menu `key` with its top left at `x`, `y` (under a button
 that drops it down); draw it with `popupMenu(key)`. (0.99.45) In the newer looks it comes
 six points under `y`, apart from what dropped it -- their menus had touched it, or sat over
 its edge; 3.1's hangs from it.
+
+```nim
+proc openPopupMenuBeside*(key: string; r: Rect; rows = 3)
+```
+
+(0.99.46) Opens the menu `key` for what is in `r` -- the words chosen, a picture -- without
+covering it: over it, where a phone's selection has its menu; under it where there is no room
+over. `rows`: about how many items it has, for its first frame.
 
 ```nim
 proc popupMenuOpen*(key: string): bool

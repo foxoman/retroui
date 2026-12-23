@@ -833,7 +833,12 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
       let bh = interact(id + 1, b, focusable = false)
       buttonFace(b, bh.down, rounded = false, bevel = 1, hot = hovered(b))
       let c = th.text
-      if v.playing:
+      if glassLook() and not glossLook():
+        # (0.99.46: the newer looks' symbol, not 3.1's triangle as high as the button)
+        let g = if v.playing: "\uf04c" else: "\uf04b"
+        let gs = style(size = 1.2)
+        text(b.x + (b.w - textWidth(g, gs)) div 2, b.y + (b.h - lineHeight(gs)) div 2, g, c, gs)
+      elif v.playing:
         let bw = max(2, CtrlH div 7)
         fill(b.x + b.w div 2 - bw - bw div 2, b.y + CtrlH div 4, bw, CtrlH div 2, c)
         fill(b.x + b.w div 2 + bw div 2, b.y + CtrlH div 4, bw, CtrlH div 2, c)
@@ -873,9 +878,14 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
           if mode == 1: discard systemCall("media.videoSeek", k & "\t" & $ms)
           elif v.gst != nil: v.gst.seekMs(ms)
           v.pos = ms
-      fill(track, th.field)
-      sunken(track)
-      if v.dur > 0:
+      if glassLook():
+        # (0.99.46: the look's own slider)
+        slideBar(rect(track.x, bar.y, track.w, barH), if v.dur > 0: float(clamp(v.pos, 0, v.dur)) / float(v.dur) else: 0.0,
+                 id + 2, th2.showsHover, th2.down, true, knob = v.dur > 0)
+      else:
+        fill(track, th.field)
+        sunken(track)
+      if v.dur > 0 and not glassLook():
         let fx = track.w * clamp(v.pos, 0, v.dur) div v.dur
         fill(rect(track.x + 1, track.y + 1, max(0, fx - 1), track.h - 2), th.select)
         let thumb = rect(track.x + fx - dp(4), bar.y + dp(4), dp(8), barH - dp(8))

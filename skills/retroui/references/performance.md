@@ -1,6 +1,6 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.45 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.46 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
@@ -519,6 +519,7 @@ first frame made 88 glyphs and sent 138 masks in it, 13 ms).
 | Reading "ms" of a frame as its cost | the wait for the screen is in it: 11.6 ms of which 11.4 waited | "own work" in `frameReportText` |
 | Building strings and seqs every frame for what does not change | allocations at rest: the allocator's work, memory churn | keep them; `RETRO_STRICT=1` with `-d:nimAllocStats` says which frames |
 | A page's first frame laying out hundreds of new words | a frame of 10-15 ms as it shows | `warmText(words, style)` before it shows |
+| The first line of code (or bold, or Arabic) a scroll brings | one frame of 8-17 ms: its font unpacked in it | `warmFont(style(mono = true))` when the page opens (0.99.46) |
 | Judging speed in a debug build | ten times slower | `-d:release` |
 | `drawImage` of a whole canvas picture every frame | a copy a frame | `ctx.layer(...)`: drawn once, copied after |
 | Sending a speed log without a drag in it | no gaps measured: a still finger asks for no frame | drag the lists and the dials while it records |

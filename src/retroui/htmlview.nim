@@ -672,7 +672,9 @@ type
 
 var
   docCache: seq[tuple[h: Hash; n: int; doc: LayoutDoc]]
-  pageCache: seq[tuple[key: PageKey; page: ref LayoutPage]]
+  pageCache: seq[tuple[key: PageKey; page: ref LayoutPage; used: int; plain: string]]
+    ## (the pages laid out: `used`, the frame each was last drawn in; `plain`, its text for a screen
+    ## reader once one listens)
 
 proc docOf(html: string; h: Hash): LayoutDoc =
   for i, e in docCache:
@@ -698,13 +700,10 @@ proc pageOfHash(html: string; h: Hash; width: int; baseDir: string; images: Html
   ## laid out once; kept).
   let key: PageKey = (h, html.len, width, baseDir, imgVersion, textSize(), ui.k,
                       ord(uiFont()), pxScale, zoom)
-  for i, e in pageCache:
-    if e.key == key:
-      if i > 0:
-        let x = pageCache[i]
-        pageCache.delete(i)
-        pageCache.insert(x, 0)
-      return pageCache[0].page
+  for e in pageCache.mitems:
+    if e.key[0] == h and e.key == key:
+      e.used = ui.frameNo
+      return e.page
   let span = profBegin("page: lay out")     # (the frame profiler's: once a page, then kept)
   defer: profEnd("page: lay out", span)
   let d = docOf(html, h)
@@ -712,8 +711,31 @@ proc pageOfHash(html: string; h: Hash; width: int; baseDir: string; images: Html
   var pk = hash(baseDir)
   if images != nil: pk = pk !& hash(cast[int](rawProc(images))) !& hash(cast[int](rawEnv(images)))
   result[] = layoutDoc(d, width, picSource(baseDir, images), imgVersion, !$pk, zoom)
-  pageCache.insert((key, result), 0)
-  if pageCache.len > 8: pageCache.setLen(8)
+  # (0.99.46: what is on the screen is never let go of for a new one -- eight had been kept, and a
+  # thread with more replies in view than that laid every one out again each frame, its selection
+  # lost with the page it was in --: past eight, the least lately drawn go, not while they are few
+  # and small)
+  pageCache.add (key, result, ui.frameNo, "")
+  var items = 0
+  for e in pageCache: items += e.page.items.len
+  while pageCache.len > 8 and (items > 12_000 or pageCache.len > 96):
+    var old = 0
+    for i in 1 ..< pageCache.len:
+      if pageCache[i].used < pageCache[old].used: old = i
+    if pageCache[old].used >= ui.frameNo - 1: break
+    items -= pageCache[old].page.items.len
+    pageCache.del old
+
+proc plainOf(html: string; p: ref LayoutPage): lent string =
+  ## (a page's text for a screen reader, made once: 0.99.46 -- it was read again each frame, a block
+  ## at a time, while one listened)
+  var at = 0
+  for i in 0 ..< pageCache.len:
+    if pageCache[i].page == p:
+      at = i
+      if pageCache[i].plain.len == 0: pageCache[i].plain = docOf(html, hash(html)).plainText()
+      break
+  pageCache[at].plain
 
 proc pageOf(html: string; width: int; baseDir: string; images: HtmlImageSource;
             zoom = 1.0): ref LayoutPage =
@@ -817,6 +839,7 @@ type
     zoom: float                ## the zoom the page is laid out at (0: none yet)
     w: int                     ## ... its width
     src: Hash                  ## ... and which page
+    toldA, toldB: SelPos       ## the choice `HtmlEvent.selection` last told (0.99.46)
 
 var views: Table[Id, ViewState]
 
@@ -1134,11 +1157,36 @@ proc touchSelectDraw(p: ref LayoutPage; v: var ViewState; area: Rect; ox, oy: in
       disc(float(q.x), float(cy), float(gripR), th.select)
     popLayer()
 
-proc selectionMenu(id: Id; p: ref LayoutPage; v: var ViewState; area: Rect) =
-  ## (0.99.43: the menu of a right click or a long press -- Copy, Select all, Share)
+proc selectionRect(p: ref LayoutPage; v: ViewState; ox, oy: int): Rect =
+  ## (0.99.46: the box round the chosen words' lines on the screen)
+  let (a, b) = v.ordered
+  var x0, y0 = high(int)
+  var x1, y1 = low(int)
+  for i in a.item .. b.item:
+    template d: untyped = p.items[i]
+    if d.kind notin {dkText, dkMarker}: continue
+    x0 = min(x0, int(d.x) + ox)
+    y0 = min(y0, int(d.y) + oy)
+    x1 = max(x1, int(d.x + d.w) + ox)
+    y1 = max(y1, int(d.y + d.h) + oy)
+  if x1 > x0 and y1 > y0: rect(x0, y0, x1 - x0, y1 - y0) else: rect(ui.mx, ui.my, 1, 1)
+
+proc selectionMenu(id: Id; p: ref LayoutPage; v: var ViewState; area: Rect; ox, oy: int;
+                   menu: openArray[string]): int =
+  ## (0.99.43: the menu of a right click or a long press -- Copy, Select all, Share; 0.99.46: the
+  ## app's own items, `menu`, after them: which was picked, -1 none)
+  result = -1
   # (its name made only when a menu is open: a frame takes no memory)
   template menuKey: string = "html-menu:" & $uint32(id)
-  if canInput() and ui.rpressed and mouseIn(area): openPopupMenu(menuKey, ui.mx, ui.my)
+  if canInput() and ui.rpressed and mouseIn(area):
+    if finger() and longPressed() and v.hasSel:
+      # (0.99.46: over the words chosen, or under their last line and its handle: it had opened over
+      # them and hid it, Jamra)
+      let k = intersect(selectionRect(p, v, ox, oy), clipRect())
+      let g = dp(14)
+      openPopupMenuBeside(menuKey, rect(k.x, k.y - g, k.w, k.h + 2 * g), 3 + menu.len)
+    else: openPopupMenu(menuKey, ui.mx, ui.my)
+    ui.rpressed = false             # (the press is the words': not the row's they are on, 0.99.46)
   if ui.popup != 0 and beginPopupMenuFor(menuKey):
     let some = v.hasSel
     if menuItem("&Copy", "Ctrl+C", enabled = some): putClipboardText(selectedText(p, v))
@@ -1148,6 +1196,10 @@ proc selectionMenu(id: Id; p: ref LayoutPage; v: var ViewState; area: Rect) =
     # (Share on a touch screen, where the app has `retroui/system`'s: `shareTextHook`)
     if ui.touch and shareTextHook != nil and menuItem("&Share", enabled = some):
       discard shareTextHook(selectedText(p, v))
+    if menu.len > 0:
+      menuSeparator()
+      for i, m in menu:
+        if menuItem(m, enabled = some): result = i
     endMenu()
 
 proc drawPage(p: ref LayoutPage; ox, oy: int; clip: Rect; v: ptr ViewState; canClick: bool;
@@ -1212,14 +1264,43 @@ type HtmlEvent* = object
   wantedImages*: seq[string]
     ## pictures the page has that it got no picture for (not `data:`): for
     ## the app to fetch, then call `htmlImagesChanged`
+  selected*: bool      ## (0.99.46) words of it are chosen now (`htmlView`, a selectable `htmlBlock`)
+  selection*: string   ## (0.99.46) the words chosen: given in the frame an item of the app's was
+                       ## picked (`picked`) and in the one the choice changed, else "" -- all of it
+                       ## at any time: `htmlSelection()`
+  picked*: int         ## (0.99.46) which of the app's own items (`menu`) was picked in the menu of
+                       ## the words chosen, -1 none
+
+var chosenIn: tuple[id: Id; page: ref LayoutPage]
+  ## (0.99.46: the view whose words were chosen last, and its page: `htmlSelection`)
+
+proc htmlSelection*(): string =
+  ## (0.99.46) The words chosen now in the `htmlView` or the selectable `htmlBlock` that has a
+  ## selection, "" none: what a key of the app's own (Reply with quote) takes.
+  if chosenIn.page == nil: return ""
+  let v = views.getOrDefault(chosenIn.id)
+  if v.page == chosenIn.page.serial: result = selectedText(chosenIn.page, v)
+
+proc tellSelection(ev: var HtmlEvent; id: Id; p: ref LayoutPage; v: var ViewState) =
+  ## (the choice as the app is told it: its words when it changed -- the press let go -- or when an
+  ## item of the app's was picked for it)
+  ev.selected = v.hasSel
+  if ev.selected: chosenIn = (id, p)
+  elif chosenIn.id == id: chosenIn.page = nil
+  if ev.picked >= 0: ev.selection = selectedText(p, v)
+  elif not ui.mouseDown and (v.toldA != v.a or v.toldB != v.b):
+    if ev.selected: ev.selection = selectedText(p, v)
+    (v.toldA, v.toldB) = (v.a, v.b)
 
 proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlImageSource = nil;
-               padding = -1; zoom: ptr float = nil): HtmlEvent {.discardable.} =
+               padding = -1; zoom: ptr float = nil; menu: openArray[string] = []): HtmlEvent {.discardable.} =
   ## HTML in a framed view that scrolls (wheel, finger, scroll bar, arrows,
   ## Page keys, Space, Home, End). Returns the link clicked (links to
   ## "#a-name" scroll there themselves) and the one under the pointer.
   ## Text is selected with the mouse (a double click: a word), Ctrl+C
-  ## copies it (or all of it), Ctrl+A selects all. Pictures: `data:` ones
+  ## copies it (or all of it), Ctrl+A selects all; (0.99.46) the event says so (`selected`, its
+  ## words in `selection` as the choice changes), and `menu` puts the app's own items in the menu of
+  ## the words chosen -- "Reply with quote" --, `picked` the one chosen. Pictures: `data:` ones
   ## from the page, others from `images` or files in `baseDir`; those it
   ## has none for are in `wantedImages`. `padding` (pixels, -1: a
   ## comfortable default) is room around the page. `key` tells several
@@ -1234,6 +1315,7 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
   ## wider than the view (zoomed in far) scrolls sideways too: Shift+wheel,
   ## a finger, the bar at the bottom, Left and Right.
   let r = place(0, if height < 0: remainingH() else: height, fill = true)
+  result.picked = -1
   let id = makeId(fnv(key, static(fnv("htmlview"))))   # (idOf of them glued, not glued: 0.99.16)
   var st = state(id)
   var hit = interact(id, r)
@@ -1296,7 +1378,7 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
       v.page = page.serial
       v.dragging = false
     else:
-      v = ViewState(page: page.serial, a: noSel(), b: noSel(), anchor: noSel())
+      v = ViewState(page: page.serial, a: noSel(), b: noSel(), anchor: noSel(), toldA: noSel(), toldB: noSel())
   v.zoom = zl
   v.w = pw
   v.src = src
@@ -1413,7 +1495,8 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
   beginKeepSides(inner)
   touchSelectDraw(page, v, inner, ox, oyOf(y))
   endKeepSides()
-  selectionMenu(id, page, v, inner)
+  result.picked = selectionMenu(id, page, v, inner, ox, oyOf(y), menu)
+  tellSelection(result, id, page, v)
   if hit.focused: dots(inset(r, 1), th.text)
   if hoverLink >= 0 and hoverLink < page.links.len:
     result.hover = page.links[hoverLink]
@@ -1434,19 +1517,19 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
   state(id) = st
   views[id] = v
   if accessOn:
-    accessNode(arTextArea, value = docOf(html, hash(html)).plainText(), id = id, r = r,
+    accessNode(arTextArea, value = plainOf(html, page), id = id, r = r,
                states = {asReadOnly, asMultiLine})
   ui.lastId = id
   ui.lastRect = r
 
 proc htmlView*(html: string; zoom: var float; baseDir = ""; height = -1; key = "";
-               images: HtmlImageSource = nil; padding = -1): HtmlEvent {.discardable.} =
+               images: HtmlImageSource = nil; padding = -1; menu: openArray[string] = []): HtmlEvent {.discardable.} =
   ## `htmlView` that zooms, its zoom in `zoom` (the app's to keep):
   ## `htmlView(body, settings.mailZoom, key = "mail")`.
-  htmlView(html, baseDir, height, key, images, padding, addr zoom)
+  htmlView(html, baseDir, height, key, images, padding, addr zoom, menu)
 
 proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil;
-                zoom = 1.0; selectable = false; key = ""): HtmlEvent {.discardable.} =
+                zoom = 1.0; selectable = false; key = ""; menu: openArray[string] = []): HtmlEvent {.discardable.} =
   ## HTML flowing in the layout at its natural height (in a page that
   ## scrolls, a card, a dialog). Pictures as in `htmlView`; `zoom` as
   ## there (1.0 normal, 0.5 .. 3.0), set by the app.
@@ -1455,8 +1538,16 @@ proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil
   ## a word by a double click, Ctrl+C and Ctrl+A --, and by a finger: held on a word, then the
   ## handles at its ends dragged; a right click or a long press has Copy, Select all and Share
   ## (on a touch screen, with `retroui/system` imported).
+  ## (0.99.46) `selected`, `selection` and `picked` of the event say what is chosen and which of the
+  ## app's own items (`menu`) was picked for it:
+  ##
+  ## .. code-block:: nim
+  ##   let e = htmlBlock(reply.html, selectable = true, menu = ["Reply with quote", "Search"])
+  ##   if e.picked == 0: quote(e.selection)
+  ##
   ## One selection at a time in a page: choosing in another block lets this one's go. `key`
   ## tells apart blocks whose HTML is as long and as tall (the same reply twice).
+  result.picked = -1
   let width = if w > 0: w else: available()
   let page = pageOf(html, max(20, width), baseDir, images, layoutZoom(zoom))
   let r = place(width, page.height)
@@ -1464,7 +1555,7 @@ proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil
            else: makeId(fnv(html.len, fnv(width, fnv(page.height, static(fnv("htmlblock"))))))
   let clip = intersect(r, clipRect())
   # (a selection kept for the block that has it alone: a page of a thousand replies keeps one)
-  var v = ViewState(page: page.serial, a: noSel(), b: noSel(), anchor: noSel())
+  var v = ViewState(page: page.serial, a: noSel(), b: noSel(), anchor: noSel(), toldA: noSel(), toldB: noSel())
   if selectable and blockSel == id:
     let was = views.getOrDefault(id)
     if was.page == page.serial: v = was
@@ -1541,13 +1632,14 @@ proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil
     beginKeepSides(r)
     touchSelectDraw(page, v, clip, r.x, r.y)
     endKeepSides()
-    selectionMenu(id, page, v, clip)
+    result.picked = selectionMenu(id, page, v, clip, r.x, r.y, menu)
     if v.hasSel and blockSel != id:
       # (a long press's word, Select all from its menu: this block's selection now)
       if blockSel != 0: views.del blockSel
       blockSel = id
     if overText and hoverLink < 0 and canHover(): ui.cursor = curIbeam
     if ui.released or not ui.mouseDown: v.dragging = false
+    tellSelection(result, id, page, v)
     if blockSel == id: views[id] = v
   if hoverLink >= 0 and hoverLink < page.links.len:
     result.hover = page.links[hoverLink]
@@ -1558,7 +1650,7 @@ proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil
     passClick()             # (0.99.45: nothing chosen, no link: a feed row's tap -- Jamra's replies)
   result.wantedImages = page.wanted
   if accessOn:
-    accessNode(arTextArea, value = docOf(html, hash(html)).plainText(), id = id, r = r,
+    accessNode(arTextArea, value = plainOf(html, page), id = id, r = r,
                states = {asReadOnly, asMultiLine})
   ui.lastId = id
   ui.lastRect = r
@@ -3464,11 +3556,13 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
         let ext = path.splitFile.ext.toLowerAscii
         pushFrame(rect(r.x, r.y, r.w, r.h))
         var ev: HtmlEvent
-        if ext in [".md", ".markdown"]:
-          let m = markdownView(text, height = r.h, baseDir = path.parentDir,
-                               key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
-          ev.link = m.link
-          wev.title = path.extractFilename
+        const readsMarkdown = not leftOut("markdown")   # (not called: not in the program)
+        if readsMarkdown and ext in [".md", ".markdown"]:
+          when readsMarkdown:
+            let m = markdownView(text, height = r.h, baseDir = path.parentDir,
+                                 key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))
+            ev.link = m.link
+            wev.title = path.extractFilename
         elif ext in [".html", ".htm", ".xhtml", ".xht", ""]:
           ev = htmlView(text, baseDir = path.parentDir, height = r.h,
                         key = keptText(hash(key) !& hash(path), "web:" & key & ":" & path))

@@ -9,7 +9,10 @@
 ##   SHOTS_ONLY=button,combo ./shots                      only these pictures, no guide
 ##   SHOTS_MD=part.md SHOTS_ONLY=button ./shots            ... and their parts of the guide in part.md
 ##   SHOTS_COST=cost.tsv ./shots                           (0.99.27) each example's cost, no pictures
-##   SHOTS_AUDIT=audit.tsv ./shots                         (0.99.34) each example in the four looks,
+##   SHOTS_AUDIT=audit.tsv SHOTS_AUDIT_LOOK=lumen SHOTS_AUDIT_ALL=dir ./shots   (0.99.46) one look, whole
+##   SHOTS_INKS=inks.tsv ./shots                           (0.99.46, -d:retroInkCheck) each example's
+##                                                        words measured in every look and scheme
+##   SHOTS_AUDIT=audit.tsv ./shots                         (0.99.34) each example in the six looks,
 ##                                                         light and dark: what is wrong in which
 ##
 ## SHOTS_COST (0.99.27, built with -d:nimAllocStats for its allocations): each example of the guide
@@ -33,6 +36,7 @@ import retroui/[textwidgets, richedit, qrcode, pdfview, tilemap, mvt, capture, m
                 textengine, floating, feed, picture, game, lottie, jpeg, shelves, ninepatch, speedlog]
 import retroui/uirelays/[coords, screen, input, services]
 include "../tests/carscene"
+when defined(retroInkCheck): import ../tests/inkfaults
 
 # ---- a sample home: the files the file controls show ------------------------------------------------
 
@@ -754,13 +758,13 @@ do:
     label("The page of tab " & $(tabSel + 1))
 
 example("split", "Splitters: split, vsplit",
-        "Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings. `setSplitLook(slQuiet)` (0.99.38) draws every bar of the app in the window's colour, a small grip in its middle lit under the pointer (`splitLook()`); `slAuto`, the default (0.99.45), the look's -- 3.1's raised bar in Classic, in the newer looks a hairline with a grip seen at rest --; `slRaised` 3.1's in every look.",
-        360, 110, ["split", "vsplit", "splitBar", "setSplitLook", "splitLook"], std3):
+        "Two panes with a bar between them to drag: side by side (`split`) or one above the other (`vsplit`). `pos` is where the bar is; keep it in your settings. `setSplitLook(slQuiet)` (0.99.38) draws every bar of the app in the window's colour, a small grip in its middle lit under the pointer (`splitLook()`); `slAuto`, the default (0.99.45), the look's -- 3.1's raised bar in Classic, in the newer looks a hairline with a grip seen at rest --; `slRaised` 3.1's in every look. `split(pos, height, minLeft, minRight)` (0.99.46) gives each side a smallest size, and then `pos` is in design pixels as they are, so a place kept in the settings stays right at every scale; `beginSplit` has every option by name. The bar is a stop of Tab between its two panes: the arrows move it, Shift by more, Home and End to its ends; a finger takes it from 14 points beside it; a screen reader finds a slider (`label` names it).",
+        360, 110, ["split", "vsplit", "beginSplit", "splitBar", "setSplitLook", "splitLook"], std3):
   var split1 = 140
   var splitFruits = @["Apple", "Banana", "Cherry", "Dates", "Figs", "Grapes"]
   var splitFruit = 1
 do:
-  split(split1, 100):
+  split(split1, 100, 90, 120):
     listbox(splitFruits, splitFruit, rows = -1)
   do:
     paragraph("Drag the bar between the panes.")
@@ -976,8 +980,9 @@ do:
   finally: styleNone()
 
 example("control", "control: a control of your own",
-        "For a control you draw yourself: `control(id, r, role, label)` gives what happened to it this frame -- the pointer over it, held, clicked or tapped, the keyboard's focus (Tab and Shift+Tab reach it in the order controls are drawn), Space or Enter as a click while it has it -- and a screen reader reads it as `role` named `label` (its `value`, `checked`, `chosen`) and can press it. Draw it by what it says; `focusDots` round it shows the focus.",
-        320, 90, ["control"], basicNoHover):
+        "For a control you draw yourself: `control(id, r, role, label)` gives what happened to it this frame -- the pointer over it, held, clicked or tapped, the keyboard's focus (Tab and Shift+Tab reach it in the order controls are drawn), Space or Enter as a click while it has it -- and a screen reader reads it as `role` named `label` (its `value`, `checked`, `chosen`) and can press it. Draw it by what it says; `focusDots` round it shows the focus. The looks' own pieces are for it too (0.99.46): `dropArrow` the arrow of what opens, `boxChevron` one at the end of a box, `dropFace` the face of what drops from it, `slideBar` a slider's bar and knob, `cardLine` whether the look puts a line round a card, `liquidSwell` how far a glass button swells while it is held.",
+        320, 90, ["control", "dropArrow", "boxChevron", "dropFace", "slideBar", "cardLine", "liquidSwell"],
+        basicNoHover):
   var dialOn = false
 do:
   let r = place(dp(64), dp(64))
@@ -1897,8 +1902,8 @@ example("contextmenu", "contextMenu",
 opts(act = acRightClick)
 
 example("popupmenu", "popupMenu, openPopupMenu",
-        "A menu dropped where you say: under a button, at the mouse. `openPopupMenu(key, x, y)` opens it, `popupMenu(key)` draws its items.",
-        300, 140, ["popupMenu", "openPopupMenu", "popupMenuOpen"], std3):
+        "A menu dropped where you say: under a button, at the mouse. `openPopupMenu(key, x, y)` opens it, `popupMenu(key)` draws its items. `openPopupMenuBeside(key, r)` (0.99.46) opens it over `r` -- some chosen words, a row --, or under it where there is no room above: what it is about stays in sight.",
+        300, 140, ["popupMenu", "openPopupMenu", "openPopupMenuBeside", "popupMenuOpen"], std3):
   var sortBy = 0
 do:
   if button("&Sort by"):
@@ -2023,8 +2028,8 @@ do:
 opts(reset = proc () = inputOpen = true)
 
 example("dialog", "dialog",
-        "A dialog of your own: any controls in its body. Esc closes it. Something a control in it opens over it -- a page of choices, a dialog of its own -- is drawn as the dialog ends with `afterDialog(proc () = ...)`, so it lies over the dialog and not under the rest of its content (a settings row's page of choices does it by itself).",
-        400, 180, ["dialog", "afterDialog"], std3):
+        "A dialog of your own: any controls in its body. Esc closes it. Something a control in it opens over it -- a page of choices, a dialog of its own -- is drawn as the dialog ends with `afterDialog(proc () = ...)`, so it lies over the dialog and not under the rest of its content (a settings row's page of choices does it by itself). Before it (0.99.46): `noCloseButton()` -- it waits for one of its buttons, Esc nothing --, `dialogAsAlert()` -- a small box even where dialogs are whole pages. In the Lumen look its last row of buttons stands on a strip at its foot.",
+        400, 180, ["dialog", "afterDialog", "noCloseButton", "dialogAsAlert"], std3):
   var dlgOpen = true
   var dlgCopies = 2
   var collate = true
@@ -2455,7 +2460,7 @@ example("navbar", "navBar",
 opts(looks = phoneLooks)
 
 example("appbar", "appBar",
-        "The look's bar with the app's own controls on it (0.99.45) -- a reader's tool buttons and a title of two lines, a search box --: laid out as its body says, on the bar's face from one side of the pane to the other and up to the bars over it (`bleed`, the band `navBar` takes), as tall as its controls. The kit's labels and tool buttons on it take its ink (`barInk()`): white on Gloss's bar. `appBar(key, tools = true)`: a pane's tools on a tool bar's face.",
+        "The look's bar with the app's own controls on it (0.99.45) -- a reader's tool buttons and a title of two lines, a search box --: laid out as its body says, on the bar's face from one side of the pane to the other and up to the bars over it (`bleed`, the band `navBar` takes), as tall as its controls. The kit's labels and tool buttons on it take its ink (`barInk()`, `hereInk()`): white on Gloss's bar -- and what has a face of its own on it, a search box, a button, a chip, keeps the ink of that face (0.99.46). In a pane it reaches the pane's own edges, with a little air over and under its controls. `appBar(key, tools = true)`: a pane's tools on a tool bar's face.",
         420, 70, ["appBar", "beginAppBar", "endAppBar", "barInk", "bleed"], std3):
   discard
 do:
@@ -2547,8 +2552,8 @@ do:
 opts(looks = phoneLooks, both = true)
 
 example("swipecommit", "swipeCommit",
-        "A row swiped to do something at once, as a phone's mail has it (0.99.45): dragged across -- with the mouse too -- its content goes with the finger and a band behind it names the action, gray until the finger is past two fifths of the row, then in its color (red toward the start, green toward the end by default), felt once; let go past that line it is done (`done`: `sdLeft` the `trailing` action, `sdRight` the `leading` one), else it glides back. Draw the row's content at `face`. `swipeActions` shows buttons instead.",
-        360, 80, ["swipeCommit", "SwipeCommit"], std3):
+        "A row swiped to do something at once, as a phone's mail has it (0.99.45): dragged across -- with the mouse too -- its content goes with the finger and a band behind it names the action, gray until the finger is past two fifths of the row, then in its color (red toward the start, green toward the end by default), felt once; let go past that line -- `swipeLine(w)`: never more than 140 points away, on a tablet's wide row too (0.99.46) -- it is done (`done`: `sdLeft` the `trailing` action, `sdRight` the `leading` one), else it glides back. Draw the row's content at `face`. `swipeActions` shows buttons instead.",
+        360, 80, ["swipeCommit", "SwipeCommit", "swipeLine"], std3):
   var mailRead = false
 do:
   let r = place(0, dp(64), fill = true)
@@ -2633,7 +2638,7 @@ opts(looks = phoneLooks)
 
 
 example("tableitem", "tableItem, tableHeader",
-        "A row whose content is its body (0.99.45) -- a story's source, its headline, its points and comments --, as tall as it, pressed, chosen (`selected`, the page shown beside the list) and its line to the next drawn by the look as a `tableRow`'s; `read`: its words softer. The kit's labels in it take the row's ink, white on the highlight; controls in it take their own presses. `tableHeader(title)`: a header in a group's style alone, over cards.",
+        "A row whose content is its body (0.99.45) -- a story's source, its headline, its points and comments --, as tall as it, pressed, chosen (`selected`, the page shown beside the list) and its line to the next drawn by the look as a `tableRow`'s; `read`: its words softer. The kit's labels in it take the row's ink, white on the highlight (`hereInk()`, `hereMuted()` for what the app draws itself, 0.99.46); controls in it take their own presses. `tableHeader(title)`: a header in a group's style alone, over cards.",
         360, 250, ["tableItem", "beginTableItem", "endTableItem", "tableHeader"], std3):
   var storyOpen = 1
 do:
@@ -2647,6 +2652,43 @@ do:
         label(meta)
       if h.clicked: storyOpen = i
 opts(looks = phoneLooks)
+
+example("feedrow", "feedRow",
+        "A row of a feed -- a story, a message, a post -- in one call (0.99.46): its content is the body, the row as tall as it; the look draws it held, under the pointer, `selected` (the page beside the list shows it), `read` (softer) and the line to the next. One call owns the press on it: a tap opens it (`clicked`), a swipe does `trailing` or `leading` at once (`done`), a hold or a right click lifts it with its `menu` (`action`), a scroll is the page's, and a button on it takes its own. The first argument tells the rows apart: the item's own id.",
+        360, 270, ["feedRow", "beginFeedRow", "endFeedRow", "FeedRowHit"], std3):
+  var newsOpen = 0
+  var newsSaved = [false, true, false]
+do:
+  for i, (site, head) in [("news.example.com", "A reader for the news, made in Nim"),
+                          ("blog.example.org", "Frames that wait for the glass"),
+                          ("lab.example.net", "A font with two scripts, one hand")]:
+    let h = feedRow("news" & $i, selected = newsOpen == i, read = i == 2, trailing = "Save",
+                    leading = "Hide", menu = ["Save", "Copy link", "Share"]):
+      row([-1, 0]):
+        label(site, color = hereMuted())
+        if toolButton(nfBookmark, "Save", down = newsSaved[i]):
+          newsSaved[i] = not newsSaved[i]
+      label(head, bold = true)
+    if h.clicked: newsOpen = i
+    if h.done == sdLeft or h.action == 0: newsSaved[i] = true
+opts(looks = phoneLooks)
+
+example("hereink", "hereInk, withInk, beginInk",
+        "Each surface has its own ink (0.99.46): the page's, a bar's, a chosen row's, a control's own face. The kit's words and icons take the one of the surface they lie on; for what the app draws, `hereInk()` is the ink that reads here, `hereMuted()` the softer one, `hereFace()` the face under it -- not `ui.theme.text`, which is the page's. A face of your own: `withInk(ink, face)` round what lies on it -- its buttons and text boxes come in the look's scheme that reads there, `schemeOn(face)` --, or `inkOver(face)` for the ink alone. A color of your own -- a state's green, a link's blue -- is kept where it reads and moved toward white or black where it does not by `readsHere(c)` (on what is under it now) and `readsOn(c, face)`; `bareInk(c)` is what `label` makes of the color it is given, `hintInk()` a box's hint, `inkSurface()` which surface this is.",
+        360, 120, ["hereInk", "hereMuted", "hereFace", "withInk", "beginInk", "endInk", "inkOver", "readsHere",
+                   "readsOn", "bareInk", "hintInk", "inkSurface", "schemeOn"], std3):
+  discard
+do:
+  let band = color(24, 60, 92)
+  let r = place(0, 2 * ItemH + dp(32), fill = true)
+  roundRect(r, float(dp(12)), band)
+  windowBox(inset(r, dp(12))):
+    withInk(inkOver(band), band):
+      row([-1, 0]):
+        col(0):
+          label("On a face of the app's own", bold = true)
+          label("the kit's words read on it", color = hereMuted())
+        discard button("Open")
 
 example("edittable", "editTableGroup, tableMoved",
         "A list an Edit button puts in edit mode: a red minus before each row -- tapped, a Delete button at its end, tapped, the row's `deleted` --, and a grip at its end to drag it to another place (`tableMoved` says from where to where). The bar's Edit becomes Done. Its rows: `tableRow`, `checkRow`, `swipeRow`.",
@@ -3723,8 +3765,8 @@ gets a button that opens it in the browser.
 """)
 
 example("htmlview", "htmlView, htmlBlock",
-        "HTML: headings, paragraphs, bold, colors, tables, lists, pictures and links (reported when clicked). `htmlBlock` is the same without its own scroll bar, as a part of a page. Text is chosen with the mouse -- dragged over, a word by a double click, Ctrl+C and Ctrl+A -- and with a finger: held on a word, then the handles at its ends dragged; a right click or a long press has Copy, Select all and Share (0.99.43). `htmlBlock(..., selectable = true)` does the same, one block's selection at a time in a page.",
-        420, 230, ["htmlView", "htmlBlock", "htmlToMarkdown"], focus4):
+        "HTML: headings, paragraphs, bold, colors, tables, lists, pictures and links (reported when clicked). `htmlBlock` is the same without its own scroll bar, as a part of a page. Text is chosen with the mouse -- dragged over, a word by a double click, Ctrl+C and Ctrl+A -- and with a finger: held on a word, then the handles at its ends dragged; a right click or a long press has Copy, Select all and Share (0.99.43). `htmlBlock(..., selectable = true)` does the same, one block's selection at a time in a page. What is chosen is the app's to use (0.99.46): `selected` when it changed, `selection` its text, and `menu = [\"Reply with quote\", \"Search\"]` puts the app's own items first in that menu, `picked` the one chosen; the menu opens over the words, never on them.",
+        420, 230, ["htmlView", "htmlBlock", "htmlSelection", "htmlToMarkdown"], focus4):
   htmlView("<h3>Sales <u>report</u></h3><p>Up <b>12%</b>, costs " &
            "<span style=\"color:#c00\">down</span>, <mark>new store</mark> open.</p>" &
            "<table><tr><th>Month</th><th align=right>Sales</th></tr>" &
@@ -4391,22 +4433,22 @@ proc themeLook(name: string; t: Theme): Look =
   ## (a look's own schemes in their look)
   let before = Classic
   var lk = lookClassic
-  for l in [lookGlass, lookGloss, lookWeb]:
+  for l in [lookGlass, lookGloss, lookWeb, lookLumen]:
     if t in [lookSchemes(l).light, lookSchemes(l).dark]: lk = l
   look(name, proc () = (ui.theme = t; uiLook = lk), proc () = (ui.theme = before; uiLook = lookClassic))
 
 part("Looks", """
 ### Themes
 
-Thirty-seven color schemes come with the kit (`builtinThemes`): Classic,
+Forty-three color schemes come with the kit (`builtinThemes`): Classic,
 Gray, Dark, OLED Black, Ocean, Desert, Plum, Hot Dog, Paper, High Contrast,
 High Contrast White, Midnight, Emerald, Rose, Slate, Mahogany, Amber and
 Green Screen -- ten made for a phone's screen, from white to dark:
 Notes (a notepad's cream paper and amber marker), Snow (white, a blue
 highlight), Mint, Sky, Blossom, Lavender and Sunset (pale, each with a
 colour of its own), and the dark Graphite, Dusk and Night Notes -- and a
-light and a dark one for each of the looks: Glass and Gloss (shown
-here in their looks), and Gloss Onyx -- and three more in two or three
+light and a dark one for each of the looks: Glass, Gloss, Harmony, Web and
+Lumen (shown here in their looks), and Gloss Onyx -- and three more in two or three
 colours each: Cheddar (cheddar, iron-ore red and pine green), Twilight
 (violet carmine and a meadow teal), Tangerine (tangerine and sailor
 blue) and Sage (sage with honey oak). Gloss draws its bars, its blue parts and its
@@ -4594,6 +4636,76 @@ opts(inline = true, looks = @[webLookOf("Web", false), webLookOf("Web, dark", tr
                               webLookOf("Web, amber", false, color(232, 155, 60)),
                               webLookOf("Web, amber, dark", true, color(232, 155, 60)),
                               webLookOf("Web, violet, dark", true, color(124, 58, 237))])
+
+proc lumenLookOf(name: string; dark: bool; accent = Color()): Look =
+  ## (a picture in the Lumen look: its own scheme, or one made from `accent`)
+  look(name, proc () =
+    if accent.a != 0: useLumenAccent(accent)
+    uiLook = lookLumen
+    ui.theme = if dark: lookSchemes(lookLumen).dark else: lookSchemes(lookLumen).light,
+    proc () =
+      if accent.a != 0: useLumenAccent(color(0, 120, 212))
+      uiLook = lookClassic
+      ui.theme = Classic)
+
+var lumenOn = true
+var lumenRoom = 1
+var lumenVolume = 60
+var lumenView = 0
+var lumenNights = 3
+var lumenMore = true
+example("lumenlook", "The Lumen look: Windows 11's",
+        "`uiLook = lookLumen` (0.99.46): the controls as Windows 11's own apps draw them -- a button near white with a darker line along its foot, a text box whose foot line turns to the accent with the keys, a switch of 40 by 20, a slider's white knob with the accent in it, the chosen row marked by a short bar, a drop-down's list opening over its box, corners of 4 and of 8 for what floats -- at their sizes: controls 32 high, text of 14. A dialog has its title large in it and its buttons in equal widths on a strip at its foot, the page dimmed behind; `alertBox` is one. Every kind takes a style of the look's own, so a style the app sets (`buttonStyle = ...`) still wins. `useLumenAccent(color)` takes the accent a person picks -- a shade deeper on the light scheme, a tint of it on the dark, the words on it black or white as they read; `RETRO_ACCENT=108943` tries one on any app, `RETRO_LOOK=lumen` the look. Its pieces draw a control of your own in it: `lumenButton`, `lumenField`, `lumenCard`, `lumenRow`, `lumenThumb`, `lumenTrack`, `lumenShadow`, and `lumenColor` for its inks.",
+        500, 330, ["useLumenAccent", "lumenLook", "lumenSchemes", "lumenButton", "lumenField", "lumenCard",
+                   "lumenRow", "lumenCheck", "lumenRadio", "lumenSwitch", "lumenThumb", "lumenTrack",
+                   "lumenProgress", "lumenUnderline", "lumenFocus", "lumenChevron", "lumenCross",
+                   "lumenPlus", "lumenSubtle", "lumenShadow", "lumenColor", "lumenWords", "lumenAccent",
+                   "lumenOnAccent", "lumenRadius", "lumenDark", "lumenDressed", "lumenCurve", "lumenTo",
+                   "LumenInk"], @[ssNormal]):
+  row([-1, -1]):
+    col:
+      edit lookName, hint = "Guest"
+      combo ["Standard room", "Sea view", "Suite"], lumenRoom
+      spin lumenNights, 1, 30
+      row:
+        button("&Book", isDefault = true)
+        button("Cancel")
+      toggle("Late check-out", lumenOn)
+      checkbox("&Paid", lookPaid)
+    col:
+      listbox(lookItems, lookSel, rows = 3)
+      segmented ["Day", "Week", "Month"], lumenView
+      slider lumenVolume, 0, 100, ticks = 0
+      progress(0.6)
+  expander("More about the stay", lumenMore):
+    label "Two guests, breakfast"
+opts(inline = true, looks = @[lumenLookOf("Lumen", false), lumenLookOf("Lumen, dark", true),
+                              lumenLookOf("Lumen, green", false, color(16, 137, 62)),
+                              lumenLookOf("Lumen, violet, dark", true, color(135, 100, 184))])
+
+var iosWifi = true
+var iosLight = 55
+var iosView = 1
+proc glassLookOf(name: string; dark: bool): Look =
+  look(name, proc () =
+    uiLook = lookGlass
+    ui.theme = if dark: GlassDark else: GlassLight,
+    proc () =
+      uiLook = lookClassic
+      ui.theme = Classic, touch = true)
+example("glasslook", "The Glass look at iOS's measures",
+        "`uiLook = lookGlass`, the default on Android and iOS: since 0.99.46 at the measures of iOS 26 and 27 -- text of 17 (`GlassTextEm`) with a finger, the page 16 in (`GlassMargin`), rows of 52 on plain white cards with corners of 26, a switch of 63 by 28, a slider's wide knob on a bar of 6, tabs 32 high, buttons and fields as capsules, bar buttons round glass of 44, the tab bar 62 high over the page; the system's own page, card, blue and green, light and dark. Glass is for what floats -- bars, menus, alerts, sheets --, the page's content is plain. An app that wants its text at 15, as before: `setBaseTextSize(15)`; the user's size in `appearanceSettings` counts on top.",
+        402, 470, ["GlassTextEm", "GlassMargin", "GlassLight", "GlassDark"], @[ssTouch]):
+  discard navBar("Settings", back = "Back", action = "Edit")
+  tableGroup("Network"):
+    settingToggle("Wi-Fi", iosWifi)
+    discard tableRow("Personal hotspot", "Off", taChevron)
+    settingSlider("Brightness", iosLight, 0, 100, suffix = "%")
+  segmented ["Day", "Week", "Month"], iosView
+  row:
+    button("Done", isDefault = true)
+    button("Later")
+opts(inline = true, looks = @[glassLookOf("Glass", false), glassLookOf("Glass, dark", true)])
 
 example("statecolors", "The state colours",
         "Good, warning, bad and for your information, in every scheme: the colour itself (text, a tag, a band) and a pale background that text reads on.",
@@ -5328,9 +5440,9 @@ proc main() =
   let only = getEnv("SHOTS_ONLY").split(',').filterIt(it.len > 0)
   createDir(outDir)
   # (the old pictures cleared only when new ones are made: not for SHOTS_IDLE's, SHOTS_PROBE's,
-  # SHOTS_COST's or SHOTS_AUDIT's runs, which make none here)
+  # SHOTS_COST's, SHOTS_AUDIT's or SHOTS_INKS's runs, which make none here)
   if only.len == 0 and getEnv("SHOTS_IDLE").len == 0 and getEnv("SHOTS_PROBE").len == 0 and
-     getEnv("SHOTS_COST").len == 0 and getEnv("SHOTS_AUDIT").len == 0:
+     getEnv("SHOTS_COST").len == 0 and getEnv("SHOTS_AUDIT").len == 0 and getEnv("SHOTS_INKS").len == 0:
     for f in walkFiles(outDir / "*.png"): removeFile(f)
   fakeDriver()
   pixels = newSeq[uint32](W * H)
@@ -5416,6 +5528,56 @@ proc main() =
     echo costs.len, " examples measured into ", costOut
     removeDir(sampleRoot)
     return
+  let inksOut = getEnv("SHOTS_INKS")
+  if inksOut.len > 0:
+    # (SHOTS_INKS=file, 0.99.46: each example in the six looks, light and dark, its words measured on
+    # what is under them (tests/inkfaults); a grayed word -- what can't be used now -- is let be, and
+    # what is not the scheme's: below. Ends with 1 when a word of a control does not read.)
+    const content = ["datewheels", "wheelpicker", "postershelf", "bars3d", "schemeeditor", "appicon", "icons",
+                     "herobanner", "backdropheader", "buttonat", "aboutbox", "splashbox", "emptystate", "bottomsheet",
+                     "drawer", "quicklook", "clockface"]
+      ## (rows fading at a wheel's ends, words on a picture or a gradient, numbers a 3D bar stands
+      ## before, a scheme being made, the page dimmed behind a sheet, a big faint symbol)
+    const systems = [color(0, 136, 255), color(52, 199, 89), color(232, 178, 58), color(70, 110, 170),
+                     color(74, 144, 226), color(236, 136, 24), color(86, 86, 86), color(34, 119, 240),
+                     color(34, 116, 240)]
+      ## (iOS's blue on its tab bar's veil, white on its green bubble and its orange tile and its iOS 6 glyphs lit from above, the pictures' own
+      ## colors: a yellow folder, a blue computer, an orange flag -- told by their shapes)
+    when defined(retroInkCheck):
+      var bad = 0
+      var lines = @["name\tlook\tscheme\twords\tratio\tink\tface"]
+      var read = 0
+      for s in shots:
+        if only.len > 0 and s.name notin only: continue
+        if s.noPicture.len > 0: continue
+        for lk in [lookClassic, lookGlass, lookGloss, lookHarmony, lookWeb, lookLumen]:
+          for dark in [false, true]:
+            uiLook = lk
+            ui.theme = if dark: lookSchemes(lk).dark else: lookSchemes(lk).light
+            resize(s.w, s.h, getEnv("SHOTS_INKS_TOUCH") == "1")
+            queue.add Event(kind: MouseMoveEvent, x: W + 50, y: H + 50)     # (no hint over the words)
+            view = s.draw
+            invalidate()
+            run(4)
+            if s.settle > 0: settle(s.settle)
+            run(2)
+            let (n, faults) = inkFaults(pixels, s.w, s.h, proc () = (invalidate(); run(1)), onGlossBar = lk == lookGloss)
+            read += n
+            for f in faults:
+              if f.ink != ui.theme.gray:
+                if s.name notin content and f.ink notin systems and f.face notin [color(48, 192, 88), color(224, 144, 48)] and f.ratio < 2.95:
+                  inc bad
+                  echo "  ", s.name, ", ", $lk, if dark: " dark" else: "", ": \"", f.s, "\" ", formatFloat(f.ratio, ffDecimal, 1), " to 1"
+                lines.add [s.name, $lk, if dark: "dark" else: "light", f.s, formatFloat(f.ratio, ffDecimal, 1),
+                           $f.ink, $f.face].join("\t")
+            if s.reset != nil: s.reset()
+      writeFile(inksOut, lines.join("\n") & "\n")
+      echo read, " lines of words read; ", lines.len - 1, " under 3 to 1, in ", inksOut, "; ", bad, " of controls"
+      removeDir(sampleRoot)
+      if bad > 0: quit 1
+    else: echo "SHOTS_INKS: build this with -d:retroInkCheck"
+    removeDir(sampleRoot)
+    return
   let auditOut = getEnv("SHOTS_AUDIT")
   if auditOut.len > 0:
     # (SHOTS_AUDIT=file, 0.99.34: each example drawn in Classic, Glass, Gloss and Harmony, in each
@@ -5443,7 +5605,13 @@ proc main() =
     var shapeLines: seq[string]
     var lines = @["name\tlook\tscheme\tfinding"]
     var tried = 0
-    let lks = [lookClassic, lookGlass, lookGloss, lookHarmony]
+    # (0.99.46: the Web and Lumen looks too. SHOTS_AUDIT_LOOK=lumen: that look alone;
+    # SHOTS_AUDIT_ALL=folder: every picture kept there, to look at a look whole)
+    var lks = @[lookClassic, lookGlass, lookGloss, lookHarmony, lookWeb, lookLumen]
+    let oneLook = getEnv("SHOTS_AUDIT_LOOK")
+    if oneLook.len > 0: lks = lks.filterIt($it == oneLook)
+    let allTo = getEnv("SHOTS_AUDIT_ALL")
+    if allTo.len > 0: createDir(allTo)
     for s in shots:
       if only.len > 0 and s.name notin only: continue
       if s.noPicture.len > 0: continue
@@ -5460,6 +5628,7 @@ proc main() =
           if s.settle > 0: settle(s.settle)
           run(2)
           inc tried
+          if allTo.len > 0: capture(allTo / (s.name & "-" & $lk & (if dark: "-dark" else: "") & ".png"))
           let before = lines.len
           let scheme = if dark: "dark" else: "light"
           var lo = 255

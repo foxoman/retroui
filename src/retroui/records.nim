@@ -263,8 +263,10 @@ proc maskedEdit*(value: var string; mask: string; w = 0;
   st.caret = clamp(caret, 0, value.len)
   state(id) = st
   # draw: what is typed in the field's color, the blanks gray
-  fill(r, if enabled: th.field else: th.face)
-  fieldFrame(r, enabled)
+  if glassLook(): fieldFace(r, th.field, enabled, hit.focused, hot = enabled and hovered(r))   # (0.99.46: a text box's)
+  else:
+    fill(r, if enabled: th.field else: th.face)
+    fieldFrame(r, enabled)
   pushClip(inset(r, 1))
   let ty = r.y + (r.h - FontH) div 2
   let full = maskFormat(value, mask)
@@ -819,10 +821,13 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
     let nameR = rect(area.x + indent, y, nameW, rh)
     let valR = rect(divX + 1, y, area.x + area.w - divX - 1, rh - 1)
     let isSel = i == sel
-    if isSel: fill(nameR, if hit.focused: th.select else: th.face)
+    if isSel and lumenLook(): lumenRow(nameR, chosen = true)        # (0.99.46)
+    elif isSel and hit.focused and glassLook(): selectFill(nameR)
+    elif isSel: fill(nameR, if hit.focused: th.select else: th.face)
     pushClip(intersect(nameR, area))
     text(nameR.x + dp(4), y + (rh - FontH) div 2, p.name,
-         if isSel and hit.focused: th.selectText elif p.readOnly: th.gray else: th.fieldText)
+         if isSel and hit.focused and glassLook(): selectInk()
+         elif isSel and hit.focused: th.selectText elif p.readOnly: th.gray else: th.fieldText)
     popClip()
     vline(divX, y, rh, th.face)
     hline(area.x + indent, y + rh - 1, area.w - indent, th.face)
@@ -851,7 +856,7 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
         let bw = SbW
         let br = rect(valR.x + valR.w - bw, y + 1, bw, rh - 3)
         buttonFace(br, false, rounded = false, bevel = 1)
-        arrow(br.x + br.w div 2, br.y + br.h div 2, dDown, th.text, 3)
+        dropArrow(br.x + br.w div 2, br.y + br.h div 2, size = 3)
     popClip()
     # the editor of the chosen text, number or color
     if isSel and not p.readOnly and p.kind in {pkText, pkNumber, pkInt, pkColor}:
@@ -1174,9 +1179,10 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
     let row = rows[i]
     let y = body.y + k * rowH - oy
     let selected = i == sel
-    if selected: fill(rect(area.x, y, rowW, rowH), th.select)
+    if selected and glassLook(): selectFill(rect(area.x, y, rowW, rowH))      # (0.99.46: the look's own row)
+    elif selected: fill(rect(area.x, y, rowW, rowH), th.select)
     elif hovered(rect(area.x, y, rowW, rowH)): fill(rect(area.x, y, rowW, rowH), hoverColor())
-    let fg = if selected: th.selectText else: th.fieldText
+    let fg = if selected and glassLook(): selectInk() elif selected: th.selectText else: th.fieldText
     let parent = hasKids(rows, i)
     let bold = boldParents and parent
     var cx = x0

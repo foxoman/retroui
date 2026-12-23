@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.45, the 1.0 candidate: the names it uses are the ones 1.0 keeps
+This skill is for 0.99.46, the 1.0 candidate: the names it uses are the ones 1.0 keeps
 (`tools/skillnames.py` checks each against the kit). This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
@@ -68,8 +68,10 @@ code under its control, `var` lines at the top -- and never write a file it hold
    `sortableList`, `commandPalette`, `peekWindow`. Cells in rows that scroll (posters, channels,
    tiles) are `for c in visibleCells(n, cellH, cellW, key = "..."): ...` (0.99.45): only those in
    view made, the arrows and the focus the kit's -- never a grid of `row`s with keys of your own.
+   A feed's row that is tapped, swiped and held is one `feedRow(item.id, ...): body` (0.99.46).
 8. The text size is the person's: `setBaseTextSize` for your 100 %, never `setTextScale(100)`.
-   Secondary words in `secondaryText()`, not `th.gray`.
+   Words you draw yourself take the ink of what is under them: `hereInk()`, `hereMuted()`
+   (0.99.46: a bar, a chosen row and the page have each their own), not `ui.theme.text` or `.gray`.
 9. **An app at rest draws nothing**: frames only for input and for what moves (`animated`,
    `sprung`, `wakeInShown`). A frame that changed nothing makes nothing: no strings or seqs
    built each frame for what does not change -- keep `(n, text)` and make `text` when `n`
@@ -152,9 +154,9 @@ app "Dial", 360, 420:
     else: level = clamp(grab + float(h.startY - h.y) / 200, 0.0, 1.0)   # (held, anywhere)
     let shown = animated(level, 180)                # (eases to it; asks for frames itself)
     let (cx, cy) = (float(r.x + r.w div 2), float(r.y + r.h div 2))
-    ring(cx, cy, 100, 14, mixColor(ui.theme.window, ui.theme.text, 0.15))
+    ring(cx, cy, 100, 14, mixColor(hereFace(), hereInk(), 0.15))
     arc(cx, cy, 100, -PI / 2, -PI / 2 + 2 * PI * shown, 14, accentColor())
-    text(int(cx), int(cy) - FontH div 2, $int(shown * 100) & "%", ui.theme.text, align = alCenter)
+    text(int(cx), int(cy) - FontH div 2, $int(shown * 100) & "%", hereInk(), align = alCenter)
 ```
 
 A window drawn whole by hand (a clock, a photo strip, a game): `setBareWindow()` first in the

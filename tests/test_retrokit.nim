@@ -59,6 +59,39 @@ let before = sourcesStamp(dir)
 writeFile(dir / "src" / "new.nim", "")
 doAssert sourcesStamp(dir) != before, "a new module is seen"
 
+# ---- small --why: whose each object of the linker's map is (0.99.46) ---------------------------
+
+doAssert moduleOfObject("/tmp/cache/@pretroui@score.nim.c.o") == "retroui/core"
+doAssert moduleOfObject("/tmp/cache/@m..@s..@ssrc@sretroui@suirelays@sscreen.nim.c.o") == "retroui/uirelays/screen"
+doAssert moduleOfObject("@pretroui@svendor@ssqlite@ssqlite3.c.o") == "C: sqlite3"
+doAssert moduleOfObject("/usr/lib/libc.a(printf.o)") == "C: printf"
+doAssert moduleOfObject("@ptables.nim.c.o") == "Nim: tables"
+doAssert moduleOfObject("@pstd@sprivate@sdragonbox.nim.c.o") == "Nim: std/private/dragonbox"
+doAssert moduleOfObject("@h..@shome@sme@snim@slib@spure@sos.nim.c.o") == "Nim: pure/os"
+doAssert moduleOfObject("@mstore.nim.c.o") == "store"
+let gnuMap = """
+Archive member included to satisfy reference by file (symbol)
+
+Discarded input sections
+
+ .text.gone__x  0x0000000000000000      0x900 cache/@pretroui@smermaid.nim.c.o
+
+Linker script and memory map
+
+ .text.draw__a  0x0000000000001000      0x400 cache/@pretroui@score.nim.c.o
+ .text.aVeryLongNameOfAProcedure__core_1234
+                0x0000000000001400      0x100 cache/@pretroui@score.nim.c.o
+ .rodata.tab    0x0000000000002000      0x800 cache/@mapp.nim.c.o
+ *fill*         0x0000000000002800       0x10
+"""
+doAssert sizesInMap(gnuMap) == @[(module: "app", code: 0, data: 0x800), (module: "retroui/core", code: 0x500, data: 0)]
+let lldMap = """
+             VMA              LMA     Size Align Out     In      Symbol
+            1000             1000      400    16         cache/@pretroui@score.nim.c.o:(.text.draw__a)
+            2000             2000       80     8         cache/@pretroui@score.nim.c.o:(.rodata.tab)
+"""
+doAssert sizesInMap(lldMap) == @[(module: "retroui/core", code: 0x400, data: 0x80)]
+
 removeDir(dir)
 removeDir(elsewhere)
 echo "test_retrokit: ok"

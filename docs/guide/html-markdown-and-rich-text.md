@@ -12,7 +12,7 @@ gets a button that opens it in the browser.
 
 ## htmlView, htmlBlock
 
-HTML: headings, paragraphs, bold, colors, tables, lists, pictures and links (reported when clicked). `htmlBlock` is the same without its own scroll bar, as a part of a page. Text is chosen with the mouse -- dragged over, a word by a double click, Ctrl+C and Ctrl+A -- and with a finger: held on a word, then the handles at its ends dragged; a right click or a long press has Copy, Select all and Share (0.99.43). `htmlBlock(..., selectable = true)` does the same, one block's selection at a time in a page.
+HTML: headings, paragraphs, bold, colors, tables, lists, pictures and links (reported when clicked). `htmlBlock` is the same without its own scroll bar, as a part of a page. Text is chosen with the mouse -- dragged over, a word by a double click, Ctrl+C and Ctrl+A -- and with a finger: held on a word, then the handles at its ends dragged; a right click or a long press has Copy, Select all and Share (0.99.43). `htmlBlock(..., selectable = true)` does the same, one block's selection at a time in a page. What is chosen is the app's to use (0.99.46): `selected` when it changed, `selection` its text, and `menu = ["Reply with quote", "Search"]` puts the app's own items first in that menu, `picked` the one chosen; the menu opens over the words, never on them.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -37,14 +37,16 @@ htmlView("<h3>Sales <u>report</u></h3><p>Up <b>12%</b>, costs " &
 
 ```nim
 proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlImageSource = nil;
-               padding = -1; zoom: ptr float = nil): HtmlEvent {.discardable.}
+               padding = -1; zoom: ptr float = nil; menu: openArray[string] = []): HtmlEvent {.discardable.}
 ```
 
 HTML in a framed view that scrolls (wheel, finger, scroll bar, arrows,
 Page keys, Space, Home, End). Returns the link clicked (links to
 "#a-name" scroll there themselves) and the one under the pointer.
 Text is selected with the mouse (a double click: a word), Ctrl+C
-copies it (or all of it), Ctrl+A selects all. Pictures: `data:` ones
+copies it (or all of it), Ctrl+A selects all; (0.99.46) the event says so (`selected`, its
+words in `selection` as the choice changes), and `menu` puts the app's own items in the menu of
+the words chosen -- "Reply with quote" --, `picked` the one chosen. Pictures: `data:` ones
 from the page, others from `images` or files in `baseDir`; those it
 has none for are in `wantedImages`. `padding` (pixels, -1: a
 comfortable default) is room around the page. `key` tells several
@@ -61,7 +63,7 @@ a finger, the bar at the bottom, Left and Right.
 
 ```nim
 proc htmlView*(html: string; zoom: var float; baseDir = ""; height = -1; key = "";
-               images: HtmlImageSource = nil; padding = -1): HtmlEvent {.discardable.}
+               images: HtmlImageSource = nil; padding = -1; menu: openArray[string] = []): HtmlEvent {.discardable.}
 ```
 
 `htmlView` that zooms, its zoom in `zoom` (the app's to keep):
@@ -69,7 +71,7 @@ proc htmlView*(html: string; zoom: var float; baseDir = ""; height = -1; key = "
 
 ```nim
 proc htmlBlock*(html: string; baseDir = ""; w = 0; images: HtmlImageSource = nil;
-                zoom = 1.0; selectable = false; key = ""): HtmlEvent {.discardable.}
+                zoom = 1.0; selectable = false; key = ""; menu: openArray[string] = []): HtmlEvent {.discardable.}
 ```
 
 HTML flowing in the layout at its natural height (in a page that
@@ -80,8 +82,23 @@ there (1.0 normal, 0.5 .. 3.0), set by the app.
 a word by a double click, Ctrl+C and Ctrl+A --, and by a finger: held on a word, then the
 handles at its ends dragged; a right click or a long press has Copy, Select all and Share
 (on a touch screen, with `retroui/system` imported).
+(0.99.46) `selected`, `selection` and `picked` of the event say what is chosen and which of the
+app's own items (`menu`) was picked for it:
+
+```nim
+let e = htmlBlock(reply.html, selectable = true, menu = ["Reply with quote", "Search"])
+if e.picked == 0: quote(e.selection)
+
+```
 One selection at a time in a page: choosing in another block lets this one's go. `key`
 tells apart blocks whose HTML is as long and as tall (the same reply twice).
+
+```nim
+proc htmlSelection*(): string
+```
+
+(0.99.46) The words chosen now in the `htmlView` or the selectable `htmlBlock` that has a
+selection, "" none: what a key of the app's own (Reply with quote) takes.
 
 ```nim
 proc htmlToMarkdown*(html: string): string

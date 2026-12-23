@@ -470,7 +470,7 @@ block:
     tableGroup(""):
       discard tableItem("s2", true):
         label("Chosen")
-        selInk = ui.theme.text
+        selInk = hereInk()
   run(2)
   check selInk == ui.theme.selectText, "selected: its words in the highlight's ink"
   # (5: swiped past the line, done; short of it, back)

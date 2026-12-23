@@ -277,6 +277,30 @@ proc unpackFacesSoon*(ids: openArray[FaceId]) =
       if (id == fIcons or builtinFace(id)) and carried(id) and fontFiles[id].size == 0 and soon[id] < 0:
         soon[id] = unpackSoon(if id == fIcons: iconsPacked else: packedFont(id))
 
+proc faceSource(id: FaceId): FaceId =
+  ## (the face whose file `id` is drawn from, nothing unpacked for it)
+  result = id
+  for _ in 0 .. 8:
+    resolve(result)
+    if standIn[result] == result: return
+    result = standIn[result]
+
+proc faceUnpacked*(id: FaceId): bool =
+  ## (0.99.46) Face `id`'s font is here, or can be had without unpacking it: its first use is only its
+  ## reading. False while a thread unpacks it (`unpackFacesSoon`).
+  withLock unpackLock:
+    let d = faceSource(id)
+    result = fontFiles[d].size > 0 or soon[d] < 0 or unpackDone(soon[d])
+
+proc faceMade*(id: FaceId): bool {.inline.} = faces[id] != nil
+  ## (0.99.46) Face `id` was used already: nothing of it is made in a frame that draws in it.
+
+proc unpackSourceSoon*(id: FaceId) =
+  ## (0.99.46) `unpackFacesSoon` of the face `id` is drawn from.
+  var d: FaceId
+  withLock unpackLock: d = faceSource(id)
+  unpackFacesSoon([d])
+
 proc forgetSoonBut*(keep: openArray[FaceId]) =
   ## (0.99.24) The built-in faces being unpacked ahead (`unpackFacesSoon`) not wanted now but
   ## `keep` (and the icons): let go of -- the UI's font became the system's or a file's, and

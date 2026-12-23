@@ -161,13 +161,19 @@ proc parseDate*(s: string; d: var Date): bool =
 
 const CalGap = 12                # (design pixels between months side by side)
 
+proc calRows(): tuple[head, days: int] =
+  ## (a calendar's title and its row of day names: how high -- WinUI's in the Lumen look, 0.99.46)
+  if lumenLook(): (dp(49), dp(47)) else: (ItemH + 8, ItemH + 3)
+
 proc calendarSize*(months = 1): tuple[w, h, cw, ch: int] =
   ## How big `calendar` is -- its width and height, a day's cell's -- at the sizes now (a finger's
   ## cells wider): for a pane that is to hold it whole. (0.99.35) `months`: that many side by side.
-  let cw = if fingers(): dp(36) else: dp(26)
-  let ch = ItemH + 3
+  let cw = if lumenLook(): dp(42) elif fingers(): dp(36) else: dp(26)
+  let ch = if lumenLook(): dp(42) else: ItemH + 3
   let n = max(1, months)
-  (n * 7 * cw + (n - 1) * dp(CalGap) + 2, ItemH + 8 + ch + 6 * ch + 4, cw, ch)
+  let (hh, dh) = calRows()
+  let side = if lumenLook(): dp(3) else: 1            # (either side of its days)
+  (n * 7 * cw + (n - 1) * dp(CalGap) + 2 * side, hh + dh + 6 * ch + 4, cw, ch)
 
 const
   DayAbbrs = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]
@@ -205,9 +211,15 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
     st.caret = dn
     let base = if d.valid: d else: today()
     st.scrollX = base.year * 12 + base.month - 1
-  let head = rect(r.x + 1, r.y + 1, r.w - 2, ItemH + 8)
-  let prev = rect(head.x + 3, head.y + 3, head.h - 6, head.h - 6)
-  let next = rect(head.x + head.w - head.h + 3, head.y + 3, head.h - 6, head.h - 6)
+  let (headH, daysH) = calRows()
+  let lumen = lumenLook()
+  let atEnd = lumen and nm == 1         # (0.99.46: WinUI's arrows, up and down at its end)
+  let side = if lumen: dp(3) else: 1
+  let head = rect(r.x + 1, r.y + 1, r.w - 2, headH)
+  let prev = if atEnd: rect(head.x + head.w - dp(84), head.y + (head.h - dp(36)) div 2, dp(38), dp(36))
+             else: rect(head.x + 3, head.y + 3, head.h - 6, head.h - 6)
+  let next = if atEnd: rect(head.x + head.w - dp(44), prev.y, dp(38), dp(36))
+             else: rect(head.x + head.w - head.h + 3, head.y + 3, head.h - 6, head.h - 6)
   let view = st.aux                     # (0 days, 1 months, 2 years)
   let step = case view
              of 1: 12
@@ -215,7 +227,8 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
              else: 1
   var nd = if d.valid: d else: today()
   var changed = false
-  let titleR = rect(prev.x + prev.w + 2, head.y, next.x - prev.x - prev.w - 4, head.h)
+  let titleR = if atEnd: rect(head.x + dp(4), prev.y, prev.x - head.x - dp(8), prev.h)
+               else: rect(prev.x + prev.w + 2, head.y, next.x - prev.x - prev.w - 4, head.h)
   if enabled:
     # the month arrows (a click or a tap), the wheel over the month; the title: the months, the years
     if interact(id + 1, prev, focusable = false).clicked: st.scrollX -= step
@@ -267,7 +280,7 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
   # (each month's place: its first day, the column it starts in, its grid)
   template firstOf(m: int): Date = date((st.scrollX + m) div 12, (st.scrollX + m) mod 12 + 1, 1)
   template gridOf(m: int): Rect =
-    rect(r.x + 1 + m * (7 * cw + gap), head.y + head.h + ch, 7 * cw, 6 * ch)
+    rect(r.x + side + m * (7 * cw + gap), head.y + head.h + daysH, 7 * cw, 6 * ch)
   let pane = rect(r.x + 1, head.y + head.h + 2, r.w - 2, r.h - head.h - 4)   # (the months, the years)
   template pick(i: int): Rect =
     rect(pane.x + (i mod 4) * pane.w div 4, pane.y + (i div 4) * pane.h div 3, pane.w div 4,
@@ -326,8 +339,8 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
   if round:
     # (0.99.34: the newer looks' calendar -- a card with rounded corners, the month's name on it,
     # the day picked a disc of the highlight, today a ring of it, the keys' ring the look's)
-    roundRect(r, fieldRadius(r), th.field)
-    roundFrame(r, fieldRadius(r), 1, th.edge)
+    roundRect(r, fieldRadius(r), if lumen: lumenColor(liInput) else: th.field)
+    roundFrame(r, fieldRadius(r), 1, if lumen: lumenColor(liStroke) else: th.edge)
   else:
     fill(r, th.field)
     box(r, th.edge)
@@ -335,7 +348,7 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
   let titleC = if round: th.fieldText else: th.selectText
   template title(at: Rect; t: string) =
     let tt = t                                  # (made once: a template's argument is made at each use)
-    text(at.x + (at.w - textWidth(tt, true)) div 2, head.y + (head.h - FontH) div 2, tt, titleC, true)
+    text(if atEnd: at.x + dp(15) else: at.x + (at.w - textWidth(tt, true)) div 2, head.y + (head.h - FontH) div 2, tt, titleC, true)
   case st.aux
   of 1: title(head, $fy)
   of 2: title(head, $(fy - 5) & " – " & $(fy + 6))
@@ -344,9 +357,17 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
       let f = firstOf(m)
       let g = gridOf(m)
       title(rect(g.x, head.y, g.w, head.h), monthNames[f.month - 1] & " " & $f.year)
-  if enabled and hovered(titleR) and st.aux < 2:
+  if lumen:
+    if enabled and hovered(titleR) and st.aux < 2: lumenSubtle(titleR, true, ui.mouseDown)
+    hline(r.x + 1, head.y + head.h, r.w - 2, lumenColor(liDivider))
+  elif enabled and hovered(titleR) and st.aux < 2:
     hline(titleR.x + titleR.w div 4, head.y + head.h - dp(4), titleR.w div 2, titleC)
   for (b, dir) in [(prev, dLeft), (next, dRight)]:
+    if lumen:
+      lumenSubtle(b, enabled and hovered(b), hovered(b) and ui.mouseDown)
+      arrow(b.x + b.w div 2, b.y + b.h div 2, (if not atEnd: dir elif dir == dLeft: dUp else: dDown),
+            if enabled: th.text else: th.gray, dp(5))
+      continue
     buttonFace(b, false, rounded = false, bevel = 1)
     arrow(b.x + b.w div 2, b.y + b.h div 2, dir, th.frame)
   let tn = dayNumber(today())
@@ -376,9 +397,10 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
       let offset = floorMod(weekday(first) - firstWeekday, 7)
       for c in 0 ..< 7:
         template name: untyped = DayAbbrs[(c + firstWeekday) mod 7]
-        text(grid.x + c * cw + (cw - textWidth(name, true)) div 2,
-             wy + (ch - FontH) div 2, name, th.fieldText, true)
-      hline(grid.x + 2, wy + ch - 1, grid.w - 4, th.line)
+        let ns = if lumen: style(bold = true, size = 0.86) else: style(bold = true)
+        text(grid.x + c * cw + (cw - textWidth(name, ns)) div 2,
+             wy + (daysH - lineHeight(ns)) div 2, name, th.fieldText, ns)
+      if not lumen: hline(grid.x + 2, wy + ch - 1, grid.w - 4, th.line)
       for i in 0 ..< 42:
         let day = first.addDays(i - offset)
         let inMonth = day.month == first.month
@@ -388,7 +410,23 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
         let off = dayOff(days, day)
         var c = if inMonth and not off: th.fieldText else: th.gray
         let dnum = dayNumber(day)
-        if round and (dnum == sn or dnum == tn):
+        if lumen:
+          # (0.99.46: WinUI's -- today a disc of the accent, the day picked a ring of it, both a disc
+          # with a ring of the page's in it; a veil under the pointer)
+          let side = min(cr.w, cr.h) - dp(2)
+          let disc = rect(cr.x + (cr.w - side) div 2, cr.y + (cr.h - side) div 2, side, side)
+          let rad = float(side) / 2
+          if not inMonth and not off: c = secondaryText()
+          if dnum == tn:
+            roundRect(disc, rad, lumenAccent())
+            c = lumenOnAccent()
+            if dnum == sn: roundFrame(inset(disc, dp(2)), rad - float(dp(2)), max(1.0, dpf(1)), th.field)
+          elif enabled and hovered(cr) and not off: roundRect(disc, rad, lumenColor(liSubtleHot))
+          if dnum == sn and dnum != tn:
+            roundFrame(disc, rad, max(1.0, dpf(1)), lumenAccent())
+            c = th.link
+          if dnum == sn and focused and ui.focusCues: lumenFocus(disc, rad)
+        elif round and (dnum == sn or dnum == tn):
           let side = min(cr.w, cr.h) - dp(2)
           let disc = rect(cr.x + (cr.w - side) div 2, cr.y + (cr.h - side) div 2, side, side)
           if dnum == sn:
@@ -525,7 +563,7 @@ proc datePicker*(d: var Date; w = 0; enabled = true): bool {.discardable.} =
   if glassLook() or styled:
     # (the newer looks, 0.87: no button's face -- the calendar's glyph in the highlight, in the box)
     let k = min(btn.h - dp(4), dp(16))
-    let c = if not enabled: th.gray elif ui.popup == popId: th.text else: accentColor()
+    let c = if not enabled: th.gray elif ui.popup == popId: hereInk() else: readsHere(accentColor())
     if enabled and hovered(btn): roundRect(inset(btn, 2), float(dp(5)), hoverColor())
     image(btn.x + (btn.w - k) div 2, btn.y + (btn.h - k) div 2, glyphIcon(nfCalendar, c, k))
   else:
@@ -1503,7 +1541,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
             let bw = min(SbW, cr.w div 2)
             let br = rect(cr.x + cr.w - bw - 1, cr.y, bw, cr.h - 1)
             buttonFace(br, false, rounded = false, bevel = 1)
-            arrow(br.x + br.w div 2, br.y + br.h div 2, dDown, th.text, 3)
+            dropArrow(br.x + br.w div 2, br.y + br.h div 2, size = 3)
         of ckCheck:
           let bs = dp(13)
           let bx = case cols[ci].align
@@ -1548,7 +1586,8 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           buttonFace(b, down, rounded = false, bevel = 1, hot = enabled and hovered(b))
           let small = style(size = 0.9)
           text(b.x + (b.w - textWidth(v, small)) div 2 + ord(down),
-               b.y + (b.h - lineHeight(small)) div 2 + ord(down), v, th.text, small)
+               b.y + (b.h - lineHeight(small)) div 2 + ord(down), v,
+               if selected and flatLook() and not down: fg else: th.text, small)   # (its face a veil there)
         of ckLink:
           let lc = if selected: th.selectText else: color(0, 0, 238)
           alignedText(cr, v, cols[ci].align, lc, cs.bold)
@@ -1998,7 +2037,7 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
         let cy = float(b.y + b.h div 2)
         let s = float(b.w) * 0.3
         let w = max(1.4, float(dp(15)) / 10)
-        let c = if selected and tc.enabled: th.selectText else: th.gray
+        let c = if selected and tc.enabled: ink else: th.gray
         if expanded:
           thickLine(cx - s, cy - s / 2, cx, cy + s / 2, w, c)
           thickLine(cx, cy + s / 2, cx + s, cy - s / 2, w, c)
@@ -2011,7 +2050,7 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
         lx += pic.w + 3
       elif icon:
         let g = if leaf: nfFileText elif expanded: nfFolderOpen else: nfFolder
-        let gc = if selected and tc.enabled: th.selectText
+        let gc = if selected and tc.enabled: ink      # (0.99.46: the row's own, not the highlight's)
                  elif leaf: mixColor(th.fieldText, th.field, 0.35) else: accentColor()
         let gk = min(rh - 2, dp(16))
         image(lx, y + (rh - gk) div 2, glyphIcon(g, gc, gk))
@@ -2748,7 +2787,7 @@ proc progressBox*(open: var bool; title, message: string; value: float;
 
 # ---- splitter ---------------------------------------------------------------
 
-var splitStack: seq[tuple[r: Rect; pos: int; vert: bool; id: Id]]
+var splitStack: seq[tuple[r: Rect; pos: int; vert: bool; id: Id; focused: bool; grab: Rect]]
 
 proc splitRects(r: Rect; pos: int; vert: bool): tuple[a, bar, b: Rect] =
   let k = if fingers(): dp(10) else: dp(5)
@@ -2807,6 +2846,7 @@ type SplitLook* = enum
               ## middle -- the accent's under the pointer and while dragged
 
 var splitLookNow = slAuto
+var splitGrab = 0             # (how far into the bar it was taken: it stays under the finger there)
 
 proc setSplitLook*(look: SplitLook) =
   ## (0.99.38) The split bars' look from now on, the app's (`slAuto`: the look's, the default --
@@ -2816,42 +2856,83 @@ proc setSplitLook*(look: SplitLook) =
 proc splitLook*(): SplitLook = splitLookNow
   ## (0.99.38) The split bars' look (`setSplitLook`).
 
-proc beginSplit*(pos: var int; height: int; vertical = false) =
+proc beginSplit*(pos: var int; height: int; vertical = false; minFirst = 0; minSecond = 0;
+                 design = false; label = "") =
   ## Starts two panes (see `split` / `vsplit`): the first one's widgets
   ## follow, then `splitNext`, the second's, and `endSplit`. A pane whose
-  ## content is taller than it scrolls.
+  ## content is taller than it scrolls. (0.99.46) `minFirst`, `minSecond`: the least each side is
+  ## left (30 pixels when 0); `design`: `pos` and both in design pixels -- the same share on every
+  ## screen, and what an app keeps in its settings --, else logical ones; `label`: what a screen
+  ## reader calls the bar. The bar is a stop of Tab and a slider to a screen reader: the arrows
+  ## move it (Shift: further), Home and End to its ends; a finger takes it from 14 points beside it.
   let r = place(0, if height < 0: remainingH() else: height, fill = true)
   let total = if vertical: r.h else: r.w
-  pos = clamp(pos, 30, max(30, total - 35))
+  let k = if fingers(): dp(10) else: dp(5)
+  template px(v: int): int = (if design: dp(v) else: v)
+  # (0.99.46: when both leasts don't fit, the first side gives way)
+  let least = if minFirst > 0: px(minFirst) else: 30
+  let most = max(min(least, total - k), total - k - (if minSecond > 0: px(minSecond) else: 30))
+  let before = pos
+  var at = clamp(px(pos), min(least, most), most)
   # (0.99.44: a foldable half open, its fold across the split: the divider on the fold, each pane
   # on one side of it -- as a book's two pages)
   if foldCrosses(r):
     let f = foldState()
-    let k = if fingers(): dp(10) else: dp(5)
     if not vertical and f.hinge.h > f.hinge.w:
-      pos = clamp(f.hinge.x + f.hinge.w div 2 - r.x - k div 2, 30, max(30, total - 35))
+      at = clamp(f.hinge.x + f.hinge.w div 2 - r.x - k div 2, min(least, most), most)
     elif vertical and f.hinge.w > f.hinge.h:
-      pos = clamp(f.hinge.y + f.hinge.h div 2 - r.y - k div 2, 30, max(30, total - 35))
+      at = clamp(f.hinge.y + f.hinge.h div 2 - r.y - k div 2, min(least, most), most)
   let id = idOf(pos, "split")
-  let bar = splitRects(r, pos, vertical).bar
-  if canInput():
-    let cur = if vertical: curSizeNS else: curSizeWE
-    if mouseIn(bar): ui.cursor = cur
-    if takePressIn(bar):
-      ui.active = id
-      ui.dragsActive = true
-    if ui.active == id and ui.mouseDown:
-      ui.cursor = cur
-      pos = clamp((if vertical: ui.my - r.y else: ui.mx - r.x) - 2, 30,
-                  max(30, total - 35))
-  splitStack.add (r, pos, vertical, id)
-  beginPane(id + 101, splitRects(r, pos, vertical).a)
+  let bar = splitRects(r, at, vertical).bar
+  # (what takes the press: the bar and a little beside it -- a finger's 14 points each side, over
+  # what the panes have there)
+  let wide = if fingers() or fingersSeen: dp(14) else: dp(2)
+  let grab = if vertical: rect(bar.x, bar.y - wide, bar.w, bar.h + 2 * wide)
+             else: rect(bar.x - wide, bar.y, bar.w + 2 * wide, bar.h)
+  let hit = interact(id, grab, focusable = false, drags = true)
+  if hit.hover or hit.dragging: ui.cursor = if vertical: curSizeNS else: curSizeWE
+  if hit.dragging:
+    if ui.pressed:
+      splitGrab = (if vertical: ui.my - r.y else: ui.mx - r.x) - at
+      ui.focus = id
+      ui.focusCues = false
+    keepPress()
+    at = clamp((if vertical: ui.my - r.y else: ui.mx - r.x) - splitGrab, min(least, most), most)
+  # (the keyboard: a stop of its own, between its panes -- `splitNext` --, the arrows along it)
+  let focused = ui.focus == id
+  if focused and canInput() and not ui.keyUsed:
+    let step = dp(if ShiftPressed in ui.mods: 48 else: 12)
+    let (less, more) = if vertical: (KeyUp, KeyDown) elif ui.rtl: (KeyRight, KeyLeft) else: (KeyLeft, KeyRight)
+    var to = at
+    if ui.key == less: to = at - step
+    elif ui.key == more: to = at + step
+    elif ui.key == KeyHome: to = 0
+    elif ui.key == KeyEnd: to = total
+    if to != at:
+      ui.keyUsed = true
+      ui.redraw = true
+      at = clamp(to, min(least, most), most)
+  if accessOn and accessValueFor(id):
+    at = clamp(px(int(accessSet.num)), min(least, most), most)
+  # (kept as the app has it: in design pixels a half of one is not a move)
+  let kept = if design: (if at == clamp(dp(before), min(least, most), most): (if dp(before) == at: before else: at * 100 div max(1, dp(100)))
+                         else: at * 100 div max(1, dp(100)))
+             else: at
+  if kept != pos: pos = kept
+  if accessOn:
+    accessNameOr(if label.len > 0: tr(label) else: tr("Split"))
+    let n = accessNode(arSlider, value = $pos, id = id, r = bar)
+    accessRange(n, float(if design: least * 100 div max(1, dp(100)) else: least),
+                float(if design: most * 100 div max(1, dp(100)) else: most), float(pos))
+  splitStack.add (r, at, vertical, id, focused, grab)
+  beginPane(id + 101, splitRects(r, at, vertical).a)
 
 proc splitNext*() =
   ## Ends the first pane of a `beginSplit` and starts the second.
   let t = splitStack[^1]
   let (a, bar, b) = splitRects(t.r, t.pos, t.vert)
   endPane(t.id + 101, a)
+  tabStop(t.id, bar, first = false)
   if splitLookNow == slAuto and glassLook():
     # (0.99.45: the look's -- a hairline along it, a grip in its middle seen at rest, as a
     # finger needs it; lit under the pointer and while dragged)
@@ -2866,6 +2947,7 @@ proc splitNext*() =
     let g = if t.vert: rect(bar.x + (bar.w - gl) div 2, bar.y + (bar.h - gt) div 2, gl, gt)
             else: rect(bar.x + (bar.w - gt) div 2, bar.y + (bar.h - gl) div 2, gt, gl)
     roundRect(g, float(gt) / 2, c)
+    if t.focused: focusHalo(g, float(gt) / 2, gap = dp(2))
   elif splitLookNow == slQuiet:
     fill(bar, th.window)
     let lit = ui.active == t.id or (canInput() and mouseIn(bar))
@@ -2877,12 +2959,15 @@ proc splitNext*() =
   else:
     fill(bar, th.face)
     raised(bar, 1)
+    if t.focused: focusDots(bar)
   beginPane(t.id + 102, b)
 
 proc endSplit*() =
   ## Ends a `beginSplit`.
   let t = splitStack.pop()
   endPane(t.id + 102, splitRects(t.r, t.pos, t.vert).b)
+  # (0.99.46: its bar on top of what the panes have beside it: a finger's width of it is its)
+  hitOnTop(t.id, t.grab)
 
 template split*(pos: var int; height: int; left, right: untyped) =
   ## Two panes side by side; drag the bar between them (`pos` is its x).
@@ -2896,6 +2981,24 @@ template split*(pos: var int; height: int; left, right: untyped) =
   left
   splitNext()
   right
+  endSplit()
+
+template split*(pos: var int; height, minLeft, minRight: int; left, right: untyped) =
+  ## (0.99.46) `split` with the least each side is left: `pos` and both in design pixels, as a
+  ## row's widths are -- `split(listW, -1, 240, 400): ... do: ...`: a list never under 240, the page
+  ## beside it never under 400, on every screen.
+  beginSplit(pos, height, minFirst = minLeft, minSecond = minRight, design = true)
+  left
+  splitNext()
+  right
+  endSplit()
+
+template vsplit*(pos: var int; height, minUpper, minLower: int; upper, lower: untyped) =
+  ## (0.99.46) `vsplit` with the least each side is left, all in design pixels.
+  beginSplit(pos, height, true, minFirst = minUpper, minSecond = minLower, design = true)
+  upper
+  splitNext()
+  lower
   endSplit()
 
 template vsplit*(pos: var int; height: int; upper, lower: untyped) =
@@ -3280,7 +3383,7 @@ proc dragNumberOf(v: var float; id: Id; speed: float; lo, hi: float; decimals, w
     let c = if enabled: axisColor(label) else: th.gray
     if glassLook(): roundRect(tab, float(tab.h) / 2, c) else: fill(tab, c)
     text(tab.x + (tab.w - textWidth(label)) div 2, tab.y + (tab.h - FontH) div 2, label,
-         Color(r: 255, g: 255, b: 255, a: 255), bold = true)
+         inkOver(c, Color(r: 255, g: 255, b: 255, a: 255)), bold = true)
     inner.x = tab.x + tab.w
     inner.w = r.x + r.w - inner.x
   let s = formatNumber(v, d, false)
@@ -3344,7 +3447,11 @@ proc comboEdit*(text: var string; items: openArray[string]; w = 0;
     st.caret = -1
     ui.keyUsed = true
     ui.redraw = true
-  if editAt(editId, text, field, false, false, enabled):
+  # (0.99.46: one box, its chevron in it, in the newer looks)
+  let one = glassLook() and not glossLook() and not fieldStyle.styleOn
+  if one: fieldFace(r, th.field, enabled, ui.focus == editId, hot = enabled and hovered(r))
+  if editAt(editId, text, if one: rect(field.x + dp(8), field.y, field.w - dp(16), field.h) else: field,
+            false, false, enabled, frameless = one):
     result = true
     st.aux = 1
     st.aux2 = 0
@@ -3359,11 +3466,14 @@ proc comboEdit*(text: var string; items: openArray[string]; w = 0;
     if list.len == 0 or (list.len == 1 and items[list[0]] == text and
                          st.aux2 == 0):
       st.aux = 0
-  buttonFace(btn, st.aux == 1, rounded = false, bevel = 1)
-  let o = if st.aux == 1: 1 else: 0
-  let c = if enabled: th.frame else: th.gray
-  arrow(btn.x + btn.w div 2 + o, btn.y + btn.h div 2 - 2 + o, dDown, c)
-  hline(btn.x + btn.w div 2 - 3 + o, btn.y + btn.h div 2 + 3 + o, 7, c)
+  if one:
+    boxChevron(rect(r.x + r.w - dp(33), r.y + dp(4), dp(29), r.h - dp(8)), hovered(btn), st.aux == 1, enabled)
+  else:
+    buttonFace(btn, st.aux == 1, rounded = false, bevel = 1)
+    let o = if st.aux == 1: 1 else: 0
+    let c = if enabled: th.frame else: th.gray
+    arrow(btn.x + btn.w div 2 + o, btn.y + btn.h div 2 - 2 + o, dDown, c)
+    hline(btn.x + btn.w div 2 - 3 + o, btn.y + btn.h div 2 + 3 + o, 7, c)
   if st.aux == 1:
     let vis = min(list.len, 8)
     let viewH = vis * ItemH
@@ -3415,15 +3525,16 @@ proc comboEdit*(text: var string; items: openArray[string]; w = 0;
       off = clamp(clamp(off, (hi + 1) * ItemH - viewH, hi * ItemH), 0, maxOff)
     scrollTick(id, off, maxOff)
     if st.aux == 1:
-      fill(pr, th.field)
-      box(pr, th.edge)
+      dropFace(pr)                       # (0.99.46: the look's own, as `combo`'s)
       pushClip(inset(pr, 1))
       let top = off div ItemH
+      let inX = if one and lumenLook(): dp(16) elif glassLook(): dp(8) else: 2
       for k in top ..< min(list.len, top + vis + 1):
         let ir = rect(pr.x + 1, pr.y + 1 + k * ItemH - off, pr.w - 2, ItemH)
-        if k == hi: fill(ir, th.select)
-        text(ir.x + 2, itemTextY(ir.y), items[list[k]],
-             if k == hi: th.selectText else: th.fieldText)
+        if k == hi:
+          if glassLook(): selectFill(ir, glow = true) else: fill(ir, th.select)
+        text(ir.x + inX, itemTextY(ir.y), items[list[k]],
+             if k != hi: th.fieldText elif glassLook(): selectInk(glow = true) else: th.selectText)
       popClip()
       if accessOn:
         # (the open list and the items it shows; a screen reader's press
@@ -3518,7 +3629,7 @@ proc link*(caption: string; enabled = true): bool {.discardable.} =
   let c = if not enabled: th.gray
           elif ls and hit.hover and linkStyle.selectedInk.a != 0: linkStyle.selectedInk
           elif ls and linkStyle.ink.a != 0: linkStyle.ink
-          else: th.link
+          else: readsHere(th.link)
   if ls:
     text(r.x + 1, r.y + 1, caption, c, st)
     hline(r.x + 1, r.y + 1 + lineHeight(st) - max(1, dp(2)), tw, c)
@@ -3857,7 +3968,7 @@ proc fileDialog*(open: var bool; path: var string; mode = fmOpen;
         label "Dri&ves:"
         if combo(fdlg.drives, fdlg.driveIdx, w = available()):
           enter(fdlg.drives[fdlg.driveIdx] & (when defined(windows): "\\" else: ""))
-    if fdlg.msg.len > 0: label fdlg.msg, color = color(192, 0, 0)
+    if fdlg.msg.len > 0: label fdlg.msg, color = readsHere(color(192, 0, 0))
     case buttonRow(["OK", "Cancel"])
     of 1: accept()
     of 2: open = false

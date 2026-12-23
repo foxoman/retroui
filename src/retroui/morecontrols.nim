@@ -89,18 +89,33 @@ proc rangeSlider*(lo, hi: var int; minV, maxV: int; w = 0; ticks = 10;
     hi = nhi
     result = true
   state(id) = st
-  sunken(chan)
-  hline(chan.x + 1, chan.y + 1, chan.w - 2, th.frame)
-  # (the range: in the highlight color)
-  let a = xOf(lo)
-  let b = xOf(hi)
-  if b > a: fill(rect(a, chan.y + 1, b - a, chan.h - 2), if enabled: th.select else: th.gray)
+  let round = glassLook()
+  if round:
+    # (0.99.46: in the newer looks their own bar and knobs)
+    let kd = min(tht, if lumenLook(): dp(20) else: dp(16))
+    let br = rect(chan.x - kd div 2, r.y, chan.w + kd, tht)
+    let (f0, f1) = (float(xOf(lo) - chan.x) / float(max(1, chan.w)), float(xOf(hi) - chan.x) / float(max(1, chan.w)))
+    slideBar(br, f1, hid, false, false, enabled, from0 = f0, knob = false)
+    for (f, k, i) in [(f0, 1, id), (f1, 2, hid)]:
+      let cx = float(chan.x) + float(chan.w) * f
+      let over = enabled and canHover() and abs(ui.mx - int(cx)) <= kd div 2 and mouseIn(br)
+      let down = ui.active == id and st.aux == k and ui.mouseDown
+      if lumenLook(): lumenThumb(cx, float(r.y) + float(tht) / 2, uint32(i), over, down, enabled)
+      else: glassKnob(rect(int(cx) - kd div 2, r.y + (tht - kd) div 2, kd, kd), down, enabled)
+  else:
+    sunken(chan)
+    hline(chan.x + 1, chan.y + 1, chan.w - 2, th.frame)
+    # (the range: in the highlight color)
+    let a = xOf(lo)
+    let b = xOf(hi)
+    if b > a: fill(rect(a, chan.y + 1, b - a, chan.h - 2), if enabled: th.select else: th.gray)
   for (v, k) in [(lo, 1), (hi, 2)]:
+    if round: break
     let cx = xOf(v)
     let thumb = rect(cx - tw div 2, r.y, tw, tht)
     buttonFace(thumb, ui.active == id and st.aux == k and ui.mouseDown, rounded = false, bevel = 1,
                hot = enabled and hovered(thumb))
-  if ticks > 0:
+  if ticks > 0 and not webLook() and not liquidLook() and not lumenLook():     # (0.99.46: as `slider`)
     for i in 0 .. ticks:
       vline(chan.x + i * travel div ticks, r.y + tht + dp(2), dp(3), if enabled: th.text else: th.gray)
   if hit.focused or hit2.focused:
@@ -124,7 +139,7 @@ proc menuButton*(label: string; items: openArray[string]; w = 0; enabled = true)
   ## chosen, or -1. ("-" in `items` is a separator.) A click, Space,
   ## Enter, Down, Alt+Down or F4 drop it.
   result = -1
-  let bw = if w > 0: w else: labelWidth(label) + dp(34)
+  let bw = if w > 0: w else: labelWidth(label) + dp(if lumenLook(): 44 else: 34)
   let r = place(bw, CtrlH)
   # (its menu's key made once and kept, its id from the label as it is: none made at rest, 0.99.42)
   template key: string = keptText(label, "menubtn:" & label)
@@ -144,10 +159,15 @@ proc menuButton*(label: string; items: openArray[string]; w = 0; enabled = true)
     arrow(r.x + r.w - dp(11), r.y + r.h div 2, dDown, ink)
     if hit.focused: focusDots(inset(r, dp(3)))
   else:
-    buttonFace(r, hit.down or open, 1, hot = enabled and hovered(r))
-    let o = if hit.down or open: 1 else: 0
-    drawLabel(r.x + dp(8) + o, r.y + (r.h - FontH) div 2 + o, label, if enabled: th.text else: th.gray)
-    arrow(r.x + r.w - dp(11) + o, r.y + r.h div 2 + o, dDown, if enabled: th.text else: th.gray)
+    buttonFace(r, hit.down or (open and not lumenLook()), 1, hot = enabled and hovered(r))
+    let o = if (hit.down or open) and not lumenLook(): 1 else: 0
+    drawLabel(r.x + dp(if lumenLook(): 12 else: 8) + o, r.y + (r.h - FontH) div 2 + o, label,
+              if lumenLook(): buttonInk(hit.down, enabled) elif enabled: th.text else: th.gray)
+    if lumenLook(): lumenChevron(float(r.x + r.w) - dpf(17), float(r.y) + float(r.h) / 2 + dpf(0.5),
+                                 if enabled: secondaryText() else: th.gray)
+    elif glassLook() and not glossLook():        # (0.99.46: a thin chevron, not 3.1's triangle)
+      boxChevron(rect(r.x + r.w - dp(20), r.y, dp(16), r.h), false, false, enabled)
+    else: arrow(r.x + r.w - dp(11) + o, r.y + r.h div 2 + o, dDown, if enabled: th.text else: th.gray)
   if accessOn:
     accessNode(arButton, label, id = bid, r = r,
                states = accessStates(enabled) + {asExpandable} + (if open: {asExpanded} else: {}))
@@ -182,13 +202,23 @@ proc splitButton*(label: string; items: openArray[string]; w = 0; enabled = true
   let open = popupMenuOpen(key)
   if buttonStyle.styleOn:
     # (0.99.42: the app's `buttonStyle`, as a button's)
-    styledFace(buttonStyle, main, mh.down, enabled and hovered(main))
-    styledFace(buttonStyle, drop, dh.down or open, enabled and hovered(drop))
+    # (0.99.46: one face with a line between its parts, the part held or under the pointer lit alone)
     let ink = styledInk(buttonStyle, enabled = enabled)
+    styledFace(buttonStyle, r)
+    template part(p: Rect; down, hot: bool) =
+      if down or hot:
+        pushClip(p)
+        styledFace(buttonStyle, r, down, hot)
+        popClip()
+    part(main, mh.down, enabled and hovered(main))
+    part(drop, dh.down or open, enabled and hovered(drop))
+    let line = buttonStyle.border
+    vline(drop.x, r.y + dp(1), r.h - dp(2), if line.a != 0: line else: withAlpha(ink, 50))
     let tw = labelWidth(label, buttonStyle.text)
     drawLabel(main.x + (main.w - tw) div 2, main.y + (main.h - lineHeight(buttonStyle.text)) div 2,
               label, ink, buttonStyle.text)
-    arrow(drop.x + drop.w div 2, drop.y + drop.h div 2, dDown, ink)
+    if glassLook() and not glossLook(): boxChevron(drop, false, false, enabled, color = ink)
+    else: arrow(drop.x + drop.w div 2, drop.y + drop.h div 2, dDown, ink)
   else:
     buttonFace(main, mh.down, 1, hot = enabled and hovered(main))
     buttonFace(drop, dh.down or open, 1, hot = enabled and hovered(drop))
@@ -197,7 +227,9 @@ proc splitButton*(label: string; items: openArray[string]; w = 0; enabled = true
     drawLabel(main.x + (main.w - tw) div 2 + o, main.y + (main.h - FontH) div 2 + o, label,
               if enabled: th.text else: th.gray)
     let o2 = if dh.down or open: 1 else: 0
-    arrow(drop.x + drop.w div 2 + o2, drop.y + drop.h div 2 + o2, dDown, if enabled: th.text else: th.gray)
+    if glassLook() and not glossLook():
+      boxChevron(rect(drop.x + dp(2), drop.y, max(1, drop.w - dp(4)), drop.h), false, false, enabled)   # (0.99.46)
+    else: arrow(drop.x + drop.w div 2 + o2, drop.y + drop.h div 2 + o2, dDown, if enabled: th.text else: th.gray)
   if mh.focused: focusDots(inset(main, 3))
   if accessOn:
     accessNode(arButton, label, id = mainId, r = main, states = accessStates(enabled))
@@ -250,7 +282,9 @@ proc tagInput*(tags: var seq[string]; text: var string; w = 0; enabled = true;
   for i, (cx, cy, cw) in spots:
     let cr = rect(r.x + dp(3) + cx, r.y + dp(3) + cy, cw, chipH)
     if gl:
-      roundRect(cr, float(cr.h) / 2, mixColor(th.field, th.fieldText, 0.1))
+      # (0.99.46: white in Glass, whose field is gray itself)
+      if modernGlass() and not themeIsDark(th): roundRect(cr, float(cr.h) / 2, th.light)
+      else: roundRect(cr, float(cr.h) / 2, mixColor(th.field, th.fieldText, if modernGlass(): 0.3 else: 0.1))
     else:
       fill(cr, th.face)
       raised(cr, 1)
@@ -279,7 +313,7 @@ proc tagInput*(tags: var seq[string]; text: var string; w = 0; enabled = true;
   if accessOn: accessNameOr(tr(placeholder))
   discard editAt(id, text, er, false, false, enabled, frameless = true)
   if text.len == 0 and not focused:
-    text(er.x + dp(3), er.y + (er.h - FontH) div 2, placeholder, th.gray)
+    text(er.x + dp(3), er.y + (er.h - FontH) div 2, placeholder, hintInk())
   if ui.focus == id and enabled:
     ui.takesEnter = true                  # (Enter adds the tag: #9)
     var add = false
@@ -420,10 +454,10 @@ proc knob*(v: var int; lo, hi: int; size = 0; label = ""; enabled = true): bool 
   let ang = degToRad(135.0 + 270.0 * f)
   let ex = cx + int(round(cos(ang) * (rad - dp(4)).float))
   let ey = cy + int(round(sin(ang) * (rad - dp(4)).float))
-  line(cx, cy, ex, ey, if enabled: th.text else: th.gray)
-  line(cx + 1, cy, ex + 1, ey, if enabled: th.text else: th.gray)
+  line(cx, cy, ex, ey, bareInk(Color(), enabled))
+  line(cx + 1, cy, ex + 1, ey, bareInk(Color(), enabled))
   let txt = if label.len > 0: label & " " & $v else: $v
-  text(r.x + (r.w - textWidth(txt)) div 2, r.y + d + dp(1), txt, if enabled: th.text else: th.gray)
+  text(r.x + (r.w - textWidth(txt)) div 2, r.y + d + dp(1), txt, bareInk(Color(), enabled))
   if hit.focused: focusDots(r)
   if accessOn:
     let k = accessNode(arSlider, label, $v, accessStates(enabled), id, r)
@@ -443,7 +477,7 @@ proc led*(on: bool; label = ""; c = Color()) =
     let half = int(sqrt(max(0.0, (s.float / 2) ^ 2 - dy * dy)))
     hline(lr.x + s div 2 - half, lr.y + yy, 2 * half, lit)
   if on: fill(rect(lr.x + s div 3, lr.y + s div 4, dp(2), dp(2)), color(255, 255, 255))
-  if label.len > 0: drawLabel(lr.x + s + dp(5), r.y + (r.h - FontH) div 2, label, th.text)
+  if label.len > 0: drawLabel(lr.x + s + dp(5), r.y + (r.h - FontH) div 2, label, hereInk())
 
 # ---- an accordion ---------------------------------------------------------------------------------------
 
@@ -463,9 +497,20 @@ proc accordionHeader*(title: string; index: int; open: var int): bool =
     open = if open == index: -1 else: index
     ui.redraw = true
   let isOpen = open == index
-  buttonFace(r, false, 1, hot = hovered(r), rounded = false)
-  arrow(r.x + dp(10), r.y + r.h div 2, if isOpen: dDown else: dRight, th.text)
-  drawLabel(r.x + dp(20), r.y + (r.h - FontH) div 2, title, th.text, bold = isOpen)
+  if lumenLook():
+    # (0.99.46: as its expander's: a card, a chevron at its end)
+    lumenCard(r)
+    drawLabel(r.x + dp(16), r.y + (r.h - FontH) div 2, title, th.text)
+    boxChevron(rect(r.x + r.w - dp(36), r.y + dp(4), dp(32), r.h - dp(8)), hovered(r), hit.down, true, up = isOpen)
+  elif glassLook() and not glossLook():
+    # (0.99.46: the newer looks' chevron at its end)
+    buttonFace(r, hit.down, 1, hot = hovered(r), rounded = false)
+    drawLabel(r.x + dp(14), r.y + (r.h - FontH) div 2, title, th.text, bold = isOpen)
+    boxChevron(rect(r.x + r.w - dp(32), r.y, dp(24), r.h), false, false, true, up = isOpen)
+  else:
+    buttonFace(r, false, 1, hot = hovered(r), rounded = false)
+    arrow(r.x + dp(10), r.y + r.h div 2, if isOpen: dDown else: dRight, th.text)
+    drawLabel(r.x + dp(20), r.y + (r.h - FontH) div 2, title, th.text, bold = isOpen)
   if hit.focused: focusDots(inset(r, 3))
   if accessOn:
     accessNode(arButton, title, id = hid, r = r,
@@ -482,7 +527,7 @@ proc timeline*(items: openArray[tuple[time, title, detail: string]]; current = -
     let h = FontH * (if it.detail.len > 0: 2 else: 1) + dp(8)
     let r = place(0, h, fill = true)
     let tx = r.x + dp(70)
-    text(r.x, r.y, it.time, th.gray, st)
+    text(r.x, r.y, it.time, hereMuted(), st)
     if i < items.high: vline(tx, r.y + dp(6), h, th.shadow)
     if i > 0: vline(tx, r.y - dp(2), dp(8), th.shadow)
     let dot = rect(tx - dp(4), r.y + dp(2), dp(9), dp(9))
@@ -493,8 +538,8 @@ proc timeline*(items: openArray[tuple[time, title, detail: string]]; current = -
     else:
       fill(dot, if i == current: th.select else: th.field)
       box(dot, th.frame)
-    drawLabel(tx + dp(12), r.y, it.title, th.text, bold = i == current)
-    if it.detail.len > 0: text(tx + dp(12), r.y + FontH, it.detail, th.gray, st)
+    drawLabel(tx + dp(12), r.y, it.title, hereInk(), bold = i == current)
+    if it.detail.len > 0: text(tx + dp(12), r.y + FontH, it.detail, hereMuted(), st)
 
 # ---- a pill ---------------------------------------------------------------------------------------------
 

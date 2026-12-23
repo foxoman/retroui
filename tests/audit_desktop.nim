@@ -5,9 +5,9 @@
 ##
 ##   nim c -r tests/audit_desktop.nim            (all of them, in each look)
 ##   nim c -r tests/audit_desktop.nim focus      (those whose name has "focus")
-##   AUDIT_LOOK=gloss build/audit_desktop        (in one look: classic, glass, gloss, harmony)
+##   AUDIT_LOOK=gloss build/audit_desktop        (in one look: classic, glass, gloss, harmony, web, lumen)
 ##
-## Each probe runs in each of the four looks (0.95): the program runs itself once a look.
+## Each probe runs in each of the six looks (0.95; the Web and Lumen looks since 0.99.46): the program runs itself once a look.
 ##
 ## A probe here proves what the kit does with scripted input in a window kept in memory: not
 ## a system's own title bar, a screen reader on a real system, a touch screen or a second
@@ -26,7 +26,7 @@ let lookArg = getEnv("AUDIT_LOOK")
 if lookArg.len == 0:
   # (every probe in each look: this program again, once a look -- each starts as an app does)
   var probes, bad = 0
-  for ln in ["classic", "glass", "gloss", "harmony"]:
+  for ln in ["classic", "glass", "gloss", "harmony", "web", "lumen"]:
     putEnv("AUDIT_LOOK", ln)
     echo "== ", ln
     let (o, _) = execCmdEx(quoteShell(getAppFilename()) & (if only.len > 0: " " & quoteShell(only) else: ""))
@@ -38,13 +38,15 @@ if lookArg.len == 0:
         inc probes
         inc bad
   echo ""
-  echo "audit: ", probes, " probes in 4 looks, ", bad, " findings"
+  echo "audit: ", probes, " probes in 6 looks, ", bad, " findings"
   quit(if bad > 0: 1 else: 0)
 
 let auditLook = case lookArg
                 of "glass": lookGlass
                 of "gloss": lookGloss
                 of "harmony": lookHarmony
+                of "web": lookWeb
+                of "lumen": lookLumen
                 else: lookClassic
 
 template probe(name: string; body: untyped) =
@@ -73,7 +75,7 @@ startApp("audit", W, H)
 view = proc () = discard
 
 const looks = [("classic", lookClassic), ("glass", lookGlass), ("gloss", lookGloss),
-               ("harmony", lookHarmony)]
+               ("harmony", lookHarmony), ("web", lookWeb), ("lumen", lookLumen)]
 
 proc useLook(lk: UiLook) =
   uiLook = lk
@@ -81,6 +83,7 @@ proc useLook(lk: UiLook) =
              of lookGlass: GlassLight
              of lookGloss: GlossLight
              of lookHarmony: HarmonyLight
+             of lookWeb, lookLumen: lookSchemes(lk).light
              else: Classic
   view = proc () = discard           # (no probe's view left over: its variables are gone)
   run(2)
@@ -513,6 +516,8 @@ probe "focus: the focus shows in every look and scheme":
                        ("glass dark", lookGlass, GlassDark), ("gloss", lookGloss, GlossLight),
                        ("gloss dark", lookGloss, GlossDark), ("gloss onyx", lookGloss, GlossOnyx),
                        ("harmony", lookHarmony, HarmonyLight), ("harmony dark", lookHarmony, HarmonyDark),
+                       ("web", lookWeb, lookSchemes(lookWeb).light), ("web dark", lookWeb, lookSchemes(lookWeb).dark),
+                       ("lumen", lookLumen, LumenLight), ("lumen dark", lookLumen, LumenDark),
                        ("high contrast", lookClassic, HighContrast)]:
     if lk != auditLook: continue
     expect ringSeen(lk, sc), "focus: shown by Tab (" & ln & ")",

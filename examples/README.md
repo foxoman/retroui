@@ -130,7 +130,8 @@ nim c -r examples/hello.nim
 `gallery.nim` has every control of the kit, page by page: buttons and
 check boxes, text boxes and the rich text editor, lists, trees and the
 data grid, menus and tool bars, dialogs, charts, the calendar and the
-Gantt chart, maps, the 3D view, the canvas, windows inside the window.
+Gantt chart, maps, the 3D view, the canvas, windows inside the window --
+in any of the six looks (Windows > The look; 0.99.46: Web and Lumen too).
 Open it to see what a control looks like and how it behaves -- with the
 mouse, the keyboard alone, a screen reader -- before you use it; the guide, [docs/controls.md](../docs/controls.md), has each
 one's code. View, This Page's Code (Ctrl+U) shows how the page in front

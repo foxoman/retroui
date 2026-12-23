@@ -1264,7 +1264,8 @@ proc layoutBlocks(lay: var Layout; blocks: seq[MdBlock]; doc: MdDoc; x, w: int;
         y += 1
     of bkCode:
       # (0.99.38: a Mermaid diagram drawn, in the middle; one the kit cannot draw stays code)
-      let d = if b.lang.toLowerAscii == "mermaid": layoutMermaid(b.text, w) else: MermaidDiagram()
+      const draws = not leftOut("mermaid")          # (not called: not in the program)
+      let d = if draws and b.lang.toLowerAscii == "mermaid": layoutMermaid(b.text, w) else: MermaidDiagram()
       if d.kind != mkNone:
         lay.decos.add Deco(kind: dkDiagram, r: rect(x + max(0, (w - d.w) div 2), y, d.w, d.h),
                            task: lay.diagrams.len)
@@ -1386,7 +1387,8 @@ proc drawLayout(lay: ptr Layout; x, y: int; clip: Rect; dir: string;
       let b = picture(d.src, dir)
       if b != nil: drawBitmap(r, b)
     of dkMissing: discard
-    of dkDiagram: drawMermaid(lay.diagrams[d.task], r.x, r.y, th.field, th.fieldText)
+    of dkDiagram:
+      when not leftOut("mermaid"): drawMermaid(lay.diagrams[d.task], r.x, r.y, th.field, th.fieldText)
   # text: from the first piece that can show
   var lo = 0
   var hi = lay.pieces.len

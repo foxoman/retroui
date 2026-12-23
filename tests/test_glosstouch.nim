@@ -164,7 +164,7 @@ block:
     discard button("Second")
     b = ui.lastRect
   step(3)
-  let ringC = ui.theme.text          # (0.93: Glass's ring the text's color, outside the control)
+  let ringC = accentColor()          # (outside the control, 0.93; the accent's, as iOS's, 0.99.46)
   click(b, dx = b.w div 2)
   step(20)
   let around = rect(b.x - 6, b.y - 6, b.w + 12, b.h + 12)

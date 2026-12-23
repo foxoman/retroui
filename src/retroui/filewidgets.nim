@@ -2432,6 +2432,13 @@ const FavId = "::fav:"       # the tree ids of favorites
 var springAt: tuple[path: string; since: int]
   ## A closed folder a drag rests on opens after a moment.
 
+proc treeIconPx(): int =
+  ## (a folder's picture in the tree: the row's height, 3.1's art; 0.99.46: a symbol of the text's
+  ## size in the newer looks, whose rows are taller)
+  if glassLook() and not glossLook(): min(ItemH - 3, FontH + 3)
+  elif retroIcons: max(16, ItemH - 1)
+  else: min(ItemH - 3, FontH + 3)
+
 proc folderNode(path, label: string; pic: Icon; hidden: bool; ev: var FolderTreeEvent;
                 id = "") =
   var open = tree.open.getOrDefault(path, false)
@@ -2467,7 +2474,7 @@ proc folderNode(path, label: string; pic: Icon; hidden: bool; ev: var FolderTree
         var found = a.value
         found.sort(proc (a, b: string): int = cmpNatural(a.extractFilename, b.extractFilename))
         tree.kids[path] = found
-    let k = if retroIcons: max(16, ItemH - 1) else: min(ItemH - 3, FontH + 3)
+    let k = treeIconPx()
     # (a folder below, opened or closed, adds its own list to the table or takes it away -- the
     # table moves its lists: each folder's path looked up again and written into this level's own
     # text, its room kept -- not a copy of the list each frame, 0.99.20)
@@ -2519,7 +2526,7 @@ proc folderTree*(selected: var string; favorites: openArray[string] = [];
         picked.add f
   shownSel = picked
   beginTree(picked, rows = rows, padding = padding)
-  let k = if retroIcons: max(16, ItemH - 1) else: min(ItemH - 3, FontH + 3)
+  let k = treeIconPx()
   for (label, glyph, id) in extra:
     var no = false
     discard beginNode(tr(label), no, pic = glyphIcon(glyph, color(70, 110, 170), k), id = id,
@@ -3246,7 +3253,7 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
       let f = m.current
       label("Folder: " & ellipsize(if f.isDir and f.name.len > 0: f.path else: m.dir, available() - dp(60)),
             color = secondaryText())
-      if picker.msg.len > 0: label picker.msg, color = color(192, 0, 0)
+      if picker.msg.len > 0: label picker.msg, color = readsHere(color(192, 0, 0))
       case buttonRow(["Choose", "Cancel"])
       of 1:
         path = if f.isDir and f.name.len > 0: f.path else: m.dir
@@ -3263,7 +3270,7 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
           focusFirstText()
           picker.focusName = false
         edit picker.name
-    if picker.msg.len > 0: label picker.msg, color = color(192, 0, 0)
+    if picker.msg.len > 0: label picker.msg, color = readsHere(color(192, 0, 0))
     case buttonRow([if mode == fmOpen: "Open" else: "Save", "Cancel"])
     of 1:
       let n = picker.name.strip
