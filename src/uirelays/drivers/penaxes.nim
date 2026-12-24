@@ -1,6 +1,7 @@
 # How a pen is held, from what the desktop systems report about it, into the
 # pen fields of `Event`. Pure arithmetic, shared by the drivers for
-# Windows, X11, macOS, GTK4 and SDL3, and tested on its own in
+# Windows, X11, macOS, GTK4 and SDL3 -- and how far a touch pad scrolls,
+# from X11's valuators --, and tested on its own in
 # tests/penaxestest.nim.
 # Kept to plain procs and libc's <math.h>: the X11 driver that imports it is
 # also built with the second compiler.
@@ -205,6 +206,51 @@ proc updateValuators*(t: var TabletDevice; mask: ptr UncheckedArray[uint8];
     if bit == t.tiltX.number: t.tiltX.value = v
     if bit == t.tiltY.number: t.tiltY.value = v
     if bit == t.rotation.number: t.rotation.value = v
+
+type
+  ScrollAxis* = object
+    ## A valuator that scrolls (XInput 2.1's scroll class), up and down or sideways.
+    on*: bool
+    number*: int              ## which valuator
+    notch*: float             ## how far it goes for one notch of a wheel (its increment)
+    last: float               ## the last value it had: it only ever adds up
+    known: bool               ## ... seen since the pointer came in: before, it may have gone anywhere
+
+  SmoothScroller* = object
+    ## A touch pad, or a wheel that says parts of a notch, as an X input device.
+    id*: int
+    axes*: array[2, ScrollAxis]   ## up and down, sideways
+
+proc forgetPlace*(s: var SmoothScroller) =
+  ## The pointer left the window: what the device scrolls meanwhile is another window's.
+  for a in s.axes.mitems: a.known = false
+
+proc scrolled*(s: var SmoothScroller; mask: ptr UncheckedArray[uint8]; maskLen: int;
+               values: ptr UncheckedArray[float64]): tuple[x, y: float; fine, stopped: bool] =
+  ## What a motion event of the device says of its scrolling, in notches (`y` > 0 down, `x` > 0 to
+  ## the right). `fine`: a part of one, or the parts that make one full -- a touch pad's fingers --;
+  ## whole ones alone are a wheel's, whose buttons the server sends too. `stopped`: an axis told
+  ## again where it was: the fingers left the pad (xf86-input-libinput).
+  if mask == nil or values == nil: return
+  var k = 0
+  var said, moved = false
+  for bit in 0 ..< maskLen * 8:
+    if (mask[bit shr 3] and uint8(1 shl (bit and 7))) == 0: continue
+    let v = float(values[k])
+    inc k
+    for i in 0 .. 1:
+      let a = addr s.axes[i]
+      if not a.on or a.number != bit: continue
+      if a.known:
+        said = true
+        let d = (v - a.last) / a.notch
+        if d != 0:
+          moved = true
+          if d != float(int(d)): result.fine = true
+        if i == 0: result.y = d else: result.x = d
+      a.last = v
+      a.known = true
+  result.stopped = said and not moved
 
 proc tiltDegrees(v: PenValuator): float =
   if v.number < 0 or v.hi <= v.lo: return 0

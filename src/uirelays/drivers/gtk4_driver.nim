@@ -36,7 +36,7 @@ static inline int nimedit_display_is_wayland(void) {
 }
 """.}
 
-import std/[os, strutils]
+import std/[dynlib, math, os, strutils]
 import std/unicode except strip   # (its strip cuts a letter ending in byte 0x85 or 0xA0)
 import ../coords, ../input, ../screen, ../services, ../waitinterrupt
 import penaxes, gpuread
@@ -539,11 +539,33 @@ proc onMotion(ctrl: pointer; x, y: gdouble; data: pointer) {.cdecl.} =
   penFrom(ctrl, ev)
   pushEvent ev
 
+type ScrollUnitProc = proc (ctrl: pointer): cint {.cdecl, gcsafe.}
+var
+  scrollAcc: array[2, float]     # (a touch pad's parts of a notch, kept)
+  scrollUnit: ScrollUnitProc     # (GTK 4.8's; nil before it)
+  scrollByPad = false            # (the last scroll was a pad's: its end is told)
+
 proc onScroll(ctrl: pointer; dx, dy: gdouble; data: pointer): gboolean {.cdecl.} =
   syncModsFromController(ctrl)
   # (GTK's dy > 0 is down, ours up; its dx > 0 is right, as ours)
-  pushEvent(Event(kind: MouseWheelEvent, x: int(dx), y: int(-dy), mods: modState))
+  # (0.99.48: a touch pad's fingers come as parts of a line, or in pixels -- GTK 4.8 --: what is
+  # short of a notch was lost)
+  var ev = Event(kind: MouseWheelEvent, mods: modState)
+  let inPixels = scrollUnit != nil and scrollUnit(ctrl) == 1       # GDK_SCROLL_UNIT_SURFACE
+  scrollByPad = inPixels or dx != trunc(dx) or dy != trunc(dy)
+  if scrollByPad:
+    let k = if inPixels: 1.0 else: PadNotch
+    ev.addPadScroll(scrollAcc, dx * k, -dy * k, PadNotch)
+  else:
+    ev.x = int(dx)
+    ev.y = int(-dy)
+  pushEvent ev
   G_TRUE
+
+proc onScrollEnd(ctrl: pointer; data: pointer) {.cdecl.} =
+  # (the fingers left the pad: a flick is the kit's to go on with)
+  if scrollByPad: pushEvent Event(kind: MouseWheelEvent, mods: modState, phase: gsEnd)
+  scrollByPad = false
 
 proc onFocusEnter(ctrl: pointer; data: pointer) {.cdecl.} =
   pushEvent(Event(kind: WindowFocusGainedEvent))
@@ -861,6 +883,11 @@ proc gtkCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   gtk_widget_add_controller(drawingArea, scroll)
   discard g_signal_connect_data(scroll, "scroll",
     cast[GCallback](onScroll), nil, nil, 0)
+  discard g_signal_connect_data(scroll, "scroll-end",
+    cast[GCallback](onScrollEnd), nil, nil, 0)
+  let own = loadLib()
+  if own != nil:
+    scrollUnit = cast[ScrollUnitProc](own.symAddr("gtk_event_controller_scroll_get_unit"))
   let focusc = gtk_event_controller_focus_new()
   gtk_widget_add_controller(drawingArea, focusc)
   discard g_signal_connect_data(focusc, "enter",

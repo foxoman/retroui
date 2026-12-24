@@ -137,7 +137,9 @@ proc next(e: var Event; timeoutMs: int; flags: set[InputFlag]): bool =
       e.azimuth = r.azimuth
       e.twist = r.twist
   of evWheel:
-    e = Event(kind: MouseWheelEvent, x: r.x, y: r.y, mods: mapMods(r.meta), hasMods: true)
+    # (`tilt`, `azimuth`: a touch pad's pixels, right and up; `button` 1: its fingers left it)
+    e = Event(kind: MouseWheelEvent, x: r.x, y: r.y, mods: mapMods(r.meta), hasMods: true,
+              dx: r.tilt, dy: r.azimuth, phase: if r.button == 1: gsEnd else: gsBegin)
   of evKeyDown, evKeyUp:
     e = Event(kind: if r.kind == evKeyDown: KeyDownEvent else: KeyUpEvent,
               key: mapKey(r.key), mods: mapMods(r.meta), hasMods: true)

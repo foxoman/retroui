@@ -131,8 +131,19 @@ type
                            ## eraser end is in use)
     scale*: float32        ## GestureEvent: finger distance over that of the
                            ## last event (1 = unchanged)
-    dx*, dy*: float32      ## GestureEvent: how far their middle moved
-    phase*: GesturePhase   ## GestureEvent: begun, changed or ended
+    dx*, dy*: float32      ## GestureEvent: how far their middle moved.
+                           ## MouseWheelEvent: how far two fingers on a touch
+                           ## pad went, in the units of a pointer's `x`, `y` --
+                           ## `dy` > 0 up, `dx` > 0 to the right, as the
+                           ## notches; both 0 for a wheel, which tells notches
+                           ## only. The notches they make are in `x`, `y` too,
+                           ## as they come full, for what counts in them (a
+                           ## zoom, a number box): a view scrolls by one or the
+                           ## other, never both
+    phase*: GesturePhase   ## GestureEvent: begun, changed or ended.
+                           ## MouseWheelEvent: `gsEnd` when the fingers left
+                           ## the touch pad and the system does not go on by
+                           ## itself (Wayland, X11): a flick is the program's
     files*: seq[string]    ## FileDropEvent: the files' paths (UTF-8); empty,
                            ## and nothing allocated, for every other kind
     composing*: string     ## TextEditingEvent: the text being composed (UTF-8);
@@ -322,3 +333,20 @@ proc wheelLines*(e: Event): int =
   ## How many lines a MouseWheelEvent scrolls (positive = up): the driver's
   ## precise count when it gives one, else 3 a wheel notch.
   if e.preciseLines != 0: e.preciseLines else: e.y * 3
+
+const PadNotch* = 48.0
+  ## How far a touch pad's fingers go for one notch of the wheel, at 100 %: three lines, what a
+  ## notch scrolls.
+
+proc addPadScroll*(e: var Event; acc: var array[2, float]; dx, dy, notch: float) =
+  ## A touch pad's fingers went `dx`, `dy` (> 0 right and up; a pointer's units): put in the wheel
+  ## event `e`, with the notches they make, `notch` of those units each -- what is short of one
+  ## kept in `acc` for the next event, as long as the fingers go the same way.
+  e.dx = float32(dx)
+  e.dy = float32(dy)
+  for k, d in [dx, dy]:
+    if d * acc[k] < 0: acc[k] = 0
+    acc[k] += d / notch
+    let whole = int(acc[k])
+    acc[k] -= float(whole)
+    if k == 0: e.x = whole else: e.y = whole

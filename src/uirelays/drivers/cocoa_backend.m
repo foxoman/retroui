@@ -63,6 +63,7 @@ typedef struct {
   float tiltX, tiltY; /* the pen's lean, -1 .. 1 each (NSEvent.tilt) */
   float rotation;     /* the pen's turn, degrees (NSEvent.rotation) */
   int window;         /* the window it is for: 0 the app's own, else cocoa_openWindow's */
+  float wheelX, wheelY; /* NE_MOUSE_WHEEL: a touch pad's points, right and up > 0; 0 for a wheel */
 } NEEvent;
 
 /* What an input method composes now (cocoa_markedText). */
@@ -1046,6 +1047,7 @@ static int letMove = 0;              /* (the window made movable for one drag by
                                         the app's bar: cocoa_dragWindow, 0.99.47) */
 static NSRect placeLights(void);
 static void endLetMove(void);
+static void applyUnified(void);
 /* ... and its last drag since: a drag of files out of the window starts
    from that. */
 static NSEvent *lastMouseDragged = nil;
@@ -1348,10 +1350,11 @@ static int currentButtons(NSEvent *event) {
 
 - (void)scrollWheel:(NSEvent *)event {
   /* Whole notches, what is left of one kept for the next (a slow turn, a
-     slow swipe). A touch pad gives points: 48 to a notch -- three lines,
-     what a wheel's notch scrolls -- so the page goes about as far as the
-     fingers, as on Windows; a wheel gives lines (fractions of one when
-     turned slowly): one to a notch. The system makes Shift + the wheel
+     slow swipe). A touch pad gives points, told as they come (wheelX, wheelY:
+     the page follows the fingers, and glides on as the system does it), 48 to
+     a notch -- three lines, what a wheel's notch scrolls --; a wheel gives
+     lines (fractions of one when turned slowly): one to a notch. The system
+     makes Shift + the wheel
      sideways itself. Right is > 0, as on the other systems: AppKit's
      deltaX is > 0 to the left. */
   static double accumX = 0, accumY = 0;
@@ -1367,11 +1370,15 @@ static int currentButtons(NSEvent *event) {
   int nx = (int)accumX, ny = (int)accumY;
   accumX -= nx;
   accumY -= ny;
-  if (nx == 0 && ny == 0) return;
+  if (nx == 0 && ny == 0 && !(nowPrecise && (dx != 0 || dy != 0))) return;
   NEEvent e = {0};
   e.kind = NE_MOUSE_WHEEL;
   e.x = -nx;
   e.y = ny;
+  if (nowPrecise) {
+    e.wheelX = (float)-event.scrollingDeltaX;
+    e.wheelY = (float)event.scrollingDeltaY;
+  }
   e.mods = translateModifiers(event.modifierFlags);
   pushEvent(e);
 }

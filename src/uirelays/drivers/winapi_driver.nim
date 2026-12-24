@@ -880,6 +880,7 @@ proc getModifiers(): set[Modifier] =
 var gHighSurrogate: uint16
 var gTracking: bool             ## WM_MOUSELEAVE was asked for
 var gWheelX, gWheelY: int       ## the wheels' turns not a notch yet (of 120)
+var gWheelFine: uint64          ## when a part of a notch last came: a touch pad's fingers
 
 proc buttonsDown(): bool =
   GetKeyState(VK_LBUTTON) < 0 or GetKeyState(VK_RBUTTON) < 0 or GetKeyState(VK_MBUTTON) < 0
@@ -1669,8 +1670,16 @@ proc wndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT {.stdcall.}
     acc[] += delta
     let notches = acc[] div 120
     acc[] -= notches * 120
-    if notches != 0:
+    # (0.99.48: parts of a notch are a touch pad's -- Windows' own go on after the fingers left it --
+    # or a fine wheel's: told in pixels too, three lines to a notch, and the page follows them)
+    let now = GetTickCount64()
+    if delta mod 120 != 0: gWheelFine = max(1'u64, now)
+    let fine = gWheelFine != 0 and now - gWheelFine <= 400'u64
+    if notches != 0 or fine:
       var e = input.Event(kind: MouseWheelEvent, hasMods: true)
+      if fine:
+        let px = float32(delta) / 120 * float32(PadNotch) * float32(gUiScale) / 100
+        if sideways: e.dx = px else: e.dy = px
       e.mods = getModifiers()
       # (WM_MOUSEHWHEEL's right is > 0, as ours)
       if sideways: e.x = notches else: e.y = notches

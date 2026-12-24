@@ -2181,9 +2181,18 @@ static int translate(AInputEvent *ev) {
       int ny = (int)g.wheelY, nx = (int)g.wheelX;
       g.wheelY -= ny;
       g.wheelX -= nx;
-      if (nx == 0 && ny == 0) return 1;
+      /* (0.99.48: a part of a notch is a touch pad's -- or a fine wheel's: its pixels told too, 64
+       * points a notch as Android's own views go, and the page follows) */
+      static int64_t fineAt = 0;
+      if (v != (float)(int)v || h != (float)(int)h) fineAt = AMotionEvent_getEventTime(ev);
+      int fine = fineAt && AMotionEvent_getEventTime(ev) - fineAt < 400000000LL;
+      if (nx == 0 && ny == 0 && !(fine && (v != 0 || h != 0))) return 1;
       UrEvent *e = push(UR_WHEEL);
       e->x = nx; e->y = ny;
+      if (fine) {
+        float notch = 64.0f * (g.density > 0 ? g.density : 160) / 160.0f;
+        e->tilt = h * notch; e->azimuth = v * notch;
+      }
       e->meta = pointerMeta();
       return 1;
     }

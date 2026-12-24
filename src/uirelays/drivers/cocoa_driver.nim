@@ -63,6 +63,7 @@ type
     tiltX, tiltY: cfloat
     rotation: cfloat
     window: cint              ## 0 the app's window, else cocoa_openWindow's
+    wheelX, wheelY: cfloat    ## a touch pad's points (0: a wheel)
 
 # Event kinds (must match cocoa_backend.m)
 const
@@ -381,6 +382,8 @@ proc translateNEEvent(ne: NEEvent; e: var input.Event) =
     e.kind = MouseWheelEvent
     e.x = ne.x
     e.y = ne.y
+    e.dx = ne.wheelX
+    e.dy = ne.wheelY
   of neTextEdit:
     var caret: cint
     let t = cMarkedText(addr caret)
