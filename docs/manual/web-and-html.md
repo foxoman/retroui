@@ -43,6 +43,9 @@ page can run code or reach the network. `htmlToMarkdown` converts a page.
   picture, and the kit draws the pictures as its own -- glass over it, a
   panel that scrolls it, an animation that moves it -- and gives it the
   presses, the wheel and the typing over it.
+  A menu or a drop-down list over the page is seen through an opening cut in it, the page
+  alive round it; under a dialog a picture of the page stands in its place
+  meanwhile (in an Android app both are drawn over the live page).
 - **The kit's own** (`weKit`, and the default on desktops): local pages
   (`file://`, paths, `html:` text) drawn with `htmlView`, and pages on the
   web get a button that opens them in the browser.

@@ -234,7 +234,7 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
     if interact(id + 1, prev, focusable = false).clicked: st.scrollX -= step
     if interact(id + 2, next, focusable = false).clicked: st.scrollX += step
     if interact(id + 4, titleR, focusable = false).clicked and view < 2: st.aux = view + 1
-    if canInput() and mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
+    if canInput() and mouseIn(r) and wheeled() and not ui.wheelUsed:
       ui.wheelUsed = true
       st.scrollX -= ui.wheel * step
     if keys and canInput() and not ui.keyUsed and view > 0 and ui.key == KeyEsc:
@@ -899,7 +899,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   let hdrH = ItemH + 4
   # a totals row comes on top of the `height` rows asked for
   let footH = if footer != nil: rowH + 1 else: 0
-  let h = if height < 0: remainingH() else: hdrH + height * rowH + footH + 2
+  let h = if height < 0: fillH() else: hdrH + height * rowH + footH + 2
   let r = place(if w > 0: w else: 0, h, fill = w <= 0)
   let id = idOf(sel, "grid")
   var st = state(id)
@@ -1898,7 +1898,7 @@ proc beginTree*(sel: var string; rows = 10; w = 0; enabled = true; padding = 0) 
   ## `padding` the room inside its frame round the rows (pixels).
   let rowH = ItemH + 1
   let pad = max(0, padding)
-  let h = if rows < 0: remainingH() else: rows * rowH + 2 + 2 * pad
+  let h = if rows < 0: fillH() else: rows * rowH + 2 + 2 * pad
   let r = place(if w > 0: w else: 0, h, fill = w <= 0)
   let id = idOf(sel, "tree")
   template st: untyped = state(id)   # (0.99.17: not copied -- its text the chosen node's path)
@@ -2240,7 +2240,7 @@ proc iconView*(count: int; label: proc (i: int): string;
   let th2 = if oneLine: max(picS, FontH) + dp(if fingers(): 14 else: 6)
             elif tiles: max(picS + dp(10), 3 * FontH + dp(10))
             else: picS + 10 + 2 * FontH + 6
-  let h = if height < 0: remainingH() else: height
+  let h = if height < 0: fillH() else: height
   let r = place(0, h, fill = true)
   let id = idOf(sel, "iconview")
   var st = state(id)
@@ -2680,7 +2680,7 @@ proc imageView*(b: Bitmap; zoom: var float; height = -1; w = 0) =
   ## the middle), a double click or double tap
   ## goes between fitted and actual size, dragging (a finger, the arrow
   ## keys) moves it.
-  let r = place(if w > 0: w else: 0, if height < 0: remainingH() else: height,
+  let r = place(if w > 0: w else: 0, if height < 0: fillH() else: height,
                 fill = w <= 0)
   let id = idOf(zoom, "imageview")
   var st = state(id)
@@ -2705,13 +2705,13 @@ proc imageView*(b: Bitmap; zoom: var float; height = -1; w = 0) =
   var ox = st.scrollX
   var oy = st.scrollY
   if canInput():
-    if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
+    if mouseIn(r) and wheeled() and not ui.wheelUsed:
       ui.wheelUsed = true
       let cur = if zoom <= 0: dw.float * s / b.w.float else: zoom
       # (the point of the picture under the mouse stays under it)
       let fx = (ui.mx - (inner.x + max(0, (inner.w - dw) div 2) - ox)).float / dw.float
       let fy = (ui.my - (inner.y + max(0, (inner.h - dh) div 2) - oy)).float / dh.float
-      zoom = clamp(cur * (if ui.wheel > 0: 1.25 else: 0.8), 0.05, 16.0)
+      zoom = clamp(cur * pow(1.25, clamp(wheelTurns(), -1.0, 1.0)), 0.05, 16.0)
       dw = max(1, int(b.w.float * zoom / s))
       dh = max(1, int(b.h.float * zoom / s))
       ox = int(fx * dw.float) - (ui.mx - inner.x - max(0, (inner.w - dw) div 2))
@@ -2879,7 +2879,7 @@ proc beginSplit*(pos: var int; height: int; vertical = false; minFirst = 0; minS
   ## screen, and what an app keeps in its settings --, else logical ones; `label`: what a screen
   ## reader calls the bar. The bar is a stop of Tab and a slider to a screen reader: the arrows
   ## move it (Shift: further), Home and End to its ends; a finger takes it from 14 points beside it.
-  let r = place(0, if height < 0: remainingH() else: height, fill = true)
+  let r = place(0, if height < 0: fillH() else: height, fill = true)
   let total = if vertical: r.h else: r.w
   let k = if fingers(): dp(10) else: dp(5)
   template px(v: int): int = (if design: dp(v) else: v)
@@ -3058,7 +3058,7 @@ template sidePane*(show: bool; paneW, paneH: var int; main, pane: untyped) =
     if at[] != wanted:
       paneW = max(120, int(float(total - at[] - splitBar()) / max(0.1, ui.k)))
   else:
-    let total = remainingH()
+    let total = fillH()
     let wanted = max(dp(120), total - dp(paneH) - splitBar())
     let at = addr keptCopy(paneH, wanted, "sidepane")
     vsplit(at[], total):
@@ -3076,7 +3076,7 @@ proc checkList*(items: openArray[string]; checked: var seq[bool]; rows = 6;
   ## the item; Up, Down, Page Up, Page Down, Home, End move.
   if checked.len != items.len: checked.setLen(items.len)
   let rowH = max(ItemH, 16)
-  let h = if rows < 0: remainingH() else: rows * rowH + 2
+  let h = if rows < 0: fillH() else: rows * rowH + 2
   let r = place(if w > 0: w else: 0, h, fill = w <= 0)
   let id = idOf(checked, "checklist")
   var st = state(id)
@@ -3626,9 +3626,11 @@ template form*(labelWidth: int; body: untyped) =
   formAuto = savedAuto
   formMax = savedMax
 
-proc link*(caption: string; enabled = true): bool {.discardable.} =
+proc link*(caption: string; enabled = true; url = ""): bool {.discardable.} =
   ## Underlined clickable text; true when clicked (or Enter/Space). In `linkStyle` (0.99.43): its
-  ## `ink`, `selectedInk` under the pointer, its `text`.
+  ## `ink`, `selectedInk` under the pointer, its `text`. `url` (0.99.48): opened by itself when it
+  ## is clicked -- `link("The manual", url = "https://...")` --, and in a web page a real link, with
+  ## the browser's menu for it.
   let ls = linkStyle.styleOn
   let st = linkStyle.text
   let tw = if ls: textWidth(caption, st) else: textWidth(caption)
@@ -3653,6 +3655,9 @@ proc link*(caption: string; enabled = true): bool {.discardable.} =
   if hit.focused: focusDots(r)
   if accessOn:
     accessNode(arLink, caption, id = id, r = r, states = (if enabled: {} else: {asDisabled}))
+  if enabled and url.len > 0:
+    noteLink(r, url)
+    if hit.clicked: openLink(url)
   hit.clicked
 
 # ---- dialogs ---------------------------------------------------------------------

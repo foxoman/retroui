@@ -98,7 +98,9 @@ view = proc () =
 settle(proc (): bool = drawnOwn)
 check drawnOwn and near(px(30, 30), 0xFF3C0000'u32),
       "pictureBitmap in a memo's code asked once: kept asked for, the memo's code runs again when it comes"
-check runs <= 3 and ui.frameNo - frame0 > 2 * runs,
+let ranFor = runs
+run(20)
+check ranFor <= 3 and runs == ranFor,
       "...again once it came, not each frame (" & $runs & " runs in " & $(ui.frameNo - frame0) & " frames)"
 # (`keep`: asked for once, not again)
 let made0 = picturesDecoded()

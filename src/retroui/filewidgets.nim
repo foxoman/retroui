@@ -368,7 +368,7 @@ proc drawPicture*(r: Rect; path: string; stamp = 0'i64; priority = 2;
 proc pictureBox*(path: string; w = 0; h = 0; stamp = 0'i64; frame = true) =
   ## A picture as a widget, `w` x `h` (0: the room there is): busy dots
   ## while it is decoded, an icon if it cannot be.
-  let r = place(w, if h > 0: h else: remainingH(), fill = w <= 0)
+  let r = place(w, if h > 0: h else: fillH(), fill = w <= 0)
   ui.lastId = 0
   ui.lastRect = r
   if frame:
@@ -1233,7 +1233,7 @@ proc fileColumns*(m: FolderModel; root = ""; height = -1; key = ""; preview = tr
     st = ColumnsState()
     columnStates[k] = st
   st.seen = ui.frameNo
-  let fullH = if height >= 0: height else: remainingH()
+  let fullH = if height >= 0: height else: fillH()
   # the folders of the way here
   var chain: seq[string]
   var p = m.dir
@@ -1669,7 +1669,7 @@ proc fileList*(m: FolderModel; view = fvDetails; thumbnails = true; bigIcons = t
     discard popFrame()
     ui.lastRect = cell
     return
-  let h = remainingH()
+  let h = fillH()
   template keepFocus() =
     # (while it reads its folder, or shows it empty, the list is still a
     # stop of Tab and keeps the focus: the keys go on in it once it is
@@ -1898,7 +1898,7 @@ proc filePreview*(items: openArray[FileItem]; folder = ""; folderStats =
   if pv.job != nil and pv.job.state == jsRunning:
     pv.job.run(4)
     wakeIn(1)
-  let whole = canvas(0, if height < 0: remainingH() else: height)
+  let whole = canvas(0, if height < 0: fillH() else: height)
   fill(whole, th.field)
   fieldFrame(whole)
   # more than fits: it scrolls, with the standard scroll bar
@@ -3319,7 +3319,7 @@ proc placesView*(favorites: openArray[string] = []; height = -1; key = ""): stri
   ## "This device": the places (home, documents, storage, drives) and the
   ## `favorites` as tiles with how full their disks are; the folder
   ## clicked, "" if none.
-  beginScroll(if height < 0: remainingH() else: height, "places" & key)
+  beginScroll(if height < 0: fillH() else: height, "places" & key)
   heading("Places", 3)
   adaptive(dp(240)):
     for (name, path) in placeList():
@@ -3388,7 +3388,7 @@ proc trashList*(t: TrashList; height = -1): TrashEvent =
     spring()
     label countText(t.items.len, "item"), color = secondaryText()
   if t.items.len == 0:
-    emptyState(retroOr(pxTrash, nfTrash), "The trash is empty.", if height < 0: remainingH() else: height)
+    emptyState(retroOr(pxTrash, nfTrash), "The trash is empty.", if height < 0: fillH() else: height)
   else:
     let small = min(ItemH - 2, FontH + 8)
     discard grid(t.cols, t.items.len, proc (r, c: int): string =

@@ -40,13 +40,19 @@
 ## variations pick their lookups, GPOS variation deltas move kerning and
 ## anchors.
 ##
-## Not done: the shapers HarfBuzz has for Indic, Khmer, Myanmar, Hangul (its
-## jamo put together and apart) and the Universal Shaping Engine scripts
-## (those runs get the default features only); the Thai shaper's private-use
+## (0.99.48) The scripts of India -- Devanagari (Hindi, Marathi, Nepali), Bengali, Gurmukhi,
+## Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam --, Khmer and Myanmar as its shapers for them:
+## a syllable at a time, its signs put in their places before and after the font's basic forms
+## (`otindic`); the i of Hindi's ki is drawn before its k. `scriptOf` tells a character's script.
+##
+## Not done: Hangul's (its jamo put together and apart) and the Universal Shaping Engine's scripts --
+## Sinhala, Tibetan, Javanese... -- (those runs get the default features only); the Thai shaper's private-use
 ## glyphs for the Thai fonts of before OpenType; Syriac `stch`; vertical text.
 
-import std/[tables, algorithm, base64, strutils, math]
-import ttf, arabicdata
+from std/algorithm import reverse
+from rawsort import sort
+import std/[tables, base64, strutils, math, bitops]
+import ttf, arabicdata, indicdata
 
 type
   ShapedGlyph* = object
@@ -339,8 +345,14 @@ var
   compose: Table[int64, int32]
   mirror: Table[int32, int32]
 
-proc readVarints(s: string): seq[int] =
-  let raw = decode(s)
+const                     # (0.99.48: their bytes in the program, not their base64 and what reads it)
+  gcDataBytes = decode(gcData)
+  cccDataBytes = decode(cccData)
+  decompDataBytes = decode(decompData)
+  mirrorDataBytes = decode(mirrorData)
+  joiningDataBytes = decode(joiningData)
+
+proc readVarints(raw: string): seq[int] =
   var i = 0
   while i < raw.len:
     var v = 0
@@ -353,8 +365,6 @@ proc readVarints(s: string): seq[int] =
       if b < 128: break
     result.add v
 
-proc readRaw(s: string): string = decode(s)
-
 proc initUcd() =
   if ucdReady: return
   ucdReady = true
@@ -362,7 +372,7 @@ proc initUcd() =
   cccBmp = newSeq[uint8](0x10000)
   joinBmp = newSeq[uint8](0x10000)
   # general category
-  let g = readVarints(gcData)
+  let g = readVarints(gcDataBytes)
   var starts: seq[(int, uint8)]
   var at = 0
   for v in g:
@@ -374,7 +384,7 @@ proc initUcd() =
       for cp in s ..< min(e, 0x10000): gcBmp[cp] = c
     if e > 0x10000: gcHi.add (int32(max(s, 0x10000)), c)
   # combining classes (varint, varint, raw byte)
-  let raw = readRaw(cccData)
+  let raw = cccDataBytes
   var i = 0
   var last = 0
   proc rv(): int =
@@ -395,7 +405,7 @@ proc initUcd() =
     if stop >= 0x10000: cccHi.add (int32(max(first, 0x10000)), int32(stop), c)
     last = stop
   # decompositions and compositions
-  let d = readVarints(decompData)
+  let d = readVarints(decompDataBytes)
   var c = 0
   var k = 0
   while k + 2 < d.len:
@@ -405,7 +415,7 @@ proc initUcd() =
     if composes: compose[(int64(d[k + 1]) shl 21) or int64(d[k + 2])] = int32(c)
     k += 3
   # mirroring
-  let m = readVarints(mirrorData)
+  let m = readVarints(mirrorDataBytes)
   c = 0
   k = 0
   while k + 1 < m.len:
@@ -416,7 +426,7 @@ proc initUcd() =
     k += 2
   # joining types
   for x in joinBmp.mitems: x = jtX
-  let j = readVarints(joiningData)
+  let j = readVarints(joiningDataBytes)
   c = 0
   for v in j:
     c += v shr 3
@@ -574,13 +584,51 @@ proc scriptOfChar(u: int): string =
      u in 0x2C60 .. 0x2C7F or u in 0xA720 .. 0xA7FF or u in 0xFB00 .. 0xFB06 or
      u in 0xFF21 .. 0xFF3A or u in 0xFF41 .. 0xFF5A or u in 0x0250 .. 0x02AF:
     return "Latn"
+  if u in 0x0900 .. 0x0D7F:
+    # (0.99.48: India's; a danda, a stress mark: any script's)
+    if u in 0x0951 .. 0x0954 or u in 0x0964 .. 0x0965: return ""
+    return ["Deva", "Beng", "Guru", "Gujr", "Orya", "Taml", "Telu", "Knda", "Mlym"][(u - 0x0900) shr 7]
+  if u in 0xA8E0 .. 0xA8FF: return "Deva"
+  if u in 0x1780 .. 0x17FF or u in 0x19E0 .. 0x19FF: return "Khmr"
+  if u in 0x1000 .. 0x109F or u in 0xA9E0 .. 0xA9FF or u in 0xAA60 .. 0xAA7F: return "Mymr"
+  if u in 0x0E00 .. 0x0E7F: return "Thai"
+  if u in 0x0E80 .. 0x0EFF: return "Laoo"
   ""
+
+const syllableShapers* = not defined(retroTiny) or defined(retroIndic)
+  ## (0.99.48) The shapers of India's scripts, Khmer and Myanmar are in this program: 40 KB. A tiny one
+  ## (`retrokit tiny`) has them when its own files have such letters, or with `-d:retroIndic`.
+
+proc scriptOf*(cp: int): string = scriptOfChar(cp)
+  ## (0.99.48) The script of a character -- "Latn", "Arab", "Deva", "Khmr"... --, "" for one of any
+  ## script (a space, a digit, a danda) and for the scripts this module does not tell apart.
+
+proc syllabic*(script: string): bool =
+  ## (0.99.48) Whether `script`'s letters are drawn a syllable at a time, not in the order written:
+  ## India's, Khmer, Myanmar.
+  when syllableShapers:
+    script in ["Deva", "Beng", "Guru", "Gujr", "Orya", "Taml", "Telu", "Knda", "Mlym", "Khmr", "Mymr"]
+  else: false
+
+type
+  SyllableKind = enum skNone, skIndic, skKhmer, skMyanmar   ## (0.99.48: shaped a syllable at a time)
+  IndicPos = enum
+    ## Where a letter stands in its syllable, from its start on.
+    ipStart, ipReph, ipPreM, ipPreC, ipBase, ipAfterMain, ipAbove, ipBeforeSub, ipBelow, ipAfterSub,
+    ipBeforePost, ipPost, ipAfterPost, ipSmvd, ipEnd
+  IndicConfig = object
+    virama: int32
+    rephAt: IndicPos          ## where the hook of a Ra goes
+    explicitReph: bool        ## only Ra + virama + ZWJ makes it (Telugu)
+    logicalReph: bool         ## it is a letter of its own (Malayalam's dot)
+    blwfPost: bool            ## below-base forms only after the base
 
 type ScriptInfo = object
   iso: string              ## "Arab", "Latn"; "" common
   tags: seq[string]        ## OpenType script tags to look for, in order
   rtl: bool                ## written right to left
   arabic: bool             ## shaped by the Arabic shaper (Arabic, Syriac)
+  syllables: SyllableKind
 
 proc scriptInfo(script: string; cps: openArray[int]): ScriptInfo =
   var iso = script.strip
@@ -605,9 +653,25 @@ proc scriptInfo(script: string; cps: openArray[int]): ScriptInfo =
     of "Yiii": result.tags = @["yi  "]
     of "Nkoo": result.tags = @["nko "]
     of "Vaii": result.tags = @["vai "]
+    of "Deva": result.tags = @["dev2", "deva"]      # (the script's newer tag first, a font's better forms)
+    of "Beng": result.tags = @["bng2", "beng"]
+    of "Guru": result.tags = @["gur2", "guru"]
+    of "Gujr": result.tags = @["gjr2", "gujr"]
+    of "Orya": result.tags = @["ory2", "orya"]
+    of "Taml": result.tags = @["tml2", "taml"]
+    of "Telu": result.tags = @["tel2", "telu"]
+    of "Knda": result.tags = @["knd2", "knda"]
+    of "Mlym": result.tags = @["mlm2", "mlym"]
+    of "Mymr": result.tags = @["mym2", "mymr"]
     else: result.tags = @[toLowerAscii(iso[0]) & iso[1 .. 3]]
   result.rtl = iso in rtlScripts
   result.arabic = iso in ["Arab", "Syrc"]
+  when syllableShapers:
+   result.syllables = case iso
+    of "Deva", "Beng", "Guru", "Gujr", "Orya", "Taml", "Telu", "Knda", "Mlym": skIndic
+    of "Khmr": skKhmer
+    of "Mymr": skMyanmar
+    else: skNone
 
 const langTags = {"ar": "ARA ", "fa": "FAR ", "ur": "URD ", "ks": "KSH ", "sd": "SND ",
                   "ms": "MLY ", "ku": "KUR ", "ckb": "KUR ", "ps": "PAS ", "ug": "UYG ",
@@ -653,15 +717,18 @@ type
     stage: array[2, int]
     shift: int
     mask, oneMask: uint32
-    autoZwnj, autoZwj, random: bool
+    autoZwnj, autoZwj, random, perSyllable: bool
     needsFallback: bool
 
   LookupMap = object
     index: int
     mask: uint32
-    autoZwnj, autoZwj, random: bool
+    autoZwnj, autoZwj, random, perSyllable: bool
 
-  Pause = enum pNone, pStch, pArabicFallback   ## (HarfBuzz's pauses; stch is not done)
+  Pause = enum
+    ## (HarfBuzz's pauses; stch is not done)
+    pNone, pStch, pArabicFallback,
+    pSyllables, pFirstOrder, pFinalOrder, pSyllablesDone   ## (0.99.48: `otindic`'s)
 
   StageMap = object
     last: int
@@ -685,6 +752,12 @@ type
     arabicFallback: bool       ## Arabic forms from the font's presentation forms (it lacks the features)
     fallbackMasks: array[7, uint32]   ## (each fallback lookup's: init, medi, fina, isol, rlig x 3)
     fallbackMarks: bool        ## marks placed by their class (no GPOS)
+    syllables: SyllableKind    ## (0.99.48: shaped a syllable at a time, `otindic`)
+    indicScript: string
+    indic: IndicConfig
+    oldSpec, zeroContext, zeroMarksEarly: bool
+    indicMasks: array[8, uint32]
+    indicWould: array[5, seq[int]]
 
   Layout = ref object of RootObj
     d: ptr UncheckedArray[uint8]
@@ -986,6 +1059,7 @@ const
   fManualZwj = 8
   fGlobalSearch = 16
   fRandom = 32
+  fPerSyllable = 64
   fGlobalManualJoiners = fGlobal or fManualZwnj or fManualZwj
   fGlobalHasFallback = fGlobal or fHasFallback
   maxValue = 255
@@ -1016,6 +1090,71 @@ proc hasFeatureIn(L: Layout; ls: int; t: LayoutTable; tag: string): bool =
   if ls == 0: return false
   for i in 0 ..< L.u16(ls + 4):
     if L.featureTagAt(t, L.u16(ls + 6 + 2 * i)) == tag: return true
+
+const
+  # (0.99.48, the scripts shaped a syllable at a time: one feature after the other, each done before the
+  # next, in the syllable; then all at once)
+  indicBasic = ["nukt", "akhn", "rphf", "rkrf", "pref", "blwf", "abvf", "half", "pstf", "vatu", "cjct"]
+  indicOther = ["init", "pres", "abvs", "blws", "psts", "haln"]
+  khmerBasic = ["pref", "blwf", "abvf", "pstf", "cfar"]
+  otherForms = ["pres", "abvs", "blws", "psts"]
+  indicMaskTags = ["rphf", "pref", "blwf", "abvf", "half", "pstf", "init", "cfar"]
+  indicWouldTags = ["rphf", "pref", "blwf", "pstf", "vatu"]
+  indicScripts = ["Deva", "Beng", "Guru", "Gujr", "Orya", "Taml", "Telu", "Knda", "Mlym"]
+  indicConfigs: array[9, IndicConfig] = [
+    IndicConfig(virama: 0x094D, rephAt: ipBeforePost), IndicConfig(virama: 0x09CD, rephAt: ipAfterSub),
+    IndicConfig(virama: 0x0A4D, rephAt: ipBeforeSub), IndicConfig(virama: 0x0ACD, rephAt: ipBeforePost),
+    IndicConfig(virama: 0x0B4D, rephAt: ipAfterMain), IndicConfig(virama: 0x0BCD, rephAt: ipAfterPost),
+    IndicConfig(virama: 0x0C4D, rephAt: ipAfterPost, explicitReph: true, blwfPost: true),
+    IndicConfig(virama: 0x0CCD, rephAt: ipAfterPost, blwfPost: true),
+    IndicConfig(virama: 0x0D4D, rephAt: ipAfterMain, logicalReph: true)]
+
+proc syllableFeatures(b: var Builder; kind: SyllableKind) =
+  const manual = fManualZwnj or fManualZwj
+  b.pause(0, pSyllables)
+  if kind == skKhmer: b.pause(0, pFirstOrder)
+  b.enable("locl", fPerSyllable)
+  b.enable("ccmp", fPerSyllable)
+  case kind
+  of skIndic:
+    b.pause(0, pFirstOrder)
+    for tg in indicBasic:
+      let one = tg in ["rphf", "pref", "blwf", "abvf", "half", "pstf"]       # (by the letter's place)
+      b.add(tg, manual or fPerSyllable or (if one: 0 else: fGlobal))
+      b.pause(0)
+    b.pause(0, pFinalOrder)
+    for tg in indicOther: b.add(tg, manual or fPerSyllable or (if tg == "init": 0 else: fGlobal))
+    b.pause(0, pSyllablesDone)
+  of skKhmer:
+    for tg in khmerBasic: b.add(tg, manual or fPerSyllable)
+    b.pause(0, pSyllablesDone)
+    for tg in otherForms: b.enable(tg, manual)
+  else:
+    b.pause(0, pFirstOrder)
+    for tg in ["rphf", "pref", "blwf", "pstf"]:
+      b.enable(tg, fManualZwj or fPerSyllable)
+      b.pause(0)
+    b.pause(0, pSyllablesDone)
+    for tg in otherForms: b.enable(tg, fManualZwj)
+
+proc syllablePlan(L: Layout; p: Plan; iso: string) =
+  ## (what `otindic` needs of the plan: the masks, the script's ways, the lookups asked about)
+  p.indicScript = iso
+  for m in p.features:
+    let k = indicMaskTags.find(m.tag)
+    if k >= 0: p.indicMasks[k] = m.oneMask
+    if m.mask == 1'u32 shl 31 and k >= 0: p.indicMasks[k] = 0       # (everyone's: no mask of its own)
+  let i = indicScripts.find(iso)
+  if i < 0: return
+  p.indic = indicConfigs[i]
+  p.oldSpec = p.chosen[0].len < 4 or p.chosen[0][3] != '2'
+  p.zeroContext = not p.oldSpec and iso != "Mlym"
+  for m in p.features:
+    let k = indicWouldTags.find(m.tag)
+    if k < 0: continue
+    let s = m.stage[0]
+    for li in (if s > 0: p.stages[0][s - 1].last else: 0) ..< p.stages[0][s].last:
+      p.indicWould[k].add p.lookups[0][li].index
 
 proc makePlan(L: Layout; si: ScriptInfo; lang: string; rtl: bool;
               features: openArray[Feature]; coords: openArray[int]): Plan =
@@ -1059,6 +1198,9 @@ proc makePlan(L: Layout; si: ScriptInfo; lang: string; rtl: bool;
     b.enable("liga", fManualZwj)
     b.enable("clig", fManualZwj)
     b.enable("mset", fManualZwj)
+  when syllableShapers:
+    p.syllables = if si.syllables != skNone and p.chosen[0] notin ["DFLT", "latn"]: si.syllables else: skNone
+    if p.syllables != skNone: b.syllableFeatures(p.syllables)
   b.enable("Buzz")
   b.enable("BUZZ")
   for tg in ["abvm", "blwm", "ccmp", "locl"]: b.add(tg, fGlobal)
@@ -1069,6 +1211,8 @@ proc makePlan(L: Layout; si: ScriptInfo; lang: string; rtl: bool;
   b.add("kern", fGlobalHasFallback)
   b.add("liga", fGlobal)
   b.add("rclt", fGlobal)
+  if p.syllables == skKhmer: b.enable("clig")
+  if p.syllables in {skIndic, skKhmer}: b.add("liga", fGlobal, 0)      # (off, unless the app asks for it)
   for f in features:
     var tg = f.tag
     while tg.len < 4: tg.add ' '
@@ -1143,7 +1287,8 @@ proc makePlan(L: Layout; si: ScriptInfo; lang: string; rtl: bool;
     var m = FeatureMap(tag: fi.tag, index: idx, stage: fi.stage,
                        autoZwnj: (fi.flags and fManualZwnj) == 0,
                        autoZwj: (fi.flags and fManualZwj) == 0,
-                       random: (fi.flags and fRandom) != 0, needsFallback: not found)
+                       random: (fi.flags and fRandom) != 0, needsFallback: not found,
+                       perSyllable: (fi.flags and fPerSyllable) != 0)
     if (fi.flags and fGlobal) != 0 and fi.maxValue == 1:
       m.shift = globalShift
       m.mask = globalBit
@@ -1160,7 +1305,7 @@ proc makePlan(L: Layout; si: ScriptInfo; lang: string; rtl: bool;
     var si = 0
     for stage in 0 ..< b.current[k]:
       let start = p.lookups[k].len
-      proc addLookups(index: int; mask: uint32; zwnj, zwj, random: bool) =
+      proc addLookups(index: int; mask: uint32; zwnj, zwj, random: bool; perSyllable = false) =
         if index < 0 or L.t[k].at < 0: return
         let ft = L.featureTableAt(L.t[k], index, varIdx[k])
         let count = L.u16(L.t[k].lookups)
@@ -1168,12 +1313,12 @@ proc makePlan(L: Layout; si: ScriptInfo; lang: string; rtl: bool;
           let li = L.u16(ft + 4 + 2 * i)
           if li < count:
             p.lookups[k].add LookupMap(index: li, mask: mask, autoZwnj: zwnj, autoZwj: zwj,
-                                       random: random)
+                                       random: random, perSyllable: perSyllable)
       if requiredIndex[k] >= 0 and requiredStage[k] == stage:
         addLookups(requiredIndex[k], globalBit, true, true, false)
       for m in p.features:
         if m.stage[k] == stage:
-          addLookups(m.index[k], m.mask, m.autoZwnj, m.autoZwj, m.random)
+          addLookups(m.index[k], m.mask, m.autoZwnj, m.autoZwj, m.random, m.perSyllable)
       if start + 1 < p.lookups[k].len:
         var part = p.lookups[k][start .. ^1]
         part.sort(proc (x, y: LookupMap): int = cmp(x.index, y.index))
@@ -1217,6 +1362,8 @@ proc makePlan(L: Layout; si: ScriptInfo; lang: string; rtl: bool;
       if p.arabicFallback:
         for i, tg in ["init", "medi", "fina", "isol", "rlig", "rlig", "rlig"]:
           p.fallbackMasks[i] = oneMask(tg)
+  when syllableShapers:
+    if p.syllables != skNone: L.syllablePlan(p, si.iso)
   # who positions
   p.fallbackClasses = L.glyphClass <= 0
   let hasGposKern = foundAt("kern", 1)
@@ -1230,6 +1377,10 @@ proc makePlan(L: Layout; si: ScriptInfo; lang: string; rtl: bool;
   p.zeroMarks = true
   p.adjustMarks = not p.applyGpos
   p.fallbackMarks = not p.applyGpos and not p.thaiShaper    # (Thai and Lao: no fallback positioning)
+  if p.syllables != skNone:
+    p.fallbackMarks = false
+    p.zeroMarks = false
+    p.zeroMarksEarly = p.syllables == skMyanmar
   p
 
 # ---- the glyph buffer -----------------------------------------------------------------
@@ -1269,7 +1420,8 @@ type
     uprops: uint16
     gprops: uint16
     lig: uint8
-    action: uint8
+    action: uint8        ## Arabic's joining; a syllable's letter: its kind (`otindic`)
+    syllable, place: uint8   ## (0.99.48: which syllable, and where in it)
     glyph: int32         ## the nominal glyph (while normalizing)
 
   GPos = object
@@ -1285,7 +1437,7 @@ type
     rtl: bool             ## the direction it is being shaped in
     serial: int
     random: uint32
-    hasIgnorables, hasCgj, hasSpaceFallback, hasAttach, hasFracSlash: bool
+    hasIgnorables, hasCgj, hasSpaceFallback, hasAttach, hasFracSlash, hasBroken: bool
 
 template gc(x: GInfo): uint8 = uint8(x.uprops and 0x1F)
 template isUnicodeMark(x: GInfo): bool = x.gc in {gcMn, gcMc, gcMe}
@@ -1454,6 +1606,7 @@ type
   Matcher = object
     props: int
     ignoreZwnj, ignoreZwj, ignoreHidden: bool
+    syllable: uint8       ## (not 0: this syllable's glyphs alone)
     mask: uint32
     kind: MatchKind
     arr: int              ## the values: glyph ids, classes or coverage offsets (uint16)
@@ -1472,7 +1625,7 @@ type
     table: int
     lookupMask: uint32
     lookupProps: int
-    autoZwnj, autoZwj, random: bool
+    autoZwnj, autoZwj, random, perSyllable: bool
     nesting: int
     lastBase, lastBaseUntil: int
     matchPos: seq[int]
@@ -1524,7 +1677,7 @@ proc match(c: var Ctx; it: var Iter; x: GInfo): MatchResult =
   let skip = c.maySkip(it.m, x)
   if skip == skYes: return mrSkip
   var mm = 2                     # 0 no, 1 yes, 2 maybe
-  if (x.mask and it.m.mask) == 0: mm = 0
+  if (x.mask and it.m.mask) == 0 or (it.m.syllable != 0 and x.syllable != it.m.syllable): mm = 0
   elif it.m.kind != mkNone: mm = ord(c.valueMatches(it.m, it.k, x))
   if mm == 1 or (mm == 2 and skip == skNo): return mrMatch
   if skip == skNo: return mrNotMatch
@@ -1606,6 +1759,7 @@ proc matchInput(c: var Ctx; count: int; kind: MatchKind; arr, classDef, base: in
   var it = c.iterInput
   it.idx = b.idx
   it.stop = b.len
+  it.m.syllable = if c.perSyllable: b.cur.syllable else: 0
   it.setMatch(kind, arr, classDef, base)
   var total = 0
   let firstId = b.cur.ligId
@@ -1692,6 +1846,7 @@ proc matchBacktrack(c: var Ctx; count: int; kind: MatchKind; arr, classDef, base
   if count == 0: return true
   var it = c.iterContext
   it.idx = c.b.backtrackLen
+  it.m.syllable = if c.perSyllable: c.b.cur.syllable else: 0
   it.setMatch(kind, arr, classDef, base)
   for i in 0 ..< count:
     if not c.prev(it):
@@ -1706,6 +1861,8 @@ proc matchLookahead(c: var Ctx; count: int; kind: MatchKind; arr, classDef, base
   var it = c.iterContext
   it.idx = start - 1
   it.stop = c.b.len
+  # (0.99.48: what is before and after is looked for in the glyph's syllable alone, as HarfBuzz does)
+  it.m.syllable = if c.perSyllable: c.b.cur.syllable else: 0
   it.setMatch(kind, arr, classDef, base)
   for i in 0 ..< count:
     if not c.next(it):
@@ -2276,6 +2433,7 @@ proc applyLookup(c: var Ctx; lm: LookupMap) =
   c.autoZwj = lm.autoZwj
   c.autoZwnj = lm.autoZwnj
   c.random = lm.random
+  c.perSyllable = lm.perSyllable and c.table == 0
   c.setLookupProps(info.props)
   let reverse = c.table == 0 and info.kind == 8
   if not reverse:
@@ -2431,7 +2589,9 @@ proc preprocessThai(b: Buf) =
       b.outAt(start) = t
   b.sync()
 
-proc normalize(b: Buf; f: Face; arabic: bool; hebrew = false; hasGposMark = true) =
+include otindic
+
+proc normalize(b: Buf; f: Face; arabic: bool; hebrew = false; hasGposMark = true; kind = skNone) =
   ## HarfBuzz's normalizer ("composed diacritics"): decompose what the font
   ## lacks, sort the marks, compose again what the font has.
   proc glyph(u: int): int = f.glyphOf(u)
@@ -2447,7 +2607,7 @@ proc normalize(b: Buf; f: Face; arabic: bool; hebrew = false; hasGposMark = true
     b.nextGlyph()
   proc decomposeChar(b: Buf; shortest: bool; ab: int): int =
     var a, bb: int
-    if not decompose(ab, a, bb): return 0
+    if not decomposeBy(kind, ab, a, bb): return 0
     let bg = if bb != 0: glyph(bb) else: 0
     if bb != 0 and bg == 0: return 0
     let ag = glyph(a)
@@ -2506,7 +2666,7 @@ proc normalize(b: Buf; f: Face; arabic: bool; hebrew = false; hasGposMark = true
     var stop = b.idx + 1
     while stop < count and not b.info[stop].isUnicodeMark: inc stop
     if stop < count: dec stop
-    while b.idx < stop: b.decomposeCurrent(true)
+    while b.idx < stop: b.decomposeCurrent(kind == skNone)   # (a syllable's letters always taken apart)
     if b.idx == count: break
     allSimple = false
     stop = b.idx + 1
@@ -2575,7 +2735,7 @@ proc normalize(b: Buf; f: Face; arabic: bool; hebrew = false; hasGposMark = true
       if x.isUnicodeMark:
         var composed: int
         if (starter == b.outLen - 1 or b.outAt(b.outLen - 1).infoCc < x.infoCc) and
-           (composePair(int(b.outAt(starter).cp), int(x.cp), composed) or
+           (composeBy(kind, int(b.outAt(starter).cp), int(x.cp), composed) or
             (hebrew and not hasGposMark and composeHebrew(int(b.outAt(starter).cp), int(x.cp), composed))):
           let g = glyph(composed)
           if g != 0:
@@ -2985,7 +3145,9 @@ proc shape*(f: Face; cps: openArray[int]; rtl: bool; script = ""; lang = "";
       let m = mirrorOf(u)
       if m != u and f.glyphOf(m) != 0: b.info[i].cp = int32(m)
       else: b.info[i].mask = b.info[i].mask or p.rtlmMask
-  b.normalize(f, p.arabicShaper, p.hebrewShaper, p.hasGposMark)
+  when syllableShapers:
+    if p.syllables == skIndic: b.circlesInVowels()
+  b.normalize(f, p.arabicShaper, p.hebrewShaper, p.hasGposMark, p.syllables)
   # masks: fractions, Arabic joining
   if b.hasFracSlash and p.hasFrac:
     let pre = if not b.rtl: p.numrMask or p.fracMask else: p.fracMask or p.dnomMask
@@ -3008,6 +3170,14 @@ proc shape*(f: Face; cps: openArray[int]; rtl: bool; script = ""; lang = "";
     for i in 0 ..< b.len:
       let a = b.info[i].action
       if a < 7: b.info[i].mask = b.info[i].mask or p.arabicMasks[a]
+  when syllableShapers:
+    if p.syllables != skNone:
+      # (each letter's kind and place in its syllable, by its character: glyphs from here on)
+      for i in 0 ..< b.len:
+        let (cat, pos) = indicOf(int(b.info[i].cp))
+        b.info[i].cat = cat
+        b.info[i].ipos = pos
+        b.info[i].syllable = 0
   if p.fallbackMarks:
     for i in 0 ..< b.len:
       if b.info[i].gc == gcMn:
@@ -3031,7 +3201,22 @@ proc shape*(f: Face; cps: openArray[int]; rtl: bool; script = ""; lang = "";
     while li < st.last:
       c.applyLookup(p.lookups[0][li])
       inc li
-    if st.pause == pArabicFallback and p.arabicFallback: c.arabicFallback(p)
+    case st.pause
+    of pArabicFallback:
+      if p.arabicFallback: c.arabicFallback(p)
+    of pNone, pStch: discard
+    else:
+      when syllableShapers:
+        case st.pause
+        of pSyllables: b.findSyllables(p.syllables)
+        of pFirstOrder:
+          case p.syllables
+          of skIndic: c.initialIndic(p)
+          of skKhmer: c.orderKhmer(p)
+          else: c.orderMyanmar()
+        of pFinalOrder: c.finalIndic(p)
+        else:
+          for i in 0 ..< b.len: b.info[i].syllable = 0
   # positions
   b.pos = newSeq[GPos](b.len)
   for i in 0 ..< b.len:
@@ -3056,6 +3241,15 @@ proc shape*(f: Face; cps: openArray[int]; rtl: bool; script = ""; lang = "";
         if g != 0: b.pos[i].xa = int32(f.advance(g))
       of 21: b.pos[i].xa = b.pos[i].xa div 2
       else: discard
+  if p.zeroMarksEarly:
+    for i in 0 ..< b.len:
+      if b.info[i].isMark:
+        if p.adjustMarks and not b.rtl:
+          b.pos[i].xo -= b.pos[i].xa
+          b.pos[i].yo -= b.pos[i].ya
+        b.pos[i].xa = 0
+        b.pos[i].ya = 0
+  c.perSyllable = false
   if p.applyGpos:
     c.table = 1
     c.b.haveOutput = false

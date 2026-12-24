@@ -13,7 +13,8 @@
 # pictures drawn by it (test_golden in a page, tests/web/webgputest.js); tests/web/chatcheck.nim: XMPP over a
 # WebSocket (tests/web/xmppws.py, Python's websockets); the kit's site (tools/site.sh,
 # tests/web/site.js): a page's link, the browser's Back, a phone's tab bar; tests/web/touchcheck.nim
-# (tests/web/touch.js, 0.99.43): a finger on a page whose browser says it has no touch screen.
+# (tests/web/touch.js, 0.99.43): a finger on a page whose browser says it has no touch screen;
+# tests/web/pagecheck.nim (tests/web/page.js, 0.99.48): the page as pages are.
 #
 #   sh tests/web/run.sh
 #
@@ -46,6 +47,16 @@ for scale in 1 2; do
 done
 echo "== the frame put through WebGPU (?webgpu=1, 0.99.2)"
 drive tests/web/run.js "http://127.0.0.1:$PORT/?webgpu=1" 1 || failed=$((failed + 1))
+kill $server 2> /dev/null
+# (0.99.48) the page as pages are: words chosen and copied, the browser's right click, links, a touch
+# pad, one font at the start, a page in it under a list (tests/web/pagecheck)
+"$OUT/retroweb" tests/web/pagecheck.nim --no-threads --out:"$OUT/pagecheck" --files:"$OUT/files" --path:src \
+  > "$OUT/pagecheck.log" 2>&1 || { echo "FAIL pagecheck's build"; tail "$OUT/pagecheck.log"; exit 1; }
+( cd "$OUT/pagecheck" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
+server=$!
+sleep 1
+echo "== the page as pages are"
+drive tests/web/page.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
 kill $server 2> /dev/null
 # with threads: through a server that says nothing of isolation (the
 # service worker does)

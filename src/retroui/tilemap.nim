@@ -1020,7 +1020,7 @@ proc tileMap*(m: var TileMapState; src: TileSource; height = -1;
   result.marker = -1
   result.shape = -1
   inc tileFrame
-  let h = if height < 0: remainingH() else: height
+  let h = if height < 0: fillH() else: height
   let r = place(0, max(dp(80), h), fill = true)
   beginKeepSides(r)
   defer: endKeepSides()
@@ -1107,9 +1107,9 @@ proc tileMap*(m: var TileMapState; src: TileSource; height = -1;
       m.zoomAround(float(ui.pinchX), float(ui.pinchY), log2(ui.pinch))
       m.moved = true
     if finger() and hit.clicked and ui.clicks >= 2: m.zoomAround(float(ui.mx), float(ui.my), 1)
-    if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
+    if mouseIn(r) and wheeled() and not ui.wheelUsed:
       ui.wheelUsed = true
-      m.zoomAround(float(ui.mx), float(ui.my), float(ui.wheel) * 0.5)
+      m.zoomAround(float(ui.mx), float(ui.my), wheelTurns() * 0.5)
     if hit.focused and ui.key != KeyNone:
       let step = float(dp(80))
       case ui.key

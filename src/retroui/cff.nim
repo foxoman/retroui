@@ -15,7 +15,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[tables, strutils, math, algorithm]
+from std/algorithm import reverse
+from rawsort import sort
+import std/[tables, strutils, math]
 import pdfencodings
 
 type
@@ -301,7 +303,9 @@ proc parseCff*(data: string): CffFont =
     else: discard
   else:
     for g in 0 ..< n: f.charset[g] = g          # (ISOAdobe: in order)
-  if not f.cid:
+  # (0.99.48: a tiny program reads a font's glyphs by their characters: their names, and the old way
+  # of building an accented letter out of two of them, are left out)
+  if not f.cid and not defined(retroTiny):
     for g in 0 ..< n:
       let sid = f.charset[g]
       let nm = if sid < cffStandardStrings.len: cffStandardStrings[sid]
@@ -327,7 +331,7 @@ proc parseCff*(data: string): CffFont =
             if first + k < 256 and g < n: f.encoding[first + k] = g
             inc g
     else:
-      for code in 0 .. 255:
+      for code in 0 .. (if defined(retroTiny): -1 else: 255):
         let nm = standardEncoding[code]
         if nm.len > 0 and f.names.hasKey(nm): f.encoding[code] = f.names[nm]
   f
@@ -364,7 +368,7 @@ proc cffGlyph*(f: CffFont; gid: int; depthIn = 0): CffPath =
   proc seac(adx, ady: float; bchar, achar: int) =
     # (an accented letter: the base and the accent of the standard encoding, the accent moved)
     proc glyphOfCode(c: int): int =
-      if c notin 0 .. 255: return -1
+      if c notin 0 .. 255 or defined(retroTiny): return -1
       let nm = standardEncoding[c]
       if nm.len == 0: return -1
       f.names.getOrDefault(nm, -1)

@@ -471,7 +471,10 @@ proc webAppKeyAt*(i: int): tuple[key: KeyCode; mods: set[Modifier]] =
 
 proc webNativeTold*(): int =
   ## (0.99.33) How many times an engine said a page changed, from the start.
-  atomicLoadN(addr webTold, ATOMIC_ACQUIRE)
+  when defined(wasm):
+    proc rwWebTold(): cint {.importc: "rw_web_told", cdecl.}
+    int(rwWebTold())
+  else: atomicLoadN(addr webTold, ATOMIC_ACQUIRE)
 
 # ---- per system -------------------------------------------------------------------------------
 #
@@ -483,6 +486,7 @@ when androidApp:
     ## Whether the system has a browser engine the kit can show pages in.
   proc webNativeShow*(key: string; r: Rect; url: string; zoom: float) = discard
   proc webNativeHide*(key: string) = discard
+  proc webNativeCut*(key: string; w, h: int; holes: openArray[Rect]): bool = false
   proc webNativeClose*(key: string) = discard
   proc webNativeNav*(key: string; what: WebNav) = discard
   proc webNativeRun*(key: string; js: string) = discard
@@ -580,6 +584,7 @@ else:
   proc webNativeAvailable*(): bool = false
   proc webNativeShow*(key: string; r: Rect; url: string; zoom: float) = discard
   proc webNativeHide*(key: string) = discard
+  proc webNativeCut*(key: string; w, h: int; holes: openArray[Rect]): bool = false
   proc webNativeClose*(key: string) = discard
   proc webNativeNav*(key: string; what: WebNav) = discard
   proc webNativeRun*(key: string; js: string) = discard

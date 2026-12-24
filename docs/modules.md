@@ -119,7 +119,7 @@ Each module's own page, with every name in it, is in
 | `feeds` | podcasts and news |
 | `imap`, `pop3`, `smtp`, `jmap`, `ews`, `ntlm`, `mailsetup` | mail servers, and finding an address's |
 | `mime`, `mailauth`, `mailsafety`, `mailimport` | messages read and written; who sent them; made safe to show |
-| `spell` | spelling, by the system's checker |
+| `spell`, `spelldict` | spelling, by the system's checker, or the kit's own reader of Hunspell's dictionaries |
 | `xmpp`, `omemo` | chat, encrypted |
 
 ## Sound, video, maps, 3D
@@ -188,11 +188,13 @@ or a layout program calls things.
 ## Building and the GPU
 
 `appicon`, `sign`, `msix`, `macapp`, `apkinfo`, `peres`, `buildjobs`, `hotbuild`,
-`hotreload` are the tools' own. `gpuframes`, `gpubackend`, `gpucompute`,
+`hotreload`, `tinybuild` (what `retrokit tiny` tells the compiler), `appcheck`, `checkrun`
+(`retrokit check`), `applewhy` (`--usage`) are the tools' own. `gpuframes`, `gpubackend`, `gpucompute`,
 `vulkan`, `angle`, `d3dbuilt`, `gpushaders`, `glapi` are the GPU's: the kit
 picks by itself ([which API draws](manual/speed-and-size.md#which-api-draws)).
 `simd`, `simdkit`, `unpacking`, `envread`, `etc2dec`, `dastkhatdata`,
-`predict` and `pacing` are the kit's inner parts, and so are the readers behind
+`predict`, `pacing`, `rawsort`, `shellask`, `spellhook`, `webpage`, `otindic` and `indicdata`
+are the kit's inner parts, and so are the readers behind
 `imaging`, `htmlview`, `media` and `photo`: `imageformats`, `jpeg`, `codec`, `raster`,
 `rawformats`, `cr3`, `iccprofile`, `icclut`, `htmldom`, `htmlcss`, `htmllayout`,
 `webnative`, `mediaplayer`, `mediaaudio`, `mediagif`, `mediagst`, `pdfencodings`, `adobefiles`,

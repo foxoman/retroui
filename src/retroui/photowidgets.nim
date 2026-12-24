@@ -1000,7 +1000,7 @@ proc photoView*(d: Doc; v: var PhotoView; height = -1; key = ""; drawAntsNow = t
     v.shownVer = int.high
     v.antsVer = -1
     for k in 0 .. v.gpuVers.high: v.gpuVers[k] = 0
-  let r = place(0, if height < 0: remainingH() else: height, fill = true)
+  let r = place(0, if height < 0: fillH() else: height, fill = true)
   v.keepRect = r
   beginKeepSides(r)              # (the image as it is, in a right-to-left interface too)
   defer: endKeepSides()

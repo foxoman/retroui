@@ -1235,6 +1235,8 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
     elif glossLook():
       # (iOS 6's tokens: pale blue lit along its top, black words; on: deep blue, white words)
       var stops = if on: [glossTint(color(78, 143, 255)), glossTint(color(64, 117, 255)), glossTint(color(50, 92, 255))]
+                  # (0.99.48: on a dark window deep steel with white words, not the day's pale blue)
+                  elif lumaOfColor(th.window) < 128: [glossTint(color(74, 88, 112)), glossTint(color(62, 75, 98)), glossTint(color(52, 64, 86))]
                   else: [glossTint(color(221, 231, 248)), glossTint(color(205, 219, 245)), glossTint(color(189, 207, 241))]
       # (0.99.47: deep enough for its white words in an accent of the app's own: 2.9 to 1 on amber)
       if on:
@@ -1245,8 +1247,8 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
       let rad = float(h) / 2
       roundRect(r, rad, mixColor(stops[2], color(0, 0, 0), 0.22))
       glossStops(inset(r, 1), rad - 1, stops)
-      glossTopShade(inset(r, 1), rad - 1, [if on: 51 else: 102], color(255, 255, 255))
-      fg = if not enabled: th.gray elif on: color(255, 255, 255) else: color(0, 0, 0)
+      glossTopShade(inset(r, 1), rad - 1, [if on or lumaOfColor(th.window) < 128: 51 else: 102], color(255, 255, 255))
+      fg = if not enabled: th.gray elif on or lumaOfColor(th.window) < 128: color(255, 255, 255) else: color(0, 0, 0)
     elif glassLook():
       # (Glass, Harmony, 0.93: chosen, a tint of the accent, a line of it round it, its words in
       # it -- dark enough to read; not, a hairline round the window's color; one that can't be
@@ -2183,7 +2185,7 @@ proc lineView*(count: int; lineInto: proc (i: int; s: var string); sel: var int;
     lineBuf
   let st0 = style(mono = mono)
   let lh = lineHeight(st0) + (if fingers(): dp(6) else: 1)
-  let r = place(if w > 0: w else: 0, if height < 0: remainingH() else: height,
+  let r = place(if w > 0: w else: 0, if height < 0: fillH() else: height,
                 fill = w <= 0)
   let id = idOf(sel, "lines")
   var st = state(id)
@@ -2348,7 +2350,7 @@ proc lineView*(count: int; line: proc (i: int): string; sel: var int;
 proc emptyState*(glyph, msg: string; h = -1; detail = "") =
   ## A framed area with a large glyph and a message ("This folder is
   ## empty", "No results"); `h` -1: the room left.
-  let r = canvas(0, if h < 0: remainingH() else: h)
+  let r = canvas(0, if h < 0: fillH() else: h)
   fill(r, th.field)
   fieldFrame(r)
   let st = style(size = 3.0)
@@ -2377,7 +2379,7 @@ proc emptyState*(glyph, msg: string; h = -1; detail = "") =
 
 proc busyState*(msg: string; h = -1) =
   ## A framed area with busy dots and a message ("Loading...").
-  let r = canvas(0, if h < 0: remainingH() else: h)
+  let r = canvas(0, if h < 0: fillH() else: h)
   fill(r, th.field)
   fieldFrame(r)
   let d = FontH * 2

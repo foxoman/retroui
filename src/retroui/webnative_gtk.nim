@@ -29,7 +29,7 @@ proc skipWebKitTeardown() {.noconv.} =
   exitnow(cint(getProgramResult()))
 
 type
-  GtkCmdKind = enum gcShow, gcHide, gcClose, gcNav, gcRun, gcAllow, gcQuit, gcPermit, gcClear,
+  GtkCmdKind = enum gcCut, gcShow, gcHide, gcClose, gcNav, gcRun, gcAllow, gcQuit, gcPermit, gcClear,
                     gcBlock, gcSnap, gcMute, gcAutoplay, gcFocus, gcFrame, gcInput, gcSleep
   GtkCmd = object
     kind: GtkCmdKind
@@ -43,6 +43,7 @@ type
     zoom: float
     permit: set[WebPermission]
     input: WebInput           ## (gcInput)
+    holes: seq[Rect]          ## (gcCut)
   GtkView = object
     win, wv, ucm: pointer
     xid: culong
@@ -99,6 +100,10 @@ var
   XReparentWindow: proc (dpy: pointer; w, parent: culong; x, y: cint): cint {.cdecl, gcsafe.}
   XSetInputFocus: proc (dpy: pointer; w: culong; revert: cint; time: culong): cint {.cdecl, gcsafe.}
   XFlush: proc (dpy: pointer): cint {.cdecl, gcsafe.}
+  # (0.99.48: the window's shape, its holes)
+  XShapeCombineRectangles: proc (dpy: pointer; w: culong; kind, x, y: cint; rects: pointer; n, op,
+                                 order: cint) {.cdecl, gcsafe.}
+  XShapeCombineMask: proc (dpy: pointer; w: culong; kind, x, y: cint; mask: culong; op: cint) {.cdecl, gcsafe.}
   # (0.99.19) a page in an off-screen window, its pictures and the input made for it
   gtk_offscreen_window_new: proc (): pointer {.cdecl, gcsafe.}
   gtk_offscreen_window_get_pixbuf: proc (w: pointer): pointer {.cdecl, gcsafe.}
@@ -276,6 +281,10 @@ proc loadGtk(): bool =
   x11.get(XReparentWindow, "XReparentWindow")
   x11.get(XSetInputFocus, "XSetInputFocus")
   x11.get(XFlush, "XFlush")
+  let xext = loadLib("libXext.so.6")
+  if xext != nil:
+    xext.get(XShapeCombineRectangles, "XShapeCombineRectangles", false)
+    xext.get(XShapeCombineMask, "XShapeCombineMask", false)
   # (0.99.19: pages drawn in the app's frame -- each of these, or none)
   gtk.get(gtk_offscreen_window_new, "gtk_offscreen_window_new", false)
   gtk.get(gtk_offscreen_window_get_pixbuf, "gtk_offscreen_window_get_pixbuf", false)
@@ -1132,6 +1141,25 @@ proc exec(c: GtkCmd) =
       if c.text != v.loaded: v.load(c.text)
       v.permit = c.permit
       gtkViews[c.key] = v
+    of gcCut:
+      # (0.99.48: what lies over the page -- a menu -- left open in its window's shape: the app's own
+      # drawing shows there, and a press there is the app's)
+      if gtkViews.hasKey(c.key) and gtkViews[c.key].xid != 0 and XShapeCombineRectangles != nil and
+         XShapeCombineMask != nil:
+        type XRect = object
+          x, y: int16
+          w, h: uint16
+        proc xr(r: Rect): XRect = XRect(x: int16(clamp(r.x, -32000, 32000)), y: int16(clamp(r.y, -32000, 32000)),
+                                        w: uint16(clamp(r.w, 0, 65000)), h: uint16(clamp(r.h, 0, 65000)))
+        let id = gtkViews[c.key].xid
+        if c.holes.len == 0: XShapeCombineMask(gtkXDpy, id, 0, 0, 0, 0, 0)      # (bounding, none, set)
+        else:
+          var whole = xr(rect(0, 0, c.w, c.h))
+          XShapeCombineRectangles(gtkXDpy, id, 0, 0, 0, addr whole, 1, 0, 0)        # (set)
+          var open: seq[XRect]
+          for r in c.holes: open.add xr(r)
+          XShapeCombineRectangles(gtkXDpy, id, 0, 0, 0, addr open[0], cint(open.len), 3, 0)   # (subtract)
+        discard XFlush(gtkXDpy)
     of gcHide:
       if gtkViews.hasKey(c.key): gtk_widget_hide(gtkViews[c.key].win)
     of gcSleep:
@@ -1369,6 +1397,13 @@ proc webNativeShow*(key: string; r: Rect; url: string; zoom: float) =
     send GtkCmd(kind: gcBlock, text: contentRules(blocks.hosts, blocks.patterns, blocks.spared))
   send GtkCmd(kind: gcShow, key: key, x: r.x, y: r.y, w: r.w, h: r.h, parent: x11Window(),
               text: url, zoom: zoom, permit: permit, start: startScriptOf(key))
+
+proc webNativeCut*(key: string; w, h: int; holes: openArray[Rect]): bool =
+  ## (0.99.48) The view of page `key`, `w` x `h` pixels, with `holes` (its own pixels) left open: the
+  ## app's menu over it shows there, the page alive round it. None: whole again. False: it cannot.
+  if XShapeCombineRectangles == nil or XShapeCombineMask == nil: return false
+  send GtkCmd(kind: gcCut, key: key, w: w, h: h, holes: @holes)
+  true
 
 proc webNativeFrame*(key: string; w, h: int; url: string; zoom: float) =
   ## (0.99.19) The page `key` in a window of its own off the screen, `w` x `h` pixels, showing

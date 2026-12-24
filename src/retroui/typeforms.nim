@@ -161,15 +161,15 @@ proc formOf*[T: object](v: var T; labelW = 110; showErrors = true): bool {.disca
 
 proc cellText[F](f: F): string =
   ## (a field's value as a grid cell)
-  when F is bool: (if f: "Yes" else: "No")
+  when F is bool: (if f: tr("Yes") else: tr("No"))
   elif F is enum: niceCaption($f)
-  elif F is SomeFloat: formatFloat(f.float, ffDecimal, 2)
+  elif F is SomeFloat: formatNumber(f.float, 2)     # (0.99.48: as its form writes it)
   elif F is string: f
   else: $f
 
 proc columnsOf*[T: object](t: typedesc[T]): seq[Column] =
   ## The columns `gridOf` shows for `T`: a field each (but `noForm`), its
-  ## caption the title, its width by its kind.
+  ## caption the title, its width by its kind; numbers at the right (0.99.48).
   var v: T
   for name, f in v.fieldPairs:
     when not f.hasCustomPragma(noForm):
@@ -177,7 +177,8 @@ proc columnsOf*[T: object](t: typedesc[T]): seq[Column] =
               elif f is SomeNumber: 80
               elif f is enum: 90
               else: 140
-      result.add Column(title: tr(fieldCaption(f, name)), width: w)
+      result.add Column(title: tr(fieldCaption(f, name)), width: w,
+                        align: (when f is SomeNumber: alRight else: alLeft))
 
 proc cellOf*[T: object](v: T; col: int): string =
   ## The text of column `col` of `v` in `gridOf`.

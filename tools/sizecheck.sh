@@ -1,6 +1,6 @@
 #!/bin/sh
 # The sizes of a first app held to their budgets (0.99.47): Hello built `retrokit small`, `small
-# --lean` and `tiny --looks:classic`, each a little under the number beside it. A module that hooks
+# --lean`, `tiny --looks:classic` and `tiny --gpu`, each a little under the number beside it. A module that hooks
 # itself into every program (a table filled as it loads, a proc added to a hook at its top level) is
 # found here the day it comes, not a megabyte later.
 #
@@ -31,7 +31,8 @@ one() {
 one hello-small 4700000 small examples/hello.nim
 one hello-lean 2500000 small examples/hello.nim --lean
 if command -v clang > /dev/null && command -v ld.lld > /dev/null; then
-  one hello-tiny 1350000 tiny examples/hello.nim --looks:classic
+  one hello-tiny 1010000 tiny examples/hello.nim --looks:classic
+  one hello-tiny-gpu 1430000 tiny examples/hello.nim --looks:classic --gpu
 else
   echo "sizecheck: no clang and lld: the tiny one not built"
 fi

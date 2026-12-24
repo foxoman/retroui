@@ -15,7 +15,7 @@
 ## `retrokit mac` runs them.
 
 import std/[os, strutils, base64, algorithm]
-import rsa, appicon, imaging, zip
+import rsa, appicon, imaging, zip, applewhy
 
 type MacError* = object of CatchableError
 
@@ -62,7 +62,8 @@ proc icns*(icon: string): string =
 proc macInfoPlist*(name, id, exe, version: string; build = ""; minMac = "11.0";
                    category = "public.app-category.productivity"; extra = ""): string =
   ## Info.plist of an app: its name, id, program, version (and build
-  ## number), lowest macOS; `extra`: more keys, as plist XML.
+  ## number), lowest macOS; `extra`: more keys, as plist XML (its own words for what the app asks
+  ## the user for, `retroui/applewhy`; else the kit's).
   let b = if build.len > 0: build else: version
   """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -98,25 +99,14 @@ proc macInfoPlist*(name, id, exe, version: string; build = ""; minMac = "11.0";
 	<string>NSApplication</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
-	<key>NSCameraUsageDescription</key>
-	<string>$1 uses the camera when you ask it to.</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>$1 records sound when you ask it to.</string>
-	<key>NSContactsUsageDescription</key>
-	<string>$1 shows your contacts when you ask it to.</string>
-	<key>NSCalendarsUsageDescription</key>
-	<string>$1 shows and adds your events when you ask it to.</string>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>$1 shows and adds your events when you ask it to.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>$1 shows your photos when you ask it to.</string>
 $8</dict>
 </plist>
 """ % [xmlEsc(name), xmlEsc(id), xmlEsc(exe), xmlEsc(version), xmlEsc(b), xmlEsc(minMac),
-       xmlEsc(category), extra]
+       xmlEsc(category), (if "UsageDescription" in extra: "" else: appleWhyKeys(name)) & extra]
 
 proc writeMacApp*(dir, program, name, id, version: string; icon = ""; build = "";
-                  minMac = "11.0"; files: seq[(string, string)] = @[]): string =
+                  minMac = "11.0"; files: seq[(string, string)] = @[];
+                  why: seq[(string, string)] = @[]): string =
   ## `dir`/<name>.app with `program` (a macOS program: one architecture or
   ## universal) in it, its Info.plist, icon and `files` (path in
   ## Contents/Resources, bytes). Returns the bundle's path. Not signed yet:
@@ -134,7 +124,8 @@ proc writeMacApp*(dir, program, name, id, version: string; icon = ""; build = ""
   setFilePermissions(app / "Contents" / "MacOS" / exe,
                      {fpUserRead, fpUserWrite, fpUserExec, fpGroupRead, fpGroupExec,
                       fpOthersRead, fpOthersExec})
-  writeFile(app / "Contents" / "Info.plist", macInfoPlist(name, id, exe, version, build, minMac))
+  writeFile(app / "Contents" / "Info.plist", macInfoPlist(name, id, exe, version, build, minMac,
+                                                                extra = appleWhyKeys(name, why)))
   writeFile(app / "Contents" / "PkgInfo", "APPL????")
   writeFile(app / "Contents" / "Resources" / "icon.icns", icns(if icon.len > 0: readFile(icon) else: ""))
   for (p, data) in files:

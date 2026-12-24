@@ -30,7 +30,7 @@ import std/[os, strutils, tables, algorithm, sequtils, json, math, sets]
 from std/times import fromUnix, epochTime
 from std/unicode import runes, toUTF8
 import retroui
-import retroui/[barcode, scanner, device, systemall]
+import retroui/[barcode, scanner, device, systemall, spell]
 import retroui/[textwidgets, richedit, qrcode, pdfview, tilemap, mvt, capture, mediasession, system,
                 secrets, update, jobs, tray, motion, forcegraph, assistant, modelstore, terminal,
                 textengine, floating, feed, picture, game, lottie, jpeg, shelves, ninepatch, speedlog]
@@ -93,6 +93,12 @@ proc makeSampleHome() =
   copyFile("tests/data/media/clip.avi", sampleHome / "Videos" / "Harbour.avi")
   copyFile("tests/data/media/beep.ogg", sampleHome / "Music" / "Morning bell.ogg")
   writeFile(sampleHome / "Downloads" / "setup-notes.txt", "Install, then restart.\n")
+  # (a dictionary of a few words, the same picture whatever this computer has)
+  createDir(sampleRoot / "dict")
+  writeFile(sampleRoot / "dict" / "en_US.aff", "SET UTF-8\nTRY esianrtolcdugmphbyfvkwz\nREP 1\nREP ie ei\n")
+  writeFile(sampleRoot / "dict" / "en_US.dic", "14\nand\ndear\nit\nMonday\non\norder\nreceived\nSalim\nsend\nwe\nwill\nyour\nseen\nwith\n")
+  putEnv("RETRO_SPELL", "kit")
+  spellFolder(sampleRoot / "dict")
   # the trash (the freedesktop.org one; what trashList shows on Linux)
   let trash = sampleHome / ".local/share/Trash"
   writeFile(trash / "files" / "Old budget.csv", "Month,Amount\nJan,100\n")
@@ -1171,6 +1177,18 @@ example("editarea", "editArea",
   var notes = "Line one\nLine two\nLine three"
 do:
   editArea(notes, lines = 4, enabled = shotEnabled)
+
+example("spelling", "Spelling: spell = true, setSpellBoxes",
+        "With `import retroui/spell`: a red line under a misspelled word; a right click on it (a long press) for the corrections, " &
+        "Ignore All and Add to Dictionary. `setSpellBoxes()`: every box of several lines. Your own text: " &
+        "`squiggle` in `spellRed()`. The checker is the system's, or the dictionaries in `dict/` " &
+        "(`retrokit spell en ar`).",
+        320, 130, ["squiggle", "spellRed", "setSpellBoxes"], std3):
+  var subject = "Your order"
+  var reply = "Dear Salim, we recieved your order and will sned it on Monday."
+do:
+  edit(subject, spell = true)
+  editArea(reply, spell = true, lines = 4)
 
 example("searchbox", "searchBox",
         "A box with a magnifier, its hint while empty, and an x that clears it. `entered()` (0.99.38) is true the frame Enter is pressed in the text box drawn just before -- a search box, an `edit`: the search made then, not at every letter; `typing()` says a text box has the keys, so the app's one-letter shortcuts wait.",

@@ -100,12 +100,20 @@ on every pixel); on Android and iOS the system decodes pictures.
 |---|---|---|---|---|
 | `retrokit small`: everything -- six looks, the fonts, Vulkan and OpenGL, the inspector | 4.4 MB | 2.6 MB | 3.3 MB | 10.8 MB |
 | `retrokit small --lean`: the system's fonts, OpenGL alone, X11 alone, no inspector | 2.3 MB | 0.9 MB | 3.3 MB | 10.0 MB |
-| `retrokit tiny --looks:classic`: one look, the processor draws | 1.2 MB | 0.5 MB | 1.9 MB | 7.8 MB |
+| `retrokit tiny --looks:classic --gpu`: one look, Vulkan and the processor | 1.4 MB | 0.6 MB | | |
+| `retrokit tiny --looks:classic`: one look, the processor draws | 1.0 MB | 0.4 MB | 1.9 MB | 7.4 MB |
+
+The same Hello on Windows: 965 KB, 1.4 MB with `--gpu` (Direct3D 12 and 11). As an APK:
+3.1 MB with `--small`, 0.7 MB with `--tiny`, 0.9 MB with `--tiny --gpu`.
 
 A tiny program keeps what a person needs of it: every control, Arabic, the
-keyboard, screen readers, input methods. It has no GPU drawing, no crash screen, no
-icon font unless the app names an icon, and only the looks you list (none listed: all
-six, 0.2 MB more). `--why` after any of the three says what each module adds.
+keyboard, screen readers, input methods. It has no crash screen, no inspector and no script driver, no
+icon font unless the app names an icon, India's scripts only when the app's own text has them
+(`-d:retroIndic` for text that comes later), and only the looks you list (none listed: all
+six, 0.1 MB more). It draws as quickly as a full one: what is left out is what it does not
+call. `--gpu` puts the graphics card's drawing back, the processor's behind it, `--gpu:all`
+OpenGL for older machines too. Clang and LLD make it a tenth quicker than GCC, GCC a twentieth
+smaller. `--why` after any of these says what each module adds.
 
 | App (`retrokit small`) | Size |
 |---|---|

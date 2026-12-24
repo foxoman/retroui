@@ -402,11 +402,13 @@ proc addNode*(scene: var Scene3; n: Node3): int {.discardable.}
 Puts `n` in the scene (under its `parent`); its index.
 
 ```nim
-proc link*(caption: string; enabled = true): bool {.discardable.}
+proc link*(caption: string; enabled = true; url = ""): bool {.discardable.}
 ```
 
 Underlined clickable text; true when clicked (or Enter/Space). In `linkStyle` (0.99.43): its
-`ink`, `selectedInk` under the pointer, its `text`.
+`ink`, `selectedInk` under the pointer, its `text`. `url` (0.99.48): opened by itself when it
+is clicked -- `link("The manual", url = "https://...")` --, and in a web page a real link, with
+the browser's menu for it.
 
 ```nim
 proc settle*(g: var ForceGraph; most = 600)

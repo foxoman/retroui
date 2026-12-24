@@ -70,7 +70,17 @@ they are never carried in an app. `SansNoForms-Test.ttf`, `SansMarks-Test.ttf`,
 `SansMarksNoLayout-Test.ttf` and `SansVar-Test.ttf` (`tools/gensanstestfonts.py`) are cut from
 the kit's FreeSans, its Arabic RetroSans's, the same licence. `Win1256-Test.ttf` and
 `ArabicPua-Test.ttf` (plain boxes, `tools/genlegacy.py`) are made for the
-tests, public domain.
+tests, public domain. `tests/data/indic/*.ttf` are Noto fonts (Devanagari, Bengali, Tamil,
+Malayalam, Khmer, Myanmar) cut to the letters of the words beside them: Copyright 2022 The Noto
+Project Authors, SIL Open Font License 1.1 (`OFL.txt` there); never carried in an app.
+
+The syllables of India's scripts, Khmer and Myanmar (`retroui/otindic`) are my own code, written
+from the OpenType specifications of these scripts and held to HarfBuzz's output; the table of
+their letters (`retroui/indicdata`, `tools/genindic.py`) is made from the Unicode Character
+Database (ICU's `ppucd.txt`), under the Unicode License v3.
+
+No spelling dictionary is carried: `retrokit spell` fetches them, each under its maker's
+license, for whoever runs it.
 
 JPEG XL (`retroui/jxl`) is my own code written from the standard;
 `src/retroui/vendor/LICENSE-jxl-references.txt` says what I read to write

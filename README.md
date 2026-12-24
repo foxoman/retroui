@@ -50,6 +50,7 @@ cd myapp && nimble run
 |---|---|
 | `retrokit doctor` | what this machine has, what is missing and how to get it |
 | `retrokit run --watch app.nim` | builds again and shows the new window on every save |
+| `retrokit check app.nim` | your app looked over, on a desktop and a phone: words cut or pale, sizes wrong, controls with no name; `--fix` |
 | `retrokit designer app.nim` | your file's windows drawn with the real controls: drag, drop, set, and the same file is written |
 | `retrokit small app.nim` | the smallest full build; `retrokit tiny app.nim` smaller still |
 | `retrokit apk app.nim`, `aab` | Android, from any system, with no SDK, NDK, Gradle or Java |
@@ -88,16 +89,17 @@ and [llms.txt](llms.txt): the kit in the words it needs.
   they may ([Looks](docs/manual/looks.md)).
 - **Small and light.** Hello is one file of 4.4 MB with every look, its fonts and
   icons, the GPU's drawing and the inspector in it, and holds 11 MB while it runs
-  (3.3 MB of its own). `retrokit small --lean` makes it 2.3 MB, `retrokit tiny` 1.2 MB
-  (0.5 MB to download, 1.9 MB of memory of its own)
+  (3.3 MB of its own). `retrokit small --lean` makes it 2.3 MB, `retrokit tiny` under 1 MB
+  (0.4 MB to download, 1.9 MB of memory of its own; an APK of 0.7 MB), 1.4 with the
+  graphics card's drawing
   ([Speed and size](docs/manual/speed-and-size.md)).
 - **Quick under a finger.** Only what changed is drawn, on the processor or
   with the system's own GPU API (Vulkan, Direct3D 12, Metal, WebGPU). A frame of
   the kit allocates nothing.
 - **For everyone.** Screen readers on every platform, the keyboard for
-  everything, input methods, Arabic and other right to left languages, the
-  user's own text size and contrast -- with nothing for you to do but label a
-  box.
+  everything, input methods, Arabic and other right to left languages, India's
+  scripts, spelling, the user's own text size and contrast -- with nothing for
+  you to do but label a box.
 - **The system's features, one call each.** Notifications, sharing, the tray,
   links, files, sign-in, updates, background work, purchases. And any API the
   kit does not have: Java, Objective-C, Win32 or a C library, called from Nim.

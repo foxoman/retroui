@@ -39,6 +39,7 @@ The four things to know:
 | `form 90: ...` with `field "&Name:": ...` | labels at one width, boxes after them (`form 0`: as wide as the labels are) |
 | `group "Title": ...`, `card "Title": ...` | a part with a frame; a part on a card |
 | `panel: ...`, `panel(-1): ...` | a part that scrolls when it does not fit (-1: down to the window's foot) |
+| `height = -1`, `rows = -1` | a table, a list, a chart as tall as the room left, less what is written under it |
 | `tabs page, ["One", "Two"]: ...` | pages of one place |
 | `split(pos, -1, 160, 240): ... do: ...` | two parts and a bar to drag, each left its least |
 | `isCompact()`, `adaptive(260): ...` | a narrow window; columns as many as fit |

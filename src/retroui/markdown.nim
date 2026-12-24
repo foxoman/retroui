@@ -1402,7 +1402,9 @@ proc drawLayout(lay: ptr Layout; x, y: int; clip: Rect; dir: string;
     if py > clip.y + clip.h: break
     if pc.text.len == 0: continue
     let r = rect(pc.x + x, py, pc.w, pc.h)
-    if pc.link >= 0 and canClick and r.contains(p): hoverLink = pc.link
+    if pc.link >= 0:
+      if canClick and r.contains(p): hoverLink = pc.link
+      noteLink(r, lay.links[pc.link])
     if pc.mark:
       fill(rect(r.x - 1, r.y, r.w + 2, r.h),
            if th.field.r < 128: color(110, 95, 10) else: color(255, 240, 120))
@@ -1486,7 +1488,7 @@ proc markdownView*(md: string; height = -1; w = 0; baseDir = "";
   ## whose first words are Arabic has its bullet, number or bar at the
   ## right, and such a table its first column at the right.
   result.task = -1
-  let r = place(if w > 0: w else: 0, if height < 0: remainingH() else: height,
+  let r = place(if w > 0: w else: 0, if height < 0: fillH() else: height,
                 fill = w <= 0)
   let id = makeId(fnv(key, fnv(height, static(fnv("mdview")))))   # (idOf of them glued, not glued: 0.99.16)
   var st = state(id)

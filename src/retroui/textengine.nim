@@ -3520,6 +3520,7 @@ proc layoutPlain(t: TextData): TextLayout =
         # not the whole run from another font for one character. Thai, in a font that does not
         # place its marks -- the kit's FreeSerif --, a character at a time: placed below)
         var thai = false
+        var script = ""
         var cut = e
         for j in k ..< e:
           let cp = chars[j].nominal
@@ -3529,6 +3530,11 @@ proc layoutPlain(t: TextData): TextLayout =
           if j + 1 < paraEnd and chars[j + 1].cp == 0xFE0F and chars[j].face != nil and chars[j].face != fc and
              cut == e: cut = j
           if cp in 0x0E31 .. 0x0E4E and isMark(cp) and not fc.placesMark(fc.glyphOf(cp)): thai = true
+          # (0.99.48: India's letters, Khmer's, Myanmar's: a run of their own, shaped as their script)
+          let sc = otshape.scriptOf(cp)
+          if sc.len > 0:
+            if script.len > 0 and sc != script and (sc.syllabic or script.syllabic) and cut == e: cut = j
+            if cut == e: script = sc
         if thai:
           k = e
           continue
@@ -3544,7 +3550,14 @@ proc layoutPlain(t: TextData): TextLayout =
           elif w.startsWith("+"): feats.add (w[1 .. ^1], true)
           else: feats.add (w, true)
         if styles[si].noKerning: feats.add ("kern", false)     # (the font's kerning, GPOS's too, not used)
-        let sh = try: shape(fc, cps, odd == 1, features = feats) except CatchableError: @[]
+        var sh = try: shape(fc, cps, odd == 1, features = feats) except CatchableError: @[]
+        if script.syllabic:
+          # (0.99.48: a vowel sign drawn before its letter: the glyphs of both the first one's, in the
+          # order they are drawn)
+          var least = int.high
+          for i in countdown(sh.high, 0):
+            least = min(least, sh[i].cluster)
+            sh[i].cluster = least
         if sh.len == 0:
           k = e
           continue

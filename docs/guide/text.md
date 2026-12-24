@@ -100,11 +100,13 @@ One line of text in any style (`style(italic = true, size = 1.2)`), taller by wh
 reach out of the line (vowelled Arabic: `inkReach`).
 
 ```nim
-proc link*(caption: string; enabled = true): bool {.discardable.}
+proc link*(caption: string; enabled = true; url = ""): bool {.discardable.}
 ```
 
 Underlined clickable text; true when clicked (or Enter/Space). In `linkStyle` (0.99.43): its
-`ink`, `selectedInk` under the pointer, its `text`.
+`ink`, `selectedInk` under the pointer, its `text`. `url` (0.99.48): opened by itself when it
+is clicked -- `link("The manual", url = "https://...")` --, and in a web page a real link, with
+the browser's menu for it.
 
 ```nim
 proc badge*(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255))

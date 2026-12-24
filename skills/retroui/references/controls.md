@@ -6,6 +6,22 @@ What to draw and where: the rules of immediate mode in full, rows and columns, t
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
 
+## New in 0.99.48
+
+- **`height = -1`, `rows = -1`, `lines = -1` leave room for what you write under them** -- a row of
+  buttons, a `recordNav`, a line of words --, in columns, tabs, groups and splits. Drop
+  `height = remainingH() - dp(40)`. In a control of your own `canvas(0, fillH())` (once, right before it is
+  placed); `remainingH()` is all that is left, for a window drawn whole. A long page under it, or two of
+  them in one column: all that is left, the page scrolls.
+- `gridOf`: numbers at the right, as `formOf` writes them.
+- Spelling: `import retroui/spell`, then `edit(s, spell = true)`, `editArea(s, spell = true)`; every
+  box of several lines: `setSpellBoxes()`. In text you draw: `squiggle(x, y, w, spellRed(), clip)`.
+- `link("Our site", url = "https://...")`: opened by the kit, a real link on the web (its menu, a
+  new tab). A `link` with no `url` is a button of words, as before.
+- A button narrower than its words cuts them with "...": give it room, `retrokit check` finds it.
+- On a touch pad lists and pages follow the fingers by the pixel. A scroller of your own:
+  `scrollWheel`, which does it; `ui.wheel` alone still comes in notches.
+
 ## New in 0.99.47
 
 - `if tableRow("Account"): ...`, `if swipeRow("Note", ["Delete"]): ...`: a row in an `if` is its

@@ -1082,7 +1082,7 @@ proc printPdf*(path: string; jobName = ""; printer = ""; pages = 0): tuple[ok: b
   ## - Android: the system's print dialog (its printers, Save as PDF);
   ##   `pages` (if known) shows there.
   ## - iOS (0.99.11): the system's print sheet (its printers, AirPrint), the
-  ##   PDF in it; ok as it opens.
+  ##   PDF in it; ok as it opens. (0.99.48) On an iPad from the window's middle.
   ## - A web page: the browser's print dialog, with the PDF in it (its
   ##   printers, Save as PDF).
   if not fileExists(path): return (false, "There is no file " & path & ".")
@@ -1109,7 +1109,18 @@ proc printPdf*(path: string; jobName = ""; printer = ""; pages = 0): tuple[ok: b
           objcSend(void, pc, "setPrintInfo:", info)
           objcSend(void, pc, "setPrintingItem:",
                    objcSend(ObjcId, objcClass("NSURL"), "fileURLWithPath:", nsString(path)))
-          shown = if objcSend(bool, pc, "presentAnimated:completionHandler:", true, pointer(nil)): 2 else: 1
+          # (0.99.48: an iPad's sheet is a popover, from a place of the window's -- its middle --:
+          # `presentAnimated` is an iPhone's)
+          type PrintRect {.bycopy.} = object
+            x, y, w, h: float64
+          let device = objcSend(ObjcId, objcClass("UIDevice"), "currentDevice")
+          let window = objcSend(ObjcId, objcSend(ObjcId, objcClass("UIApplication"), "sharedApplication"), "keyWindow")
+          if device != nil and objcSend(int, device, "userInterfaceIdiom") == 1 and window != nil:
+            let b = objcSend(PrintRect, window, "bounds")
+            shown = if objcSend(bool, pc, "presentFromRect:inView:animated:completionHandler:",
+                                PrintRect(x: b.w / 2, y: b.h / 2, w: 1, h: 1), window, true, pointer(nil)): 2 else: 1
+          else:
+            shown = if objcSend(bool, pc, "presentAnimated:completionHandler:", true, pointer(nil)): 2 else: 1
       return case shown
              of 2: (true, "The print sheet is open.")
              of 1: (false, "The print sheet could not be shown.")
@@ -1788,7 +1799,7 @@ proc reportView*(r: Report; height = -1; key = ""): ReportViewEvent {.discardabl
     if combo(zoomNames, v.zoomSel, w = dp(110)): ui.redraw = true
   let id = idOf("desk")
   let gap = dp(12)
-  let deskH = max(dp(80), if height < 0: remainingH() else: height)
+  let deskH = max(dp(80), if height < 0: fillH() else: height)
   let desk = place(0, deskH, fill = true)
   # the zoom: logical pixels per point
   let sb = SbW
@@ -1825,12 +1836,12 @@ proc reportView*(r: Report; height = -1; key = ""): ReportViewEvent {.discardabl
   if goPage >= 0:
     scrollTo(syId, iy, int(float(clamp(goPage, 0, max(0, n - 1))) * stride), hiY)
   if canInput():
-    if mouseIn(view) and ui.wheel != 0 and not ui.wheelUsed and CtrlPressed in ui.mods:
+    if mouseIn(view) and wheeled() and not ui.wheelUsed and CtrlPressed in ui.mods:
       ui.wheelUsed = true
-      v.zoomSel = zoomStep(v.zoomSel, if ui.wheel > 0: 1 else: -1)
+      if ui.wheel != 0: v.zoomSel = zoomStep(v.zoomSel, if ui.wheel > 0: 1 else: -1)
     scrollWheel(sxId, ix, hiX, view, dp(48), sideways = true)
     scrollWheel(syId, iy, hiY, view, dp(48))
-    if mouseIn(view) and ui.wheel != 0 and not ui.wheelUsed: ui.wheelUsed = true
+    if mouseIn(view) and wheeled() and not ui.wheelUsed: ui.wheelUsed = true
     scrollPanXY(syId, iy, hiY, sxId, ix, hiX, view)
   sy = float(iy)
   sx = float(ix)

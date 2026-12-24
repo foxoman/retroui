@@ -1218,6 +1218,7 @@ proc drawPage(p: ref LayoutPage; ox, oy: int; clip: Rect; v: ptr ViewState; canC
     if d.y > bottom or d.y + d.h < top: continue
     let r = rect(int(d.x) + ox, int(d.y) + oy, int(d.w), int(d.h))
     if canClick and d.link >= 0 and r.contains(mp): hoverLink = int(d.link)
+    if d.link >= 0 and d.link < p.links.len: noteLink(r, p.links[d.link])
     case d.kind
     of dkBox: drawBox(d[], r)
     of dkText:
@@ -1315,7 +1316,7 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
   ## lines under the pointer (or at the top) kept where they were. A page
   ## wider than the view (zoomed in far) scrolls sideways too: Shift+wheel,
   ## a finger, the bar at the bottom, Left and Right.
-  let r = place(0, if height < 0: remainingH() else: height, fill = true)
+  let r = place(0, if height < 0: fillH() else: height, fill = true)
   result.picked = -1
   let id = makeId(fnv(key, static(fnv("htmlview"))))   # (idOf of them glued, not glued: 0.99.16)
   var st = state(id)
@@ -1792,6 +1793,10 @@ type
     sleep*: proc (key: string) {.nimcall.}
       ## (0.99.33) the page let go of, its history and place kept (`webSuspend`) -- its memory given
       ## back; shown again, it comes back. nil: `setting(key, "sleep", "1")`, else `suspend`
+    cut*: proc (key: string; w, h: int; holes: openArray[Rect]): bool {.nimcall.}
+      ## (0.99.48) its view, `w` x `h` pixels, with `holes` (its own pixels) left open: a menu of the
+      ## app's over the page shows there, the page alive round it; none: whole again. false (or nil):
+      ## it cannot -- the page is hidden while the menu is over it, its picture in its place
     told*: proc (): int {.nimcall.}
       ## (0.99.33) how many times it said a page changed, from the start -- it wakes the app then
       ## (`webNativeChanged`); its pages are taken when it changes and every 5 seconds, not looked
@@ -1840,6 +1845,9 @@ type
     shownAt: int         ## when the view was shown (ms; a picture taken just after
                          ## may come before the engine drew it)
     wasCovered: bool     ## it was under a menu or dialog the frame before
+    holes: seq[Rect]     ## (0.99.48) what is left open in its view: the app's menus over it
+    cutFor: Rect         ## ... for the view at this place
+    noCut: bool          ## ... it cannot
     framed: bool         ## (0.99.19) drawn in the app's frame: the engine's pictures (`inFrame`)
     frame: Bitmap        ## ... its newest
     frameAt: int         ## ... when it came (ms)
@@ -1888,7 +1896,7 @@ proc webEngines(): var seq[tuple[name: string; e: WebEngineProcs]] =
       autoplay: webNativeAutoplay, focus: webNativeFocus, shutdown: webNativeShutdown,
       frames: webNativeFrames, frame: webNativeFrame, picture: webNativePicture, input: webNativeInput,
       told: (if webNativeTells: webNativeTold else: nil),
-      sleep: (when declared(webNativeSleep): webNativeSleep else: nil)))
+      sleep: (when declared(webNativeSleep): webNativeSleep else: nil), cut: webNativeCut))
   webEnginesIn
 
 proc registerWebEngine*(name: string; e: WebEngineProcs) =
@@ -3275,7 +3283,7 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
   wev.ready = false
   wev.windows.setLen(0)
   wev.menu.shown = false
-  let r = place(0, if height < 0: remainingH() else: height, fill = true)
+  let r = place(0, if height < 0: fillH() else: height, fill = true)
   # who shows it
   # (0.99.18: `engineName`, a registered engine's -- `registerWebEngine` -- where it can show one)
   var eng = 0
@@ -3351,10 +3359,40 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
       webPlaceholder(page, w)
       if inPic: overView(keptText(key, "web:" & key), vis)
       else: viewNode(keptText(key, "web:" & key), vis)
-    let covered = vis.w <= 0 or vis.h <= 0 or (not w.under and not w.framed and (ui.inertDepth > 0 or (not inPic and
-                  ((ui.dialogTop != 0 and ui.curDialog != ui.dialogTop) or
-                  (ui.popup != 0 and meets(ui.popupRect, vis)) or
-                  meets(ui.overlay, vis) or meets(ui.overlayNow, vis)))))   # (a drop-down)
+    var covered = vis.w <= 0 or vis.h <= 0 or (not w.under and not w.framed and (ui.inertDepth > 0 or (not inPic and
+                  ui.dialogTop != 0 and ui.curDialog != ui.dialogTop)))
+    # (0.99.48: a menu, a drop-down over it left open in its view -- the page alive round it --, with
+    # the room of its shadow; the picture of the page shows at its corners. A dialog: hidden, as before)
+    var holes: seq[Rect]
+    if not covered and not w.under and not w.framed and not inPic:
+      template open(q: Rect) =
+        if q.w > 0 and q.h > 0 and meets(q, vis):
+          let e = intersect(rect(q.x - dp(10), q.y - dp(6), q.w + dp(20), q.h + dp(18)), vis)
+          let d = rect((e.x - vis.x) * pxScale, (e.y - vis.y) * pxScale, e.w * pxScale, e.h * pxScale)
+          # (none over another: a view masked by the even-odd rule would show there)
+          let from0 = holes.len
+          holes.add d
+          for i in 0 ..< from0:
+            let had = holes[i]
+            holes.minusRect(from0, had)
+          var k = from0
+          for i in from0 ..< holes.len:
+            if holes[i].w > 0 and holes[i].h > 0:
+              holes[k] = holes[i]
+              inc k
+          holes.setLen(k)
+      if ui.popup != 0: open(ui.popupRect)
+      if ui.popup != 0: open(ui.popupRect2Now)
+      open(ui.overlay)
+      open(ui.overlayNow)
+      if holes.len > 0 and (w.mode != wmNative or w.noCut or w.engOf.cut == nil or not w.shown): covered = true
+      elif (holes != w.holes or (holes.len > 0 and w.cutFor != w.rect)) and w.shown and w.mode == wmNative:
+        if w.engOf.cut(key, w.rect.w, w.rect.h, holes):
+          w.holes = holes
+          w.cutFor = w.rect
+        else:
+          w.noCut = true
+          covered = holes.len > 0
     if covered:
       w.wasCovered = true
       if w.shown:

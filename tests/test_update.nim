@@ -3,6 +3,7 @@
 ## and downloaded from a small server here (Python's http.server).
 
 import std/[os, osproc, strutils, json, base64]
+when not defined(wasm): import std/[net, nativesockets]
 import retroui/[update, sha2]
 
 proc unhex(h: string): string =
@@ -52,7 +53,14 @@ block fromAServer:
     let (secret, public) = newUpdateKeys()
     let payload = "the new version\n" & "x".repeat(5000)
     writeFile(dir / "Notes-2.0.0.AppImage", payload)
-    let port = 8791
+    # (any port free now: a fixed one may be another program's)
+    let port = when defined(wasm): 8791 else:
+      block:
+        let s = newSocket()
+        s.bindAddr(Port(0), "127.0.0.1")
+        let free = int(s.getLocalAddr()[1])
+        s.close()
+        free
     let plat = updatePlatform()
     var j = %*{"version": "2.0.0", "notes": "Faster.",
                "files": {plat: {"url": "http://127.0.0.1:" & $port & "/Notes-2.0.0.AppImage",

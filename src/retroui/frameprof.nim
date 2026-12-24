@@ -134,8 +134,12 @@ var
 
 const KeptFrames* = 120        ## the frames `lastFrames` keeps
 
+when defined(retroTiny):
+  const profOn* = false        # (0.99.48: no profiler in a tiny program: what asks for it is left out)
+else:
+  var profOn* = false          ## the profiler is taking spans (`startTrace`)
+
 var
-  profOn* = false              ## the profiler is taking spans (`startTrace`)
   profLock: Lock
   traceFile: File
   traceOpen = false
@@ -189,6 +193,7 @@ proc startTrace*(path = "") =
   ## The profiler on: spans taken from now, kept for `lastFrames`, and -- `path` given -- written
   ## to that file as a Chrome trace (a JSON array of events; finished by `stopTrace`, or when the
   ## program ends).
+  when defined(retroTiny): return
   withLock profLock:
     if path.len > 0 and not traceOpen:
       if open(traceFile, path, fmWrite):
@@ -198,13 +203,14 @@ proc startTrace*(path = "") =
         except IOError: traceOpen = false
         emit("{\"name\":\"process_name\",\"ph\":\"M\",\"pid\":1,\"args\":{\"name\":" &
              jsonStr(getAppFilename().extractFilename) & "}}")
-    profOn = true
+    when not defined(retroTiny): profOn = true
     frameStart = getMonoTime()
 
 proc stopTrace*() =
   ## The profiler off; the trace file finished and closed.
+  when defined(retroTiny): return
   withLock profLock:
-    profOn = false
+    when not defined(retroTiny): profOn = false
     if traceOpen:
       try: traceFile.write "\n]\n"
       except IOError: discard
@@ -222,6 +228,7 @@ proc profBegin*(name: string): MonoTime {.inline.} =
 proc profAddSpan*(name: string; durMs: float; depth = 1) =
   ## (0.99.16) A span measured otherwise -- a container's own time in the page's code, the
   ## inspector's -- added to the frame going on.
+  when defined(retroTiny): return
   if not profOn: return
   let tid = thisThread()
   {.cast(gcsafe).}:
@@ -252,6 +259,7 @@ proc spanFrom(name: string; start: MonoTime) =
 
 proc profEnd*(name: string; start: MonoTime) =
   ## The end of the span `profBegin` started.
+  when defined(retroTiny): return
   if start == MonoTime(): return
   dec stackDepth
   if name.startsWith("system"): systemDepth = max(0, systemDepth - 1)
@@ -322,6 +330,7 @@ proc refreshTold*(): bool =
 
 proc noteReport(f: FrameProfile) =
   ## (a frame into the report: its page's counts, and its slowest if it is one -- the lock held)
+  when defined(retroTiny): return
   var k = -1
   for i in 0 ..< reportPages.len:
     if reportPages[i].page == f.page:
@@ -391,6 +400,7 @@ proc startFrameReport*(slowestKept = 8) =
   ## (`profPage`) and by what went on -- at rest, a finger down, gliding --, the `slowestKept`
   ## slowest of each page kept with their spans and counters. The profiler takes spans meanwhile
   ## (`profOn`); no trace file unless one was asked for.
+  when defined(retroTiny): return
   withLock profLock:
     reportOn = true
     reportKeep = max(1, slowestKept)
@@ -401,7 +411,7 @@ proc startFrameReport*(slowestKept = 8) =
     rateChanges.setLen(0)
     rateTold = false
     lastGuess = 0
-    profOn = true
+    when not defined(retroTiny): profOn = true
     frameStart = getMonoTime()
 
 proc frameReportOn*(): bool =
@@ -411,9 +421,11 @@ proc frameReportOn*(): bool =
 proc stopFrameReport*() =
   ## (0.99.7) The report off (what it has is kept for `frameReport`); the profiler too, unless a
   ## trace is being written.
+  when defined(retroTiny): return
   withLock profLock:
     reportOn = false
-    if not traceOpen: profOn = false
+    when not defined(retroTiny):
+      if not traceOpen: profOn = false
 
 proc frameReport*(): seq[PageReport] =
   ## (0.99.7) The report so far: each page's frames, in the order the pages were first seen.
@@ -433,6 +445,7 @@ proc refreshChangesText*(): string =
 proc setReportFact*(name, fact: string) =
   ## (0.99.12) The line `name: fact` at the top of `frameReportText`, in place of the last of that
   ## name.
+  when defined(retroTiny): return
   for f in frameReportFacts.mitems:
     if f[0] == name:
       f[1] = fact
@@ -534,6 +547,7 @@ var frameCpuAt: int64          # (0.99.37: the drawing thread's processor time a
 
 proc profFrameBegin*() =
   ## (the kit: a frame starts)
+  when defined(retroTiny): return
   if not profOn: return
   frameCpuAt = threadCpuNs()
   withLock profLock:
@@ -565,6 +579,7 @@ var screenNow: tuple[ms: float; hz: int]   # (0.99.14: the frame's wait for the 
 proc profScreen*(waitMs: float; refreshHz: int) =
   ## (0.99.14; the kit, before `profFrameEnd`) How long this frame waited for the screen -- the
   ## frame before put there, the GPU's swap --, and the screen's refresh rate (0 not known yet).
+  when defined(retroTiny): return
   if profOn: screenNow = (max(0.0, waitMs), refreshHz)
 
 var inputNow: tuple[input, again: bool]
@@ -576,14 +591,17 @@ var frameWatchers*: seq[proc (f: FrameProfile) {.nimcall.}]
 proc profInput*(input, secondPass: bool) =
   ## (0.99.15; the kit, before `profFrameEnd`) This frame took input, or ran again after one that
   ## did (`FrameProfile.secondPass`).
+  when defined(retroTiny): return
   if profOn: inputNow = (input, secondPass)
 
 proc profWaitBegin*() =
   ## (0.99.7; the kit, before it waits for input: that wait is not the frame's work)
+  when defined(retroTiny): return
   if profOn: waitFrom = getMonoTime()
 
 proc profWaitEnd*() =
   ## (0.99.7; the kit, the wait over)
+  when defined(retroTiny): return
   if profOn and waitFrom != MonoTime():
     let d = float((getMonoTime() - waitFrom).inNanoseconds) / 1e6
     withLock profLock: current.waitedMs += d
@@ -592,6 +610,7 @@ proc profWaitEnd*() =
 proc profFrameEnd*() =
   ## (the kit: a frame ends -- its span and counters written, the frame kept; its time its own
   ## work, the wait for input left out -- 0.99.7)
+  when defined(retroTiny): return
   if not profOn: return
   let now = getMonoTime()
   let cpu = threadCpuNs()

@@ -7,8 +7,6 @@
 import std/[os, strutils, times, exitprocs, monotimes]
 import drivers/winimport   # (Windows' functions in the import table: winapi)
 import target
-when not defined(windows) and not androidApp and not defined(ios):
-  import std/osproc
 
 type
   SystemRelays* = object
@@ -214,13 +212,13 @@ proc defaultOpenUrl(url: string): bool =
   elif androidApp or defined(ios):
     false
   else:
-    let tool = when defined(macosx): "open" else: "xdg-open"
-    try:
-      let p = startProcess(tool, args = [url], options = {poUsePath, poDaemon})
-      p.close()
-      true
-    except OSError:
-      false
+    # (0.99.48: through the shell, not `std/osproc` -- 6 KB of a small program; in the background,
+    # its words nowhere, false where there is no such tool)
+    const tool = when defined(macosx): "open" else: "xdg-open"
+    proc system(cmd: cstring): cint {.importc: "system", header: "<stdlib.h>".}
+    let word = "'" & url.multiReplace(("'", "'\\''"), ("\0", "")) & "'"
+    system(cstring("command -v " & tool & " >/dev/null 2>&1 && { " & tool & " " & word &
+                   " </dev/null >/dev/null 2>&1 & }")) == 0
 
 proc defaultPlatform(): string =
   when androidApp: "android"

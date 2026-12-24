@@ -175,10 +175,7 @@ proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key
   if hi > 0:
     if snap: scrollSnap(id, cw + gap)
     scrollPan(id, x, hi, r, sideways = true)
-    if hover(r) and canInput() and (ui.wheelX != 0 or (ui.wheel != 0 and ShiftPressed in ui.mods)):
-      x = clamp(x - (if ui.wheelX != 0: ui.wheelX else: ui.wheel) * dp(48), 0, hi)
-      ui.wheel = 0
-      ui.wheelX = 0
+    scrollWheel(id, x, hi, r, dp(48), sideways = true)
     scrollTick(id, x, hi)
   let clip = clipRect()
   let corner = float(dp(8))

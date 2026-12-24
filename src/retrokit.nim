@@ -2,6 +2,7 @@
 ##
 ##   retrokit new myapp [--kind:hello|form|business|files|charts]
 ##   retrokit doctor                  what this machine has, what is missing
+##   retrokit spell en ar             spelling dictionaries in the app's folder dict
 ##   retrokit run app.nim [options]   build (release) and run it
 ##       --window      on a screen with no window manager (Termux:X11): the
 ##                     app as a window of its own size, in its 3.1 frame, in
@@ -53,11 +54,12 @@
 ##
 ## No dependencies but Nim and a C compiler.
 
-import std/[os, osproc, strutils, sequtils, times, hashes, tables, algorithm]
+import std/[os, osproc, strutils, sequtils, strtabs, times, hashes, sets, tables, algorithm]
 when not defined(windows):
   import std/dynlib
-import retroweb, retrostore
-import retroui/[buildjobs, symbolize, driveclient, uistrings, mcpserver]
+import retroweb, retrostore, retrospell
+import retroui/[buildjobs, symbolize, driveclient, uistrings, mcpserver, tinybuild, appcheck]
+export tinybuild
 when defined(linux) or defined(bsd): import retroui/hotbuild   # (--hot: 0.99.8)
 import std/[json, base64]
 
@@ -65,13 +67,28 @@ const usage = """
 retrokit -- start, check and build Retro Nim UI apps
 
   retrokit new NAME [--kind:hello|form|business|files|charts]
-      a folder NAME with NAME.nim, NAME.nimble (tasks: run, small, apk)
-      and an icon
+      a folder NAME with NAME.nim, NAME.nimble (nimble run, small, tiny,
+      apk, web) and an icon
   retrokit strings APP.nim [--lang:LL] [--out:FILE]
       the app's texts -- its labels, buttons, menus, titles, tr and trn --
       into APP-LL.txt for a translator ("English = translation" a line;
       what is translated there is kept); setUiLanguage("LL",
       loadUiStrings("APP-LL.txt")) shows the app in that language
+  retrokit spell [LANG...] [--out:DIR]
+      spelling dictionaries in the folder dict beside the app, for a web
+      page and systems without a checker (retroui/spell); without a
+      language: those there are
+  retrokit check APP.nim [--fix] [--source] [options]
+      the app looked over (0.99.48): its own files read for widths scaled
+      twice or not at all, names the kit has no more, buttons that are a
+      picture alone, what it asks the user's leave for; then built and
+      started with no window as a desktop's, in the dark, and a phone's, for
+      controls no screen reader can name, words that do not read on their
+      ground or are cut, controls too small for a finger. Ends with 1 when
+      it found something
+        --fix         what has one plain answer put right in the files
+        --source      the files read only, nothing built or started
+      anything else goes to the Nim compiler
   retrokit doctor
       checks Nim, the C compiler, the screen libraries and the Android tools
       (clang + lld or zig: APKs without the NDK)
@@ -114,10 +131,13 @@ retrokit -- start, check and build Retro Nim UI apps
         --why          what takes the room in it: each of the kit's modules, the
                        app's, Nim's, C's, in KB, what brought each in and how to
                        leave it out (0.99.46; Linux, Termux, Windows with MinGW)
-  retrokit tiny APP.nim [--looks:classic,harmony]
-      the least the kit can be (0.99.47): what small --lean leaves out, and drawn by
-      the processor alone, the icon font only where the app names an icon, only the
-      looks asked for; Clang and LLD make it smaller still (--why too)
+  retrokit tiny APP.nim [--looks:classic,harmony] [--gpu]
+      the least the kit can be, under a megabyte: what small --lean leaves out, and
+      drawn by the processor alone, the icon font only where the app names an icon,
+      only the looks asked for (--why too)
+        --gpu         by the graphics card too, 0.4 MB more (Vulkan; Direct3D 12 and
+                      11; Metal), the processor where there is none; --gpu:all
+                      OpenGL as well
   retrokit fast APP.nim [--pgo] [--seconds:N] [--native] [options]
       the fastest build (0.97): optimized for speed as one program (LTO; thin
       in Termux); --pgo: built once to learn, run N seconds (12) as people
@@ -247,43 +267,39 @@ app "$1", 520, 360:
 """),
   ("business", """import retroui
 
-type Order = object
-  customer: string
+type Order = object                    # the table and the form are made from it
+  customer {.required.}: string
   amount: float
+  due: Date
   paid: bool
-  status: string
 
 var orders = @[
-  Order(customer: "Al Noor Trading", amount: 1250.5, paid: true, status: "green"),
-  Order(customer: "Gulf Print House", amount: 830.0, paid: false, status: "orange"),
-  Order(customer: "Sohar Steel", amount: 4200.75, paid: false, status: "red")]
-var cols = @[column("Customer", 200), numberColumn("Amount", 100),
-             checkColumn("Paid", 50), colorColumn("Status", 60)]
-var sel = 0
-var pos = 0
+  Order(customer: "Al Noor Trading", amount: 1250.5, due: today().addDays(-6), paid: true),
+  Order(customer: "Gulf Print House", amount: 830.0, due: today().addDays(9)),
+  Order(customer: "Sohar Steel", amount: 4200.75, due: today().addDays(21))]
+var sel = 0                            # the order chosen in the table
 
-app "$1", 640, 420:
+proc newOrder() =
+  orders.add Order(due: today().addDays(30))
+  sel = orders.high
+
+proc total(): float =
+  for o in orders: result += o.amount
+
+app "$1", 860, 460:
   menubar:
     menu "&File":
+      if menuItem("&New order", "Ctrl+N"): newOrder()
       if menuItem("E&xit"): quitApp()
-  let ev = grid(cols, orders.len, proc (r, c: int): string =
-      case c
-      of 0: orders[r].customer
-      of 1: formatNumber(orders[r].amount)
-      of 2: (if orders[r].paid: "1" else: "0")
-      else: orders[r].status,
-    sel, height = -1, rowHeaders = true,
-    footer = proc (c: int): string =
-      if c == 0: "Total"
-      elif c == 1:
-        var t = 0.0
-        for o in orders: t += o.amount
-        formatNumber(t)
-      else: "")
-  if ev.toggled: orders[ev.row].paid = ev.text == "1"
-  pos = sel
-  if recordNav(pos, orders.len) != raNone: sel = pos
-  statusbar($orders.len & " orders")
+  row([-1, 280]):
+    gridOf(orders, sel, height = -1)
+    group "Order":
+      if sel in 0 .. orders.high: formOf(orders[sel], labelW = 80)
+  case recordNav(sel, orders.len)      # |< < Record 2 of 3 > >|  New  Delete
+  of raNew: newOrder()
+  of raDelete: orders.delete(sel)
+  else: discard
+  statusbar($orders.len & " orders, " & formatNumber(total()) & " in all")
 """),
   ("files", """import std/os
 import retroui
@@ -308,9 +324,9 @@ app "$1", 900, 600:
 let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
 
 app "$1", 800, 520:
-  chart("Sales and costs (thousands)", chCombo, months,
+  chart("Sales and costs (thousands)", chBar, months,
         [series("Sales", [12.0, 15.5, 14.2, 18.9, 21.3, 24.0]),
-         lineSeries("Costs", [8.0, 9.1, 9.8, 11.0, 12.4, 13.0])],
+         series("Costs", [8.0, 9.1, 9.8, 11.0, 12.4, 13.0])],
         height = -1)
 """),
 ]
@@ -319,12 +335,14 @@ proc nimbleFor(name: string): string =
   "# Package\n\nversion       = \"0.1.0\"\nauthor        = \"You\"\n" &
   "description   = \"" & name & ", made with Retro Nim UI\"\nlicense       = \"MIT\"\n" &
   "bin           = @[\"" & name & "\"]\n\n# Dependencies\n\nrequires \"nim >= 2.4.4\"\n" &
-  "requires \"retroui\"\n\n# Tasks\n\n" &
-  "task run, \"Build and run\":\n  exec \"nim c -r -d:release " & name & ".nim\"\n\n" &
-  "task small, \"The smallest build\":\n  exec \"nim c -d:release -d:useMalloc --opt:size -d:lto --passL:-s " &
-  name & ".nim\"\n\n" &
+  "requires \"retroui\"\n\n# Tasks (nimble run: build and run)\n\n" &
+  "task small, \"The smallest full build\":\n  exec \"retrokit small " & name & ".nim\"\n\n" &
+  "task tiny, \"Under a megabyte: one look, the system's fonts\":\n  exec \"retrokit tiny " & name &
+  ".nim --looks:classic\"\n\n" &
   "task apk, \"An Android APK\":\n  exec \"retroapk " & name & ".nim --name:\\\"" & name &
-  "\\\" --icon:icon.png\"\n"
+  "\\\" --icon:icon.png\"\n\n" &
+  "task web, \"A web page that installs and works offline\":\n  exec \"retrokit web " & name &
+  ".nim --icon:icon.png\"\n"
 
 proc tinyIcon(): string =
   ## A 32x32 PNG: a 3.1 window (navy title, gray frame, white inside).
@@ -399,9 +417,13 @@ proc newApp(name, kind: string) =
     "switch(\"define\", \"useMalloc\")\n" &
     "when defined(windows): switch(\"app\", \"gui\")\n")
   echo "Made ", name, "/ (", kind, "):"
-  echo "  cd ", name, " && nimble run        # build and run"
-  echo "  nimble small                         # the smallest build"
-  echo "  nimble apk                           # an Android APK"
+  echo "  cd ", name
+  for (cmd, what) in {"nimble run": "build and run (the first build takes half a minute or so)",
+                      "retrokit run --watch " & name & ".nim": "... again on every save",
+                      "retrokit designer " & name & ".nim": "its window drawn: drag, drop, and the file is written",
+                      "nimble small": "the smallest full build", "nimble tiny": "under a megabyte",
+                      "nimble apk": "an Android app", "nimble web": "a web page"}:
+    echo "  ", cmd.alignLeft(28 + name.len), what
 
 proc found(cmd: string): string =
   let p = findExe(cmd)
@@ -576,83 +598,115 @@ proc build(app: string; extra: openArray[string]; run: bool): int =
   p.close()
   buildEnded(cache)
 
-# ---- the tiny build (0.99.47) ----------------------------------------------------------------------
+# ---- the tiny build (0.99.47; what it is made of: retroui/tinybuild) ----------------------------------
 
-proc ownFiles*(app: string): seq[string] =
-  ## (0.99.47) The app's own files: `app` and what it imports or includes that lies beside it or
-  ## below (`import data/store`, `import pages/[home, settings]`), in turn.
-  var todo = @[app]
-  while todo.len > 0:
-    let f = todo.pop()
-    if f in result or not fileExists(f): continue
-    result.add f
-    var group = ""                             # (an import over several lines, its brackets open)
-    for raw in lines(f):
-      var l = raw.strip
-      if group.len == 0:
-        if l.startsWith("from "): l = l[5 .. ^1].split(" import ")[0]
-        elif l.startsWith("import "): l = l[7 .. ^1]
-        elif l.startsWith("include "): l = l[8 .. ^1]
-        else: continue
-      l = (group & l).split('#')[0].split(" except ")[0]
-      if l.count('[') > l.count(']') or l.endsWith(","):
-        group = l
+# (`retrokit check`, 0.99.48)
+
+proc checkCmd(app: string; rest: openArray[string]): int =
+  if not fileExists(app): quit "retrokit: no file " & app
+  var fix, sourceOnly = false
+  var flags: seq[string]
+  for a in rest:
+    case a
+    of "--fix": fix = true
+    of "--source": sourceOnly = true
+    else: flags.add a
+  let files = ownFiles(app)
+  var own: HashSet[string]
+  for f in files: own.incl ownNames(readFile(f))
+  var found, fixed = 0
+  var asked: seq[string]
+  for f in files:
+    let text = readFile(f)
+    for a in asksOf(text, own):
+      if a notin asked: asked.add a
+    var seen = checkSource(f, text, own)
+    if fix and seen.len > 0:
+      let (better, n) = mended(text, seen)
+      if n > 0:
+        writeFile(f, better)
+        fixed += n
+        seen = checkSource(f, better, own)
+    for s in seen:
+      inc found
+      echo f.relativePath(getCurrentDir()), "(", s.line, ", ", s.col, ") ", s.what, "\n    write: ", s.write
+  if fixed > 0: echo fixed, " put right"
+  if asked.len > 0:
+    # (what a phone's system must be told: retroapk finds it in the code; Apple's want the reason)
+    echo "asks the user for: ", asked.join(", ")
+    let whys = asked.filterIt(it != "notifications")
+    echo "    retroapk adds them to the APK by itself",
+         (if whys.len > 0: "; say why in your own words for iOS and macOS:" else: "")
+    if whys.len > 0:
+      echo "    --usage:\"", whys.mapIt(it & "=...").join("; "), "\" (retroios, retrokit mac)"
+  if not sourceOnly:
+    # (a build of the maker's kind -- the kit's own notes of a debug build are in it)
+    let dir = getTempDir() / "retrokit-check-" & $getCurrentProcessId()
+    createDir(dir)
+    let exe = dir / app.splitFile.name.addFileExt(ExeExt)
+    echo "building it to look at it running..."
+    let cache = getEnv("XDG_CACHE_HOME", getHomeDir() / ".cache") / "nim" / (app.splitFile.name & "_check")
+    let (o, code) = execCmdEx(quoteShellCommand(@["nim", "c", "--hints:off", "--warnings:off", "-d:retroCheck",
+                                                  "-d:retroInkCheck", "--nimcache:" & cache, "-o:" & exe] & flags & @[app]))
+    if code != 0:
+      echo o.strip
+      # (a name the compiler does not know that the kit had once)
+      for w in o.split({' ', '\'', '\n', ',', ':'}):
+        if w in oldNames: echo "retrokit: ", w, " is gone from the kit", (if oldNames[w].len > 0: ": write " & oldNames[w] else: "")
+      removeDir(dir)
+      return 1
+    var told: seq[string]
+    for (name, env) in [("a desktop", @[("RETRO_SIZE", "1000x700"), ("RETRO_SYSTEM_DARK", "0")]),
+                        ("a desktop in the dark", @[("RETRO_SIZE", "1000x700"), ("RETRO_SYSTEM_DARK", "1")]),
+                        ("a phone", @[("RETRO_SIZE", "390x800"), ("RETRO_TOUCH", "1"), ("RETRO_SYSTEM_DARK", "0")])]:
+      # (its settings and files in a home of its own: the user's stay as they are)
+      let home = dir / "home"
+      createDir(home)
+      let report = dir / "found.txt"
+      removeFile(report)
+      var e = newStringTable()
+      for k, v in envPairs(): e[k] = v
+      for (k, v) in env: e[k] = v
+      e["HOME"] = home
+      e["XDG_CONFIG_HOME"] = home / ".config"
+      e["RETRO_TEST"] = "1"
+      e["RETRO_CHECK"] = report
+      e["RETRO_SNAPSHOT"] = dir / "shot.png"
+      e["RETRO_SCRIPT"] = "wait:1"
+      let p = startProcess(exe, workingDir = getCurrentDir(), env = e, options = {poStdErrToStdOut})
+      let ended = p.waitForExit(45_000)
+      if ended == -1: p.kill()
+      p.close()
+      let lines = if fileExists(report): readFile(report).strip.splitLines else: @[]
+      if lines.len == 0 or lines[^1] != "checked":
+        inc found
+        echo "as ", name, ": it did not draw a frame", (if ended notin [-1, 0]: " (it ended with " & $ended & ")" else: "")
         continue
-      group = ""
-      var lead = ""
-      var name = ""
-      var inside = false
-      template take() =
-        let n = name.strip(chars = {' ', '"'}).split(" as ")[0]
-        if n.len > 0: todo.add f.parentDir / (lead & n).addFileExt("nim")
-        name = ""
-      for c in l:
-        case c
-        of '[': (lead = name.strip; name = ""; inside = true)
-        of ']': (take(); inside = false; lead = "")
-        of ',': take()
-        else: name.add c
-      take()
+      for l in lines[0 .. ^2]:
+        let part = l.split('\t', 2)
+        if part.len < 3 or part[2] in told: continue
+        told.add part[2]
+        inc found
+        echo "as ", name, ", at ", part[1], ": ", part[0], ": ", part[2]
+    removeDir(dir)
+  echo (if found == 0: "nothing to mend" else: $found & " to look at") & " (" & $files.len &
+       (if files.len == 1: " file" else: " files") & (if sourceOnly: ", not started)" else: ")")
+  if found > 0: 1 else: 0
 
-proc tinyUses*(app: string): tuple[icons, pixels: bool] =
-  ## (whether the app's own files name an icon: `nf...` of the icon font, `px...` of the pixel art)
-  for f in ownFiles(app):
-    let s = readFile(f)
-    for i in 0 ..< s.len - 3:
-      if s[i] in {'n', 'p'} and s[i + 2] in {'A' .. 'Z'} and (i == 0 or s[i - 1] notin IdentChars):
-        if s[i + 1] == 'f' and s[i] == 'n': result.icons = true
-        elif s[i + 1] == 'x' and s[i] == 'p': result.pixels = true
-
-proc tinyFlags*(app: string; looks = ""): seq[string] =
-  ## The compiler's flags of `retrokit tiny`: what `small --lean` has, and `-d:retroTiny` -- the
-  ## processor draws, no renderer of a GPU's in it --, the icons only where the app names one, only
-  ## the `looks` asked for, a Defect ending the program (`--panics:on`), and, on Linux with Clang and
-  ## LLD, one program optimized for size with equal code kept once.
-  result = @["--opt:size", "--panics:on", "--warning:UnreachableCode:off", "-d:retroTiny", "-d:retroLean", "-d:useOpenGl",
-             "-d:retroFonts=none", "--passL:-s"]
+proc tinyNotes(app, looks: string; gpu: TinyGpu): seq[string] =
   let uses = tinyUses(app)
-  if uses.icons: result.add "-d:retroIcons"
-  if uses.pixels: result.add "-d:retroPixelIcons"
-  if looks.len > 0: result.add "-d:retroLooks=" & looks
-  when defined(linux) or defined(bsd):
-    # (at a fixed address: no relocations to carry, and none written over its data as it starts)
-    result.add ["-d:x11", "--passC:-fno-pie", "--passL:-no-pie", "--passC:-ffunction-sections", "--passC:-fdata-sections",
-                "--passC:-fno-asynchronous-unwind-tables", "--passC:-fno-unwind-tables", "--passC:-fno-ident",
-                "--passL:-Wl,--gc-sections", "--passL:-Wl,--build-id=none", "--passL:-Wl,-z,norelro"]
-    if findExe("clang").len > 0 and findExe("ld.lld").len > 0:
-      result.add ["--cc:clang", "--passC:-Oz", "--passC:-flto", "--passC:-fmerge-all-constants",
-                  "--passL:-Oz", "--passL:-flto", "--passL:-fuse-ld=lld", "--passL:-Wl,--icf=all", "--passL:-Wl,-O2"]
-    else: result.add "-d:lto"
-  elif defined(macosx): result.add ["--passC:-Oz", "-d:lto", "--passL:-Wl,-dead_strip"]
-  else: result.add ["-d:lto", "--passC:-ffunction-sections", "--passC:-fdata-sections", "--passL:-Wl,--gc-sections"]
-
-proc tinyNotes(app, looks: string): seq[string] =
-  let uses = tinyUses(app)
-  result.add "drawn by the processor; no crash screen, no pictures of a fault"
+  let own = when defined(windows): "Direct3D 12, else 11" elif defined(macosx): "Metal" else: "Vulkan"
+  result.add (case gpu
+              of tgNone: "drawn by the processor (--gpu: by " & own & " too, 0.4 MB more)"
+              of tgOwn: "drawn by " & own & ", by the processor where there is none"
+              of tgAll: "drawn by " & own & ", else OpenGL, else the processor") &
+             "; no crash screen, no pictures of a fault"
+  if not uses.syllables:
+    result.add "Hindi's, Bengali's, Tamil's... letters are not put in order: none in the app; -d:retroIndic puts it in"
   if not uses.icons: result.add "no icon font: the app names none (nf...); -d:retroIcons puts it in"
   when defined(linux) or defined(bsd):
     if findExe("clang").len == 0 or findExe("ld.lld").len == 0:
-      result.add "a third smaller again with Clang and LLD (apt install clang lld)"
+      result.add "a tenth quicker with Clang and LLD (apt install clang lld)"
   if looks.len == 0: result.add "every look is in it; --looks:classic (harmony, lumen...) keeps those alone"
 
 # ---- small --why: what each module adds (0.99.46) --------------------------------------------
@@ -778,7 +832,9 @@ proc whyBuild(app: string; flags: openArray[string]): int =
                  "--passL:-Wl,--gc-sections", "--passL:-Wl,-Map=" & map, "-o:" & exe,
                  "--nimcache:" & (dir / "cache")]
     for f in flags:
-      if f notin ["-d:lto", "--opt:size"] and "gc-sections" notin f and "-sections" notin f: args.add f
+      # (0.99.48: LLVM's own `-flto` too, which `tiny` has with Clang: all of it was one module)
+      if f notin ["-d:lto", "--opt:size"] and "gc-sections" notin f and "-sections" notin f and
+         not f.endsWith(":-flto") and not f.startsWith("-o:") and not f.startsWith("--out:"): args.add f
     result = build(app, args, false)
     if result != 0 or not fileExists(map): return
     let sizes = sizesInMap(readFile(map))
@@ -1801,6 +1857,7 @@ proc main() =
     newApp(name, kind)
   of "doctor": doctor()
   of "strings": quit stringsCmd(args[1 .. ^1])
+  of "spell": quit spellCmd(args[1 .. ^1])
   of "web":
     var app = ""
     let o = parseWebOptions(args[1 .. ^1], app)
@@ -1822,22 +1879,29 @@ proc main() =
       if hotWanted: quit hotRun(app[0], rest.filterIt(it != app[0]))
     if watching: quit watchRun(app[0], rest.filterIt(it != app[0]))
     quit build(app[0], rest.filterIt(it != app[0]), true)
+  of "check":
+    if args.len < 2: quit usage
+    quit checkCmd(args[1], args[2 .. ^1])
   of "tiny":
     if args.len < 2 or not fileExists(args[1]): quit usage
     var looks = ""
     var why = false
+    var gpu = tgNone
     var rest: seq[string]
     for a in args[2 .. ^1]:
       if a.startsWith("--looks:") or a.startsWith("--look:"): looks = a[a.find(':') + 1 .. ^1]
+      elif a == "--gpu": gpu = tgOwn
+      elif a == "--gpu:all": gpu = tgAll
+      elif a.startsWith("--gpu:"): quit "retrokit: tiny --gpu (the system's own), or --gpu:all (OpenGL too)"
       elif a == "--why": why = true
       else: rest.add a
-    let flags = tinyFlags(args[1], looks)
+    let flags = tinyFlags(args[1], looks, gpu)
     if why: quit whyBuild(args[1], flags & rest)
     let code = build(args[1], flags & rest, false)
     let exe = args[1].changeFileExt(ExeExt)
     if code == 0 and fileExists(exe):
       echo exe, ": ", getFileSize(exe) div 1024, " KB"
-      for n in tinyNotes(args[1], looks): echo "  ", n
+      for n in tinyNotes(args[1], looks, gpu): echo "  ", n
     quit code
   of "small":
     if args.len < 2: quit usage

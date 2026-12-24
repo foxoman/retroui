@@ -15,7 +15,9 @@ static id<MTLDevice> mDevice;
 static id<MTLCommandQueue> mQueue;
 static id<MTLTexture> mTexture;
 static CAMetalLayer *mLayer;
+static __weak NSView *mView;
 static int mW, mH, mShown;
+static BOOL mTwo;                /* (RETRO_LOW_LATENCY: two drawables) */
 static char mError[160];
 
 const char *retro_metal_error(void) { return mError; }
@@ -24,6 +26,7 @@ int retro_metal_shown(void) { return mShown; }
 int retro_metal_frames(void *view) {
   @autoreleasepool {
     NSView *v = (__bridge NSView *)view;
+    mView = v;
     mDevice = MTLCreateSystemDefaultDevice();
     if (!mDevice) { snprintf(mError, sizeof mError, "no Metal device"); return 0; }
     mQueue = [mDevice newCommandQueue];
@@ -37,6 +40,7 @@ int retro_metal_frames(void *view) {
       const char *ll = getenv("RETRO_LOW_LATENCY");
       if (ll && strcmp(ll, "1") == 0) {
         if (@available(macOS 10.13.2, *)) mLayer.maximumDrawableCount = 2;
+        mTwo = YES;
       }
     }
     mLayer.frame = v.bounds;
@@ -75,6 +79,13 @@ int retro_metal_present(const uint32_t *px, int w, int h, const int *rows, int n
           [mTexture replaceRegion:MTLRegionMake2D(0, a, w, b - a) mipmapLevel:0
                         withBytes:px + (size_t)a * w bytesPerRow:w * 4];
       }
+    /* (0.99.48: three while the window is being resized: metalbackend.m) */
+    if (mTwo) {
+      if (@available(macOS 10.13.2, *)) {
+        NSUInteger n = mView.inLiveResize ? 3 : 2;
+        if (mLayer.maximumDrawableCount != n) mLayer.maximumDrawableCount = n;
+      }
+    }
     id<CAMetalDrawable> drawable = [mLayer nextDrawable];
     if (!drawable) { snprintf(mError, sizeof mError, "no drawable"); return 0; }
     id<MTLCommandBuffer> cb = [mQueue commandBuffer];

@@ -10,7 +10,7 @@
 ## Run `retroios --help` for every option.
 
 import std/[os, osproc, strutils, parseopt]
-import retroui/appicon
+import retroui/[appicon, applewhy]
 from retroui/macapp import ipaOf, MacError
 
 const Usage = """
@@ -38,6 +38,11 @@ Options:
                      folder shared with its extensions and widgets: retroui/
                      device's sharedFolder(ID) (0.99.43; a device build's
                      profile must have the group)
+  --usage:"KIND=WORDS; ..."   (0.99.48) why the app asks for the camera,
+                     microphone, place, contacts, calendar, photos,
+                     bluetooth, motion or face, in your words -- iOS shows
+                     them, the App Store reads them (else: "NAME uses the
+                     camera when you ask it to.")
   --cleartext        the app may use plain http:// addresses (App Transport
                      Security's NSAllowsArbitraryLoads: a browser, a podcast
                      player)
@@ -65,7 +70,8 @@ proc xmlEscape(s: string): string =
   s.multiReplace(("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;"))
 
 proc infoPlist(name, id, exe, version, code, minIos: string; simulator: bool;
-               audio = false; cleartext = false; links: seq[string] = @[]; bgcheck = false): string =
+               audio = false; cleartext = false; links: seq[string] = @[]; bgcheck = false;
+               why: seq[(string, string)] = @[]): string =
   let platform = if simulator: "iPhoneSimulator" else: "iPhoneOS"
   # (a sound of audioView plays on in the background; retroui/bgcheck's check is a background
   # refresh of BGTaskScheduler, its task named here -- 0.99.11)
@@ -84,16 +90,9 @@ proc infoPlist(name, id, exe, version, code, minIos: string; simulator: bool;
               "</string><key>CFBundleURLSchemes</key><array>"
     for l in links: modes.add "<string>" & xmlEscape(l.split(':')[0]) & "</string>"
     modes.add "</array></dict></array>\n"
-  # (what the app asks for: a reason the system shows -- the screen lock's Face ID, the motion)
-  modes.add "  <key>NSFaceIDUsageDescription</key><string>To make sure it is you</string>\n"
-  modes.add "  <key>NSMotionUsageDescription</key><string>To follow how the device is held</string>\n"
-  # (retroui/personal's: the user's contacts, calendar and photos, once they allow it)
-  modes.add "  <key>NSContactsUsageDescription</key><string>To show your contacts when you ask it to</string>\n"
-  modes.add "  <key>NSCalendarsUsageDescription</key><string>To show and add your events when you ask it to</string>\n"
-  modes.add "  <key>NSCalendarsFullAccessUsageDescription</key><string>To show and add your events when you ask it to</string>\n"
-  modes.add "  <key>NSPhotoLibraryUsageDescription</key><string>To show your photos when you ask it to</string>\n"
-  # (retroui/hardware's: whether Bluetooth is on, once the user allowed it)
-  modes.add "  <key>NSBluetoothAlwaysUsageDescription</key><string>To tell whether Bluetooth is on</string>\n"
+  # (what the app asks for: a reason the system shows. 0.99.48: retroui/applewhy's -- the place's was
+  # missing, and iOS refused `location()` without asking)
+  modes.add appleWhyKeys(name, why)
   """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -109,8 +108,6 @@ proc infoPlist(name, id, exe, version, code, minIos: string; simulator: bool;
   <key>CFBundleVersion</key><string>$5</string>
   <key>CFBundleSupportedPlatforms</key><array><string>$7</string></array>
   <key>MinimumOSVersion</key><string>$6</string>
-  <key>NSCameraUsageDescription</key><string>$1 uses the camera when you ask it to.</string>
-  <key>NSMicrophoneUsageDescription</key><string>$1 records sound when you ask it to.</string>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>CADisableMinimumFrameDurationOnPhone</key><true/>
 $8  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
@@ -162,6 +159,7 @@ proc main() =
     simulator, runIt, makeIpa, cleartext = false
     links: seq[string]
     appGroups: seq[string]   ## (--app-group, 0.99.43)
+    why: seq[(string, string)]   ## (--usage, 0.99.48)
     nimFlags: seq[string]
   for kind, key, val in getopt(commandLineParams()):
     case kind
@@ -187,6 +185,11 @@ proc main() =
         for t in val.split(','):
           if t.strip.len > 0: links.add t.strip
       of "cleartext": cleartext = true
+      of "usage":
+        let (words, wrong) = appleWhy(val)
+        if wrong.len > 0: die "--usage: camera, microphone, place, contacts, calendar, photos, bluetooth, " &
+                              "motion or face, then =WORDS (not " & wrong & ")"
+        why.add words
       of "appgroup", "app-group": appGroups.add val
       of "verbose", "v": verbose = true
       of "help", "h": echo Usage; quit 0
@@ -249,7 +252,7 @@ proc main() =
   for f in walkFiles(work / "nimcache" / "*bgcheck.nim.c"):
     if "submitTask_" in readFile(f): bgcheck = true
   writeFile(outDir / "Info.plist",
-            infoPlist(name, id, exe, version, code, minIos, simulator, audio, cleartext, links, bgcheck))
+            infoPlist(name, id, exe, version, code, minIos, simulator, audio, cleartext, links, bgcheck, why))
   writeFile(outDir / "PkgInfo", "APPL????")
   # icons: a given 1024 px PNG is copied for every size (iOS scales it)
   for (file, px) in [("AppIcon60x60@2x.png", 120), ("AppIcon60x60@3x.png", 180),

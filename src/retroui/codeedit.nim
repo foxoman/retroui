@@ -262,7 +262,7 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
   ## server's diagnostics, completion and hover (the module's notes).
   let mono = TextStyle(mono: true)
   let lh = FontH
-  let h = if lines < 0: remainingH() else: lines * lh + 6
+  let h = if lines < 0: fillH() else: lines * lh + 6
   let r = place(if w > 0: w else: 0, h, fill = w <= 0)
   let id = idOf(s, "code")
   var st = state(id)
@@ -368,9 +368,6 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
     elif memo.dragging and ui.mouseDown:
       moveTo(posAt(ui.mx, ui.my), true)
   if not ui.mouseDown: memo.dragging = false
-  if hit.hover and canInput() and ui.wheel != 0 and not ui.wheelUsed:
-    ui.wheelUsed = true
-    st.scrollY -= ui.wheel * lh * 3
 
   # the keys
   let focused = ui.focus == id
@@ -614,6 +611,9 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
   if moved or changed: caretMoved[id] = ui.now
   let caretAt = caretMoved.getOrDefault(id, ui.now)
   let maxY = max(0, starts.len * lh - inner.h + lh div 2)
+  # (0.99.48: the wheel glides, a touch pad's fingers are followed, as in every list)
+  scrollWheel(id, st.scrollY, maxY, r, 3 * lh)
+  scrollTick(id, st.scrollY, maxY)
   if moved:
     if ck * lh < st.scrollY: st.scrollY = ck * lh
     if (ck + 1) * lh > st.scrollY + inner.h: st.scrollY = (ck + 1) * lh - inner.h

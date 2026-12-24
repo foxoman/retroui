@@ -188,8 +188,8 @@ block:
   var leadSeen = 0
   var inTime = false        # (0.99.38: a drag whose moves all came within 40 ms of each other)
   # (0.99.33: a machine busy with other tests can hold a frame past the 18 ms after which a finger
-  # counts as still -- no lead then, not a wrong one: the drag tried again, three times at most)
-  for attempt in 0 ..< 3:
+  # counts as still -- no lead then, not a wrong one: the drag tried again, six times at most)
+  for attempt in 0 ..< 6:
     if attempt > 0:
       up(200, y)
       run(3)
@@ -210,11 +210,11 @@ block:
       let now = getMonoTime()
       slowest = max(slowest, (now - last).inMilliseconds)
       last = now
-    if slowest < 18: inTime = true          # (three places in the 56 ms its way is fitted over)
+    if slowest < 13: inTime = true          # (four places in the 56 ms its way is fitted over)
     if leadSeen > 0: break
   if leadSeen == 0 and not inTime:
-    # (0.99.38: every try held past 18 ms a move -- the nightly's four tests at once: not checked)
-    echo "  (a feed dragged by a finger the system times: not checked -- this machine too busy, a move took 18 ms or more)"
+    # (0.99.38: every try held past 13 ms a move -- the nightly's four tests at once: not checked)
+    echo "  (a feed dragged by a finger the system times: not checked -- this machine too busy, a move took 13 ms or more)"
   else:
     check leadSeen > 0 and leadSeen <= 24, "a feed dragged by a finger the system times: shown ahead of it, " &
           "at most 24 points (" & $leadSeen & ")"

@@ -35,7 +35,7 @@ SCREENS = re.compile(r'\b(button|toolButton|glassButton|edit|combo|comboEdit|com
                      r'picture|wheelPicker|dial|gauge|progress|progressBar|webView|mapView|memo|image)\(')
 PLAIN = re.compile(r'\b(w|h|width|height) = ([1-9]\d+)\b(?![.\d])')
 DP = re.compile(r'\bdpf?\(')
-WRONG = re.compile(r'not at all|scaled twice|scales twice|, not `|not  ')
+WRONG = re.compile(r'not at all|scaled twice|scales twice|, not `|not  |ckNotScaled')
 
 
 def argument(line, at):
@@ -115,7 +115,7 @@ def files(names):
             yield n
         for folder, _, fs in os.walk(n):
             for f in sorted(fs):
-                if f.endswith(('.nim', '.md')):
+                if f.endswith(('.nim', '.md')) and f != 'test_appcheck.nim':     # (it holds the faults on purpose)
                     yield os.path.join(folder, f)
 
 

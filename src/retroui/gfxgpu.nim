@@ -171,9 +171,10 @@ include gpugl
 
 # (0.99.5: the backends of the system's newest APIs, compiled in -- each registers itself in
 # `gpuBackendMakers`; -d:useOpenGl leaves them out)
-when not defined(wasm) and not defined(useOpenGl) and not defined(nimscript) and not defined(retroTiny):
+when not defined(wasm) and not defined(useOpenGl) and not defined(nimscript) and not tinyNoGpu:
   {.push warning[UnusedImport]: off.}    # (imported for what they register)
-  when defined(useVulkan) or not (defined(macosx) or defined(ios)):
+  # (0.99.48: a tiny program on Windows: Direct3D alone, not Vulkan's too)
+  when defined(useVulkan) or not (defined(macosx) or defined(ios) or (defined(windows) and tinyNoGl)):
     import vulkan as vulkanBackendModule
   when (defined(macosx) or defined(ios)) and not defined(useVulkan):
     import metal as metalBackendModule
@@ -181,7 +182,7 @@ when not defined(wasm) and not defined(useOpenGl) and not defined(nimscript) and
     import d3d12 as d3d12BackendModule
     import d3d11 as d3d11BackendModule
   {.pop.}
-when defined(wasm) and not defined(useOpenGl) and not defined(retroTiny):
+when defined(wasm) and not defined(useOpenGl) and not tinyNoGpu:
   {.push warning[UnusedImport]: off.}
   import webgpu as webGpuBackendModule
   {.pop.}
@@ -441,6 +442,7 @@ proc fxSpareFree() =
 
 proc dropGpuState() =
   ## Everything made on the GPU forgotten (a lost context: it is gone).
+  when tinyNoGpu: return
   inc gpuEpochN
   grainTex = Tex(0)
   dropFilterState()
@@ -474,6 +476,7 @@ proc dropGpuState() =
 
 proc freeGpuState() =
   ## Everything made on the GPU given back (the device stays).
+  when tinyNoGpu: return
   if gpuGen < 0: return
   for e in texCache.values:
     if not e.outside:
@@ -497,6 +500,7 @@ proc gpuTrimAtRest(deep = true) =
   ## first rest) the atlases back to their first size when they grew (their glyphs and masks made
   ## again as drawn), the frame kept, a scroll's rows, the blurs' spare textures and the
   ## backend's own image: what the very next frame has to make again before it can be shown.
+  when tinyNoGpu: return
   if not gpuOn or gpuGen < 0 or not be.ready(): return
   var gone: seq[pointer]
   for k, e in texCache.mpairs:          # (not `pairs`: each entry's tiles copied, 0.99.22)
@@ -605,6 +609,7 @@ proc joinBatches() =
   ## picture, or one of them none; the same text strips, records or corners -- when nothing drawn
   ## between them touches its pixels: what it covers it would cover in that order too. Fewer
   ## draws: a row's grey text and its icons, rows apart, were a draw each)
+  when tinyNoGpu: return
   let n = batches.len
   if n < 3 or n > 512: return
   joinBoxes.setLen(n)
@@ -1297,6 +1302,7 @@ proc gpuGlyphsAhead(sp: int; color: uint32) =
   ## (0.99.15, `warmText`: the glyphs of a line prepared ahead put in the mask atlas between
   ## frames, under the keys `gpuVText` draws them by -- its first frame sends none. 0.99.18: only
   ## where the atlas has room)
+  when tinyNoGpu: return
   if not gpuOn or sp < 0 or sp >= prepSpans.len or maskAtlas.tex == Tex(0) or
      colorAtlas.tex == Tex(0) or getThreadId() != gpuThreadId or not be.ready(): return
   let s = prepSpans[sp]
@@ -1328,6 +1334,7 @@ proc gpuGlyphsAhead(sp: int; color: uint32) =
 proc gpuGlyphsExtra(color: uint32) =
   ## (0.99.17, `warmText`: the other quarters of a pixel of its lines' glyphs, put in the mask atlas
   ## only where it has room -- made to grow for them, it would be emptied of the lines' own)
+  when tinyNoGpu: return
   if not gpuOn or maskAtlas.tex == Tex(0) or getThreadId() != gpuThreadId or not be.ready(): return
   for (slot, small) in warmExtra:
     let m = maskAt(slot)
@@ -1941,7 +1948,7 @@ proc syncEtc2(e: var TexEntry; b: Bitmap) =
       e.tiles.add ownTile(tex, 0, 0, b.w, b.h)
       e.etc2 = (if alpha: 2 else: 1)
       return
-  etc2Decode(b.w, b.h, b.packed, alpha, etc2Px)
+  when not defined(retroTiny) or defined(retroEtc2): etc2Decode(b.w, b.h, b.packed, alpha, etc2Px)
   if etc2Px.len > 0:
     syncPixels(e, cast[ptr UncheckedArray[uint32]](addr etc2Px[0]), b.w, b.h, rect(0, 0, 0, 0), true)
   etc2Px = @[]                          # (a big poster's pixels: not kept)
@@ -2916,7 +2923,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   ## it keeps its pixels, else into the kept frame, which is then put on
   ## the screen; a frame that changed much is drawn whole.
   shown = false
-  when defined(retroTiny): return false      # (0.99.47: no backend in it: all below is left out)
+  when tinyNoGpu: return false      # (0.99.47: no backend in it: all below is left out)
   guardCheck()
   # (0.99.17: each part of present a span -- the frame begun (Vulkan: the window's image asked
   # for), the pictures owed sent, the tiles compared; Dial's "present" had 5.5 ms named nowhere)
@@ -3119,7 +3126,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
 
 proc gpuOverlay(r: Rect) =
   ## (`overlayNow`) The last frame again, what was just recorded over it.
-  when defined(retroTiny): return
+  when tinyNoGpu: return
   if not beginGpuFrame(): return
   let age = be.bufferAge()
   staleRect = if screenStale: union(staleRect, r) else: r
@@ -3192,6 +3199,7 @@ proc gpuWarmWanted*(): bool =
   ## (0.99.7) The GPU's backend has something to make ahead between frames (`gpuWarmStep`): after it
   ## had nothing, asked again some 600 frames later (a pipeline made since, to keep on the disk).
   ## 0.99.15: an atlas filling up, its next size.
+  when tinyNoGpu: return false
   gpuOn and ((be.warm != nil and gpuPassesComing) or   # (0.99.37: a pass made apart: looked for at once)
              (gpuFrame > 2 and ((be.warm != nil and gpuFrame - warmIdleAt > 600) or
                                 atlasAheadWanted(maskAtlas) or atlasAheadWanted(colorAtlas))))
@@ -3201,6 +3209,7 @@ proc gpuWarmStep*(): bool =
   ## ahead one more of what a frame may ask for -- a pass's pipeline: made at its first use, it
   ## stopped a scrolled view's first move --, or keeps what it made on the disk. False when there
   ## was nothing to do.
+  when tinyNoGpu: return false
   if gpuWarmWanted() and getThreadId() == gpuThreadId and be.ready():
     let t = profBegin("GPU: warm")
     for a in [addr maskAtlas, addr colorAtlas]:
@@ -3400,7 +3409,7 @@ proc startGpuEarly() {.nimcall.} =
   earlyApi = ord(api)
   gpuEarly[api].start()
 
-when not defined(retroTiny): gpuStartEarly = startGpuEarly
+when not tinyNoGpu: gpuStartEarly = startGpuEarly
 
 var earlyGuardOff = false
 
@@ -3419,7 +3428,7 @@ proc startGpu(): bool =
   ## starts and draws its first frame right; OpenGL with the renderer's own relays first when it
   ## has them (Vulkan's OpenGL ES, ANGLE), else the driver's. None: the CPU, nothing shown.
   gpuTried = true
-  when defined(retroTiny): return false
+  when tinyNoGpu: return false
   defer:
     # (0.99.26: the early thread waited for, done with)
     if earlyApi >= 0:

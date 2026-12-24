@@ -66,7 +66,9 @@ On this page: [Safety](#safety) · [Tests](#tests)
   of code Nim 2.4.4 still leaks with (a `var` or `result` filled in a loop
   and then given another, the first never freed): none in the kit or the
   apps, on every push; `tools/addcheck.py` the shape Nim 2.4 (2.4.2, 2.4.4)
-  reads freed memory with (`s.add s[^1] + x`). `tools/scalecheck.py` finds a width scaled twice
+  reads freed memory with (`s.add s[^1] + x`), `tools/pragmacheck.py` a
+  `{.threadvar.}` written once for several names (the last one's alone: the
+  others are shared by the threads). `tools/scalecheck.py` finds a width scaled twice
   (`row([dp(80), -1])`), right on a PC and four times too wide on a tablet,
   and one scaled not at all (`button("Clear", w = 60)`).
 - **Threads:** work on worker threads never shares state with the UI
@@ -101,7 +103,8 @@ without it: an X server for `test_x11present` (Xvfb has the Present
 extension) and `test_gpuframes`, which reads back the window Vulkan showed
 (lavapipe, Mesa's Vulkan on the CPU, and ImageMagick's `import`);
 `test_vkwindow` and `test_vkupload` have the GPU renderer draw with Vulkan
-(lavapipe too), `test_angle` through EGL found as ANGLE's would be, and
+(lavapipe too; VROOOM, a second Vulkan driver of the processor's, draws the same: `VK_DRIVER_FILES`
+names a driver's file), `test_angle` through EGL found as ANGLE's would be, and
 `RETRO_TEST_GPU_API=vulkan` runs any GPU test the Vulkan way (`d3d12`,
 `d3d11` on Windows or under Wine, with `test_gpuwindow`; a page's
 `?testgpu=webgpu`).
@@ -195,7 +198,9 @@ fake: the Wayland driver on sway with no screen (`tests/wayland/run.sh`,
 its pictures read off the screen), the 3D view on the GPU against the CPU
 (`tests/gpu3d`), an app as a web page in Chromium (`tests/web/run.sh`), the
 headless tests as 32-bit programs (`tests/run32.sh`: an `int` as small as
-WebAssembly's), and the store packages with the tools of others and the
+WebAssembly's), a newcomer's first five minutes on Linux, Windows and macOS
+(`tests/first/run.sh`: nimble's install, `retrokit new`, each kind of app built, used, checked and
+the first made tiny), the tiny APKs opened in Android's emulator (`tests/android/tiny.sh`), and the store packages with the tools of others and the
 systems themselves (`tests/store`).
 
 Every night (`.github/workflows/nightly.yml`) the headless tests run under
@@ -431,6 +436,11 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_oracle` | 0.99.44 (after GPUI Fast): the frame as drawn -- only what changed, scrolled views moved -- the same to the pixel as the frame drawn whole, after each step of a random history (clicks, keys, drags, the wheel) in a window of menus, text boxes, a slider, a switch, a stepper, tabs, a scrolled page, a list and a grid of 1,000 rows, in Classic, Glass and Web; `ORACLE_SEED`, `ORACLE_STEPS`, `ORACLE_DUMP=path` |
 | `test_inks` | 0.99.46: 72 controls in the six looks' schemes, light and dark, alone, on a bar, in a card, in a pane, in a chosen row, in a feed's row, chosen and read, and on a card in a color of the app's own: each line of words found in the frame and measured on what is under it, 3 to 1 at least; `INKS_TOUCH=1` with a finger's sizes, `INKS_ONLY=gloss`, `INKS_CONTROL=searchBox`; built with `-d:retroInkCheck` |
 | `test_presses` | 0.99.46: every gesture on one row with a button, words to choose, a swipe each way, a menu and a page that scrolls, by finger and by mouse, in every look: one of them answers, the one docs/hig.md names; a lifted row's dimming in one piece; a split bar's keys, least sizes and a finger's grab |
+| `test_v09948` | 0.99.48: a touch pad followed by the pixel (X11's valuators, sums kept, sideways, right to left, a flick), the words a page lays its text from, links with addresses, `height = -1` leaving room for what is under it (in columns, tabs, splits; a long page; two in a column), a web page left open under a list and hidden under a dialog, the tiny parts (`sortOnce`, `askShell`) |
+| `test_appcheck` | `retrokit check`: sizes in the wrong pixels found and mended, old names, icon buttons with no name, what the app asks the user for; a window run as a desktop's and a phone's: words cut, pale, no name, too small |
+| `test_spelldict` | the kit's own spell checker: Hunspell's files read -- prefixes, suffixes, compounds, conditions, encodings, Arabic --, right and wrong words, corrections in their order, a text box's red lines and its menu |
+| `test_indic` | India's scripts, Khmer and Burmese: words of six of them give the glyphs, places and widths HarfBuzz gives; a caret steps over a syllable whole |
+| `test_pagesatonce` | eight PDF pages of strokes, dashes, fills, words and pictures drawn on four threads at once, over and over: each the very pixels it is when drawn alone; clean under ThreadSanitizer |
 | `test_everyday` | every call of docs/everyday.md, as the page writes it, in one program -- a desktop's page, a phone's, each dialog -- built and run: it does not build when one of them changes |
 | `test_systemall` | the system in one import: every part of it there, what a system has (`systemHas`), what the user allows (`systemAllowed`, `askSystem`), the count and the progress on the icon |
 | `test_unified` | the app's own bar as the title bar (`wfUnified`, 0.99.47): the room left for the window's buttons on each of the kit's bars and on one of the app's, what moves the window and what does not, the buttons, the edges, the window's menu, Alt+Space, the plain title bar where a page has no bar, a desktop's button order, right to left, full screen; the switch while the app runs and kept; a system that keeps its borders and its buttons (a Mac's) and one that keeps its borders only (Windows') |

@@ -49,7 +49,8 @@ it is there.
 manager 9.2 MB. Only what the app calls is linked: an app without the map does
 not carry the map. Smaller: `retrokit small --lean` (no fonts carried, OpenGL
 alone, no inspector: 2.3 MB), and `retrokit tiny` (one look or a few, drawn by
-the processor: 1.2 MB, half a megabyte compressed). See
+the processor: under 1 MB, 0.43 compressed; 1.4 MB with the graphics card's
+drawing; an APK of 0.7 MB). See
 [Speed and size](speed-and-size.md).
 
 **Is drawing every frame slow, or bad for the battery?**
@@ -145,16 +146,19 @@ release first, and the [CHANGELOG](../../CHANGELOG.md) says what to write instea
   marks stacked by the kit); in the UI a font's own tables place Arabic's
   marks only where they shape its Arabic (FreeSans, a font file with GSUB's
   joining) -- FreeSerif and FreeMono are joined by the kit, their marks
-  placed by it (documents use their tables). The Indic scripts, Khmer,
-  Myanmar and Lao are not shaped (their letters are drawn one by one, in a
-  font of yours that has them, or the platform's text where it has one).
+  placed by it (documents use their tables). India's scripts -- Devanagari,
+  Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam --,
+  Khmer and Myanmar are shaped, in a font of yours or the system's that has
+  them (the kit carries none). Sinhala, Tibetan, Javanese and the like are
+  not: their letters are drawn one by one.
   A font file is drawn with its own Arabic when it has GSUB's joining or
   the joined forms (presentation forms) in its character map; else
   FreeSans's Arabic stands in.
 - `webView`'s system engine is a window of the system's over the app's:
-  under the app's menus and dialogs it steps aside and a picture of the
+  a menu or a list over it is seen through an opening cut in the page, which
+  goes on round it; under a dialog it steps aside and a picture of the
   page stands in, so a page that changes then (a video) is still until
-  the menu closes. In an Android app the page lies under the app's
+  the dialog closes. In an Android app the page lies under the app's
   picture: shown over the app's drawing, its place is left clear and the
   app's menus and dialogs are drawn over the live page;
   `webView(under = true)` puts it under the app's drawing instead (as

@@ -133,7 +133,7 @@ proc beginMdi*(height = -1; key = ""; bg = Color(); edgeToEdge = false): bool =
   ## to its foot, with no margin of the window's color round it (an
   ## application's workspace, as Photoshop's).
   let above = frameBottom()
-  var r = place(0, if height < 0: remainingH() else: height, fill = true)
+  var r = place(0, if height < 0: fillH() else: height, fill = true)
   if edgeToEdge:
     # (flush under what is above it -- the bars at the top, or the widget
     # before it: no margin, no gap)

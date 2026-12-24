@@ -1994,9 +1994,9 @@ proc mediaPage() =
       if s.durationMs > 0:
         progress(s.positionMs / s.durationMs, showText = false)
       row:
-        if button(nfStepBackward, enabled = s.canPrevious): pressSession(s, mkPrevious)
-        if button(if s.playing: nfPause else: nfPlay): pressSession(s, mkPlayPause)
-        if button(nfStepForward, enabled = s.canNext): pressSession(s, mkNext)
+        if toolButton(nfStepBackward, "Previous", enabled = s.canPrevious): pressSession(s, mkPrevious)
+        if toolButton((if s.playing: nfPause else: nfPlay), (if s.playing: "Pause" else: "Play")): pressSession(s, mkPlayPause)
+        if toolButton(nfStepForward, "Next", enabled = s.canNext): pressSession(s, mkNext)
         for a in s.actions:
           if button(a.label): pressSessionAction(s, a.id)
 

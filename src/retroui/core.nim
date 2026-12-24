@@ -12,7 +12,7 @@
 import std/[tables, sets, os, math, strutils, monotimes, times, hashes]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
-from std/algorithm import sort
+from rawsort import sort
 from std/macros import newCall, bindSym, items   # (`joinText`, 0.99.37)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays
@@ -34,7 +34,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.47"
+const RetroVersion* = "0.99.48"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -154,6 +154,9 @@ type
     springOn: bool                 ## columns: a `spring` in it ...
     springY: int                   ## ... where it went down to
     springKey: Hash                ## ... which, to keep how tall what follows is
+    restOn, restMany: bool         ## columns: one of its controls takes the height left (`fillH`); several do
+    restY: int                     ## ... where that ends (-1: the one it is in still open)
+    restKey: Hash                  ## ... which, to keep how tall what is under it is
     id: Id
     widths: array[16, int]
     nw, idx: int
@@ -835,6 +838,10 @@ type Ctx* = object
                                  ## -- a tilted wheel, a touch pad, macOS's Shift +
                                  ## the wheel -- also in `wheel` as Shift + the
                                  ## wheel, the way Windows and X11 send that
+  wheelPx*, wheelPxX*: float     ## (0.99.48) how far a touch pad's fingers went this frame, in
+                                 ## pixels (> 0: up; > 0: to the right): a view follows them
+                                 ## exactly. 0 for a wheel; `wheel` counts their notches too
+  wheelEnd*: bool                ## (they left the pad: the view they moved glides on)
   wheelUsed*: bool               ## a widget scrolled with them already
   doubleClick*: bool             ## a list/edit/grid got a double click
   doubleClickId*: Id             ## ... namely this one
@@ -1716,6 +1723,8 @@ proc keepPress*() =
   ui.panY = 0
   ui.panOwner = 0
 
+var targetsWanted = false   # (0.99.48: a web page asks which words are a control's: `retroui/webpage`)
+
 iterator controlPlaces*(): Rect =
   ## Where the controls that take a click or a tap were drawn last frame (logical pixels): a
   ## press anywhere else is beside them (a floating window's drag, `retroui/floating`).
@@ -2064,6 +2073,7 @@ proc coverCheck(i: int) =
   ## its layer, wholly; a part of it (`partOf`) keeps its presses and is not counted. Said at the
   ## frame's end, once where it was asked, unless each of them was put on top again after it:
   ## `hitOnTop`)
+  when defined(retroTiny): return
   template c: untyped = ui.treeNow[i]
   if c.whole or coverMeant > 0 or c.id in coverSeen: return
   let surface = surfaceOf(ui.treeNow, i)
@@ -2085,6 +2095,7 @@ proc pressWarningsSaid*(): seq[string] = coverSites
 proc coverReport() =
   ## (the frame's end: the controls `coverCheck` found, said -- but those each of whose covered
   ## controls was put on top again after them)
+  when defined(retroTiny): return
   for p in coverPending:
     if p.i >= ui.treeNow.len: continue
     var n = 0
@@ -2899,7 +2910,7 @@ var captionButtons* = cbWin95
   ## phone's caption bar has no close button in either (Back closes).
 
 type
-  ScrollMode = enum smIdle, smGlide, smFling, smFinger
+  ScrollMode = enum smIdle, smGlide, smFling, smFinger, smPad
   ScrollAnim = object
     mode: ScrollMode
     pos, fromPos, target: float   ## pixels
@@ -3122,12 +3133,70 @@ proc scrollShow*(id: Id; v: var int; a, b, viewLen, hi: int) =
   if a < goal: scrollTo(id, v, a, hi)
   elif b > goal + viewLen: scrollTo(id, v, b - viewLen, hi)
 
+const WheelLatchMs = 400          ## notches this close together stay with one scroller
+
+proc noteFinger(a: var ScrollAnim; d: float) =
+  if a.n == a.samples.len:
+    for i in 1 ..< a.samples.len: a.samples[i - 1] = a.samples[i]
+    a.n = a.samples.len - 1
+  a.samples[a.n] = (ui.now, d)
+  inc a.n
+
+proc fingerSpeed(a: ScrollAnim): float =
+  ## px/ms of the finger's last 100 ms (0 when it stopped before lifting).
+  if a.n == 0 or ui.now - a.samples[a.n - 1].t > 60: return 0
+  var sum = 0.0
+  var first = ui.now
+  for i in 0 ..< a.n:
+    if ui.now - a.samples[i].t <= 100:
+      sum += a.samples[i].d
+      first = min(first, a.samples[i].t)
+  sum / float(max(16, ui.now - first + 16))
+
+template wheeled*(): bool =
+  ## (0.99.48) The wheel turned this frame, or two fingers went over a touch pad -- which may be
+  ## less than a notch (`ui.wheel` 0 then, `ui.wheelPx` how far): what takes the wheel for itself
+  ## asks this, and says so with `ui.wheelUsed`.
+  ui.wheel != 0 or ui.wheelPx != 0 or ui.wheelEnd
+
+proc wheelTurns*(): float =
+  ## (0.99.48) How many notches the wheel turned this frame, a touch pad's with their fractions: a
+  ## zoom that follows the fingers (`zoom * pow(1.25, wheelTurns())`).
+  if ui.wheelPx != 0: ui.wheelPx / float(dp(48)) else: float(ui.wheel)
+
+proc wheelScroll*(id: Id; v: var int; step, hi: int) =
+  ## (0.99.48) The scroller `id` moved by this frame's wheel: a wheel's notches `step` pixels each,
+  ## gliding; a touch pad's fingers followed exactly, pixel for pixel, and a glide on when they
+  ## leave it where the system makes none itself.
+  if ui.wheelPx == 0 and not ui.wheelEnd:
+    scrollBy(id, v, -ui.wheel * step, hi)
+    return
+  let k = uint32(id)
+  var a = scrollAnims.getOrDefault(k)
+  if a.mode != smPad or a.shown != v:
+    a = ScrollAnim(mode: smPad, pos: float(v))
+  if ui.wheelPx != 0:
+    a.pos = clamp(a.pos - ui.wheelPx, 0, float(max(0, hi)))
+    a.noteFinger(-ui.wheelPx)
+    v = int(round(a.pos))
+  a.shown = v
+  a.lastT = ui.now
+  wakeIn(WheelLatchMs + 50)              # (a last frame once they rest: nothing left moving)
+  if ui.wheelEnd:
+    let s = a.fingerSpeed()
+    if smoothScrolling and abs(s) > FlingMin and hi > 0:
+      a.mode = smFling
+      a.vel = s
+      wakeIn(StepMs)
+    else:
+      scrollAnims.del(k)
+      return
+  scrollAnims[k] = a
+
 var
   wheelOwner: array[bool, uint32] ## the scroller the wheel scrolled last (sideways: [true])
   wheelAt: array[bool, int]       ## when
   wheelX, wheelY: int             ## where the pointer was
-
-const WheelLatchMs = 400          ## notches this close together stay with one scroller
 
 proc wheelHeld(sideways: bool): bool =
   ## (the last notch that way a moment ago, the pointer where it was)
@@ -3202,36 +3271,19 @@ proc scrollWheel*(id: Id; v: var int; hi: int; area: Rect; step: int;
         v = nv
         ui.redraw = true
         wakeIn(16)
-  if ui.wheel == 0 or ui.wheelUsed or hi <= 0 or not canInput() or not mouseIn(area):
+  if not wheeled() or ui.wheelUsed or hi <= 0 or not canInput() or not mouseIn(area):
     return false
   if sideways != (ShiftPressed in ui.mods): return false
   if wheelLatched(id, sideways): return false
   let goal = scrollTarget(id, v)
-  let atEnd = (ui.wheel > 0 and goal <= 0) or (ui.wheel < 0 and goal >= hi)
+  let up = if ui.wheelPx != 0: ui.wheelPx else: float(ui.wheel)
+  let atEnd = (up > 0 and goal <= 0) or (up < 0 and goal >= hi)
   if atEnd and not (wheelHeld(sideways) and wheelOwner[sideways] == uint32(id)):
     return false
   ui.wheelUsed = true
   noteWheel(id, sideways)
-  scrollBy(id, v, -ui.wheel * step, hi)
+  wheelScroll(id, v, step, hi)
   true
-
-proc noteFinger(a: var ScrollAnim; d: float) =
-  if a.n == a.samples.len:
-    for i in 1 ..< a.samples.len: a.samples[i - 1] = a.samples[i]
-    a.n = a.samples.len - 1
-  a.samples[a.n] = (ui.now, d)
-  inc a.n
-
-proc fingerSpeed(a: ScrollAnim): float =
-  ## px/ms of the finger's last 100 ms (0 when it stopped before lifting).
-  if a.n == 0 or ui.now - a.samples[a.n - 1].t > 60: return 0
-  var sum = 0.0
-  var first = ui.now
-  for i in 0 ..< a.n:
-    if ui.now - a.samples[i].t <= 100:
-      sum += a.samples[i].d
-      first = min(first, a.samples[i].t)
-  sum / float(max(16, ui.now - first + 16))
 
 const PredictMs = 8.0
   ## (how far ahead of the finger content dragged by it is drawn: what a frame takes to reach the
@@ -3348,6 +3400,10 @@ proc scrollTick*(id: Id; v: var int; hi: int): bool {.discardable.} =
   let top = float(max(0, hi))
   if a.mode == smFinger:
     if not ui.mouseDown and not ui.released: scrollAnims.del(k)
+    return false
+  if a.mode == smPad:
+    # (a touch pad's fingers: moved as they move, forgotten once they rest)
+    if ui.now - a.lastT > WheelLatchMs or v != a.shown: scrollAnims.del(k)
     return false
   if v != a.shown:                       # set from outside: that wins
     scrollAnims.del(k)
@@ -4325,7 +4381,7 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
     result.focused = focusable
     result.clicked = true
     return
-  if (ui.touch or underOn or fingersSeen) and canInput() and not backdrop:
+  if (ui.touch or underOn or fingersSeen or targetsWanted) and canInput() and not backdrop:
     # (where a finger may press next frame: a press just beside a small one is its)
     let seen = intersect(r, clipRect())
     if seen.w > 0 and seen.h > 0: ui.targetsNow.add (seen, min(r.w, r.h) < dp(TouchTarget))
@@ -4920,6 +4976,7 @@ proc endCell*(r: Rect; h: int; natural = -1) =
   of lkCol, lkGroup:
     f.cy = r.y + h + Gap
     f.bottom = max(f.bottom, r.y + h)
+    if f.restOn and f.restY < 0: f.restY = r.y + h
   of lkRow:
     f.lineH = max(f.lineH, h)
     f.bottom = max(f.bottom, f.cy + f.lineH)
@@ -4975,6 +5032,36 @@ proc remainingH*(): int =
   # never more than the window has; a bare window: what is left, as it is)
   if ui.bare: max(0, left)
   else: max(min(ItemH * 4 + 2, max(20, ui.bottom - ui.contentTop)), left)
+
+var restTails: Table[Hash, int]      # (how tall what is under a `fillH` control was, by its column)
+
+proc fillH*(): int =
+  ## (0.99.48) The height a control with `height = -1` takes: what is left above the status bar or in
+  ## the pane (`remainingH`), less what comes under it -- a row of buttons, a pager --, as tall as that
+  ## was last frame (the first frame, a frame more). Call it once, right before the control is placed:
+  ## `canvas(0, fillH())`. Two of them in one column, or more under it than half the room: all of
+  ## what is left, and the page scrolls.
+  let room = remainingH()
+  var tail = 0
+  var i = ui.frames.high
+  while i >= 0:
+    let f = addr ui.frames[i]
+    if f.kind != lkRow:
+      if not f.restOn:
+        f.restOn = true
+        f.restY = -1
+        f.restKey = hash((i, f.x, f.y + f.dy))
+        tail += restTails.getOrDefault(f.restKey, 0)
+      elif f.restY >= 0:
+        f.restMany = true              # (a second one under the first: each as it was)
+      else:
+        tail += restTails.getOrDefault(f.restKey, 0)
+    if f.limitY > 0: break
+    dec i
+  result = room
+  if tail > 0 and tail <= room div 2: result = max(min(room, ItemH * 4 + 2), room - tail)
+  let f = top()
+  if f.kind != lkRow and f.restY < 0: f.restY = f.cy + result
 
 type SizeClass* = enum
   ## How much room the window has, in design pixels of width (the classes
@@ -5115,8 +5202,14 @@ proc spring*() =
   f.springKey = key
 
 proc springEnd(f: LFrame) =
-  ## (a column ends: how tall what followed its spring was, for the next
-  ## frame -- one more frame when it changed)
+  ## (a column ends: how tall what followed its spring, or the control that took the height left, was
+  ## for the next frame -- one more frame when it changed)
+  if f.restOn:
+    let tail = if f.restMany or f.restY < 0: 0 else: max(0, f.bottom - f.restY)
+    if restTails.getOrDefault(f.restKey, 0) != tail:
+      if restTails.len > 200: restTails.clear()
+      restTails[f.restKey] = tail
+      ui.redraw = true
   if not f.springOn: return
   let tail = max(0, f.bottom - f.springY)
   springTailsNow[f.springKey] = tail
@@ -5569,6 +5662,7 @@ proc pseudoText*(s: string): string =
   ## longer, in brackets ("Save" -> "[Šåvé ··]"): a
   ## translation longer than English, and words left out of `tr`, found by
   ## looking. The "&" of a mnemonic stays before its letter.
+  when defined(retroTiny): return s
   if s.len == 0 or (s[0] == '[' and s.endsWith("\u00b7]")): return s   # (made so already)
   result = "["
   var letters = 0
@@ -6213,6 +6307,7 @@ var
 
 proc glassPaceFact() =
   # (0.99.47: what holding brought, by the glass)
+  when defined(retroTiny): return
   template p: untyped = glassPace
   setReportFact("frames paced by the glass",
     (case p.verdict
@@ -6236,6 +6331,7 @@ proc glassNoted(id: int64; input, given: MonoTime; driver: bool) =
 proc glassPoll() =
   ## (0.99.26: the frames whose light the system now tells: their inputs' times to the glass, and
   ## how long each waited at the screen)
+  when defined(retroTiny): return
   if glassWaitN == 0: return
   var keep = 0
   for i in 0 ..< glassWaitN:
@@ -6489,7 +6585,11 @@ proc applyEvent(e: Event): bool =
   of MouseWheelEvent:
     if e.hasMods: ui.mods = e.mods
     ui.wheel += e.y
-    ui.wheelX += e.x
+    # (0.99.48: mirrored, right to left, what is right in the window is left in what is drawn)
+    ui.wheelX += (if ui.rtl: -e.x else: e.x)
+    ui.wheelPx += float(e.dy) / float(zoom)
+    ui.wheelPxX += (if ui.rtl: -1.0 else: 1.0) * float(e.dx) / float(zoom)
+    if e.phase == gsEnd: ui.wheelEnd = true
   of FileDropEvent:
     # (files from the system's file manager: this frame's drop)
     ui.mx = mirroredX(e.x div zoom)
@@ -6841,6 +6941,7 @@ proc lateLeadNs*(): int64 = int64(lateStart.leadUs) * 1000
 
 proc lateStartFact() =
   # (0.99.47: what it brought, by the glass)
+  when defined(retroTiny): return
   let (w, o) = lateStart.times
   let measured = if w >= 0 and o >= 0: "; an input " & ms1(w) & " ms to the glass with it, " & ms1(o) &
                                        " without (medians)" else: ""
@@ -7705,6 +7806,7 @@ proc screenRefreshHz*(): int
 
 proc noteJudder() =
   ## (the frame shown: its biggest scrolled view's move against the screen's pace)
+  when defined(retroTiny): return
   let (area, offset) = biggestScroll()
   if area.w > 0 and area == judderWas.area and offset != judderWas.offset:
     let dt = ui.now - judderWas.at
@@ -8055,6 +8157,7 @@ proc smokeRand(n: int): int =
 proc smokeReport(closed = false): int =
   ## (the run's line, written; its exit code. `closed`: the app ended
   ## before the time was up -- a click reached its close box or Exit)
+  when defined(retroTiny): return 0
   if smoke.phase > 2: return 0
   smoke.phase = 3
   let faults = (if faultPath.len > 0 and fileExists(faultPath):
@@ -8103,7 +8206,8 @@ when compileOption("threads"):
           except IOError: discard
           quit(4)
   var smokeWatcher: Thread[void]
-  if smoke.secs > 0: createThread(smokeWatcher, smokeWatch)
+  when not defined(retroTiny):       # (no test runs of a tiny program)
+    if smoke.secs > 0: createThread(smokeWatcher, smokeWatch)
 
 proc smokeAliveNow() {.inline.} =
   when compileOption("threads"):
@@ -8115,6 +8219,7 @@ proc smokeBusy() =
   ## (a smoke run whose time is up while long work goes on -- a copy of a big folder, a search
   ## through the disk: the work told to stop, as Cancel does; still at it a minute on, the run
   ## ends here, its line saying so)
+  when defined(retroTiny): return
   if smoke.secs <= 0: return
   smokeAliveNow()                     # (long work: the program is not stuck)
   let over = int((getMonoTime() - smoke.start).inMilliseconds) - smoke.secs * 1000
@@ -8129,6 +8234,7 @@ proc smokeBusy() =
 
 proc smokeEvent(): Event =
   ## (something a person does: a move, a press or a let-go, the wheel, a key, a letter)
+  when defined(retroTiny): return Event()
   let x = smokeRand(max(1, ui.w))
   let y = smokeRand(max(1, ui.h))
   if smoke.pressed:
@@ -8151,6 +8257,7 @@ proc smokeEvent(): Event =
 
 proc smokeFrame() =
   ## (each frame of a smoke run: where it is, what it does now)
+  when defined(retroTiny): return
   if smoke.secs <= 0: return
   inc smoke.frames
   smokeAliveNow()
@@ -8194,6 +8301,7 @@ proc themeFromEnv*() =
   ## the look's own, `lookSchemes`) overrides the colors chosen: for tests and screenshots.
   ## `RETRO_LOOK` (classic, glass, gloss, harmony, web, lumen) the look; (0.99.44) `RETRO_ACCENT` (a
   ## hex color) the Web look's one color (`useWebAccent`), (0.99.46) or Lumen's accent.
+  when defined(retroTiny): return
   case getEnv("RETRO_LOOK").toLowerAscii
   of "classic": uiLook = lookClassic
   of "glass": uiLook = lookGlass
@@ -8269,6 +8377,9 @@ proc frameReset() =
   ui.mouseMoved = false
   ui.wheel = 0
   ui.wheelX = 0
+  ui.wheelPx = 0
+  ui.wheelPxX = 0
+  ui.wheelEnd = false
   if wheelShift:
     ui.mods.excl ShiftPressed
     wheelShift = false
@@ -8387,6 +8498,9 @@ proc motionNow(): int =
 var frameGround: Color      # (0.99.43: the window color the frame began with -- its ground)
 var themeSettle: int        # (0.99.43: frames still drawn whole after a scheme changed)
 
+when defined(wasm):
+  include webpage
+
 proc frameSetup(main: bool) =
   ## (the frame started, its input in: what the input means, the layout
   ## begun; `main`: the program's own window, else one besides it)
@@ -8397,12 +8511,18 @@ proc frameSetup(main: bool) =
   # A sideways wheel (a tilted one, a touch pad's fingers, macOS's Shift +
   # the wheel) is Shift + the wheel, as Windows and X11 send that: what
   # scrolls sideways with Shift + the wheel scrolls with it, on every system
-  if ui.wheelX != 0 and abs(ui.wheelX) >= abs(ui.wheel):
+  # (0.99.48: a touch pad's fingers say it in pixels: the way they go most is the way it scrolls,
+  # a little of the other left out)
+  if (if ui.wheelPx != 0 or ui.wheelPxX != 0: abs(ui.wheelPxX) > abs(ui.wheelPx)
+      else: ui.wheelX != 0 and abs(ui.wheelX) >= abs(ui.wheel)):
     ui.wheel = -ui.wheelX
+    ui.wheelPx = -ui.wheelPxX
     if ShiftPressed notin ui.mods:
       ui.mods.incl ShiftPressed
       wheelShift = true
   if ui.pressed: flingCaught = false      # (a new press: see `scrollCaught`)
+  when defined(wasm):
+    if main: pageFrameBegins()
   # (Alt+Space is the window's menu: the system's own with its frame -- a
   # title bar the app draws takes it in `captionBar`)
   if ui.key == KeySpace and AltPressed in ui.mods and not ui.ownCaption and
@@ -8431,7 +8551,7 @@ proc frameSetup(main: bool) =
   # behind it -- the soonest asked is kept, and a passed one was let go of as the next frame began)
   if main and ui.wakeAt > 0 and ui.wakeAt <= ui.now: ui.wakeAt = 0
   if main and (touchedNow == int.low or ui.pressed or ui.mouseDown or ui.mouseMoved or
-               ui.key != KeyNone or ui.wheel != 0 or ui.wheelX != 0):
+               ui.key != KeyNone or ui.wheel != 0 or ui.wheelX != 0 or ui.wheelPx != 0):
     touchedNow = ui.now
   if main:
     ui.dt = if ui.lastFrameAt == 0: 0.0 else: clamp(float(ui.now - ui.lastFrameAt) / 1000, 0.0, 0.25)
@@ -8972,7 +9092,18 @@ when defined(wasm):
       webFrame = nil
       return -3
     result = cint(frameWaitMs())
-    if result != -2 and webEventsWaiting(): result = 0
+    # (0.99.48: an input read and kept for the next frame counts too -- the second of two keys that
+    # came together waited for whatever came after it)
+    if result != -2 and (hasPending or webEventsWaiting()): result = 0
+
+else:
+  template noteLink*(r: Rect; url: string) = discard
+    ## (0.99.48) Words drawn at `r` are a link to `url`: a real one in a web page
+    ## (`retroui/webpage`); nothing here.
+  template takePageRight*() = discard
+    ## (0.99.48) A right click your own code took: in a web page, the browser's menu stays shut.
+  template pageFieldMenu*(chosen: string; canEdit: bool): bool = false
+  template pagePaste*(): bool = false
 
 proc cancelClose*() =
   ## Keep running although the user asked to close the window.
@@ -9371,13 +9502,13 @@ proc endPage() =
   if y > 0 and scrollTopAt >= ui.frameNo - 1: scrollTo(pageIdY, y, 0, hiY)   # (`askScrollTop`)
   if (ui.pageOn or ui.pageMaxX > 0) and ui.inputLayer == LayerBase and ui.popup == 0:
     let m = point(ui.mx, ui.my)
-    if ui.wheel != 0 and not ui.wheelUsed and view.contains(m):
+    if wheeled() and not ui.wheelUsed and view.contains(m):
       # (the page is around everything: it takes what was left, latched or not)
       if ShiftPressed in ui.mods or not ui.pageOn:      # Shift + the wheel: sideways
-        scrollBy(pageIdX, x, -ui.wheel * 3 * ItemH, ui.pageMaxX)
+        wheelScroll(pageIdX, x, 3 * ItemH, ui.pageMaxX)
         noteWheel(pageIdX, true)
       else:
-        scrollBy(pageIdY, y, -ui.wheel * 3 * ItemH, hiY)
+        wheelScroll(pageIdY, y, 3 * ItemH, hiY)
         noteWheel(pageIdY)
       ui.wheelUsed = true
     # a finger drags the page both ways (and a flick goes on)
@@ -9725,7 +9856,8 @@ proc frameFinish(main: bool) =
     ui.active = 0
   ui.prevHot = ui.hot
   # Ctrl with +, - and 0 (or the wheel) makes everything bigger or smaller
-  if CtrlPressed in ui.mods and not ui.keyUsed:
+  # (0.99.48: in a web page that is the browser's own zoom, which the kit follows)
+  if CtrlPressed in ui.mods and not ui.keyUsed and not (when defined(wasm): pageLike else: false):
     case ui.key
     of KeyEqual, KeyPlus: setUiScale(scaleStep(1))
     of KeyMinus: setUiScale(scaleStep(-1))
@@ -9779,6 +9911,7 @@ proc strictFrameEnd(presentAt: MonoTime; shown: bool) =
   ## (RETRO_STRICT: a frame longer than 8 ms said, its parts; 0.99.15, built with
   ## `-d:nimAllocStats`: a frame no input brought that changed nothing on the screen and made
   ## allocations -- once a second at most)
+  when defined(retroTiny): return
   when defined(nimAllocStats):
     let made = allocsNow() - allocsAtFrame
     if made > 0 and not shown and not inputBefore and not secondPassNow and
@@ -9798,6 +9931,7 @@ proc strictFrameEnd(presentAt: MonoTime; shown: bool) =
 proc endFrame*() =
   ## Finish the frame: keyboard focus, popups, tooltips, then put it on
   ## screen (only if it changed).
+  when defined(wasm): pageFrameEnds()
   if strictOn:
     strictAppEnd = getMonoTime()
   profEnd("app", appSpan)

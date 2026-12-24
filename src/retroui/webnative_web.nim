@@ -11,6 +11,7 @@
 
 proc rwWebShow(key, url: cstring; x, y, w, h: cint; zoom: cdouble; allow: cint) {.importc: "rw_web_show", cdecl.}
 proc rwWebHide(key: cstring) {.importc: "rw_web_hide", cdecl.}
+proc rwWebCut(key, holes: cstring) {.importc: "rw_web_cut", cdecl.}
 proc rwWebClose(key: cstring) {.importc: "rw_web_close", cdecl.}
 proc rwWebNav(key: cstring; what: cint) {.importc: "rw_web_nav", cdecl.}
 proc rwWebRun(key, js: cstring) {.importc: "rw_web_run", cdecl.}
@@ -32,6 +33,14 @@ proc webNativeShow*(key: string; r: Rect; url: string; zoom: float) =
   if key in webAutoplays: allow = allow or 32
   rwWebShow(cstring(key), cstring(url), cint(r.x), cint(r.y), cint(r.w), cint(r.h),
             cdouble(zoom), cint(allow))
+
+proc webNativeCut*(key: string; w, h: int; holes: openArray[Rect]): bool =
+  ## (0.99.48) The frame of page `key`, `w` x `h` pixels, with `holes` (its own pixels) left open: the
+  ## app's menu over it shows there, the page alive round it. None: whole again.
+  var s = $w & " " & $h
+  for r in holes: s.add " " & $r.x & " " & $r.y & " " & $r.w & " " & $r.h
+  rwWebCut(cstring(key), cstring(s))
+  true
 
 proc webNativeHide*(key: string) = rwWebHide(cstring(key))
   ## The page out of sight (kept).
@@ -89,3 +98,5 @@ proc webNativeTake*(key: string): WebNativeState =
   for i in 5 ..< lines.len:
     if lines[i].startsWith("\2"): result.blocked.add lines[i][1 .. ^1]
     elif lines[i].len > 0: result.notes.add lines[i]
+
+webNativeTells = true                # (0.99.48: a load, a post, a title, a step in its history -- `webChanged`)

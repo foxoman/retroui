@@ -475,6 +475,41 @@ proc webNativeShow*(key: string; r: Rect; url: string; zoom: float) =
     placeView(v)
     loadView(v)
 
+proc GetWindow(w: pointer; what: uint32): pointer {.stdcall, winapi: "user32", importc.}
+proc GetClassNameW(w: pointer; name: ptr uint16; n: int32): int32 {.stdcall, winapi: "user32", importc.}
+proc GetWindowRect(w: pointer; r: ptr WRect): WBOOL {.stdcall, winapi: "user32", importc.}
+proc MapWindowPoints(a, b: pointer; p: pointer; n: uint32): int32 {.stdcall, winapi: "user32", importc.}
+proc SetWindowRgn(w, rgn: pointer; redraw: WBOOL): int32 {.stdcall, winapi: "user32", importc.}
+proc CreateRectRgn(l, t, r, b: int32): pointer {.stdcall, winapi: "gdi32", importc.}
+proc CombineRgn(into, a, b: pointer; mode: int32): int32 {.stdcall, winapi: "gdi32", importc.}
+proc DeleteObject(o: pointer): WBOOL {.stdcall, winapi: "gdi32", importc.}
+
+proc webNativeCut*(key: string; w, h: int; holes: openArray[Rect]): bool =
+  ## (0.99.48) The view of page `key`, `w` x `h` pixels, with `holes` (its own pixels) left open: the
+  ## app's menu over it shows there, the page alive round it. None: whole again. False: it cannot --
+  ## WebView2's window (the app window's child where the page was put) not found.
+  let i = viewIndex(key)
+  if i < 0 or wvViews[i].controller == nil or not wvViews[i].visible: return false
+  var child = GetWindow(winWindow(), 5)                 # GW_CHILD
+  while child != nil:
+    var name: array[32, uint16]
+    discard GetClassNameW(child, addr name[0], 32)
+    var r: WRect
+    if name[0] == uint16('C') and name[1] == uint16('h') and GetWindowRect(child, addr r) != 0:   # (Chrome_WidgetWin_...)
+      discard MapWindowPoints(nil, winWindow(), addr r, 2)
+      if r == wvViews[i].wanted: break
+    child = GetWindow(child, 2)                         # GW_HWNDNEXT
+  if child == nil: return false
+  if holes.len == 0: return SetWindowRgn(child, nil, 1) != 0
+  let whole = CreateRectRgn(0, 0, int32(w), int32(h))
+  for q in holes:
+    let part = CreateRectRgn(int32(q.x), int32(q.y), int32(q.x + q.w), int32(q.y + q.h))
+    discard CombineRgn(whole, whole, part, 4)           # RGN_DIFF
+    discard DeleteObject(part)
+  # (the region is the window's from here on, unless it was not taken)
+  result = SetWindowRgn(child, whole, 1) != 0
+  if not result: discard DeleteObject(whole)
+
 proc webNativeHide*(key: string) =
   ## Hides the page (kept with its place in history).
   let i = viewIndex(key)

@@ -2010,7 +2010,7 @@ proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series
   result.series = -1
   result.index = -1
   result.hidden = -1
-  let h = if height < 0: remainingH() elif height == 0: dp(250) else: height
+  let h = if height < 0: fillH() elif height == 0: dp(250) else: height
   let r = place(if w > 0: w else: 0, max(h, FontH * 3), fill = w <= 0)
   # (a right-to-left interface does not mirror a chart: its axes, time and
   # values read as they do anywhere)

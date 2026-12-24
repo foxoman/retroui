@@ -110,11 +110,21 @@ block tiny:
   for f in ownFiles(d / "app.nim"): own.add f.extractFilename
   for f in ["app.nim", "home.nim", "more.nim", "part.nim", "data.nim"]: doAssert f in own, f & " in " & $own
   doAssert "other.nim" notin own, $own
-  doAssert tinyUses(d / "app.nim") == (icons: true, pixels: false)
-  doAssert tinyUses(d / "data.nim") == (icons: false, pixels: false)
+  doAssert tinyUses(d / "app.nim") == (icons: true, pixels: false, syllables: false)
+  doAssert tinyUses(d / "data.nim") == (icons: false, pixels: false, syllables: false)
   let flags = tinyFlags(d / "app.nim", "classic,web")
   doAssert "-d:retroTiny" in flags and "-d:retroIcons" in flags and "-d:retroLooks=classic,web" in flags
   doAssert "-d:retroPixelIcons" notin flags
+  # (0.99.48: the processor alone, the system's own GPU beside it, OpenGL too; an APK's)
+  doAssert "-d:useOpenGl" in flags and "-d:uirelaysNoGl" in flags and "-d:retroTinyGpu" notin flags
+  writeFile(d / "hi.nim", "import retroui\nlabel \"नमस्ते\"\nlabel \"مرحبا ไทย\"\n")
+  doAssert "-d:retroIndic" in tinyFlags(d / "hi.nim") and "-d:retroIndic" notin flags
+  let vk = tinyFlags(d / "app.nim", gpu = tgOwn)
+  doAssert "-d:retroTinyGpu" in vk and "-d:uirelaysNoGl" in vk and "-d:useOpenGl" notin vk
+  let all = tinyFlags(d / "app.nim", gpu = tgAll)
+  doAssert "-d:retroTinyGl" in all and "-d:uirelaysNoGl" notin all
+  let apk = tinyFlags(d / "app.nim", android = true)
+  doAssert "-d:retroTiny" in apk and "-d:retroOwnMain" notin apk and "-d:x11" notin apk and "--passL:-flto" in apk
 
 removeDir(dir)
 removeDir(elsewhere)

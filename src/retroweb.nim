@@ -100,13 +100,14 @@ const kitFonts = ["FreeSans.ttf.z", "FreeSansBold.ttf.z", "FreeSansOblique.ttf.z
   "FreeSansBoldOblique.ttf.z", "FreeSerif.ttf.z", "FreeSerifBold.ttf.z", "FreeSerifItalic.ttf.z",
   "FreeSerifBoldItalic.ttf.z", "FreeMono.ttf.z", "FreeMonoBold.ttf.z", "FreeMonoOblique.ttf.z",
   "FreeMonoBoldOblique.ttf.z", "LICENSE-FreeFont.txt"]
-  ## (GNU FreeFont, the interface's font: FreeSans's Arabic RetroSans's)
+  ## (GNU FreeFont, the interface's font: FreeSans's Arabic RetroSans's; a page gets those its program
+  ## names -- `-d:retroFonts=`)
 
 proc embedded(): seq[(string, string)] {.compileTime.} =
   for f in libcSources: result.add ("libc" / f, staticRead(webDir & "/libc/" & f))
   for f in libcHeaders: result.add ("libc/include" / f, staticRead(webDir & "/libc/include/" & f))
   result.add ("retro.js", staticRead(webDir & "/retro.js"))
-  # (the kit's fonts beside the page: fetched when a face is first used)
+  # (the kit's fonts beside the page: the one it starts in beside the program, the others after)
   for f in kitFonts: result.add ("kit/fonts/" & f, staticRead(srcDir & "/retroui/fonts/" & f))
 
 const files = embedded()
@@ -503,7 +504,8 @@ proc buildWeb*(app: string; o: WebOptions): int =
                                            (if lto == "full": "" else: "-" & lto))
     caches.add cache
     var exports = @["NimMain", "retro_frame", "retro_audio", "retro_rgba", "retro_swap_rb",
-                    "retro_glue_post", "malloc", "free"]
+                    "retro_glue_post", "retro_page", "retro_page_out", "retro_faces_first",
+                    "retro_own_font", "malloc", "free"]
     if o.wasi: exports = @[]                  # (a WASI program: _start, its memory)
     # (16 MB to start, grown as the program asks: a phone's browser keeps less for a page that
     # needs little -- 32 MB before 0.96)
@@ -584,6 +586,15 @@ proc buildWeb*(app: string; o: WebOptions): int =
   else:
     removeFile(outDir / "app-threads.wasm")
     removeFile(outDir / "app-threads.wasm.gz")
+  # (0.99.48: the kit's fonts the program may read -- `-d:retroFonts=ui`, `none` with a font of the app's
+  # own --, whichever way it was told: their names are in it)
+  let program = readFile(outDir / (if o.threadsOnly: "app-threads.wasm" else: "app.wasm"))
+  proc fontAsked(file: string): bool = "/" & file in program
+  var appHasFont = false              # (a font among the app's files: its own, most likely)
+  if o.filesDir.len > 0 and dirExists(o.filesDir):
+    for f in walkDirRec(o.filesDir):
+      if f.splitFile.ext.toLowerAscii in [".ttf", ".otf", ".ttc"]: appHasFont = true
+  removeDir(outDir / "kit")
   # the page
   let name = if o.name.len > 0: o.name else: app.splitFile.name
   let iconPng = if o.icon.len > 0 and fileExists(o.icon): readFile(o.icon) else: ""
@@ -594,9 +605,13 @@ proc buildWeb*(app: string; o: WebOptions): int =
   for (n, d) in files:
     if n == "retro.js": writeFile(outDir / "retro.js", d)
     elif n.startsWith("kit/"):
+      if not (if n.endsWith(".txt"): "/kit/fonts/Free" in program else: fontAsked(n)): continue
       createDir((outDir / n).parentDir)
       writeFile(outDir / n, d)
-      kitList.add (if kitList.len > 0: ", " else: "") & "[" & jsonStr(n) & ", " & $d.len & "]"
+      # (", 1": the page asks for it as it starts, beside the program: the font of an app without its own)
+      kitList.add (if kitList.len > 0: ", " else: "") & "[" & jsonStr(n) & ", " & $d.len &
+                  (if n.endsWith("/FreeSans.ttf.z") and "retro_own_font" notin program and not appHasFont: ", 1]"
+                   else: "]")
       kitFiles.add n
   # (the packages the app imports: their scripts, before the app starts -- `retroGlue(web = ..)`)
   var glueFiles: seq[string]
@@ -618,6 +633,16 @@ proc buildWeb*(app: string; o: WebOptions): int =
       appFiles.add "app/" & rel
       fileList.add (if fileList.len > 0: ", " else: "") & "[" & jsonStr("app/" & rel) & ", " &
                    $getFileSize(o.filesDir / f) & "]"
+  # (0.99.48: the app's spelling dictionaries, `retrokit spell en ar`: a page has no checker of its own)
+  let dicts = app.parentDir / "dict"
+  if dirExists(dicts) and not dirExists(o.filesDir / "dict"):
+    for f in walkFiles(dicts / "*"):
+      if f.splitFile.ext notin [".aff", ".dic", ".txt"]: continue
+      let rel = "dict/" & f.extractFilename
+      createDir(outDir / "app" / "dict")
+      copyFile(f, outDir / "app" / rel)
+      appFiles.add "app/" & rel
+      fileList.add (if fileList.len > 0: ", " else: "") & "[" & jsonStr("app/" & rel) & ", " & $getFileSize(f) & "]"
   let stamp = $toUnix(getTime())
   writeFile(outDir / "manifest.webmanifest", """{
   "name": $1,
@@ -636,8 +661,8 @@ proc buildWeb*(app: string; o: WebOptions): int =
                  "icon-512.png"]
   if not o.threadsOnly: cached.add "app.wasm"
   if o.threads >= 0: cached.add "app-threads.wasm"
-  # (the kit's fonts -- under a megabyte -- kept at once: a page whose first visit read one before
-  # its service worker had it, then went offline, would find it missing)
+  # (the kit's fonts kept too: a page whose first visit read one before its service worker had it, then
+  # went offline, would find it missing; the worker starts once the app's first frame stands)
   for f in kitFiles: cached.add f
   for f in glueFiles: cached.add f
   if not o.lazyFiles:

@@ -1378,11 +1378,17 @@ const
   XI_HierarchyChanged = 11.cint
   XITouchClass = 8.cint         # (a touch screen's or a touch pad's class, XInput 2.2)
   XIDirectTouch = 1.cint        # (... a screen's: the finger is where it touches)
+  XIScrollClass = 3.cint        # (a device's valuator that scrolls, XInput 2.1)
   XIPointerEmulated = 0x10000.cint
     # (an event the server made from a finger, for the clients that did not ask for touches)
 
-type XITouchClassInfo {.pure.} = object
-  theType, sourceid, mode, num_touches: cint
+type
+  XITouchClassInfo {.pure.} = object
+    theType, sourceid, mode, num_touches: cint
+  XIScrollClassInfo {.pure.} = object
+    theType, sourceid, number, scroll_type: cint    # (`scroll_type` 1 up and down, 2 sideways)
+    increment: cdouble                              # (what its valuator moves a notch)
+    flags: cint
 
 proc XQueryExtension(dpy: pointer; name: cstring;
                      major, firstEvent, firstError: ptr cint): XBool
@@ -1406,6 +1412,9 @@ var
   gPenTime: XTime       ## ... and its time: the core event of that time is the pen's
   gTouchScreens: seq[cint]   ## (touch screens' devices: their pointer events made from a finger)
   gFingerTime: XTime    ## ... the newest of those: the core event of that time is a finger's
+  gScrollers: seq[SmoothScroller]   ## (0.99.48) touch pads and fine wheels, which scroll in parts of a notch
+  gSmoothTime: XTime    ## ... when one last did: the wheel buttons the server makes of it are not taken
+  gSmoothAcc: array[2, float]       ## ... parts of a notch kept
 
 proc ignoreXError(d: pointer; e: pointer): cint {.cdecl.} = 0
 
@@ -1416,6 +1425,7 @@ proc scanTablets() =
   ## the pen comes near).
   gTablets.setLen(0)
   gTouchScreens.setLen(0)
+  gScrollers.setLen(0)
   gPenTablet = -1
   var labels: array[PenAxisLabels.len, Atom]
   for i in 0 ..< PenAxisLabels.len:
@@ -1434,6 +1444,14 @@ proc scanTablets() =
            cast[ptr XITouchClassInfo](cls).mode == XIDirectTouch:
           gTouchScreens.add infos[i].deviceid
           break
+      var sc = SmoothScroller(id: infos[i].deviceid.int)
+      for c in 0 ..< infos[i].num_classes.int:
+        let cls = infos[i].classes[c]
+        if cls == nil or cls.theType != XIScrollClass: continue
+        let s = cast[ptr XIScrollClassInfo](cls)
+        if s.scroll_type in 1.cint .. 2.cint and s.increment != 0:
+          sc.axes[s.scroll_type - 1] = ScrollAxis(number: s.number.int, notch: s.increment, on: true)
+      if sc.axes[0].on or sc.axes[1].on: gScrollers.add sc
       var t = newTabletDevice(infos[i].deviceid.int, $infos[i].name)
       for c in 0 ..< infos[i].num_classes.int:
         let cls = infos[i].classes[c]
@@ -1462,6 +1480,8 @@ proc scanTablets() =
   for t in gTablets: devs.add t.id.cint
   for d in gTouchScreens:
     if d notin devs: devs.add d
+  for s in gScrollers:
+    if s.id.cint notin devs: devs.add s.id.cint
   var bits = newSeq[uint8](4 * (devs.len + 1))
   var masks = newSeq[XIEventMask](devs.len + 1)
   bits[XI_HierarchyChanged shr 3] = uint8(1 shl (XI_HierarchyChanged and 7))
@@ -1517,6 +1537,21 @@ proc processXiEvent(xev: var XEvent) =
   if evtype == XI_Motion or evtype == XI_ButtonPress or evtype == XI_ButtonRelease:
     let d = cast[ptr XIDeviceEvent](xev.xcookie.data)
     if (d.flags and XIPointerEmulated) != 0 and d.deviceid in gTouchScreens: gFingerTime = d.time
+    if evtype == XI_Motion:
+      for s in gScrollers.mitems:
+        if s.id != d.deviceid.int: continue
+        # (0.99.48: how far the fingers went on the pad, in pixels; they left it: the app glides on.
+        # Whole notches are a wheel's, and come as its buttons)
+        let r = s.scrolled(d.valuators.mask, d.valuators.mask_len.int, d.valuators.values)
+        let lately = gSmoothTime != 0 and d.time - gSmoothTime < 400
+        if r.fine or (lately and (r.stopped or r.x != 0 or r.y != 0)):
+          gSmoothTime = d.time
+          let notch = PadNotch * float(gUiScale) / 100
+          var e = input.Event(kind: MouseWheelEvent, hasMods: true, mods: translateMods(cuint(d.mods.effective)))
+          e.addPadScroll(gSmoothAcc, r.x * notch, -r.y * notch, notch)
+          if r.stopped: e.phase = gsEnd
+          pushEvent(e)
+        break
     for i in 0 ..< gTablets.len:
       if gTablets[i].id == d.deviceid.int:
         gTablets[i].updateValuators(d.valuators.mask, d.valuators.mask_len.int,
@@ -2392,7 +2427,9 @@ proc processXEvent(xev: XEvent) =
 
   of ButtonPress:
     let btn = xev.xbutton.button
-    if btn >= Button4 and btn <= 7:
+    if btn >= Button4 and btn <= 7 and gSmoothTime != 0 and xev.xbutton.time - gSmoothTime < 400:
+      discard   # (made by the server from what the pad told: taken already)
+    elif btn >= Button4 and btn <= 7:
       # The wheel: 4 up, 5 down; 6 and 7 sideways, left and right (a tilted
       # wheel, a touch pad's two fingers)
       var e = input.Event(kind: MouseWheelEvent, hasMods: true)
@@ -2457,6 +2494,7 @@ proc processXEvent(xev: XEvent) =
     let c = xev.xcrossing
     if c.mode == NotifyNormal and c.detail != NotifyInferior and
        (c.state and AnyButtonMask) == 0:
+      for s in gScrollers.mitems: s.forgetPlace()
       pushEvent(input.Event(kind: MouseMoveEvent, hasMods: true, mods: translateMods(c.state),
                             x: OutsideWindow, y: OutsideWindow))
 
@@ -4550,6 +4588,7 @@ proc XVisualIDFromVisual(v: pointer): culong
   {.cdecl, dynlib: libX11, importc.}
 
 proc x11StartGpu(): bool =
+  when defined(uirelaysNoGl): return false     # (a program without OpenGL: nothing of EGL in it)
   if gDisplay == nil or gWindow == None or gArgb: return false   # (a window with alpha: the CPU's)
   result = eglload.current.openOnWindow(gDisplay, uint(gWindow), int(XVisualIDFromVisual(gVisual)))
   gGpu = result
@@ -4570,7 +4609,7 @@ proc x11SetAbove(on: bool): bool =
   true
 
 proc x11StopGpu() =
-  eglload.current.close()
+  when not defined(uirelaysNoGl): eglload.current.close()
   gGpu = false
 
 proc initX11Driver*() =
@@ -4581,13 +4620,15 @@ proc initX11Driver*() =
   textCaretRelay = x11TextCaret
   gpuRelays = GpuRelays(
     startGpu: x11StartGpu, stopGpu: x11StopGpu,
-    swapGpu: proc (): bool = eglload.current.swap(),
-    gpuProc: proc (name: cstring): pointer = eglload.current.glProc(name),
+    swapGpu: proc (): bool = (when defined(uirelaysNoGl): false else: eglload.current.swap()),
+    gpuProc: proc (name: cstring): pointer =
+      (when defined(uirelaysNoGl): nil else: eglload.current.glProc(name)),
     gpuIsEs: proc (): bool = true,
     gpuGeneration: proc (): int = 0,
     gpuReady: proc (): bool = gGpu,
-    gpuBufferAge: proc (): int = eglload.current.bufferAge(),
+    gpuBufferAge: proc (): int = (when defined(uirelaysNoGl): 0 else: eglload.current.bufferAge()),
     swapGpuDamage: proc (rects: openArray[coords.Rect]): bool =
+      when defined(uirelaysNoGl): return false
       var r: array[64, tuple[x, y, w, h: int]]
       let n = if rects.len <= r.len: rects.len else: 0      # (more: all of it copied)
       for i in 0 ..< n: r[i] = (rects[i].x, rects[i].y, rects[i].w, rects[i].h)

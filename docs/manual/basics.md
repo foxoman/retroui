@@ -306,6 +306,19 @@ PageUp / PageDown, Ctrl+Home / End, and Tab brings the focused control
 into view. A dialog taller than the screen scrolls inside; `scrollPanel`
 scrolls a part of a page (`scrollPanel -1:` down to the bottom).
 
+**The rest of the page.** `height = -1` (a list's `rows = -1`, a text box's `lines = -1`)
+takes what is left of the page or the pane, less what you write under it:
+
+```nim
+grid(cols, orders.len, cellOf, sel, height = -1)   # all the room ...
+row:                                               # ... but this row's
+  spring()
+  button "OK"
+```
+
+A control of your own: `canvas(0, fillH())`. Two such controls in one column, or more
+under one than half the room, and it takes all that is left: the page scrolls.
+
 **Smooth scrolling.** Lists, grids, trees, text areas and pages glide a
 short way per wheel notch or key, follow a finger pixel for pixel and fly
 on when it is flicked; a finger landing on a flying list stops it without

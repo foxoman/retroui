@@ -14,6 +14,13 @@
 import uirelays/coords
 import gpushaders
 
+const
+  tinyNoGpu* = defined(retroTiny) and not defined(retroTinyGpu)
+    ## (0.99.48) A tiny program the processor alone draws for (`retrokit tiny`): no backend in it.
+  tinyNoGl* = defined(retroTiny) and not defined(retroTinyGl)
+    ## (0.99.48) A tiny program without OpenGL: `retrokit tiny --gpu` has the system's own API
+    ## (Vulkan, Direct3D, Metal), `--gpu:all` OpenGL too.
+
 type
   GpuApi* = enum
     ## The GPU's API the frames are drawn with.

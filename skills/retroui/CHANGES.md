@@ -3,6 +3,37 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.48 (`height = -1` leaves room, `retrokit check`, tiny with a GPU, pages that are pages)
+
+- **Run `retrokit check app.nim`** before you call an app done: it reads the source (widths in screen
+  pixels, `dp()` twice, old names; `--fix` mends them), then runs it off the screen as a desktop and as
+  a phone and lists words cut, words too pale, controls with no name, controls too small for a
+  finger, each with what to write. `--source` reads only.
+- `height = -1` (`rows = -1`, `lines = -1`) takes the rest of the page **less what you write under
+  it**: put the buttons after the table and drop `remainingH() - 40`. A control of your own:
+  `canvas(0, fillH())`, called once, right before it is placed. More under it than half the room, or two
+  such controls in one column: all of the rest, and the page scrolls, as before.
+- A new app: `retrokit new NAME --kind:business` -- a table (`gridOf`), a form (`formOf`) and
+  `recordNav` from one type; start there, not from a grid with a `case` of columns.
+- Smallest: `retrokit tiny app.nim --looks:classic` (under 1 MB), `--gpu` with the graphics card
+  (0.4 MB more), `retroapk app.nim --tiny` (0.7 MB). No crash screen, no `RETRO_SCRIPT`, no
+  inspector in it: test with a full build.
+- Spelling: `import retroui/spell`, `edit(s, spell = true)`, `editArea(s, spell = true)`,
+  `setSpellBoxes()` for all. `retrokit spell en ar` puts dictionaries in `dict/` for the web and
+  for Linux without Hunspell.
+- On the web the words are the page's: do not add a Copy button for text a mouse can choose. Give a
+  link its address, `link("Site", url = "https://...")`, not `openUrl` after a click. A key you
+  handle: set `ui.keyUsed = true`, else it stays the browser's (F5, F12, Ctrl+P).
+- An app with its own font: `-d:retroFonts=none` leaves the kit's out of a web page's folder too.
+- `location()`, the camera, contacts... on iOS and macOS: `--usage:"camera=To scan a code; place=To
+  show what is near"` (`retroios`, `retrokit mac`).
+- A menu over a `webView` no longer stops the page: drop code that hides it.
+- PDF pages (`pdfPage`) and canvases may be drawn on several threads at once: drop a lock round them
+  (`-d:parallelPages` in Waraq). In your own code write `{.threadvar.}` and `{.global.}` for each name:
+  `var a {.threadvar.}, b {.threadvar.}: seq[int]`; after a list it is the last name's alone.
+- India's scripts, Khmer and Burmese shape right with a font that has them (`setUiFontFile`, or the
+  system's).
+
 ## 0.99.47 (the everyday calls, the system in one import, smaller programs)
 
 - **Start from `docs/everyday.md`**: one page of the calls most apps are made of; they do not change.

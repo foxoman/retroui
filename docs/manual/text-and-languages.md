@@ -4,7 +4,7 @@ Fonts, icons, an app in Arabic and other languages, screen readers and input met
 
 [The manual](README.md) · before: [Looks, colors and the window's frame](looks.md) · next: [Jobs, undo, pages and words](jobs-undo-pages.md)
 
-On this page: [Text and icons](#text-and-icons) · [Translating an app](#translating-an-app) · [Screen readers and input methods](#screen-readers-and-input-methods)
+On this page: [Text and icons](#text-and-icons) · [Spelling](#spelling) · [Translating an app](#translating-an-app) · [Screen readers and input methods](#screen-readers-and-input-methods)
 
 ## Text and icons
 
@@ -264,6 +264,30 @@ of screen pixels per art pixel; disabled ones look embossed. Set
 the Nerd icons. The art is original, drawn in the manner of 3.1, made by
 `tools/genicons.py` (and each icon's line twin, for the dark schemes, chosen
 in `tools/genlineicons.py`).
+
+**India's scripts, Khmer, Burmese.** Hindi, Marathi, Nepali, Bengali, Assamese,
+Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Khmer and Burmese are put
+together as their readers write them (conjuncts, signs before and round a letter), the
+very glyphs HarfBuzz picks, and the caret steps over a syllable whole. The letters come from
+your font or the system's: the kit carries none of these. Not yet: Sinhala, Tibetan,
+Javanese and their like, drawn letter by letter.
+
+## Spelling
+
+```nim
+import retroui, retroui/spell
+edit(title, spell = true)                 # a red line under a misspelled word ...
+editArea(note, spell = true, lines = 6)   # ... a right click: corrections, Ignore, Add to Dictionary
+setSpellBoxes()                           # or every box of several lines
+```
+
+The checker is the system's: Windows', macOS's and iOS's, the Android keyboard's, Hunspell or
+Enchant on Linux. Where there is none -- a web page, Linux without them, a tiny program -- the
+kit reads Hunspell's dictionaries itself (`retroui/spelldict`): `retrokit spell en ar` puts
+them in `dict/` beside your app, each with its own license (most are GPL, LGPL or MPL: read
+it before you ship one), `retrokit web` packs that folder, `-d:retroSpell=dict/en_US,dict/ar`
+builds them into the program, `spellFolder("...")` names another folder. Each word is
+checked in the language of its script, so Arabic and English mix in one box.
 
 ## Translating an app
 

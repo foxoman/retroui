@@ -830,7 +830,7 @@ it could not) in `message`:
 - Android: the system's print dialog (its printers, Save as PDF);
   `pages` (if known) shows there.
 - iOS (0.99.11): the system's print sheet (its printers, AirPrint), the
-  PDF in it; ok as it opens.
+  PDF in it; ok as it opens. (0.99.48) On an iPad from the window's middle.
 - A web page: the browser's print dialog, with the PDF in it (its
   printers, Save as PDF).
 

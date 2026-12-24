@@ -1,12 +1,14 @@
 ## Platform services for apps: a folder for the app's files, small saved
 ## settings, opening links, and what kind of device this is.
 
-import std/[os, tables, strutils, math, algorithm]
+from rawsort import sort
+import std/[os, tables, strutils, math]
 when (defined(macosx) or defined(ios)) and not defined(retroFake):
   from std/unicode import Rune, toUTF8   # (Core Text's cascade: the letter as UTF-8)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when not (androidApp or defined(ios)):
   import std/osproc
+  when not defined(windows): import shellask
 import uirelays/[services, input]
 import core, gfx
 from ttf import sfntOf, faceInfoData, faceInfo, FontBytes, fontFileBytes, fontFamily, parseFace, size,
@@ -178,6 +180,10 @@ proc hasAppFont*(): bool =
   ## `-d:retroAppFontVariable=path`, or Dastkhat, `-d:retroAppFontDastkhat`).
   appFontRegular.len > 0 or appFontVariable.len > 0 or defined(retroAppFontDastkhat)
 
+when defined(wasm) and (appFontRegular.len > 0 or appFontVariable.len > 0 or defined(retroAppFontDastkhat)):
+  proc ownFont(): cint {.exportc: "retro_own_font", cdecl.} = 1
+    ## (0.99.48: seen in the program by `retrokit web`: its page does not bring FreeSans at the start)
+
 proc loadUiFontFile*(path: string) =
   ## The font in `path` (a .ttf, or the first face of a .ttc; its bold,
   ## italic and bold italic beside it, when there are) as the UI's font
@@ -282,7 +288,7 @@ when not (defined(emscripten) or defined(js) or defined(wasm) or defined(windows
     # fontconfig; Termux with no fontconfig: Android's)
     proc run(cmd: string): string =
       try:
-        let (o, code) = execCmdEx(cmd, options = {poUsePath, poStdErrToStdOut})
+        let (o, code) = askShell(cmd & " 2>&1")
         if code == 0: o.strip else: ""
       except CatchableError: ""
     var family = ""
@@ -316,7 +322,8 @@ when not (defined(emscripten) or defined(js) or defined(wasm) or defined(windows
         if i != found.regular: found.italic = i
         let bi = fc("Bold Italic")
         if bi != found.regular and bi != found.bold: found.boldItalic = bi
-    result = if found.regular.len == 0 and fileExists("/system/etc/fonts.xml"):
+    result = if (defined(android) or not defined(retroTiny)) and found.regular.len == 0 and
+                fileExists("/system/etc/fonts.xml"):
                androidFontFiles(["/system/etc/font_fallback.xml", "/system/etc/fonts.xml"],
                                 @["/system/fonts", "/product/fonts", "/system/product/fonts"])
              else: found
@@ -354,6 +361,8 @@ when not (defined(emscripten) or defined(js) or defined(wasm) or defined(windows
     else:
       desktopFontFiles()
 
+proc hasLetter(path: string; index, cp: int): bool
+
 proc systemFontFiles*(): SystemFontFiles =
   ## Where this system's own font is, as its apps' text takes it: Windows' Segoe UI (Tahoma
   ## before it), macOS's San Francisco (Helvetica Neue before it), iOS's San Francisco, the
@@ -371,6 +380,18 @@ proc systemFontFiles*(): SystemFontFiles =
                 firstFile([d / "segoeuiz.ttf"]), false)
     elif fileExists(d / "tahoma.ttf"):
       result = (d / "tahoma.ttf", firstFile([d / "tahomabd.ttf"]), "", "", false)
+    else:
+      # (0.99.48: neither -- a Windows Server with few fonts, Wine: another that is there. A
+      # program with no font of its own drew no letters)
+      var there = firstFile([d / "arial.ttf", d / "verdana.ttf", d / "micross.ttf", d / "times.ttf"])
+      if there.len == 0:
+        for kind, f in walkDir(d):
+          if there.len == 0 and kind == pcFile and f.toLowerAscii.endsWith(".ttf") and
+             hasLetter(f, 0, ord('a')): there = f
+      let arial = there == d / "arial.ttf"
+      result = (there, (if arial: firstFile([d / "arialbd.ttf"]) else: ""),
+                (if arial: firstFile([d / "ariali.ttf"]) else: ""),
+                (if arial: firstFile([d / "arialbi.ttf"]) else: ""), false)
   elif defined(ios):
     let f = firstFile(["/System/Library/Fonts/Core/SFUI.ttf", "/System/Library/Fonts/CoreUI/SFUI.ttf",
                        "/System/Library/Fonts/Core/SFUIText.ttf", "/System/Library/Fonts/CoreUI/SFUIText.ttf"])
@@ -542,7 +563,8 @@ proc androidFallbackFor*(fams: seq[AndroidFamily]; cp: int; dirs: openArray[stri
 when not (androidApp or defined(ios)):
   proc runQuiet(cmd: string): string =
     try:
-      let (o, code) = execCmdEx(cmd, options = {poUsePath, poStdErrToStdOut})
+      let (o, code) = when declared(askShell): askShell(cmd & " 2>&1")
+                      else: execCmdEx(cmd, options = {poUsePath, poStdErrToStdOut})
       if code == 0: o.strip else: ""
     except CatchableError: ""
 
@@ -661,9 +683,12 @@ proc findSystemFontFor*(cp: int): SystemFontHit =
     elif (defined(macosx) or defined(ios)) and not defined(retroFake):
       result = cascadeHit(cp)
     else:
+      const androidLists = androidApp or defined(android) or not defined(retroTiny)
+        # (0.99.48: a tiny program for Linux alone does not read Android's lists, Termux's does)
       let androidList = when androidApp: true
-                        else: findExe("fc-match").len == 0 and fileExists("/system/etc/fonts.xml")
+                        else: androidLists and findExe("fc-match").len == 0 and fileExists("/system/etc/fonts.xml")
       if androidList:
+       when androidLists:
         if not androidFamsRead:
           androidFamsRead = true
           for x in ["/system/etc/font_fallback.xml", "/system/etc/fonts.xml"]:

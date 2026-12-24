@@ -1013,4 +1013,4 @@ proc glBackend(): GpuBackend {.nimcall.} =
              copyOut: glCopyOut, fx: glFx, effect: glEffect, canPass: glCanPass, readBack: glReadBack, present: glPresent, trim: glTrim,
              drawCalls: proc (): int {.nimcall.} = glCalls, warm: glWarm)
 
-when not defined(retroTiny): gpuBackendMakers[gaGl] = glBackend   # (0.99.47: the tiny build draws on the processor)
+when not tinyNoGl: gpuBackendMakers[gaGl] = glBackend   # (0.99.47: not in a tiny program, unless it asks)

@@ -69,9 +69,15 @@ jobs:
       - name: No width scaled twice, or not at all (right on a PC, wrong on a tablet)
         if: matrix.part == 1
         run: python3 tools/scalecheck.py
+      - name: C and Objective-C declared before it is called (Apple's clang stops there, nothing else does)
+        if: matrix.part == 1
+        run: python3 tools/corder.py
       - name: No add that reads its own seq from the end (Nim 2.4 reads it after it moved)
         if: matrix.part == 1
         run: python3 tools/addcheck.py
+      - name: No threadvar or global after a list of names (the last name's alone -- the others shared, 0.99.48)
+        if: matrix.part == 1
+        run: python3 tools/pragmacheck.py
       - name: Every text Retro Atelier shows has its Arabic
         if: matrix.part == 1
         run: python3 tools/arabiccheck.py

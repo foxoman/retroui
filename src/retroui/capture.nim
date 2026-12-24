@@ -566,7 +566,7 @@ proc cameraView*(key = ""; camera = ""; facing = cfAny; height = -1; w = 0;
   ## The camera is on while the view is drawn, and off once it is not.
   ## `touch`: two fingers zoom, a tap focuses there (where the camera can:
   ## `cameraCaps`).
-  let r = place(if w > 0: w else: 0, if height < 0: remainingH() else: height, fill = w <= 0)
+  let r = place(if w > 0: w else: 0, if height < 0: fillH() else: height, fill = w <= 0)
   var c = cams.getOrDefault(key)
   if c == nil or c.camera != camera or c.facing != facing:
     if c != nil: sysClose(c)

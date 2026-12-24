@@ -357,6 +357,7 @@ proc recordNav*(pos: var int; count: int; dirty = false; canAdd = true;
     if not compact: label "Record"
     let shown = slot(id + 3)
     shown[] = pos + 1
+    if compact: accessName "Record"      # (0.99.48: a phone's shows no label before its box)
     if intEdit(shown[], w = dp(52), lo = 1, hi = max(1, count)) and count > 0:
       pos = clamp(shown[] - 1, 0, last)
       result = raGoto
@@ -599,7 +600,7 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
   ## frame, -1 if none.
   result = -1
   let id = idOfLabel("propgrid:", key)
-  let h = if height < 0: remainingH() else: height
+  let h = if height < 0: fillH() else: height
   let whole = place(0, h, fill = true)
   var st = state(id)
   let helpH = if help: FontH * 3 + dp(10) else: 0
@@ -991,7 +992,7 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
   result.row = -1
   let rowH = ItemH + 2
   let hdrH = ItemH + 4
-  let h = if height < 0: remainingH() else: hdrH + height * rowH + 2
+  let h = if height < 0: fillH() else: hdrH + height * rowH + 2
   let r = place(if w > 0: w else: 0, h, fill = w <= 0)
   let id = idOf(sel, "treegrid")
   var st = state(id)

@@ -78,6 +78,7 @@ var
   lastClick: tuple[t, x, y, n: int; b: MouseButton]
   fonts: seq[tuple[h: cint; m: FontMetrics]]
   clipboardText: string
+  padAcc: array[2, float]      ## (a touch pad's parts of a notch, kept)
 
 type
   WebTimespec {.importc: "struct timespec", header: "<time.h>".} = object
@@ -262,8 +263,24 @@ proc translate(w: WebEvent) =
     queue.add input.Event(kind: MouseMoveEvent, x: OutsideWindow, y: OutsideWindow,
                           hasMods: true, mods: mods)
   of weWheel:
-    queue.add input.Event(kind: MouseWheelEvent, x: int(w.dx), y: int(w.dy),
-                          hasMods: true, mods: mods)
+    # (0.99.48: `flags` 1, a touch pad's pixels -- the browser goes on by itself after a flick --,
+    # else a wheel's notches)
+    var e = input.Event(kind: MouseWheelEvent, hasMods: true, mods: mods)
+    if (w.flags and 1) != 0:
+      e.addPadScroll(padAcc, float(w.dx), float(w.dy), PadNotch * float(winScale) / 100)
+      if queue.len > 0 and queue[^1].kind == MouseWheelEvent and queue[^1].mods == mods and
+         (queue[^1].dx != 0 or queue[^1].dy != 0):
+        # (several between two frames: one)
+        e.x += queue[^1].x
+        e.y += queue[^1].y
+        e.dx += queue[^1].dx
+        e.dy += queue[^1].dy
+        queue[^1] = e
+        return
+    else:
+      e.x = int(w.dx)
+      e.y = int(w.dy)
+    queue.add e
   of weKeyDown, weKeyUp:
     queue.add input.Event(kind: if w.kind == weKeyDown: KeyDownEvent else: KeyUpEvent,
                           key: keyOfCode(textOf(w)), hasMods: true, mods: mods)

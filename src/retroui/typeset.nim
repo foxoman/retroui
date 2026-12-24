@@ -23,7 +23,8 @@
 ## (FreeSans, a font from a file) is shaped by them (`otshape`): its joining forms from
 ## GSUB, its marks where GPOS puts them.
 
-import std/[tables, unicode, locks, algorithm, monotimes, times, math]
+from rawsort import sort
+import std/[tables, unicode, locks, monotimes, times, math]
 when compileOption("threads"): import std/[atomics, typedthreads]
 import ttf, arabicdata, unpacking, otshape, lru
 from fontconv import emptyTtf
@@ -79,33 +80,44 @@ const
   TabStops = 4               ## a tab moves to the next stop, every this many spaces (0.99.37: a stop,
                              ## not a tab this wide wherever it falls)
 
-when defined(wasm):
-  # (a web page: the fonts are files beside the page, fetched when a face
-  # is first used -- a PDF, the canvas's text; the page's own text is the
-  # browser's -- so an app's WebAssembly does not carry their 1.4 MB)
-  proc packedFont(id: FaceId): string =
-    try: readFile("/kit/fonts/" & faceFiles[id] & ".ttf.z")
-    except IOError, OSError: ""
-else:
-  const retroFonts {.strdefine.} = "all"
-    ## Which faces are built into the program (`-d:retroFonts=...`):
-    ## "all" (the twelve: 1.4 MB), "sans" (FreeSans's four: 0.7 MB), "ui"
-    ## (FreeSans and its bold: 0.4 MB), "none". The others are read from `fonts/`
-    ## beside the program (or $RETRO_FONTS) when they are there -- the .ttf.z
-    ## files of src/retroui/fonts -- else drawn with FreeSans in the same
-    ## style. FreeSans has its own Arabic (RetroSans's, 0.95), FreeSerif and
-    ## FreeMono theirs. (0.99.40) "none" with no files beside: the program starts on no face --
-    ## FreeSans's lines known without it --, draws in the font the app gives (`setUiFontFile`,
-    ## `setUiFontVariable`, `-d:retroAppFont`, `-d:retroAppFontVariable`,
-    ## `-d:retroAppFontDastkhat`) or the system's, monospaced and serif text in it too, and the
-    ## letters it has not from the system's fonts (`setFontFallback([ffSystem])`).
-  const builtin: set[FaceId] =
-    when retroFonts == "all": {fSans .. fMonoBoldItalic}
-    elif retroFonts == "sans": {fSans .. fSansBoldItalic}
-    elif retroFonts == "ui": {fSans, fSansBold}
-    elif retroFonts == "none": {}
-    else: {.error: "retroFonts: all, sans, ui or none (not " & retroFonts & ")".}
+const retroFonts {.strdefine.} = "all"
+  ## Which faces are built into the program (`-d:retroFonts=...`):
+  ## "all" (the twelve: 1.4 MB), "sans" (FreeSans's four: 0.7 MB), "ui"
+  ## (FreeSans and its bold: 0.4 MB), "none". The others are read from `fonts/`
+  ## beside the program (or $RETRO_FONTS) when they are there -- the .ttf.z
+  ## files of src/retroui/fonts -- else drawn with FreeSans in the same
+  ## style. FreeSans has its own Arabic (RetroSans's, 0.95), FreeSerif and
+  ## FreeMono theirs. (0.99.40) "none" with no files beside: the program starts on no face --
+  ## FreeSans's lines known without it --, draws in the font the app gives (`setUiFontFile`,
+  ## `setUiFontVariable`, `-d:retroAppFont`, `-d:retroAppFontVariable`,
+  ## `-d:retroAppFontDastkhat`) or the system's, monospaced and serif text in it too, and the
+  ## letters it has not from the system's fonts (`setFontFallback([ffSystem])`). A web page (0.99.48):
+  ## which of them lie beside it.
+const builtin: set[FaceId] =
+  when retroFonts == "all": {fSans .. fMonoBoldItalic}
+  elif retroFonts == "sans": {fSans .. fSansBoldItalic}
+  elif retroFonts == "ui": {fSans, fSansBold}
+  elif retroFonts == "none": {}
+  else: {.error: "retroFonts: all, sans, ui or none (not " & retroFonts & ")".}
 
+when defined(wasm):
+  # (a web page: the fonts are files beside the page, read when a face
+  # is first used, so an app's WebAssembly does not carry their 1.4 MB. `retrokit web` puts there those
+  # the program names: these)
+  proc pageFile(id: FaceId): string {.compileTime.} =
+    if id in builtin: "/kit/fonts/" & faceFiles[id] & ".ttf.z" else: ""
+  const pageFiles: array[fSans .. fMonoBoldItalic, string] =
+    [pageFile(fSans), pageFile(fSansBold), pageFile(fSansItalic), pageFile(fSansBoldItalic),
+     pageFile(fSerif), pageFile(fSerifBold), pageFile(fSerifItalic), pageFile(fSerifBoldItalic),
+     pageFile(fMono), pageFile(fMonoBold), pageFile(fMonoItalic), pageFile(fMonoBoldItalic)]
+  proc packedFont(id: FaceId): string =
+    # (a face left out: FreeSans's of the same style, else FreeSans)
+    for f in [id, FaceId(ord(id) mod 4), fSans]:
+      if f in builtin:
+        try: return readFile(pageFiles[f])
+        except IOError, OSError: discard
+    ""
+else:
   proc packedAt(id: FaceId): string {.compileTime.} =
     if id in builtin: staticRead("fonts/" & faceFiles[id] & ".ttf.z") else: ""
 
@@ -119,6 +131,9 @@ else:
 
   when builtin == {fSans .. fMonoBoldItalic}:
     proc packedFont(id: FaceId): string = fontPacked[id]
+  elif builtin.card == 0 and defined(retroTiny):
+    # (0.99.48: no font in a tiny program and none looked for beside it: its unpackers stay out)
+    proc packedFont(id: FaceId): string = ""
   else:
     import std/os
 
@@ -225,7 +240,7 @@ proc carried*(id: FaceId): bool =
   ## beside it, or FreeSans standing in for it --: drawn from it when a font lacks a letter
   ## (`ffBuiltin`). Every other face: true.
   if id == fIcons or not builtinFace(id): return true
-  when defined(wasm): true
+  when defined(wasm): builtin.card > 0
   else:
     if id in builtin: return true
     if carriedKnown[id] == 0: carriedKnown[id] = (if packedFont(id).len > 0: 1 else: -1)
@@ -271,11 +286,19 @@ proc resolve(id: FaceId) =
 var soon: array[FaceId, int]               # a face being unpacked on a thread: its ticket
 for t in soon.mitems: t = -1
 
+const nonePacked = defined(retroTiny) and not defined(js) and iconsPacked.len == 0 and
+                   (when declared(builtin): builtin.card == 0 else: false)
+  ## (0.99.48: nothing packed in this program: what unpacks is left out)
+
 proc unpackFacesSoon*(ids: openArray[FaceId]) =
   ## Starts unpacking built-in faces on a thread of their own (`unpacking`),
   ## for the first frame to find them there: the bold of the UI, the icons.
+  when nonePacked: return
   withLock unpackLock:
     for id in ids:
+      # (0.99.48: a web page's faces are files beside it, asked for when one is used: not at the start)
+      when defined(wasm):
+        if id != fIcons: continue
       if ((id == fIcons and iconsPacked.len > 0) or builtinFace(id)) and carried(id) and fontFiles[id].size == 0 and soon[id] < 0:
         soon[id] = unpackSoon(if id == fIcons: iconsPacked else: packedFont(id))
 
@@ -287,12 +310,21 @@ proc faceSource(id: FaceId): FaceId =
     if standIn[result] == result: return
     result = standIn[result]
 
+when defined(wasm):
+  proc pageFaces*(id: FaceId): int =
+    ## (0.99.48) The files beside the page that drawing in face `id` reads, one bit each (`fSans`'s the
+    ## first): none when the app gave a font of its own, or it was read.
+    withLock unpackLock:
+      let d = faceSource(id)
+      if builtinFace(d) and d != fIcons and fontFiles[d].size == 0 and builtin.card > 0:
+        result = 1 shl ord(if d in builtin: d else: fSans)
+
 proc faceUnpacked*(id: FaceId): bool =
   ## (0.99.46) Face `id`'s font is here, or can be had without unpacking it: its first use is only its
   ## reading. False while a thread unpacks it (`unpackFacesSoon`).
   withLock unpackLock:
     let d = faceSource(id)
-    result = fontFiles[d].size > 0 or soon[d] < 0 or unpackDone(soon[d])
+    result = fontFiles[d].size > 0 or soon[d] < 0 or (when nonePacked: true else: unpackDone(soon[d]))
 
 proc faceMade*(id: FaceId): bool {.inline.} = faces[id] != nil
   ## (0.99.46) Face `id` was used already: nothing of it is made in a frame that draws in it.
@@ -307,6 +339,7 @@ proc forgetSoonBut*(keep: openArray[FaceId]) =
   ## (0.99.24) The built-in faces being unpacked ahead (`unpackFacesSoon`) not wanted now but
   ## `keep` (and the icons): let go of -- the UI's font became the system's or a file's, and
   ## FreeSans's bold, unpacked for it, stayed unasked for (432 KB).
+  when nonePacked: return
   withLock unpackLock:
     for id in FaceId:
       if soon[id] >= 0 and id != fIcons and id notin keep:
@@ -319,13 +352,17 @@ proc load(id: FaceId) =
   resolve(id)
   if standIn[id] != id: return
   if id == fIcons or builtinFace(id):
-    if soon[id] >= 0:
-      fontFiles[id] = fontBytes(unpacked(soon[id]))   # (unpacked meanwhile, or waited for)
+    if not nonePacked and soon[id] >= 0:
+      fontFiles[id] = fontBytes(when nonePacked: "" else: unpacked(soon[id]))   # (unpacked meanwhile, or waited for)
       soon[id] = -1
       if fontFiles[id].size > 0: return
     let packed = if id == fIcons: iconsPacked elif carried(id): packedFont(id) else: ""
-    let raw = if packed.len > 0: unpackBytes(packed) else: ""   # (zlib, or LZMA: `retroui/lzma`)
-    fontFiles[id] = fontBytes(if raw.len > 0: raw else: emptyTtf())
+    let raw = when nonePacked: "" else: (if packed.len > 0: unpackBytes(packed) else: "")   # (zlib, or LZMA: `retroui/lzma`)
+    when defined(retroTiny):
+      # (0.99.48: the font with nothing in it made as the program is compiled, not carried as code)
+      const nothing = emptyTtf()
+      fontFiles[id] = fontBytes(if raw.len > 0: raw else: nothing)
+    else: fontFiles[id] = fontBytes(if raw.len > 0: raw else: emptyTtf())
   elif given[id].size > 0:
     fontFiles[id] = given[id]                # (shared, not copied)
 
@@ -517,7 +554,9 @@ proc setUserFont*(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes =
   ## other styles are looked at (`fontReadable`) and read when they are first drawn -- a PostScript
   ## font's made TrueType then, not at the start: one that cannot be read is drawn as the regular.
   let f = parseFace(regular)
-  if f == nil or f.unitsPerEm <= 0 or f.glyphOf(ord('A')) == 0: raise newException(FontError, "not a font we read")
+  # (0.99.48: a font of another script's letters alone, with no A: what it lacks comes from the others)
+  if f == nil or f.unitsPerEm <= 0 or (f.glyphOf(ord('A')) == 0 and f.glyphOf(ord(' ')) == 0):
+    raise newException(FontError, "not a font we read")
   var styles = [bold, italic, boldItalic]
   for i, what in ["the bold", "the italic", "the bold italic"]:
     if styles[i].size > 0:
@@ -577,7 +616,9 @@ proc setUserFontVariable*(d: FontBytes; regular, bold, italic, boldItalic: seq[(
   ## made from the regular, as a static font's missing style is). Its bytes shared, not copied
   ## (0.99.21). Raises `FontError` when it is not a font we read.
   let f = parseFace(d)
-  if f == nil or f.unitsPerEm <= 0 or f.glyphOf(ord('A')) == 0: raise newException(FontError, "not a font we read")
+  # (0.99.48: a font of another script's letters alone, with no A: what it lacks comes from the others)
+  if f == nil or f.unitsPerEm <= 0 or (f.glyphOf(ord('A')) == 0 and f.glyphOf(ord(' ')) == 0):
+    raise newException(FontError, "not a font we read")
   given[fUser] = d
   given[fUserBold] = nil
   given[fUserItalic] = nil
@@ -614,12 +655,12 @@ const builtinLines*: array[fSans .. fMonoBoldItalic, tuple[upem, ascent, descent
   ## `test_v09924` holds them to the fonts.
 
 proc lineNumbers(id: FaceId): tuple[upem, ascent, descent, gap: int; builtin: bool] =
-  when not defined(wasm):
-    # (0.99.40: and FreeFont's face not carried, nothing given -- `-d:retroFonts=none` at the
-    # start: the line known without reading a face, as FreeSans's)
-    if id <= fMonoBoldItalic and (id in builtin or (not carried(id) and given[fUser].size == 0)):
-      let m = builtinLines[id]
-      return (int(m.upem), int(m.ascent), int(m.descent), int(m.gap), true)
+  # (0.99.40: and FreeFont's face not carried, nothing given -- `-d:retroFonts=none` at the
+  # start: the line known without reading a face, as FreeSans's. 0.99.48: on a web page too, which
+  # read FreeSans for it before its first frame)
+  if id <= fMonoBoldItalic and (id in builtin or (not carried(id) and given[fUser].size == 0)):
+    let m = builtinLines[id]
+    return (int(m.upem), int(m.ascent), int(m.descent), int(m.gap), true)
   let f = face(id)
   (f.unitsPerEm, f.ascent, f.descent, f.lineGap, builtinFace(dataOf(id)))
 
@@ -809,12 +850,14 @@ proc bidiClass(cp: int): BidiClass =
   of 0xE0000..0xE00FF, 0xE01F0..0xE0FFF, 0x1BCA0..0x1BCA3, 0x1D173..0x1D17A: bBN
   else: bL
 
-proc scanText(cps: openArray[int]): tuple[arabic, rtl, bidi: bool] =
+proc scanText(cps: openArray[int]): tuple[arabic, rtl, bidi, syllabic: bool] =
   ## What a line needs: Arabic joining, (it has) right-to-left letters, the
   ## bidi algorithm (levels other than 0: right-to-left letters, Arabic
-  ## numbers, explicit controls).
+  ## numbers, explicit controls), (0.99.48) a script drawn a syllable at a time (India's, Khmer, Myanmar).
   for c in cps:
     if c < 0x0590: continue
+    if c in 0x0900 .. 0x0D7F or c in 0x1000 .. 0x109F or c in 0x1780 .. 0x17FF or c in 0xA8E0 .. 0xA8FF or
+       c in 0xA9E0 .. 0xA9FF or c in 0xAA60 .. 0xAA7F: result.syllabic = true
     if c in 0x0600..0x06FF or c in 0x0750..0x077F: result.arabic = true
     case bidiClass(c)
     of bR, bAL:
@@ -1857,13 +1900,34 @@ proc build(s: string; base: FaceId; rtl: int): Run =
   result.glyphs = newSeqOfCap[PGlyph](cps.len)   # (one room, not one each time it fills)
   # (the Arabic runs the face shapes itself: each the letters, marks and joiners in a row of one
   # direction that the face has, shaped whole by its GSUB and GPOS)
-  var segOf = newSeq[int](if own: cps.len else: 0)
-  var segs: seq[tuple[first, last: int; done: bool]]
-  if own:
+  # (0.99.48: and a run of India's letters, Khmer's, Myanmar's, whole from the face that has its
+  # first letter: a syllable's signs stand where its font puts them)
+  var segOf = newSeq[int](if own or sc.syllabic: cps.len else: 0)
+  var segs: seq[tuple[first, last: int; done: bool; face: FaceId; script: string]]
+  if own or sc.syllabic:
     let f = face(arFace)
     var li = 0
     while li < cps.len:
       segOf[li] = -1
+      if sc.syllabic:
+        let script = scriptOf(cps[li])
+        if script.syllabic:
+          let (af, ag) = pick(base, cps[li])
+          if ag != 0:
+            let sf = face(af)
+            var e = li
+            while e + 1 < cps.len and (levels.len == 0 or levels[e + 1] == levels[li]) and
+                  (cps[e + 1] in [0x200C, 0x200D] or
+                   (sf.glyphOf(cps[e + 1]) != 0 and
+                    (cps[e + 1] in 0x0951 .. 0x0954 or cps[e + 1] == 0x25CC or scriptOf(cps[e + 1]) == script))):
+              inc e
+            for k in li .. e: segOf[k] = segs.len
+            segs.add (li, e, false, af, script)
+            li = e + 1
+            continue
+        if not own:
+          inc li
+          continue
       let cp = cps[li]
       # (a joiner starts one when a letter follows it: a word's piece in another style keeps
       # its joining to what is before it, ZWJ before it)
@@ -1881,7 +1945,7 @@ proc build(s: string; base: FaceId; rtl: int): Run =
                (f.glyphOf(cps[e + 1]) != 0 and (levels.len == 0 or levels[e + 1] == levels[first]))):
           inc e
         for k in li .. e: segOf[k] = segs.len
-        segs.add (li, e, false)
+        segs.add (li, e, false, arFace, "arab")
         li = e + 1
       else: inc li
   var x = 0'f32
@@ -1889,22 +1953,23 @@ proc build(s: string; base: FaceId; rtl: int): Run =
   var prevGid = 0
   for li in order:
     var cp = cps[li]
-    if own and segOf[li] >= 0:
+    if segOf.len > 0 and segOf[li] >= 0:
       let sg = segOf[li]
       if segs[sg].done: continue
       segs[sg].done = true
-      let f = face(arFace)
-      let units = em(arFace)
+      let sf = segs[sg].face
+      let f = face(sf)
+      let units = em(sf)
       var lv = segs[sg].first
       while lv < segs[sg].last and cps[lv] in [0x200C, 0x200D]: inc lv
       let odd = if levels.len > 0: (levels[lv] and 1) == 1 else: result.rtl
-      for g in f.shape(cps.toOpenArray(segs[sg].first, segs[sg].last), odd, "arab"):
+      for g in f.shape(cps.toOpenArray(segs[sg].first, segs[sg].last), odd, segs[sg].script):
         let k = segs[sg].first + g.cluster
         if k < at.len and at[k] < 0: at[k] = result.glyphs.len
         if g.gid == 0: result.missing = true
-        result.glyphs.add PGlyph(face: arFace, gid: uint16(g.gid), x: x + float32(g.xOff) / units,
+        result.glyphs.add PGlyph(face: sf, gid: uint16(g.gid), x: x + float32(g.xOff) / units,
                                  y: float32(g.yOff) / units)
-        x += float32(g.xAdv) / units + (if g.xAdv > 0: boldExtra[arFace] else: 0)
+        x += float32(g.xAdv) / units + (if g.xAdv > 0: boldExtra[sf] else: 0)
       prevGid = 0
       continue
     if cp < 0 or isInvisible(cp): continue
@@ -1943,7 +2008,7 @@ proc build(s: string; base: FaceId; rtl: int): Run =
   # lifted (or lowered) clear of it
   for li in 0 ..< cps.len:
     if cps[li] < 0 or not isMark(cps[li]) or at[li] < 0: continue
-    if own and segOf[li] >= 0: continue     # (placed by the face's GPOS)
+    if segOf.len > 0 and segOf[li] >= 0: continue     # (placed by the face's GPOS)
     var b = li - 1
     while b >= 0 and (cps[b] < 0 or isMark(cps[b])): dec b
     if b < 0 or at[b] < 0: continue

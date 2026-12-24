@@ -74,7 +74,7 @@ proc gameScreen*(w, h: int; bg = color(0, 0, 0); bars = color(0, 0, 0); fill = t
   ## space, as big as fits), in the middle, `bars` beside it, `bg` under the game. `fill` false:
   ## only the game's own rectangle drawn (a background of the app's). Returns that rectangle.
   ## Drawn after it, sprites, tiles and particles are in the game's pixels.
-  let area = place(0, remainingH(), fill = true)
+  let area = place(0, fillH(), fill = true)
   let s = float(max(1, pxScale))
   let dw = float(area.w) * s
   let dh = float(area.h) * s

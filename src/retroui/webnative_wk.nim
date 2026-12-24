@@ -21,6 +21,7 @@ type
     st: WebNativeState
     shown: bool
     permit: set[WebPermission]
+    holes: seq[Rect]     ## (0.99.48: `webNativeCut`'s, in its points)
   BlockDesc = object
     reserved, size: culong
   BlockLit = object
@@ -394,6 +395,42 @@ proc askRules() =
 
 var wkAutoplay: seq[string]   # (the views whose pages play without a tap: made so)
 
+# (0.99.48: a page's view that lets a press through where the app's menu lies over it)
+type CGPointC {.bycopy.} = object
+  x, y: float64
+proc class_getMethodImplementation(cls, name: pointer): pointer {.importc, cdecl.}
+var wkCutClass: ObjcId
+
+proc inHole(view: pointer; x, y: float64): bool =
+  for v in wkViews:
+    if pointer(v.view) == view:
+      for r in v.holes:
+        if x >= float64(r.x) and x < float64(r.x + r.w) and y >= float64(r.y) and y < float64(r.y + r.h): return true
+
+when defined(ios):
+  proc onHitTest(self, cmd: pointer; p: CGPointC; event: pointer): pointer {.cdecl.} =
+    if inHole(self, p.x, p.y): return nil
+    let up = class_getMethodImplementation(objcClass("WKWebView"), sel("hitTest:withEvent:"))
+    cast[proc (self, cmd: pointer; p: CGPointC; event: pointer): pointer {.cdecl.}](up)(self, cmd, p, event)
+else:
+  proc onHitTest(self, cmd: pointer; p: CGPointC): pointer {.cdecl.} =
+    # (the point is the view's parent's; the view counts from its top)
+    let q = objcSend(CGPointC, ObjcId(self), "convertPoint:fromView:", p, objcSend(ObjcId, ObjcId(self), "superview"))
+    let h = objcSend(CGRect, ObjcId(self), "bounds").h
+    if inHole(self, q.x, if objcSend(bool, ObjcId(self), "isFlipped"): q.y else: h - q.y): return nil
+    let up = class_getMethodImplementation(objcClass("WKWebView"), sel("hitTest:"))
+    cast[proc (self, cmd: pointer; p: CGPointC): pointer {.cdecl.}](up)(self, cmd, p)
+
+proc cutClass(): ObjcId =
+  if wkCutClass == nil:
+    let c = objc_allocateClassPair(objcClass("WKWebView"), "RetroCutWebView", 0)
+    if c == nil: return objcClass("WKWebView")
+    when defined(ios): discard class_addMethod(c, sel("hitTest:withEvent:"), cast[pointer](onHitTest), "@@:{CGPoint=dd}@")
+    else: discard class_addMethod(c, sel("hitTest:"), cast[pointer](onHitTest), "@@:{CGPoint=dd}")
+    objc_registerClassPair(c)
+    wkCutClass = ObjcId(c)
+  wkCutClass
+
 proc makeView(host: ObjcId; frame: CGRect; key: string): ObjcId =
   let config = objcSend(ObjcId, objcSend(ObjcId, objcClass("WKWebViewConfiguration"), "alloc"), "init")
   let ucc = objcSend(ObjcId, config, "userContentController")
@@ -425,7 +462,7 @@ proc makeView(host: ObjcId; frame: CGRect; key: string): ObjcId =
   # the app's own folder at app://local/ (macOS 10.13, iOS 11)
   if wkScheme != nil and respondsTo(config, "setURLSchemeHandler:forURLScheme:"):
     objcSend(void, config, "setURLSchemeHandler:forURLScheme:", wkScheme, nsString("app"))
-  result = objcSend(ObjcId, objcSend(ObjcId, objcClass("WKWebView"), "alloc"),
+  result = objcSend(ObjcId, objcSend(ObjcId, cutClass(), "alloc"),
                     "initWithFrame:configuration:", frame, config)
   objcSend(void, config, "release")
   objcSend(void, result, "setNavigationDelegate:", wkHandler)
@@ -475,6 +512,51 @@ proc webNativeShow*(key: string; r: Rect; url: string; zoom: float) =
       wkViews[i].zoom = z
       objcSend(void, wkViews[i].view, "setPageZoom:", z)
     if url != wkViews[i].url: wkViews[i].loadInto(url)
+
+proc webNativeCut*(key: string; w, h: int; holes: openArray[Rect]): bool =
+  ## (0.99.48) The view of page `key`, `w` x `h` pixels, with `holes` (its own pixels) left open: the
+  ## app's menu over it shows there -- the view's layer masked --, the page alive round it, a press
+  ## there the app's. None: whole again. False: it cannot.
+  let i = indexOf(key)
+  if i < 0 or not wkViews[i].shown: return false
+  let cg = loadLib("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+  if cg == nil: return false
+  let newPath = cast[proc (): pointer {.cdecl.}](cg.symAddr("CGPathCreateMutable"))
+  let addRect = cast[proc (path, m: pointer; r: CGRectC) {.cdecl.}](cg.symAddr("CGPathAddRect"))
+  let dropPath = cast[proc (path: pointer) {.cdecl.}](cg.symAddr("CGPathRelease"))
+  if newPath == nil or addRect == nil or dropPath == nil: return false
+  autoreleasePool:
+    let view = wkViews[i].view
+    when not defined(ios): objcSend(void, view, "setWantsLayer:", true)
+    let layer = objcSend(ObjcId, view, "layer")
+    if layer == nil: return false
+    # (a moved mask fades by itself: not here)
+    objcSend(void, objcClass("CATransaction"), "begin")
+    objcSend(void, objcClass("CATransaction"), "setDisableActions:", true)
+    wkViews[i].holes.setLen(0)
+    if holes.len == 0: objcSend(void, layer, "setMask:", ObjcId(nil))
+    else:
+      let b = objcSend(CGRect, view, "bounds")
+      let k = b.w / float64(max(1, w))                      # (its points to a pixel)
+      let down = when defined(ios): true else: objcSend(bool, layer, "isGeometryFlipped")
+      let path = newPath()
+      path.addRect(nil, CGRectC(x: 0, y: 0, w: b.w, h: b.h))
+      for q in holes:
+        let r = rect(int(float64(q.x) * k), int(float64(q.y) * k), int(float64(q.w) * k + 0.5), int(float64(q.h) * k + 0.5))
+        wkViews[i].holes.add r
+        # (its own overlap with the view: outside it the even-odd rule would show it)
+        let c = intersect(r, rect(0, 0, int(b.w), int(b.h)))
+        if c.w > 0 and c.h > 0:
+          path.addRect(nil, CGRectC(x: float64(c.x), y: (if down: float64(c.y) else: b.h - float64(c.y + c.h)),
+                                    w: float64(c.w), h: float64(c.h)))
+      let mask = objcSend(ObjcId, objcClass("CAShapeLayer"), "layer")
+      objcSend(void, mask, "setFrame:", b)
+      objcSend(void, mask, "setFillRule:", nsString("even-odd"))
+      objcSend(void, mask, "setPath:", ObjcId(path))
+      objcSend(void, layer, "setMask:", mask)
+      dropPath(path)
+    objcSend(void, objcClass("CATransaction"), "commit")
+  true
 
 proc webNativeMute*(key: string; on: bool): bool =
   ## (WebKit has no mute of its own for a page: the page's script mutes it, its frames too)

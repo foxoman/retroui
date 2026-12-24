@@ -188,8 +188,9 @@ The window asks the user the first time a feature is used (never a
 background check); a "no" makes the call answer false or `psDenied`, and
 the app goes on.
 
-**iOS and macOS**: the app's Info.plist says why it asks (`retroios` and
-`tools/macapp.sh` write them): `NSLocationWhenInUseUsageDescription`,
+**iOS and macOS**: the app's Info.plist says why it asks (`retroios`, `retrokit mac` and
+`tools/macapp.sh` write them in the kit's words; in yours, which the App Store's reviewers want:
+`--usage:"camera=Reads the code on your ticket; place=Shows the gate nearest you"`): `NSLocationWhenInUseUsageDescription`,
 `NSCameraUsageDescription`, `NSMicrophoneUsageDescription`,
 `NSFaceIDUsageDescription` (`askUnlock`), `NSMotionUsageDescription` (`motion`, the steps),
 `NSContactsUsageDescription`, `NSCalendarsUsageDescription` (and its full-access twin),

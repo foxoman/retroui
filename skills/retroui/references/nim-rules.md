@@ -111,6 +111,7 @@ after `return x`, which 2.2 did not.
 | Two pointers into one `Lru` taken one after the other | the second `slot` may move the first | keep both, then look both up |
 | A closure written in a proc that runs often, even in a branch taken once | its room made at each call, at the proc's start | a proc of its own at the module's level (`onThreadDestruction(freeIt)`) |
 | `hash(x)` of a float in a cache's key | on 32-bit systems (WebAssembly) 10, 20 and 40 hash alike | `hashF(x)` (retroui/gfx) |
+| `var a, b {.threadvar.}: seq[int]` (`{.global.}` too) | only `b` is each thread's own: two threads write one `a`, the heap breaks elsewhere | the pragma after each name; `python3 tools/pragmacheck.py app.nim src/` |
 | A `{.threadvar.}` buffer on a worker thread | never let go when the thread ends | `onThreadDestruction(freeIt)` once a thread, behind a threadvar flag |
 | `result = failure` after `addr result` went to C | Nim takes it for the first write: the old fields leak | `reset(result)` first |
 

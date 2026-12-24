@@ -2035,7 +2035,7 @@ proc view3d*(scene: var Scene3; cam: var Camera3; height = -1; w = 0; key = "";
   result.pickedTri = -1
   result.hovered = -1
   result.hoveredTri = -1
-  let r = place(if w > 0: w else: 0, if height < 0: remainingH() else: max(dp(40), height),
+  let r = place(if w > 0: w else: 0, if height < 0: fillH() else: max(dp(40), height),
                 fill = w <= 0)
   let id = idOfLabel("view3d:", key)
   var c = caches.getOrDefault(id, nil)

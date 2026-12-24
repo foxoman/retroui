@@ -32,6 +32,7 @@ step() {
 }
 step writecheck python3 tools/writecheck.py
 step scalecheck python3 tools/scalecheck.py
+step pragmacheck python3 tools/pragmacheck.py
 step docscheck python3 tools/docscheck.py
 step controlscheck python3 tools/controlscheck.py
 if [ "$quick" = quick ]; then

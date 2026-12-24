@@ -107,7 +107,8 @@ proc decodeApng*(data: string; maxFrames = 2000): seq[ApngFrame] =
   if W <= 0 or H <= 0 or W > 16384 or H > 16384: raise newException(ImageError, "too big")
   var canvas = newSeq[uint32](W * H)
   for f in frames:
-    if f.data.len == 0 or f.w <= 0 or f.h <= 0 or f.x < 0 or f.y < 0 or f.x + f.w > W or f.y + f.h > H:
+    if f.data.len == 0 or f.w <= 0 or f.h <= 0 or f.x < 0 or f.y < 0 or f.x > W - f.w or f.y > H - f.h:
+      # (subtracted, not added: a damaged file's numbers added passed 32 bits' largest)
       continue
     # (the frame as a PNG of its own: its size in the header, the same palette and the rest)
     var hd = ihdr

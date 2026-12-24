@@ -535,6 +535,27 @@ benchmarks all failed at the compile. 0.99.38 writes them as an array of pieces 
 compile-time proc (`joined([...])`, tools/dxbc.nim); check a generated file with `ulimit -s 1024`
 before trusting it on Windows.
 
+## 13. A pragma after a list of names is the last name's alone, without a word
+
+```nim
+var a, b, c {.threadvar.}: seq[int]     # c is each thread's own; a and b are shared by all
+
+proc count(): int =
+  var x, y {.global.}: int              # y is kept; x starts at 0 again at each call
+  inc x
+  inc y
+  x * 10 + y
+discard count()
+echo count()                            # 12
+```
+
+This is how the manual reads (a pragma belongs to its name), but `var a, b: T` gives the type to both, so
+the eye reads the pragma the same way, and nothing warns: two threads then write one `seq`, and the heap
+breaks somewhere else. Expected: a warning when some names of a list with one type have `{.threadvar.}`
+or `{.global.}` and others have not. In Retro Nim UI (0.99.22 to 0.99.47) a stroke's lists were shared so:
+two PDF pages with lines drawn at once lost lines or crashed. Each name has its own pragma now;
+`tools/pragmacheck.py` finds the shape, in an app too.
+
 ---
 
 The first two were found while running Retro Nim UI's tests under

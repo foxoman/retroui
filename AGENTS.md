@@ -1176,7 +1176,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    push to `main` (the only branch: no `next` to try it first).
 4. Before a release, run the tests under the sanitizers too (the command
    is at the top of `tests/lsan.supp`); a leak found goes into
-   `test_hardening`. Also `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/arabiccheck.py`
+   `test_hardening`. Also `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/pragmacheck.py`, `python3 tools/arabiccheck.py`
    and `python3 tools/namescheck.py` (every module the docs name, imported together: no type,
    constant or variable under one name in two of them -- a new one takes a name of its own,
    `PBox` beside Board's `Box`), `python3 tools/exportdocs.py` (0.99.20: every exported routine
@@ -1294,7 +1294,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   and release with Nim 2.4 -- 2.4.4 since 0.99.27 -- (CI's main jobs, the APKs, the web pages, the
   releases' files); Nim 2.4.4 or later only (0.99.31: Nim 2.2 no more, on any system), and
   still no syntax newer than 2.4's (sum types, `{.cyclic.}` imports, `owned` refs); the checks for
-  2.4's leaks (`tools/writecheck.py`, `tools/addcheck.py`) pass.
+  2.4's leaks (`tools/writecheck.py`, `tools/addcheck.py`) pass. A `{.threadvar.}` or
+  `{.global.}` is written for **each** name (`tools/pragmacheck.py`): after a list it is the last
+  one's alone. What runs on several threads at once has a test that does so and compares with one
+  thread, run once under ThreadSanitizer (`tests/test_pagesatonce.nim`).
 - **Every text Retro Atelier shows has its Arabic** in
   `examples/photo/lang_ar.nim` (the kit's own words in
   `src/retroui/lang_ar.nim`): a label, a menu item, a status message. One
@@ -1986,6 +1989,31 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.48 taught** (keep to it):
+  - A control that takes the height left asks `fillH()`, once, right before its `place`, never
+    `remainingH()`: it leaves room for what the app writes under it, measured the frame before
+    (`restTails`, as a column's `spring`). `remainingH()` is all that is left: a window drawn whole.
+  - Apple's clang is the only one that stops at a C function called before it is declared:
+    `python3 tools/corder.py` reads the kit's C and Objective-C for it (0.99.47 did not build on a Mac).
+  - A web page's start waits for nothing the first frame does not draw: the program, the app's files and
+    what it saved asked for side by side in `boot`, a kit's face only when `retro_faces_first` names it.
+    Look at what a page fetches, and when, on a slow line (`Network.emulateNetworkConditions`), not on
+    localhost: it was 1.4 MB of fonts before the program for a year, and a comment said otherwise.
+  - The words over the canvas are laid when the program rests, or every other second when it
+    never does. An engine that shows pages tells when one changed (`webNativeTells`); a poll keeps an
+    app awake.
+  - What a tiny program does not need stays out with `when defined(retroTiny)`, `openApp`'s and the
+    macro's defaults made so that nothing names it; a hook set at a module's top level keeps its code in
+    every program. `sh tools/sizecheck.sh` holds the sizes. `sort` in the kit's core is `rawsort`'s,
+    one for every type; `std/osproc` is not in it (`shellask`).
+  - The starting apps (`retrokit new`) are seen first, by everyone: every button in them does
+    something, nothing is cut off, one scale on a chart. `sh tests/first/run.sh` uses each.
+  - A script's syllables are put in order before a font's features and again after
+    (`otindic`); `tools/genindic.py` makes its table; a change is held to HarfBuzz on random lines, not on
+    words that looked right.
+  - A second Vulkan driver finds what one forgives: the tests run on VROOOM too
+    (github.com/google/vrooom, `cargo build -p vrooom-icd --release`, `VK_DRIVER_FILES=its.json
+    RETRO_TEST_GPU_API=vulkan`).
 - **What 0.99.47 taught** (keep to it):
   - A part that should make something quicker proves it on the device: it is tried on some of the
     inputs and left on the others, the screen's own times compared (`retroui/pacing`), and it turns

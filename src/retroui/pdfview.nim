@@ -27,6 +27,12 @@ template th: untyped = ui.theme
 
 var lastPdf {.threadvar.}: tuple[path: string; stamp: int64; size: int64; f: PdfFile]
 
+when compileOption("threads"):
+  var pdfHooked {.threadvar.}: bool
+
+  proc freeLastPdf() {.gcsafe, raises: [].} =
+    {.cast(gcsafe).}: reset(lastPdf)
+
 proc pdfPage*(path: string; page, maxW, maxH: int): Bitmap {.gcsafe.} =
   ## Page `page` (from 0) of the PDF `path`, drawn to fit `maxW` x `maxH`;
   ## nil when it cannot be. Each thread keeps the last document it read,
@@ -36,6 +42,11 @@ proc pdfPage*(path: string; page, maxW, maxH: int): Bitmap {.gcsafe.} =
       let stamp = getLastModificationTime(path).toUnix
       let size = getFileSize(path)
       if lastPdf.f == nil or lastPdf.path != path or lastPdf.stamp != stamp or lastPdf.size != size:
+        when compileOption("threads"):
+          # (0.99.48: the document let go as its thread ends)
+          if not pdfHooked:
+            pdfHooked = true
+            onThreadDestruction(freeLastPdf)
         lastPdf.f = nil
         lastPdf = (path, stamp, size, openPdf(readFile(path)))
       let f = lastPdf.f
@@ -165,7 +176,7 @@ proc pdfView*(v: PdfView; height = -1; w = 0): PdfViewEvent {.discardable.} =
   ## Ctrl + the wheel zooms; a double click (a double tap) goes between as
   ## wide as the view and twice that. With the focus: Page Up / Down,
   ## Space, Home, End, the arrows, + / - / 0 (as wide as the view).
-  let r = place(if w > 0: w else: 0, if height < 0: remainingH() else: height, fill = w <= 0)
+  let r = place(if w > 0: w else: 0, if height < 0: fillH() else: height, fill = w <= 0)
   let id = makeId(fnv(v.group, fnv(":", fnv(v.path, static(fnv("pdfview:"))))))   # (idOf of them glued, not glued: 0.99.16)
   let hit = interact(id, r, focusable = true)
   var st = state(id)
@@ -211,9 +222,9 @@ proc pdfView*(v: PdfView; height = -1; w = 0): PdfViewEvent {.discardable.} =
   let wasZoom = v.zoom
   if canInput():
     let area = rect(inner.x, inner.y, inner.w, viewH)
-    if ui.wheel != 0 and not ui.wheelUsed and mouseIn(r) and CtrlPressed in ui.mods:
+    if wheeled() and not ui.wheelUsed and mouseIn(r) and CtrlPressed in ui.mods:
       ui.wheelUsed = true
-      if ui.wheel > 0: v.zoomIn() else: v.zoomOut()
+      if ui.wheel > 0: v.zoomIn() elif ui.wheel < 0: v.zoomOut()
     scrollWheel(id, y, maxY, area, 3 * ItemH)
     scrollWheel(id + 3, x, maxX, area, 3 * ItemH, sideways = true)
     if ui.panX != 0 and maxX > 0 and mouseIn(r) and not ui.panUsed:

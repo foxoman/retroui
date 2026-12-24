@@ -26,6 +26,7 @@ app "Hello", 320, 120:          # title, width, height; the block runs for each 
 - The frame never waits: files, the network and long work go in `job(proc (): T = ...)` or `fetch(url)` (`retroui/jobs`).
 - Do not change a list while drawing it: note what to do, change it after the loop.
 - Sizes of a `row` are design pixels; a control's own `w =` is the screen's: write `w = dp(110)`.
+- `height = -1` (`rows = -1`) takes the room left, less what is written under it: `grid(..., height = -1)`, then `row: button "OK"`.
 - Change how things look with looks (`setLook(lookGlass)`: lookClassic, lookGlass, lookGloss, lookHarmony, lookWeb, lookLumen), a `Theme` or a `ControlStyle`, not by drawing controls by hand. Words you draw take `hereInk()`.
 - An app at rest draws nothing. Something that moves asks for frames itself (`animated`, `sprung`), a clock with `wakeIn(ms)`.
 - Ask the user for a permission as they press what needs it: `systemAllowed(spCamera)`, `askSystem(spCamera)` (`retroui/systemall`).
@@ -49,7 +50,9 @@ app "Hello", 320, 120:          # title, width, height; the block runs for each 
 
 - `retrokit new myapp --kind:business`: a ready app (hello, form, business, files, charts)
 - `retrokit run --watch app.nim`: built and shown again on every save; `--android`: on the phone adb sees
-- `retrokit small app.nim`, `retrokit tiny app.nim`: the smallest builds
+- `retrokit check app.nim`: the app looked over -- its source (`--fix`), then its window as a desktop's and a phone's
+- `retrokit small app.nim`, `retrokit tiny app.nim --looks:classic` (under 1 MB; `--gpu`): the smallest builds; `retroapk app.nim --tiny`
+- `retrokit spell en ar`: spelling dictionaries beside the app, for the web and systems without a checker (`retroui/spell`)
 - `retrokit apk`, `aab`, `web`, `mac`, `ipa`, `msix`, `sign`, `linux`: packages for each system and store
 - `retrokit designer app.nim`: the file's windows drawn with the real controls, changes written into the file
 - `retrokit drive PORT click OK`, `retrokit mcp PORT`: a running app (`RETRO_DRIVE=PORT ./app`) used by its controls' names

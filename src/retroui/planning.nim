@@ -197,7 +197,7 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
   result.lane = -1
   result.fromPos = (-1, -1)
   result.toPos = (-1, -1)
-  let h = if height < 0: remainingH() else: height
+  let h = if height < 0: fillH() else: height
   let r = place(0, h, fill = true)
   let id = idOfLabel("kanban:", key)
   let kind = "kanban:" & key
@@ -315,16 +315,16 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
       state(id + 100 + uint32(panLane)) = ls
     else:
       scrollPan(boardId, sx, hiX, view, sideways = true)
-    if mouseIn(view) and ui.wheel != 0 and not ui.wheelUsed:
+    if mouseIn(view) and wheeled() and not ui.wheelUsed:
       var inList = -1
       for i in 0 ..< n:
         if mouseIn(listR(i)): inList = i
       if inList >= 0 and ShiftPressed notin ui.mods:
         var ls = state(id + 100 + uint32(inList))
-        scrollBy(id + 100 + uint32(inList), ls.scrollY, -ui.wheel * 3 * FontH, laneHi(inList))
+        wheelScroll(id + 100 + uint32(inList), ls.scrollY, 3 * FontH, laneHi(inList))
         state(id + 100 + uint32(inList)) = ls
       elif hBar:
-        scrollBy(boardId, sx, -ui.wheel * dp(60), hiX)
+        wheelScroll(boardId, sx, dp(60), hiX)
       ui.wheelUsed = true
     # a drag near the board's ends scrolls it
     if dragging(kind) and mouseIn(view) and hBar:
@@ -580,7 +580,7 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
   ## `listW`: the width of the names (design pixels; 0: chosen; drag the
   ## line to change it). `height` in pixels (-1: the room left).
   result.task = -1
-  let h = if height < 0: remainingH() else: height
+  let h = if height < 0: fillH() else: height
   let r = place(0, h, fill = true)
   let id = idOfLabel("gantt:", key)
   var st = state(id)
@@ -625,7 +625,7 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     zoomTo = GanttScale(clamp(st.caret - 1, 0, 2))
     st.caret = 0
   if canInput():
-    if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed and CtrlPressed in ui.mods:
+    if mouseIn(r) and wheeled() and not ui.wheelUsed and CtrlPressed in ui.mods:
       zoomTo = GanttScale(clamp(ord(scale) - sgn(ui.wheel), 0, 2))
       anchorX = ui.mx
       ui.wheelUsed = true
@@ -770,7 +770,7 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     # the wheel and fingers
     scrollWheel(id + 62, sx, hiXg, r, dp(60), sideways = true)
     scrollWheel(id + 61, sy, hiYg, r, 3 * rowH)
-    if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed: ui.wheelUsed = true
+    if mouseIn(r) and wheeled() and not ui.wheelUsed: ui.wheelUsed = true
     let rowsR = rect(r.x, tl.y, r.w, tl.h)
     if tl.contains(ui.panFrom) or (ui.pressed and mouseIn(tl)):
       scrollPanXY(id + 61, sy, hiYg, id + 62, sx, hiXg, rowsR)
@@ -1107,7 +1107,6 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
   let id = idOfLabel("agenda:", key)
   let ip = addr items                    # (for the procs inside: not a var param)
   let before = (day, mode)
-  let total = if height < 0: remainingH() else: height
   # the bar: previous, next, today, the period, the view
   let modeSlot = intSlot("agenda-mode:" & key)
   modeSlot[] = ord(mode)
@@ -1127,7 +1126,7 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
     label(titled.text, bold = true)
     spring()
     if segmented(["Month", "Week", "Day"], modeSlot[]): mode = AgendaMode(modeSlot[])
-  let h = if height < 0: remainingH() else: max(dp(80), total - CtrlH - Gap)
+  let h = if height < 0: fillH() else: max(dp(80), height - CtrlH - Gap)
   let r = place(0, h, fill = true)
   var st = state(id)
   let focused = tabStop(id, r)
@@ -1805,7 +1804,7 @@ proc orgChart*(nodes: var seq[OrgNode]; sel: var int; height = -1;
   ## bars, the wheel -- Shift for sideways --, a finger). `height` in pixels
   ## (-1: the room left).
   result.node = -1
-  let h = if height < 0: remainingH() else: height
+  let h = if height < 0: fillH() else: height
   let r = place(0, h, fill = true)
   let id = idOfLabel("orgchart:", key)
   var st = state(id)
@@ -1866,7 +1865,7 @@ proc orgChart*(nodes: var seq[OrgNode]; sel: var int; height = -1;
     # (scrollers: id + 61 up and down, id + 62 sideways)
     scrollWheel(id + 62, sx, max(0, cW - view.w), view, dp(60), sideways = true)
     scrollWheel(id + 61, sy, max(0, cH - view.h), view, 3 * FontH)
-    if mouseIn(view) and ui.wheel != 0 and not ui.wheelUsed: ui.wheelUsed = true
+    if mouseIn(view) and wheeled() and not ui.wheelUsed: ui.wheelUsed = true
     scrollPanXY(id + 61, sy, max(0, cH - view.h), id + 62, sx, max(0, cW - view.w), view)
   if focused and canInput() and not ui.keyUsed and sel >= 0:
     let p = nodes[sel].parent

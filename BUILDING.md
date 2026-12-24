@@ -33,14 +33,26 @@ retrokit small app.nim                       # the smallest: --opt:size, LTO, st
 retrokit small app.nim --lean                # ... and no Vulkan, no fonts carried, X11 alone (0.99.44),
                                              # no inspector or script driver (0.99.45)
 retrokit tiny app.nim --looks:classic        # the smallest there is (0.99.47): one look, the processor draws
+retrokit tiny app.nim --looks:classic --gpu  # ... and the graphics card, 0.4 MB more (0.99.48)
+retroapk app.nim --tiny                      # ... as an APK
 ```
 
-**The least program**: `retrokit tiny app.nim --looks:classic` (0.99.47): 1.2 MB for a first
-app, half that compressed. `-d:retroTiny` -- the processor draws, no GPU renderer in it; no crash
-screen, old font kinds, or icons the app names none of (`-d:retroIcons`, `-d:retroPixelIcons`) --,
+**The least program**: `retrokit tiny app.nim --looks:classic` (0.99.47): under a megabyte for a first
+app (0.99.48; 1.25 before), 0.43 MB compressed, on Linux and Windows. `-d:retroTiny` -- the processor
+draws, no GPU renderer in it; no crash
+screen, old font kinds, or icons the app names none of (`-d:retroIcons`, `-d:retroPixelIcons`,
+`-d:retroIndic`: India's scripts, seen in the app's text) --,
 `-d:retroLooks=classic,web` (the looks in it), what `--lean` leaves out, and on Linux Clang and LLD
 (`-Oz`, one program, equal code once) where they are there. A Defect ends the program
-(`--panics:on`).
+(`--panics:on`). `--gpu` (0.99.48) is `-d:retroTinyGpu`: Vulkan on Linux and Android, Direct3D 12 and
+11 on Windows, Metal on a Mac, with the processor behind; `--gpu:all` adds OpenGL (`-d:retroTinyGl`).
+It has no script driver (`RETRO_SCRIPT`), inspector or `RETRO_SNAPSHOT`: try things in a full build.
+What it is made of: `retroui/tinybuild`; its size held in CI: `sh tools/sizecheck.sh`.
+
+**An app looked over** (0.99.48): `retrokit check app.nim` -- its source (`retroui/appcheck`), then a
+build with `-d:retroCheck -d:retroInkCheck` run three times off the screen, `RETRO_CHECK=FILE` naming
+where `retroui/checkrun` writes what it found. Ends with 1 when there is something to look at: a step
+for your own CI.
 
 **A lean one** (0.99.44): `retrokit small app.nim --lean` adds `-d:useOpenGl` (no
 Vulkan: OpenGL's frames, or the CPU's), `-d:retroFonts=none` (the system's fonts, none carried)
@@ -446,7 +458,7 @@ second -- tests/runall.sh takes it too: the nightly's sanitizers in four parts, 
 three, its flaky rounds in two; 0.99.42: CI's tests in three at once, and the systems workflow's
 32-bit run), `sh tests/pshost/run.sh` (the .8bf plug-in host:
 a plug-in of the kit's own built with MinGW and run under Wine --
-`apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium; 0.99.43: a finger on a page whose browser says it has no touch screen, tests/web/touch.js), tests/live/scriptweb.nim (0.99.43: a page read in a scripted run with no window and no X server -- `env -u DISPLAY RETRO_SNAPSHOT=s.png RETRO_SCRIPT="wait:40;quit"`),
+`apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium; 0.99.43: a finger on a page whose browser says it has no touch screen, tests/web/touch.js; 0.99.48: the page as pages are -- text chosen and copied, a right click, links, one font at the start, a page in it under a list --, tests/web/page.js), `sh tests/first/run.sh` (0.99.48: a newcomer's first five minutes on this system -- nimble's install, `retrokit new`, each kind of app built, used, checked, the first made tiny; `FIRST_HOME=1`: in a home of its own), tests/live/scriptweb.nim (0.99.43: a page read in a scripted run with no window and no X server -- `env -u DISPLAY RETRO_SNAPSHOT=s.png RETRO_SCRIPT="wait:40;quit"`),
 `sh tests/wayland/run.sh` (sway), `sh tests/term/kittycheck.sh` (the terminal driver in a real kitty on Xvfb, 0.99.35: `apt install kitty imagemagick python3-pil`), `sh tests/kiosk/run.sh`, `sh tests/gtk4/run.sh` (GTK 4 on
 Xvfb, the CPU and the GPU),
 `sh tests/store/linux.sh`, `sh tests/web/node.sh` (the headless tests as
@@ -455,6 +467,8 @@ tools/writecheck.py` (no `var` or `result` given a value in a loop and
 then another: Nim 2.4.4 still leaks the first; `docs/nim-bugs.md` 5) and
 `python3 tools/addcheck.py` (no `s.add` given something read from
 `s[^1]`: Nim 2.4 -- 2.4.2, 2.4.4 -- reads it after `add` has moved the seq), `python3
+tools/pragmacheck.py` (0.99.48: no `{.threadvar.}` or `{.global.}` after a list of names: it is the
+last name's alone), `python3
 tools/scalecheck.py` (no row's column, dialog or form given `dp(...)`: design pixels already, scaled
 twice on a tablet) and `python3
 tools/arabiccheck.py` (every text Retro Atelier shows has its Arabic in
@@ -1897,7 +1911,8 @@ starts.
 | `RETRO_WEB=system` | every `webView` in the system's browser engine (`webEngine`) |
 | `RETRO_WEB_TOOLS=1` | the system's web view with its developer tools |
 | `RETRO_WEB_SHARE=0` | (0.99.34) each page of WebKitGTK a web process of its own (`setWebShareProcess(false)`; shared by default: each page after the first some 55 MB less) |
-| `RETRO_SPELL=none` | no spell checking (else the system's checker, or Hunspell; `setSpellCheck(false)`) |
+| `RETRO_SPELL=none`, `=enchant`, `=kit` | no spell checking; Enchant's; the kit's own reader of the dictionaries in `dict/` (0.99.48). Else the system's checker, or Hunspell, or the kit's where neither is (`setSpellCheck(false)`: off) |
+| `RETRO_CHECK=FILE` | (a build with `-d:retroCheck`, `retrokit check`'s) what is wrong in the window's first frames written there, a line each (0.99.48) |
 | `RETRO_SECRETS_DIR=FOLDER` | `saveSecret` keeps secrets in files there, not in the system's keychain (`setSecretsFolder`) |
 | `RETRO_HTTP_CURL_COMMAND=1` | `httpRequest` runs the `curl` program, not libcurl |
 | `RETRO_MAIL_ISPDB=URL`, `RETRO_MAIL_DOH=URL` | where Retro Mail's setup looks a mail server up (`RETRO_MAIL_DOH`: DNS over HTTPS there, not the system's resolver) |

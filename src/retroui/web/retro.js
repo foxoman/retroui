@@ -618,7 +618,7 @@ class Retro {
     return { env };
   }
   async start(wasm, threads) {
-    await this.fs.open();
+    await (this.fsOpening || this.fs.open());
     if (threads) {
       // one memory for the page and its workers, made at its largest (by the loader, which
       // knows then it could be had)
@@ -650,6 +650,9 @@ class Retro {
       if (!(e instanceof RetroExit)) throw e;
     }
     this.flushConsole();
+    // (0.99.48: the kit's font the first frame draws in, still on its way: waited for here, not read by
+    // that frame with the page held. None for an app with a font of its own)
+    if (this.driver && this.exited === null && ex.retro_faces_first) await kitFaces(this, ex.retro_faces_first());
     // (a program without windows has no frames: it ran in NimMain)
     if (this.driver && this.exited === null && ex.retro_frame) this.driver.run(this);
     return this;
@@ -678,6 +681,16 @@ class RetroWeb {
     this.wantText = 0;           // (0.99.43: the keyboard the app wants: 0 none, its kind | Enter's << 4)
     this.touchSeen = false;      // (0.99.43: a finger came down on the canvas)
     this.stopped = false;
+    // (0.99.48: the words over the canvas)
+    this.words = [];
+    this.wordsText = "";
+    this.wordsDue = false;
+    this.wordsAt = 0;            // (when they were laid last)
+    this.wordsTimer = 0;
+    this.sel = null;             // (the words chosen: { a, b }, each a word and a place in it)
+    this.choosing = false;
+    this.faces = new Map();      // (the program's fonts given to the page: number -> ready)
+    this.fieldOpen = false;      // (the browser's menu is a text box's: the hidden box is under it)
   }
   touchy() {
     // (a touch screen: a finger's drag scrolls, a long press is a right click, the keyboard comes up for a
@@ -704,6 +717,7 @@ class RetroWeb {
   }
   dpr() { return (typeof devicePixelRatio === "number" && devicePixelRatio > 0) ? devicePixelRatio : 1; }
   push(e) {
+    this.askedAt = performance.now();
     this.events.push(e);
     this.schedule();
   }
@@ -732,6 +746,23 @@ class RetroWeb {
     c.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;outline:none";
     c.tabIndex = -1;
     root.appendChild(c);
+    // (0.99.48) a page that acts as a page: a layer over the canvas takes the pointer and holds the
+    // program's words as text (`layWords`) -- chosen and copied, found, their links links --;
+    // `Retro.boot({ page: false })` or `?page=0`: the canvas alone, as before
+    const ex = this.rt.instance && this.rt.instance.exports;
+    const asPage = this.rt.opts.page !== false && !!(ex && ex.retro_page) &&
+                   !/[?&]page=0\b/.test(typeof location !== "undefined" ? location.search : "");
+    const s = this.surface = asPage ? document.createElement("div") : c;
+    if (asPage) {
+      s.className = "retro-words notranslate";
+      s.setAttribute("translate", "no");
+      s.setAttribute("aria-hidden", "true");         // (a screen reader has the controls: accessTree)
+      s.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;outline:none;" +
+                        "touch-action:none;color:transparent;-webkit-user-select:none;user-select:none;" +
+                        "-webkit-tap-highlight-color:transparent;white-space:pre";
+      root.appendChild(s);
+      ex.retro_page(1);
+    }
     // (0.99.1) the frame put by a worker of its own: the canvas an OffscreenCanvas there, its
     // WebGL 2 reading the program's memory -- shared, a build with threads -- the page's own thread
     // only asking. Not with the GPU renderer, which draws on the page's thread. (0.99.2) Where it
@@ -960,13 +991,18 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     this.scale = Math.round(k * 100);
   }
   listen() {
-    const c = this.canvas, t = this.input;
+    const c = this.surface, t = this.input, page = c !== this.canvas;
     const pointer = (kind) => (e) => {
       const [x, y] = this.at(e);
       const flags = (e.pointerType === "touch" ? 0 : 1) | (e.pointerType === "pen" ? 2 : 0);
       const button = kind === EV.move ? 0 : [0, 1, 2, 3, 4][e.button] || 0;
       if (kind === EV.down) {
-        c.setPointerCapture(e.pointerId);
+        this.lastPointer = e.pointerType;
+        this.fieldEnd();
+        // (the middle button on a link: the browser's, a new tab)
+        if (page && button === 1 && e.target.closest && e.target.closest("a")) return;
+        // (not the right button's: the browser's menu is for what is under it, a link's a link's)
+        if (!page || button !== 2) c.setPointerCapture(e.pointerId);
         if (e.pointerType === "touch" && !this.touchSeen) {
           // (0.99.43: the first finger on a page that said it had no touch screen: the app told before
           // the press -- its drags scroll from this one on, its text boxes bring up the keyboard)
@@ -982,11 +1018,26 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
         if (e.pointerType === "touch" && this.wantText === 0) t.inputMode = "none";
         t.focus({ preventScroll: true });
         this.resumeAudio();
+        if (page) {
+          if (button === 0) this.chooseFrom(e);
+          c.style.opacity = "";
+        }
+      }
+      if (page && this.choosing) {
+        if (kind === EV.move) this.chooseTo(e);
+        else if (kind === EV.up) this.chooseEnd();
       }
       // (0.99.30: with the browser's time of it -- performance.now()'s, the program's clock --: the
       // kit's own finger prediction runs on the page too)
       this.push({ kind, x, y, button, mods: this.mods(e), flags, pressure: e.pressure || 0, t: e.timeStamp || 0 });
-      if (kind !== EV.move) e.preventDefault();
+      // (a right click: taken by the program at once, so it is known whether it has a menu there
+      // before the browser asks whether to show its own)
+      if (page && kind === EV.down && button === 2) {
+        this.runNow();
+        if (this.ask(3) === 2) this.fieldMenu(e);
+      }
+      if (kind !== EV.move && !(page && e.pointerType === "touch")) e.preventDefault();
+      if (page && kind === EV.move && !e.buttons && this.wordsDue && performance.now() - this.wordsAt > 150) this.layWords();
     };
     c.addEventListener("pointerdown", pointer(EV.down));
     c.addEventListener("pointerup", pointer(EV.up));
@@ -1000,10 +1051,38 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     c.addEventListener("pointerleave", (e) => {
       if (!e.buttons) this.push({ kind: EV.leave, mods: this.mods(e) });
     });
-    c.addEventListener("contextmenu", (e) => e.preventDefault());
+    if (page) {
+      // (what the browser would do itself with a press on text: the choosing is ours)
+      c.addEventListener("mousedown", (e) => e.preventDefault());
+      c.addEventListener("dragstart", (e) => e.preventDefault());
+      c.addEventListener("click", (e) => { if (e.target.closest("a")) e.preventDefault(); });
+    }
+    c.addEventListener("contextmenu", (e) => {
+      if (!page) { e.preventDefault(); return; }
+      if (this.lastPointer === "touch") {
+        // (a finger held: on words, the browser's own way to choose them; else the program's menu)
+        if (!this.wordAt(e, false, false)) e.preventDefault();
+        return;
+      }
+      if (this.ask(3) === 1) { e.preventDefault(); return; }       // (the program has a menu there)
+      this.chooseUnder(e);
+    });
     c.addEventListener("wheel", (e) => {
       e.preventDefault();
-      // notches: a wheel's line is a notch's third; a touch pad's pixels, a hundredth
+      // (0.99.48) a touch pad's fingers, pixel for pixel, the browser going on after a flick; a
+      // wheel's notches as notches -- whole 120ths, or lines
+      const lines = e.deltaMode !== 0;
+      const wd = Math.abs(e.wheelDeltaY || e.wheelDeltaX || 0);
+      const d = Math.abs(e.deltaY) || Math.abs(e.deltaX);
+      const now = performance.now();
+      const notch = lines || (wd >= 120 && wd % 120 === 0 && d >= 50 && !(this.padAt && now - this.padAt < 300));
+      if (!notch && (e.deltaX || e.deltaY)) {
+        this.padAt = now;
+        const k = this.dpr();
+        this.push({ kind: EV.wheel, dx: e.deltaX * k, dy: -e.deltaY * k, mods: this.mods(e), flags: 1 });
+        return;
+      }
+      // notches: a wheel's line is a notch's third; its pixels, a hundredth
       const unit = e.deltaMode === 1 ? 1 / 3 : e.deltaMode === 2 ? 3 : 1 / 100;
       this.wheelAcc[0] += e.deltaX * unit;
       this.wheelAcc[1] += -e.deltaY * unit;
@@ -1016,11 +1095,33 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     }, { passive: false });
     // keys
     let pasteKey = null;
-    t.addEventListener("keydown", (e) => {
+    const keyDown = (e) => {
       if (e.isComposing || e.keyCode === 229) return;
+      this.fieldEnd();
       const ev = { kind: EV.keyDown, key: e.code || e.key, mods: this.mods(e) };
       const m = ev.mods;
       const printable = e.key.length === 1 && !(m & 2) && !(m & 8);
+      if (page && (m & 2) && e.code === "KeyC" && this.chosen()) return;      // (the words chosen: `copy`)
+      if (page && this.browsers(e, m)) {
+        // (0.99.48: a key of the browser's -- F5, F12, Find, Print, the zoom -- is the browser's
+        // where the program did not take it)
+        this.push(ev);
+        this.runNow();
+        if (this.ask(4)) { e.preventDefault(); return; }
+        if ((m & 2) && e.code === "KeyF" || e.code === "F3") {
+          this.layWords();
+          c.style.opacity = "0.4";       // (what is found is marked over the picture: seen through)
+        }
+        return;
+      }
+      if (page && (m & 2) && e.code === "KeyA") {
+        this.push(ev);
+        this.runNow();
+        e.preventDefault();
+        if (!this.ask(4) && !this.wantText) this.chooseAll();
+        return;
+      }
+      if (page && this.sel && !(m & 1) && e.key !== "Shift" && e.key !== "Control" && e.key !== "Meta") this.unchoose();
       if ((m & 2) && (e.code === "KeyV")) {
         // (the paste that follows brings the clipboard's text first)
         pasteKey = ev;
@@ -1028,12 +1129,30 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
         return;
       }
       if ((m & 2) && (e.code === "KeyC" || e.code === "KeyX")) {
-        this.push(ev);           // (the app puts the text on the clipboard: rw_clip_put)
+        // (the app puts the text on the clipboard, rw_clip_put: at once, so the browser's copy that
+        // follows has it -- and nothing, where nothing was chosen: the clipboard stays as it is)
+        this.clipFresh = false;
+        this.push(ev);
+        this.runNow();
         return;
       }
       this.push(ev);
       if (!printable) e.preventDefault();
-    });
+    };
+    t.addEventListener("keydown", keyDown);
+    if (page) {
+      // (words chosen may leave the page with the keys: they are the program's still)
+      document.addEventListener("keydown", (e) => {
+        if (e.target === t || !(this.chosen() || c.contains(e.target)) || (e.target !== document.body && !this.root.contains(e.target))) return;
+        if (!((this.mods(e) & 2) && e.code === "KeyC")) t.focus({ preventScroll: true });
+        keyDown(e);
+      });
+      document.addEventListener("copy", (e) => {
+        if (!this.chosen() || !e.clipboardData) return;
+        e.clipboardData.setData("text/plain", this.chosenText());
+        e.preventDefault();
+      });
+    }
     t.addEventListener("keyup", (e) => {
       this.push({ kind: EV.keyUp, key: e.code || e.key, mods: this.mods(e) });
     });
@@ -1042,6 +1161,9 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
       const v = t.value;
       t.value = "";
       if (v) this.push({ kind: EV.text, text: v });
+      // (Delete in the browser's menu for a text box)
+      else if (this.fieldOpen && /^deleteContent/.test(e.inputType || "")) this.push({ kind: EV.keyDown, key: "Delete", mods: 0 });
+      this.fieldEnd();
     });
     t.addEventListener("compositionupdate", (e) => {
       this.push({ kind: EV.compose, text: e.data || "", x: textEncoder.encode(e.data || "").length });
@@ -1072,13 +1194,24 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
         return;
       }
       if (pasteKey) { this.push(pasteKey); pasteKey = null; }
+      // (Paste in the browser's menu for a text box)
+      else if (this.fieldOpen) this.push({ kind: EV.keyDown, key: "KeyV", mods: 2 });
+      this.fieldEnd();
     });
-    t.addEventListener("copy", (e) => {
-      if (e.clipboardData && this.clip) { e.clipboardData.setData("text/plain", this.clip); e.preventDefault(); }
-    });
-    t.addEventListener("cut", (e) => {
-      if (e.clipboardData && this.clip) { e.clipboardData.setData("text/plain", this.clip); e.preventDefault(); }
-    });
+    const copied = (cut) => (e) => {
+      if (this.chosen()) return;               // (the words chosen on the page: the document's)
+      if (this.fieldOpen) {
+        // (the browser's menu for a text box: what was chosen in it, and Cut the program's to do)
+        if (e.clipboardData) { e.clipboardData.setData("text/plain", t.value); e.preventDefault(); }
+        this.clip = t.value;
+        if (cut) this.push({ kind: EV.keyDown, key: "KeyX", mods: 2 });
+        this.fieldEnd();
+        return;
+      }
+      if (e.clipboardData && this.clip && this.clipFresh) { e.clipboardData.setData("text/plain", this.clip); e.preventDefault(); }
+    };
+    t.addEventListener("copy", copied(false));
+    t.addEventListener("cut", copied(true));
     // the window
     const resized = () => {
       const was = [this.w, this.h, this.scale];
@@ -1113,16 +1246,40 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
   schedule() {
     if (this.pending || this.stopped || !this.rt) return;
     this.pending = true;
-    requestAnimationFrame(() => this.frame());
+    this.raf = requestAnimationFrame(() => { this.raf = 0; this.frame(); });
+  }
+  runNow() {
+    // (0.99.48: what came is taken now, not with the next picture: a key or a click whose answer the
+    // browser waits for)
+    if (this.inFrame) return;
+    this.ask(7);
+    // (a frame may take one input and leave the next: until none waits)
+    this.lastWait = 1;
+    for (let i = 0; i < 6 && (this.events.length || this.lastWait === 0) && !this.stopped; i++) this.frame();
+  }
+  ask(what) {
+    const ex = this.rt && this.rt.instance && this.rt.instance.exports;
+    return ex && ex.retro_page && !this.stopped ? ex.retro_page(what) : 0;
+  }
+  asked(what) {
+    // (... an answer in words)
+    const n = this.ask(what);
+    if (n <= 0) return "";
+    const p = this.rt.instance.exports.retro_page_out();
+    return decodeAt(this.rt.u8(), p, p + n);
   }
   frame() {
+    if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
     this.pending = false;
     if (this.stopped) return;
     if (this.timer) { clearTimeout(this.timer); this.timer = 0; }
     let wait;
+    this.inFrame = true;
     try {
-      wait = this.rt.instance.exports.retro_frame();
+      wait = this.lastWait = this.rt.instance.exports.retro_frame();
+      this.inFrame = false;
     } catch (e) {
+      this.inFrame = false;
       this.stopped = true;
       this.rt.flushConsole();
       if (e instanceof RetroExit) return;
@@ -1145,8 +1302,301 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
       this.fail(this.rt.lastError || "an error the program did not catch");
       return;
     }
-    if (wait === 0 || this.events.length) this.schedule();
-    else if (wait > 0) this.timer = setTimeout(() => { this.timer = 0; this.schedule(); }, wait);
+    // (0.99.48: something moves -- a frame within a picture's time -- goes on with the next picture:
+    // a timer first, then the picture after it, was every second one, 30 a second; a longer wait
+    // ends a little early, the picture after it in time)
+    if (wait >= 0 && (wait <= 20 || this.events.length)) this.schedule();
+    else if (wait > 0) this.timer = setTimeout(() => { this.timer = 0; this.schedule(); }, Math.max(1, wait - 8));
+    if (this.surface && this.surface !== this.canvas) {
+      this.wordsDue = true;
+      const now = performance.now();
+      // (what is chosen moves with its words; a program that never rests -- a clock's hand, a picture
+      // loading -- has them laid every other second while nobody scrolls or types)
+      if (this.sel || now - Math.max(this.wordsAt, this.askedAt || 0) > 2000) this.layWords();
+      else {
+        clearTimeout(this.wordsTimer);
+        this.wordsTimer = setTimeout(() => this.layWords(), 150);
+      }
+    }
+  }
+  // (0.99.48) The program's words as the page's own: laid over the canvas where they are drawn, in the
+  // program's fonts and as wide, seen by nobody -- the canvas shows them -- but the browser: chosen
+  // with the mouse, copied, found, a link's a link. Done once the program rests: nothing while it
+  // scrolls or moves, unless something is chosen.
+  layWords() {
+    clearTimeout(this.wordsTimer);
+    if (!this.surface || this.surface === this.canvas || this.stopped || this.inFrame) return;
+    this.wordsDue = false;
+    this.wordsAt = performance.now();
+    const t = this.asked(2);
+    const k = this.dpr();
+    if (t === this.wordsText && k === this.wordsDpr) return;
+    this.wordsText = t;
+    this.wordsDpr = k;
+    const lines = t.split("\n");
+    this.markWith(lines[0] || "0 0 128");
+    const old = new Map();
+    for (const w of this.words) { const l = old.get(w.key); if (l) l.push(w); else old.set(w.key, [w]); }
+    const sel = this.chosen() ? getSelection() : null;
+    const now = [];
+    let prev = null;
+    for (let i = 1; i < lines.length; i++) {
+      const f = lines[i].split("\t");
+      if (f.length < 11) continue;
+      const fl = +f[4], url = f[9], text = f[10];
+      const key = (fl & 1) + "\t" + url + "\t" + text;
+      const l = old.get(key);
+      let w = l && l.length ? l.shift() : null;
+      const isNew = !w;
+      if (isNew) {
+        const el = document.createElement(url ? "a" : "span");
+        const node = document.createTextNode(text);
+        el.appendChild(node);
+        el.style.cssText = "position:absolute;transform-origin:0 0;margin:0;padding:0;color:transparent;text-decoration:none;" +
+                           "-webkit-user-drag:none;" + ((fl & 1) && !url ? "cursor:text;" : "cursor:inherit;") +
+                           ((fl & 1) ? "-webkit-user-select:text;user-select:text" : "");
+        if (url) {
+          el.href = url;
+          el.target = "_blank";
+          el.rel = "noopener noreferrer";
+          el.tabIndex = -1;
+        }
+        w = { key, el, node, text, free: !!(fl & 1), url, at: "" };
+      }
+      w.gone = false;
+      w.rtl = !!(fl & 16);
+      w.x = +f[0] / k; w.y = +f[1] / k; w.w = +f[2] / k; w.h = +f[3] / k;
+      w.font = +f[5]; w.em = +f[6] / 100 / k; w.bold = !!(fl & 2); w.italic = !!(fl & 4);
+      w.cut = [(+f[7] - +f[0]) / k, (+f[0] + +f[2] - +f[7] - +f[8]) / k];
+      // (a new line of words, or the same as the word before: for what is copied)
+      w.line = !prev || Math.abs(w.y + w.h / 2 - prev.y - prev.h / 2) > Math.min(w.h, prev.h) / 2;
+      w.gap = prev && !w.line ? w.x - prev.x - prev.w : 0;
+      this.placeWord(w);
+      if (isNew) this.surface.insertBefore(w.el, prev ? prev.el.nextSibling : this.surface.firstChild);
+      else if (prev && !(prev.el.compareDocumentPosition(w.el) & 4)) prev.el.after(w.el);
+      now.push(w);
+      prev = w;
+    }
+    for (const l of old.values()) for (const w of l) {
+      // (words chosen and scrolled out of sight stay chosen)
+      if (sel && w.free && sel.containsNode(w.node, true)) {
+        w.gone = true;
+        w.el.style.left = "-99999px";
+        w.at = "";
+        now.push(w);
+      } else w.el.remove();
+    }
+    this.words = now;
+  }
+  placeWord(w) {
+    const ready = this.faces.get(w.font) === true;
+    const st = [w.x, w.y, w.w, w.h, w.em, w.font, ready, w.rtl, w.cut].join();
+    if (st === w.at) return;
+    w.at = st;
+    const font = ready ? w.em + "px 'retro-face-" + w.font + "'"
+      : (w.italic ? "italic " : "") + (w.bold ? "bold " : "") + w.em + "px " +
+        (w.font >= 8 && w.font < 12 ? "monospace" : w.font >= 4 && w.font < 8 ? "serif" : "sans-serif");
+    const c = this.measureCtx();
+    c.font = font;
+    const wide = c.measureText(w.text).width || 1;
+    const s = w.el.style;
+    s.font = font;
+    s.lineHeight = s.height = w.h + "px";
+    s.left = w.x + "px";
+    s.top = w.y + "px";
+    s.direction = w.rtl ? "rtl" : "";
+    s.transform = Math.abs(w.w - wide) > 0.3 ? "scaleX(" + (w.w / wide).toFixed(4) + ")" : "";
+    s.clipPath = w.cut[0] > 0.5 || w.cut[1] > 0.5 ? "inset(0 " + (w.cut[1] * wide / w.w) + "px 0 " + (w.cut[0] * wide / w.w) + "px)" : "";
+  }
+  wantFaces() {
+    // (the program's own fonts given to the page the first time words are chosen: each letter as wide
+    // as it is drawn)
+    if (typeof FontFace === "undefined" || !document.fonts) return;
+    for (const n of new Set(this.words.map((w) => w.font))) {
+      if (this.faces.has(n)) continue;
+      this.faces.set(n, false);
+      const size = this.ask(100 + n);
+      if (size <= 0) continue;
+      const p = this.rt.instance.exports.retro_page_out();
+      const face = new FontFace("retro-face-" + n, this.rt.u8().slice(p, p + size));
+      face.load().then(() => {
+        document.fonts.add(face);
+        this.faces.set(n, true);
+        for (const w of this.words) if (w.font === n && !w.gone) this.placeWord(w);
+      }).catch(() => {});
+    }
+  }
+  markWith(rgb) {
+    // (what is chosen, in the program's own color for it, seen through)
+    if (this.markRgb === rgb) return;
+    this.markRgb = rgb;
+    const css = ".retro-words ::selection{color:transparent;background:rgba(" + rgb.trim().split(" ").join(",") + ",0.38)}" +
+                ".retro-words::selection{background:transparent}";
+    try {
+      if (!this.markSheet) {
+        this.markSheet = new CSSStyleSheet();
+        document.adoptedStyleSheets = document.adoptedStyleSheets.concat(this.markSheet);
+      }
+      this.markSheet.replaceSync(css);
+    } catch (e) {
+      if (!this.markTag) { this.markTag = document.createElement("style"); document.head.appendChild(this.markTag); }
+      this.markTag.textContent = css;
+    }
+  }
+  wordAt(e, near, any) {
+    // (the word under the pointer, a free one unless `any`; `near`: the nearest, its own line first)
+    const r = this.canvas.getBoundingClientRect();
+    const x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, least = Infinity;
+    for (const w of this.words) {
+      if (w.gone || !(w.free || any)) continue;
+      const dx = Math.max(w.x - x, 0, x - w.x - w.w), dy = Math.max(w.y - y, 0, y - w.y - w.h);
+      const far = dy * 8 + dx;
+      if (far < least && (near || far <= 0)) { least = far; best = w; }
+    }
+    return best;
+  }
+  placeIn(w, e) {
+    // (between which letters of `w` the pointer is)
+    const r = this.canvas.getBoundingClientRect();
+    if (e.clientY < r.top + w.y) return 0;
+    if (e.clientY > r.top + w.y + w.h) return w.text.length;
+    const range = document.createRange();
+    let lo = 0, hi = w.text.length;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      range.setStart(w.node, m);
+      range.setEnd(w.node, m + 1);
+      const q = range.getBoundingClientRect();
+      const mid = q.left + q.width / 2;
+      if (w.rtl ? e.clientX < mid : e.clientX > mid) lo = m + 1; else hi = m;
+    }
+    const code = w.text.charCodeAt(lo);
+    return code >= 0xDC00 && code < 0xE000 ? lo + 1 : lo;
+  }
+  mark() {
+    const s = this.sel;
+    if (s) getSelection().setBaseAndExtent(s.a.w.node, Math.min(s.a.i, s.a.w.text.length), s.b.w.node, Math.min(s.b.i, s.b.w.text.length));
+  }
+  chosen() {
+    // (words of the program are chosen on the page now)
+    if (!this.surface || this.surface === this.canvas) return false;
+    const s = typeof getSelection === "function" ? getSelection() : null;
+    return !!s && s.rangeCount > 0 && !s.isCollapsed && this.surface.contains(s.anchorNode);
+  }
+  wordAround(w, i) {
+    const is = (ch) => ch !== undefined && /[\p{L}\p{M}\p{N}_'\u2019]/u.test(ch);
+    let a = i, b = i;
+    if (!is(w.text[i]) && is(w.text[i - 1])) { a = i - 1; b = i; }
+    if (!is(w.text[a])) return [a, Math.min(w.text.length, a + 1)];
+    while (a > 0 && is(w.text[a - 1])) a--;
+    while (b < w.text.length && is(w.text[b])) b++;
+    return [a, b];
+  }
+  chooseFrom(e) {
+    // (a press on free words: they are chosen from there -- two clicks a word, three its line)
+    if (e.pointerType === "touch") { this.unchoose(); return; }
+    if (this.wordsDue) this.layWords();
+    const w = this.wordAt(e, false, false);
+    if (!w || w.url) { this.unchoose(); return; }
+    this.wantFaces();
+    const now = performance.now(), last = this.lastChoose;
+    const n = last && now - last.t < 500 && Math.abs(e.clientX - last.x) < 5 && Math.abs(e.clientY - last.y) < 5 ? last.n + 1 : 1;
+    this.lastChoose = { t: now, x: e.clientX, y: e.clientY, n };
+    const i = this.placeIn(w, e);
+    if (e.shiftKey && this.sel) this.sel.b = { w, i };
+    else if (n === 2) { const [a, b] = this.wordAround(w, i); this.sel = { a: { w, i: a }, b: { w, i: b } }; }
+    else if (n > 2) this.sel = { a: { w, i: 0 }, b: { w, i: w.text.length } };
+    else this.sel = { a: { w, i }, b: { w, i } };
+    this.choosing = n === 1 || e.shiftKey;
+    this.mark();
+  }
+  chooseTo(e) {
+    const w = this.sel && this.wordAt(e, true, false);
+    if (!w) return;
+    this.sel.b = { w, i: this.placeIn(w, e) };
+    this.mark();
+  }
+  chooseEnd() {
+    this.choosing = false;
+    const s = this.sel;
+    if (s && s.a.w === s.b.w && s.a.i === s.b.i) this.unchoose();
+  }
+  chooseUnder(e) {
+    // (a right click on words nobody chose: the word, or all a control says, so there is what to copy)
+    if (this.wordsDue) this.layWords();
+    const w = this.wordAt(e, false, true);
+    if (!w || w.url || (this.chosen() && getSelection().containsNode(w.node, true))) return;
+    this.wantFaces();
+    if (w.free) {
+      const [a, b] = this.wordAround(w, this.placeIn(w, e));
+      this.sel = { a: { w, i: a }, b: { w, i: b } };
+    } else {
+      w.el.style.webkitUserSelect = w.el.style.userSelect = "text";
+      this.sel = { a: { w, i: 0 }, b: { w, i: w.text.length } };
+    }
+    this.mark();
+  }
+  chooseAll() {
+    this.layWords();
+    const l = this.words.filter((w) => w.free);
+    if (!l.length) return;
+    this.wantFaces();
+    this.sel = { a: { w: l[0], i: 0 }, b: { w: l[l.length - 1], i: l[l.length - 1].text.length } };
+    this.mark();
+  }
+  unchoose() {
+    this.choosing = false;
+    if (this.chosen()) getSelection().removeAllRanges();
+    if (!this.sel) return;
+    this.sel = null;
+    this.words = this.words.filter((w) => { if (w.gone) w.el.remove(); return !w.gone; });
+    this.input.focus({ preventScroll: true });
+  }
+  chosenText() {
+    // (as a page's: the words of a line on a line)
+    const s = getSelection(), r = s.getRangeAt(0);
+    let out = "", first = true;
+    const l = this.words.filter((w) => s.containsNode(w.node, true));
+    l.sort((a, b) => (a.el.compareDocumentPosition(b.el) & 4) ? -1 : 1);
+    for (const w of l) {
+      if (!w.free && l.length > 1) continue;
+      const a = w.node === r.startContainer ? r.startOffset : 0;
+      const b = w.node === r.endContainer ? r.endOffset : w.text.length;
+      if (!first) out += w.line ? "\n" : w.gap > w.em * 0.12 && !/\s$/.test(out) && !/^\s/.test(w.text) ? " " : "";
+      out += w.text.slice(a, b);
+      first = false;
+    }
+    return out.replace(/[ \t]+$/gm, "").replace(/\u200b/g, "");
+  }
+  browsers(e, m) {
+    // (a key the browser has a use for)
+    const c = e.code;
+    if (/^F(3|5|11|12)$/.test(c)) return true;
+    if ((m & 4) && !(m & 2) && /^(ArrowLeft|ArrowRight|Home)$/.test(c)) return true;
+    if (!(m & 2) || (m & 4)) return false;
+    if (m & 1) return /^(Key[IJCRTNBKMP]|Delete|Tab)$/.test(c);
+    return /^(Key[RFGPDULTNWHJ]|Equal|Minus|Digit\d|Numpad(Add|Subtract|0)|Tab)$/.test(c);
+  }
+  fieldMenu(e) {
+    // (a right click on a text box of the program's: the browser's own menu for one -- the hidden box
+    // under the pointer with what is chosen in the program's --, Cut and Paste told as keys)
+    const t = this.input, r = this.root.getBoundingClientRect();
+    t.value = this.asked(5);
+    t.readOnly = !this.ask(6);
+    this.fieldOpen = true;
+    Object.assign(t.style, { left: (e.clientX - r.left - 12) + "px", top: (e.clientY - r.top - 12) + "px",
+                             width: "24px", height: "24px", zIndex: "5" });
+    t.focus({ preventScroll: true });
+    t.select();
+  }
+  fieldEnd() {
+    if (!this.fieldOpen) return;
+    this.fieldOpen = false;
+    const t = this.input;
+    t.value = "";
+    t.readOnly = false;
+    Object.assign(t.style, { width: "2px", zIndex: "-1" });
   }
   // the program ended (File, Exit): the window closes when the browser
   // lets it (a page opened by a script, an installed app); else the page
@@ -1385,6 +1835,13 @@ registerProcessor("retro-sound", RetroSound);`;
       return st.battery.level + (st.battery.charging ? " charging" : "");
     case "clip.picture":
       return this.clipPicture || "";
+    case "clip.paste":
+      // (0.99.48: Paste in a menu of the program's: the browser gives the clipboard's text when it is
+      // asked -- it may ask the user first --, and it comes to the box as Ctrl+V)
+      if (!nav.clipboard || !nav.clipboard.readText) return "0";
+      nav.clipboard.readText().then((s) => { this.clip = s; }).catch(() => {})
+        .then(() => this.push({ kind: EV.keyDown, key: "KeyV", mods: 2 }));
+      return "1";
     case "dark":
       return typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: dark)").matches ? "1" : "0";
     case "online":
@@ -2264,6 +2721,11 @@ registerProcessor("retro-sound", RetroSound);`;
     return w;
   }
   // pages: iframes over the canvas
+  webChanged() {
+    // (0.99.48: a page did something: the app takes it in its next frame)
+    this.webTold = (this.webTold || 0) + 1;
+    this.schedule();
+  }
   page(key) {
     let p = this.pages.get(key);
     if (!p) {
@@ -2283,10 +2745,19 @@ registerProcessor("retro-sound", RetroSound);`;
           p.title = w.document.title || "";
           p.url = w.location.href;
           // (the app's own pages: retro.post)
-          if (!w.retro) w.retro = { post: (m) => { p.notes.push(String(m)); this.schedule(); } };
-          w.addEventListener("retro", () => {});
+          if (!w.retro) w.retro = { post: (m) => { p.notes.push(String(m)); this.webChanged(); } };
+          // (0.99.48: what else changes of it told too -- its title, a step in its own history --,
+          // not looked for ten times a second)
+          const told = () => this.webChanged();
+          w.addEventListener("popstate", told);
+          w.addEventListener("hashchange", told);
+          for (const f of ["pushState", "replaceState"]) {
+            const o = w.history[f];
+            w.history[f] = function () { const r = o.apply(this, arguments); told(); return r; };
+          }
+          if (w.document.head) new w.MutationObserver(told).observe(w.document.head, { childList: true, subtree: true, characterData: true });
         } catch (e) { /* another site's: not ours to read */ }
-        this.schedule();
+        this.webChanged();
       });
       this.root.appendChild(f);
       this.pages.set(key, p);
@@ -2303,7 +2774,7 @@ registerProcessor("retro-sound", RetroSound);`;
         for (const p of self.pages.values())
           if (p.frame.contentWindow === e.source && e.data && e.data.retro !== undefined) {
             p.notes.push(String(e.data.retro));
-            self.schedule();
+            self.webChanged();
           }
       });
     }
@@ -2360,7 +2831,7 @@ registerProcessor("retro-sound", RetroSound);`;
         return n;
       },
       rw_title: (p) => { if (typeof document !== "undefined") document.title = str(p); },
-      rw_cursor: (k) => { self.canvas.style.cursor = CURSORS[k] || "default"; },
+      rw_cursor: (k) => { (self.surface || self.canvas).style.cursor = CURSORS[k] || "default"; },
       rw_event: (out) => {
         const e = self.events.shift();
         if (!e) return 0;
@@ -2388,6 +2859,7 @@ registerProcessor("retro-sound", RetroSound);`;
       rw_want_text: (code) => self.keysFor(code, false),
       rw_clip_put: (p, n) => {
         self.clip = text(p, n);
+        self.clipFresh = true;
         if (navigator.clipboard && navigator.clipboard.writeText)
           navigator.clipboard.writeText(self.clip).catch(() => {});
       },
@@ -2716,6 +3188,21 @@ registerProcessor("retro-sound", RetroSound);`;
         f.style.zoom = zoom > 0 ? String(zoom) : "";
         f.style.display = "block";
       },
+      rw_web_cut: (key, holes) => {
+        // (0.99.48: the app's menu over the page left open in its frame, the page alive round it; a
+        // press there is the app's. In parts of the frame's size: its zoom leaves them as they are)
+        const p = self.pages.get(str(key));
+        if (!p) return;
+        const n = str(holes).split(" ").map(Number), w = Math.max(1, n[0]), h = Math.max(1, n[1]);
+        if (n.length < 6) { p.frame.style.clipPath = ""; return; }
+        const at = (x, y) => (100 * x / w).toFixed(3) + "% " + (100 * y / h).toFixed(3) + "%";
+        const pts = [at(0, 0), at(w, 0), at(w, h), at(0, h), at(0, 0)];
+        for (let i = 2; i + 3 < n.length; i += 4) {
+          const [x, y, a, b] = n.slice(i, i + 4);
+          pts.push(at(x, y), at(x + a, y), at(x + a, y + b), at(x, y + b), at(x, y), at(0, 0));
+        }
+        p.frame.style.clipPath = "polygon(evenodd, " + pts.join(", ") + ")";
+      },
       rw_web_hide: (key) => { const p = self.pages.get(str(key)); if (p) p.frame.style.display = "none"; },
       rw_web_focus: (key) => {
         // (0.99.1: webFocus -- the keyboard to the page)
@@ -2751,6 +3238,7 @@ registerProcessor("retro-sound", RetroSound);`;
         const p = self.page(str(key));
         p.hosts = str(hosts).split("\n").filter(Boolean);
       },
+      rw_web_told: () => self.webTold || 0,
       rw_web_state: (key, buf, cap) => {
         const p = self.pages.get(str(key));
         if (!p) return 0;
@@ -3430,6 +3918,35 @@ function webgpuStart() {
   })();
 }
 
+// (0.99.48) The kit's fonts fetched after the start, one at a time, behind everything else: through the
+// page's service worker -- offline, from its copies (a read later, from a thread, may not go through
+// it). Not where the browser is asked to save data: read when a PDF or a canvas asks for one.
+async function kitFiles(rt, list) {
+  if (navigator.connection && navigator.connection.saveData) return;
+  for (const [url] of list) await kitFile(rt, url, "low");
+}
+// (one of them, asked for once)
+function kitFile(rt, url, priority) {
+  const n = rt.fs.nodes.get("/" + url);
+  if (!n || !n.later) return null;
+  if (!n.coming) n.coming = (async () => {
+    try {
+      const r = await fetch(url, priority ? { priority } : undefined);
+      if (!r.ok) return;
+      const d = new Uint8Array(await r.arrayBuffer());
+      if (n.later) { n.data = d; n.size = d.length; n.later = false; }
+    } catch (e) { /* (fetched when first read) */ }
+  })();
+  return n.coming;
+}
+// (the faces of the bits in `mask`, in the kit's order)
+const KIT_FACES = ["FreeSans", "FreeSansBold", "FreeSansOblique", "FreeSansBoldOblique", "FreeSerif", "FreeSerifBold",
+                   "FreeSerifItalic", "FreeSerifBoldItalic", "FreeMono", "FreeMonoBold", "FreeMonoOblique",
+                   "FreeMonoBoldOblique"];
+function kitFaces(rt, mask) {
+  return Promise.all(KIT_FACES.filter((n, i) => mask >> i & 1).map((n) => kitFile(rt, "kit/fonts/" + n + ".ttf.z")));
+}
+
 async function boot(opts) {
   const root = typeof opts.element === "string" ? document.querySelector(opts.element)
              : opts.element || document.getElementById("retro") || document.body;
@@ -3441,6 +3958,29 @@ async function boot(opts) {
   // program starts, a bigger one when it is first read; a video or a sound
   // is played from its address)
   const preload = opts.preload != null ? opts.preload : 1 << 20;
+  const want = opts.threads && opts.threads.wasm && !/[?&]threads=0\b/.test(location.search);
+  const sw = opts.serviceWorker && "serviceWorker" in navigator && location.protocol !== "file:";
+  const alone = typeof SharedArrayBuffer !== "undefined" && self.crossOriginIsolated;
+  // (0.99.48: what the start waits for asked for side by side -- the program, compiled as it comes, the
+  // app's files, what it saved --, not one after another. Each with the hash the build wrote: a copy
+  // changed on the way is refused)
+  const program = (url) => {
+    const sum = opts.integrity && opts.integrity[url];
+    const got = (async () => {
+      const r = await fetch(url, sum ? { integrity: sum } : undefined);
+      return r.headers.get("content-type") === "application/wasm" ? WebAssembly.compileStreaming(r)
+           : WebAssembly.compile(await r.arrayBuffer());
+    })();
+    got.catch(() => {});           // (told where it is waited for)
+    return { url, got };
+  };
+  let early = null;
+  if (typeof WebAssembly === "object" && (!want || alone || !sw) && !(opts.threads && opts.threads.only && !alone))
+    early = program(want && alone ? opts.threads.wasm : opts.wasm || "app.wasm");
+  rt.fsOpening = rt.fs.open();
+  rt.fsOpening.catch(() => {});
+  rt.driver.appName = opts.name || "app";        // (first: the secrets are kept by it)
+  const secrets = rt.driver.openSecrets().catch(() => {});
   const media = /\.(mp4|m4v|webm|ogv|mov|mp3|m4a|ogg|oga|opus|wav|flac|aac)$/i;
   await Promise.all((opts.files || []).map(async (f) => {
     const [url, size] = Array.isArray(f) ? f : [f, 0];
@@ -3452,24 +3992,20 @@ async function boot(opts) {
       else console.warn("retro: " + url + " was not loaded (" + r.status + ")");
     } catch (e) { console.warn("retro: " + url + " was not loaded", e); }
   }));
-  // the kit's own files (its fonts, under a megabyte): fetched with the page, through its service
-  // worker -- offline, from its copies (a read later, from a thread, may not go through it); one
-  // that does not come is fetched when first read
-  await Promise.all((opts.kit || []).map(async ([url, size]) => {
-    try {
-      const r = await fetch(url);
-      if (r.ok) { rt.fs.addFile("/" + url, new Uint8Array(await r.arrayBuffer()), true, url); return; }
-    } catch (e) { /* (fetched when first read) */ }
+  // the kit's own files (its fonts): the start does not wait for them (0.99.48: it did, for all
+  // twelve) but for the one its first frame draws in -- FreeSans, asked for now beside the program;
+  // none for an app with its own font (`kitFaces`). The others once that frame stands, in the quiet
+  // (`kitFiles`), or when one is first read
+  for (const [url, size, first] of opts.kit || []) {
     rt.fs.addLater("/" + url, url, size);
-  }));
+    if (first) kitFile(rt, url);
+  }
   // threads (a build with them) where the page may share memory with its
   // workers: kept apart from other sites (crossOriginIsolated). A server
   // that does not say so is helped by the service worker, which does: the
   // page is loaded once more through it. Else (or ?threads=0): one thread.
   let threads = null;
-  const want = opts.threads && opts.threads.wasm && !/[?&]threads=0\b/.test(location.search);
-  const sw = opts.serviceWorker && "serviceWorker" in navigator && location.protocol !== "file:";
-  if (want && typeof SharedArrayBuffer !== "undefined" && self.crossOriginIsolated) threads = opts.threads;
+  if (want && alone) threads = opts.threads;
   else if (want && sw && !onceIsolated()) {
     try {
       await navigator.serviceWorker.register(opts.serviceWorker);
@@ -3505,7 +4041,6 @@ async function boot(opts) {
       if (!threads.only) threads = null;
     }
   }
-  if (sw && !threads) navigator.serviceWorker.register(opts.serviceWorker).catch(() => {});
   if (!threads && opts.threads && opts.threads.only) {
     // (built with threads alone: a page that may not have them says so)
     rt.driver.fail("This app needs threads: a browser that keeps the page apart from other sites " +
@@ -3513,24 +4048,26 @@ async function boot(opts) {
                    "over https or from localhost).");
     return rt;
   }
-  rt.driver.appName = opts.name || "app";
-  await rt.driver.openSecrets().catch(() => {});
+  await secrets;
   if (typeof WebAssembly !== "object") {
     rt.driver.fail("This app needs WebAssembly: a browser of the last few years (Chrome, Edge, " +
                    "Firefox, Safari), with WebAssembly not turned off.");
     return rt;
   }
-  // (with the hash the build wrote: a copy changed on the way is refused)
   const wasmUrl = threads ? threads.wasm : opts.wasm || "app.wasm";
-  const sum = opts.integrity && opts.integrity[wasmUrl];
-  const wasm = await fetch(wasmUrl, sum ? { integrity: sum } : undefined);
+  if (!early || early.url !== wasmUrl) early = program(wasmUrl);
   try {
-    await rt.start(wasm.headers.get("content-type") === "application/wasm" ? wasm
-                   : await wasm.arrayBuffer(), threads);
+    await rt.start(await early.got, threads);
   } catch (e) {
     rt.driver.fail(e);
     throw e;
   }
+  // (the first frame stands: now what the next visit, and a PDF, will want)
+  const later = typeof requestIdleCallback === "function" ? (f) => requestIdleCallback(f, { timeout: 4000 }) : (f) => setTimeout(f, 1000);
+  later(() => {
+    if (sw && !threads) navigator.serviceWorker.register(opts.serviceWorker).catch(() => {});
+    kitFiles(rt, opts.kit || []);
+  });
   return rt;
 }
 

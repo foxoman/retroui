@@ -199,10 +199,13 @@ static int gPointerKind;   /* (0.99.34) the cursor the app asks for (uirelays_po
     [self addGestureRecognizer:h];
   }
   if (@available(iOS 13.4, *)) {
-    UIPanGestureRecognizer *sp = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(scrolled:)];
-    sp.allowedScrollTypesMask = UIScrollTypeMaskAll;
-    sp.allowedTouchTypes = @[];        /* (no finger: a finger's drag is the app's own) */
-    [self addGestureRecognizer:sp];
+    /* (0.99.48: a wheel's notches and a trackpad's fingers apart) */
+    for (int k = 0; k < 2; k++) {
+      UIPanGestureRecognizer *sp = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(scrolled:)];
+      sp.allowedScrollTypesMask = k ? UIScrollTypeMaskContinuous : UIScrollTypeMaskDiscrete;
+      sp.allowedTouchTypes = @[];      /* (no finger: a finger's drag is the app's own) */
+      [self addGestureRecognizer:sp];
+    }
     [self addInteraction:[[UIPointerInteraction alloc] initWithDelegate:self]];
   }
   NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
@@ -377,12 +380,21 @@ static int touchMeta(UIEvent *event) {
   int ny = (int)wheelY, nx = (int)wheelX;
   wheelY -= ny;
   wheelX -= nx;
-  if (g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled) panLast = CGPointZero;
-  if (nx == 0 && ny == 0) return;
+  BOOL over = g.state == UIGestureRecognizerStateEnded || g.state == UIGestureRecognizerStateCancelled;
+  if (over) panLast = CGPointZero;
+  /* (a mouse's wheel: notches, gliding; a trackpad's fingers are followed, and the app glides on when
+     they leave it: button 1) */
+  BOOL pad = g.allowedScrollTypesMask == UIScrollTypeMaskContinuous;
+  if (nx == 0 && ny == 0 && !(pad && (dx != 0 || dy != 0 || over))) return;
   CGPoint p = [g locationInView:self];
   pushMove((int)(p.x * gScale), (int)(p.y * gScale));
   UrEvent *e = push(UR_WHEEL);
   e->x = nx; e->y = ny;
+  if (pad) {
+    e->tilt = (float)(-dx * gScale);     /* (UR_WHEEL: the pad's pixels, right and up > 0) */
+    e->azimuth = (float)(dy * gScale);
+    e->button = over ? 1 : 0;
+  }
   e->meta = metaOf(g.modifierFlags) | 0x100;
 }
 

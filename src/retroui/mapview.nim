@@ -919,7 +919,7 @@ proc mapView*(m: var MapState; height = -1;
   ## value, and can choose it. `MapState.only`: the countries shown (`showPart`), the rest faint.
   result.country = -1
   result.marker = -1
-  let h = if height < 0: remainingH() else: height
+  let h = if height < 0: fillH() else: height
   let r = place(0, max(dp(60), h), fill = true)
   # (a right-to-left interface does not mirror the map: west stays at the left)
   beginKeepSides(r)
@@ -1005,9 +1005,9 @@ proc mapView*(m: var MapState; height = -1;
       m.lat = unprojV(cv, m.projection)
     if finger() and hit.clicked and ui.clicks >= 2: zoomAt(m, v, mx, my, 2)
     # the wheel zooms at the mouse
-    if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
+    if mouseIn(r) and wheeled() and not ui.wheelUsed:
       ui.wheelUsed = true
-      zoomAt(m, v, mx, my, pow(1.25, float(ui.wheel)))
+      zoomAt(m, v, mx, my, pow(1.25, wheelTurns()))
     # keys, with the focus (0.99.43: the arrows go from country to country; with Ctrl they move
     # the view, as they did by themselves before)
     if hit.focused:

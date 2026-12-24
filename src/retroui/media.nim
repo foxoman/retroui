@@ -727,7 +727,7 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
     endFrameHooks.add hideCovered
     onMemoryPressure(videosLetGo)
   let barH = if controls: CtrlH + dp(6) else: 0
-  let hh = if height < 0: remainingH() else: height
+  let hh = if height < 0: fillH() else: height
   let r = place(if w > 0: w else: 0, hh, fill = w <= 0)
   let area = rect(r.x, r.y, r.w, max(dp(20), r.h - barH))
   let id = idOfLabel("video:", k)

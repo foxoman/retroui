@@ -621,26 +621,16 @@ proc hasSubFolders*(dir: string; showHidden = false): bool =
 
 # ---- kinds ------------------------------------------------------------------------
 
-let kindsByExt = [         # (0.99.16: a `let`, read in place -- a const of seqs was copied each
-                          # time it was read, with Nim 2.2)
-  (fkText, @["txt", "md", "log", "csv", "tsv", "ini", "cfg", "conf", "rst",
-             "srt", "nfo", "readme"]),
-  (fkCode, @["nim", "nims", "nimble", "c", "h", "cpp", "hpp", "cc", "m", "js",
-             "ts", "py", "rb", "go", "rs", "java", "kt", "swift", "sh", "bat",
-             "ps1", "json", "xml", "html", "htm", "css", "yaml", "yml", "toml",
-             "sql", "lua", "php", "cs", "pl", "zig", "v", "d", "asm"]),
-  (fkDocument, @["pdf", "doc", "docx", "odt", "rtf", "xls", "xlsx", "ods",
-                 "ppt", "pptx", "odp", "epub"]),
-  (fkImage, @["png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "ico", "tif",
-              "tiff", "heic", "heif", "psd"]),
-  (fkAudio, @["mp3", "wav", "ogg", "opus", "flac", "m4a", "aac", "wma", "mid",
-              "midi", "amr"]),
-  (fkVideo, @["mp4", "mkv", "avi", "mov", "webm", "wmv", "3gp", "m4v", "flv",
-              "mpg", "mpeg"]),
-  (fkArchive, @["zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst",
-                "jar", "iso"]),
-  (fkApp, @["apk", "exe", "msi", "app", "deb", "rpm", "appimage", "so", "dll",
-            "dylib", "bin"])]
+const kindsByExt = [       # (0.99.48: the words of each in one text, nothing made as the program starts)
+  (fkText, "txt md log csv tsv ini cfg conf rst srt nfo readme"),
+  (fkCode, "nim nims nimble c h cpp hpp cc m js ts py rb go rs java kt swift sh bat ps1 json " &
+    "xml html htm css yaml yml toml sql lua php cs pl zig v d asm"),
+  (fkDocument, "pdf doc docx odt rtf xls xlsx ods ppt pptx odp epub"),
+  (fkImage, "png jpg jpeg gif bmp webp svg ico tif tiff heic heif psd"),
+  (fkAudio, "mp3 wav ogg opus flac m4a aac wma mid midi amr"),
+  (fkVideo, "mp4 mkv avi mov webm wmv 3gp m4v flv mpg mpeg"),
+  (fkArchive, "zip rar 7z tar gz tgz bz2 xz zst jar iso"),
+  (fkApp, "apk exe msi app deb rpm appimage so dll dylib bin")]
 
 proc extOf*(name: string): string =
   ## "Photo.JPG" -> "jpg".
@@ -670,11 +660,27 @@ proc extIn(name: string; exts: openArray[string]): bool =
           break
       if same: return true
 
+proc extAmong(name, words: string): bool =
+  ## (... in a list written as one text, a space between)
+  let dot = extDot(name)
+  if dot < 0: return false
+  let n = name.len - dot - 1
+  var i = 0
+  while i < words.len:
+    var j = i
+    while j < words.len and words[j] != ' ': inc j
+    if j - i == n:
+      var same = true
+      for k in 0 ..< n:
+        if toLowerAscii(name[dot + 1 + k]) != words[i + k]: (same = false; break)
+      if same: return true
+    i = j + 1
+
 proc kindOf*(f: FileItem): FileKind =
   ## The kind of a file, by its extension (`fkFolder` for a folder).
   if f.isDir: return fkFolder
   for i in 0 ..< kindsByExt.len:
-    if extIn(f.name, kindsByExt[i][1]): return kindsByExt[i][0]
+    if extAmong(f.name, kindsByExt[i][1]): return kindsByExt[i][0]
   fkOther
 
 proc kindIcon*(k: FileKind): Icon =

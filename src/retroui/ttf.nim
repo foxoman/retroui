@@ -15,7 +15,9 @@
 ## baseline, x-height, cap height and ascender land on whole pixels, which
 ## keeps text crisp on 1x screens; 2x and 4K screens need none.
 
-import std/[tables, math, algorithm, bitops]
+from std/algorithm import reverse
+from rawsort import sort
+import std/[tables, math, bitops]
 from std/os import fileExists, createDir, moveFile, `/`, getCurrentProcessId
 from std/strutils import toHex
 import raster, cff, arabicdata, fontconv, pdfencodings
@@ -1044,7 +1046,7 @@ proc fontCount*(data: string): int =
   ## font's sizes).
   if data.len >= 16 and data[0 .. 3] == "ttcf":
     ((ord(data[8]) shl 24) or (ord(data[9]) shl 16) or (ord(data[10]) shl 8) or ord(data[11]))
-  elif isBitmapFon(data): fonFaces(data).len
+  elif oldFonts and isBitmapFon(data): fonFaces(data).len
   elif data.len >= 4: 1
   else: 0
 
@@ -1105,18 +1107,19 @@ proc faceInfo*(f: File): seq[FaceInfo] =
 proc faceInfoOf(readAt: proc (pos, n: int): string {.gcsafe.}; size: int): seq[FaceInfo] {.gcsafe.} =
   let head = readAt(0, 16)
   # (the other kinds: read whole -- a web font, a Windows bitmap font, a PostScript Type 1 one)
-  if oldFonts and head.len >= 4 and size <= 40_000_000 and
-     (head[0 .. 3] == "wOFF" or isBitmapFon(head & readAt(16, 160)) or isType1(head)):
-    let all = readAt(0, size)
-    if (all.len >= 4 and all[0 .. 3] == "wOFF"):
-      let s = woffToSfnt(all)
-      return if s.len > 0: faceInfoData(s) else: @[]
-    if isBitmapFon(all):
-      for i, x in fonFaces(all): result.add (x.family, x.style, x.weight, x.italic, i, false, false)
+  when oldFonts:
+    if head.len >= 4 and size <= 40_000_000 and
+       (head[0 .. 3] == "wOFF" or isBitmapFon(head & readAt(16, 160)) or isType1(head)):
+      let all = readAt(0, size)
+      if (all.len >= 4 and all[0 .. 3] == "wOFF"):
+        let s = woffToSfnt(all)
+        return if s.len > 0: faceInfoData(s) else: @[]
+      if isBitmapFon(all):
+        for i, x in fonFaces(all): result.add (x.family, x.style, x.weight, x.italic, i, false, false)
+        return
+      let t = type1Info(all)
+      if t.ok: result.add (t.family, t.style, t.weight, t.italic, 0, false, false)
       return
-    let t = type1Info(all)
-    if t.ok: result.add (t.family, t.style, t.weight, t.italic, 0, false, false)
-    return
   if head.len < 12: return
   var offsets: seq[int]
   proc be32(s: string; i: int): int =
@@ -1218,7 +1221,7 @@ proc parseFace*(b: FontBytes; index = 0; loose = false): Face =
   ## (that face holds what it was made into).
   if b == nil or b.n < 12: fail("not a font file")
   let head = b[0 .. 3]
-  if head == "wOFF" or head == "wOF2" or (oldFonts and (isBitmapFon(b.own) or isType1(b.own))):
+  if head == "wOFF" or head == "wOF2" or (when oldFonts: isBitmapFon(b.own) or isType1(b.own) else: false):
     return parseFace(b.own, index, loose)
   faceOf(b, index, loose)
 
@@ -1262,7 +1265,7 @@ proc fontReadable*(b: FontBytes; index = 0): bool =
   ## other kinds `parseFace` makes TrueType: parsed to tell.
   if b == nil or b.n < 12: return false
   let head = b[0 .. 3]
-  if head == "wOFF" or head == "wOF2" or (oldFonts and (isBitmapFon(b.own) or isType1(b.own))):
+  if head == "wOFF" or head == "wOF2" or (when oldFonts: isBitmapFon(b.own) or isType1(b.own) else: false):
     try: return parseFace(b, index).unitsPerEm > 0
     except CatchableError: return false
   let f = Face(src: b)

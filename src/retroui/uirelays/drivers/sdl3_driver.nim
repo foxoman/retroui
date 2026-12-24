@@ -2,7 +2,7 @@
 
 import sdl3
 import sdl3_ttf
-import std/[hashes, os, strutils, tables]
+import std/[hashes, math, os, strutils, tables]
 import ../coords, ../input, ../screen, ../services, ../waitinterrupt
 import penaxes
 
@@ -1002,6 +1002,8 @@ proc notePen(sdlEvent: sdl3.Event; evType: uint32) =
   else:
     penEraser = (p.penState and SdlPenInputEraserTip) != 0
 
+var wheelAcc: array[2, float]     # (a touch pad's parts of a notch, kept)
+
 proc translateEvent(sdlEvent: sdl3.Event; e: var input.Event) =
   e = input.Event(kind: NoEvent)
   let evType = uint32(sdlEvent.common.`type`)
@@ -1082,8 +1084,14 @@ proc translateEvent(sdlEvent: sdl3.Event; e: var input.Event) =
   elif evType == uint32(EVENT_MOUSE_WHEEL):
     e.kind = MouseWheelEvent
     # Scroll deltas, not positions: nothing to convert.
-    e.x = sdlEvent.wheel.x.int
-    e.y = sdlEvent.wheel.y.int
+    # (0.99.48: parts of a notch are a touch pad's: how far its fingers went, three lines a notch)
+    let wx = float(sdlEvent.wheel.x)
+    let wy = float(sdlEvent.wheel.y)
+    if wx != trunc(wx) or wy != trunc(wy):
+      e.addPadScroll(wheelAcc, wx * PadNotch, wy * PadNotch, PadNotch)
+    else:
+      e.x = wx.int
+      e.y = wy.int
 
 # User event type registered at init; interruptWaitEvent pushes one to end
 # a blocked wait. 0 = registration failed (waits are then not cut short).

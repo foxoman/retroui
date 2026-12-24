@@ -86,7 +86,7 @@ proc assistantPanel*(c: AiChat; height = -1;
   ## (`messageBubble`), and the service at work as three dots rising (`typingBubble`) with what
   ## it is doing (`doingNow`).
   if c == nil: return
-  let total = if height < 0: remainingH() else: height
+  let total = if height < 0: fillH() else: height
   # (narrow -- a dock's column, a phone --: the box on a line of its own, the buttons under it)
   let narrow = available() < dp(380)
   let inputH = (FontH + dp(14) + Pad) * (if narrow: 2 else: 1)

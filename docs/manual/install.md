@@ -23,20 +23,28 @@ Then:
 nimble install retroui          # the library and its tools (or the repository's URL)
 retrokit doctor                                # checks what this machine has
 retrokit new myapp --kind:business             # a ready app: hello, form, business, files, charts
-cd myapp && nimble run
+cd myapp && nimble run                         # the first build takes half a minute or so
 ```
+
+The business app is a small one that works: a table and a form made from one
+type of yours, orders added, changed and deleted. Change a line, save, and
+`retrokit run --watch myapp.nim` shows it. (`tests/first/run.sh` goes through
+these steps on a clean Linux, Windows and macOS at every push.)
 
 `retrokit` is the helper that comes with the package:
 
 | Command | What it does |
 |---|---|
-| `retrokit new NAME --kind:K` | a folder with `NAME.nim`, `NAME.nimble` (tasks run, small, apk) and an icon |
+| `retrokit new NAME --kind:K` | a folder with `NAME.nim`, `NAME.nimble` (`nimble run`, `small`, `tiny`, `apk`, `web`) and an icon |
+| `retrokit check app.nim` | the app looked over: its source for sizes wrong on a phone and old names (`--fix` mends them), then its window, as a desktop's, in the dark and a phone's, for words cut or too pale, controls with no name or too small for a finger |
 | `retrokit doctor` | checks Nim, the C compiler, the screen libraries, the Android tools, what Retro Designer needs, and says how to fix what is missing |
 | `retrokit run app.nim` | builds in release mode and runs it |
 | `retrokit small app.nim` | the smallest build (optimized for size, stripped), and its size; `--why`: what each module adds to it |
-| `retrokit apk app.nim` | an Android APK (the `retroapk` tool, below) |
+| `retrokit tiny app.nim` | under a megabyte: the looks you list (`--looks:classic`), the system's font, the processor's drawing; `--gpu`: the graphics card's too, 0.4 MB more ([Sizes](speed-and-size.md)) |
+| `retrokit apk app.nim` | an Android APK (the `retroapk` tool, below); `--tiny`: Hello in 0.7 MB |
 | `retrokit aab app.nim` | an Android App Bundle for Google Play, signed with your upload key |
 | `retrokit web app.nim` | the app as a web page: installable, offline ([Apps as web pages](platforms-and-stores.md#apps-as-web-pages)); `retrokit run --web --watch` serves it and reloads on every save |
+| `retrokit spell en ar` | spelling dictionaries into `dict/` beside the app, for web pages and systems without a checker ([Spelling](text-and-languages.md#spelling)) |
 | `retrokit sign app.exe` | Windows' Authenticode signature, made here, with a time stamp |
 | `retrokit msix app.exe` | an MSIX for the Microsoft Store and Windows' installer, signed |
 | `retrokit mac app` | a macOS `.app`, signed ad hoc here or with your Developer ID, notarized and stapled on a Mac |

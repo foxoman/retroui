@@ -15,6 +15,16 @@
 ##   in the languages it has.
 ## - **iOS apps:** `UITextChecker`.
 ##
+## - **Anywhere else** -- a web page, Linux without Hunspell, a screen without a desktop, a
+##   language the system has no dictionary for: the kit's own (`retroui/spelldict`, 0.99.48), which
+##   reads Hunspell's dictionaries. The app brings them: a folder `dict` beside the program (in a
+##   web build, beside its `.nim` file) with `en_US.aff` and `en_US.dic` -- `retrokit spell en ar`
+##   puts them there --, another folder (`spellFolder`), or built into the program
+##   (`-d:retroSpell=dict/en_US,dict/ar`).
+##
+## Text boxes check as one types: `edit(title, spell = true)`, `editArea(note, spell = true)`, or
+## every box of several lines, `setSpellBoxes()`; `richEdit` with `doc.spell = true`.
+##
 ## Where there is none, `spellAvailable` is false; AutoCorrect's lists still work.
 ##
 ## Each word is checked in the language of its script: an Arabic word with
@@ -38,12 +48,14 @@
 ##     spellAdd("Foxoman")                   # kept in the user's own dictionary
 ##   autoCorrectAdd("btw", "by the way")     # kept in the user's own list
 ##
-## `RETRO_SPELL=enchant` (or `none`) in the environment chooses the checker
-## on Linux, for tests.
+## `RETRO_SPELL=enchant` (or `kit`, `none`) in the environment chooses the checker, for tests.
+
+{.used.}   # (importing it is enough: the text boxes ask it)
 
 import std/[os, strutils, tables, sets, algorithm, sequtils]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/[services, target]
+import spellhook, spelldict
 when not defined(ios) and not androidApp:
   import std/dynlib
 when defined(macosx) or defined(ios):
@@ -54,7 +66,7 @@ type
     scNone, scLatin, scArabic, scHebrew, scCyrillic, scGreek, scArmenian,
     scGeorgian, scDevanagari, scBengali, scTamil, scThai, scHangul, scOther, scMixed
 
-  Engine = enum enNone, enHunspell, enEnchant, enWindows, enMac, enAndroid, enIos
+  Engine = enum enNone, enHunspell, enEnchant, enWindows, enMac, enAndroid, enIos, enKit
 
   Checker = ref object
     tag: string            ## the language, "en-US"
@@ -62,6 +74,7 @@ type
     h: pointer             ## the engine's own: Hunspell, EnchantDict, ISpellChecker
     toDict, fromDict: pointer  ## (Hunspell with a dictionary not in UTF-8: iconv)
     latin1: bool           ## (... in ISO 8859-1, without iconv)
+    dict: SpellDict        ## (0.99.48) the kit's own, whatever the engine: a language it has not
 
 const
   MaxWordBytes = 100       ## longer "words" (codes, base64) are not checked
@@ -70,6 +83,9 @@ const
 var
   engine = enNone
   engineReady = false
+  kitTags: seq[string]             ## the languages of the kit's own dictionaries
+  kitStems: Table[string, string]  ## tag -> their files' path, without ".aff" ("": built in)
+  kitFolders: seq[string]          ## folders of the app's own (`spellFolder`)
   dictTags: seq[string]            ## the engine's languages, "en-US" (and their aliases)
   shownTags: seq[string]           ## ... each dictionary once (`spellLanguages`)
   dictFiles: Table[string, string] ## (Hunspell) tag -> the .aff's path, without ".aff"
@@ -565,11 +581,13 @@ when not defined(windows) and not defined(macosx) and not defined(ios) and not a
         return
 
   proc systemLanguage(): string =
-    for v in ["LC_ALL", "LC_MESSAGES", "LANG"]:
-      let t = normTag(getEnv(v))
-      if t.len > 0: return t
-    let l = getEnv("LANGUAGE").split(':')[0]
-    normTag(l)
+    when defined(wasm): normTag(systemCall("language", ""))
+    else:
+      for v in ["LC_ALL", "LC_MESSAGES", "LANG"]:
+        let t = normTag(getEnv(v))
+        if t.len > 0: return t
+      let l = getEnv("LANGUAGE").split(':')[0]
+      normTag(l)
 
 # ---- Windows: ISpellChecker through COM --------------------------------------------------------------
 
@@ -805,6 +823,68 @@ proc setSpellCheck*(on: bool) =
   ## (0.99.37) Spell checking, or none (before the first check; `spellCheckOff`: read it).
   spellCheckOff = not on
 
+const builtInDicts {.strdefine: "retroSpell".} = ""
+  ## (0.99.48) Dictionaries built into the program: `-d:retroSpell=dict/en_US,dict/ar` -- the paths
+  ## of the `.aff` and `.dic` without their endings, from the project's folder.
+
+when builtInDicts.len > 0:
+  from std/macros import getProjectPath
+
+  proc builtIn(): seq[tuple[name, aff, dic: string]] {.compileTime.} =
+    for p in builtInDicts.split(','):
+      let q = p.strip
+      if q.len == 0: continue
+      let full = if q.isAbsolute: q else: getProjectPath() / q
+      result.add (q.replace('\\', '/').rsplit('/', 1)[^1], staticRead(full & ".aff"), staticRead(full & ".dic"))
+  const builtInFiles = builtIn()
+
+proc kitFind() =
+  ## The kit's own dictionaries: built in, in the app's folders, and where the system keeps its own.
+  kitTags.setLen(0)
+  kitStems.clear()
+  when builtInDicts.len > 0:
+    for f in builtInFiles:
+      let t = normTag(f.name)
+      if t.len > 0 and t notin kitTags:
+        kitTags.add t
+        kitStems[t] = ""
+  var dirs = kitFolders
+  when defined(wasm): dirs.add ["/app/dict", "/dict"]
+  else:
+    try: dirs.add getAppDir() / "dict"
+    except OSError: discard
+    dirs.add dataDir("retro") / "dict"
+  for dir in dirs:
+    if dir.len == 0 or not dirExists(dir): continue
+    try:
+      for kind, path in walkDir(dir):
+        if not path.endsWith(".aff") or not fileExists(path[0 .. ^5] & ".dic"): continue
+        let t = normTag(path[0 .. ^5].extractFilename)
+        if t.len > 0 and t notin kitTags:
+          kitTags.add t
+          kitStems[t] = path[0 .. ^5]
+    except OSError: discard
+  when declared(findDicts):
+    # (the system's, where its checker's library is not there to read them)
+    if engine in {enNone, enKit}:
+      if dictFiles.len == 0: findDicts()
+      for t in shownTags:
+        if t notin kitTags:
+          kitTags.add t
+          kitStems[t] = dictFiles[t]
+      dictTags.setLen(0)
+  kitTags.sort()
+
+proc kitOpen(tag: string): SpellDict =
+  let stem = kitStems.getOrDefault(tag)
+  if stem.len == 0:
+    when builtInDicts.len > 0:
+      for f in builtInFiles:
+        if normTag(f.name) == tag: return openSpellDict(f.aff, f.dic)
+    return nil
+  try: openSpellDict(readFile(stem & ".aff"), readFile(stem & ".dic"))
+  except IOError, OSError: nil
+
 proc start() =
   ## Finds the system's checker and its languages (once).
   if engineReady: return
@@ -814,17 +894,20 @@ proc start() =
   let want = getEnv("RETRO_SPELL").toLowerAscii
   if spellCheckOff or want == "none": return
   when defined(windows):
-    if loadWindows(): engine = enWindows
+    if want != "kit" and loadWindows(): engine = enWindows
   elif defined(ios):
-    if loadIos(): engine = enIos
+    if want != "kit" and loadIos(): engine = enIos
   elif androidApp:
-    if loadAndroid(): engine = enAndroid
+    if want != "kit" and loadAndroid(): engine = enAndroid
   elif defined(macosx):
-    if loadMac(): engine = enMac
+    if want != "kit" and loadMac(): engine = enMac
   else:
-    if want != "enchant" and loadHunspell() and dictTags.len > 0: engine = enHunspell
+    if want == "kit" or defined(wasm): discard
+    elif want != "enchant" and loadHunspell() and dictTags.len > 0: engine = enHunspell
     elif loadEnchant(): engine = enEnchant
     elif want == "enchant" and loadHunspell(): engine = enHunspell
+  kitFind()
+  if engine == enNone and kitTags.len > 0: engine = enKit
 
 proc loadUserWords() =
   if userLoaded: return
@@ -858,13 +941,26 @@ proc checkerFor(tag: string): Checker =
       of enMac:
         when declared(loadMac): c = Checker(tag: t, script: scriptOfLang(t))
       of enIos, enAndroid: c = Checker(tag: t, script: scriptOfLang(t))
-      of enNone: discard
+      of enNone, enKit: discard
       checkers[t] = c
+  if c == nil:
+    # (a language the system's has not -- or has no checker at all --: the kit's own)
+    let k = pickTag(tag, kitTags)
+    if k.len > 0:
+      let key = "kit:" & k
+      if key in checkers: c = checkers[key]
+      else:
+        let d = kitOpen(k)
+        if d != nil:
+          c = Checker(tag: k, script: scriptOfLang(k), dict: d)
+          for w in userWords: d.learn(w)
+        checkers[key] = c
   checkers[tag] = c
   c
 
 proc engineSpells(c: Checker; w: string): bool =
   ## The checker says `w` is right.
+  if c.dict != nil: return c.dict.spells(w)
   case engine
   of enHunspell:
     when declared(hunSpell):
@@ -888,9 +984,10 @@ proc engineSpells(c: Checker; w: string): bool =
   of enAndroid:
     when declared(androidCheck): androidCheck(c, w)
     else: true
-  of enNone: true
+  of enNone, enKit: true
 
 proc engineSuggest(c: Checker; w: string): seq[string] =
+  if c.dict != nil: return c.dict.suggests(w)
   case engine
   of enHunspell:
     when declared(hunSuggest):
@@ -919,7 +1016,7 @@ proc engineSuggest(c: Checker; w: string): seq[string] =
     when declared(iosSuggest): result = iosSuggest(c, w)
   of enAndroid:
     when declared(androidSuggest): result = androidSuggest(c, w)
-  of enNone: discard
+  of enNone, enKit: discard
 
 proc forget() =
   ## Verdicts given so far may be wrong now.
@@ -929,8 +1026,8 @@ proc forget() =
 # ---- the API ---------------------------------------------------------------------------------------
 
 proc spellBackend*(): string =
-  ## Which checker answers: "hunspell", "enchant", "windows", "macos", "android", "ios", or ""
-  ## when there is none.
+  ## Which checker answers: "hunspell", "enchant", "windows", "macos", "android", "ios", "kit" (the
+  ## kit's own, 0.99.48), or "" when there is none.
   start()
   case engine
   of enHunspell: "hunspell"
@@ -939,12 +1036,33 @@ proc spellBackend*(): string =
   of enMac: "macos"
   of enIos: "ios"
   of enAndroid: "android"
+  of enKit: "kit"
   of enNone: ""
 
 proc spellLanguages*(): seq[string] =
   ## The languages there are dictionaries for ("en-US", "ar", "fr"...).
   start()
-  if engine == enNone: @[] else: shownTags
+  if engine == enNone: return
+  result = if engine == enKit: @[] else: shownTags
+  for t in kitTags:
+    if t notin result and (engine == enKit or pickTag(t, dictTags).len == 0): result.add t
+  result.sort()
+
+proc spellFolder*(dir: string) =
+  ## (0.99.48) `dir` holds dictionaries of the app's own -- `en_US.aff` and `en_US.dic`, as Hunspell,
+  ## LibreOffice and Firefox have them --, for the languages the system has none for. A folder `dict`
+  ## beside the program is looked in without being told.
+  if dir in kitFolders: return
+  kitFolders.add dir
+  if engineReady:
+    kitFind()
+    if engine == enNone and kitTags.len > 0: engine = enKit
+    var none: seq[string]
+    for k, c in checkers:
+      if c == nil: none.add k
+    for k in none: checkers.del k
+    verdicts.clear()
+    inc generation
 
 proc spellUserLanguage*(): string =
   ## The user's language as the system says ("en-US", "ar-OM").
@@ -957,8 +1075,8 @@ proc spellAvailable*(lang = ""): bool =
   ## language of its script).
   start()
   if engine == enNone: return false
-  if lang.len > 0: return pickTag(lang, dictTags).len > 0
-  pickTag(userLang, dictTags).len > 0 or dictTags.len > 0
+  if lang.len > 0: return pickTag(lang, dictTags).len > 0 or pickTag(lang, kitTags).len > 0
+  dictTags.len > 0 or kitTags.len > 0
 
 proc spellGeneration*(): int =
   ## A number that changes when verdicts given before may be different now
@@ -980,10 +1098,12 @@ proc spellLanguageOf*(word: string): string =
              of scHebrew: @["he"]
              else: @[]
   for p in pref:
-    let t = pickTag(p, dictTags)
-    if t.len > 0: return t
-  for t in dictTags:
-    if scriptOfLang(t) == sc: return t
+    for tags in [addr dictTags, addr kitTags]:
+      let t = pickTag(p, tags[])
+      if t.len > 0: return t
+  for tags in [addr dictTags, addr kitTags]:
+    for t in tags[]:
+      if scriptOfLang(t) == sc: return t
   userLang
 
 proc isUserWord(w: string): bool =
@@ -1077,6 +1197,9 @@ proc spellAdd*(word: string) =
   # the open checkers learn it (for their suggestions)
   for c in checkers.values:
     if c == nil or scriptOfWord(w) notin {c.script, scNone}: continue
+    if c.dict != nil:
+      c.dict.learn(w)
+      continue
     case engine
     of enHunspell:
       when declared(hunAdd):
@@ -1099,7 +1222,7 @@ proc spellAdd*(word: string) =
         autoreleasePool:
           objcSend(void, objcClass("UITextChecker"), "learnWord:", nsString(w))
       else: discard
-    of enAndroid, enNone: discard    # (Android's: the user's own words are the module's, above)
+    of enAndroid, enNone, enKit: discard    # (Android's: the user's own words are the module's, above)
   forget()
 
 proc spellWordsFile*(): string =
@@ -1582,3 +1705,18 @@ proc spellReload*() =
   acOwn.clear()
   acLoaded = false
   forget()
+
+# ---- the kit's text boxes -----------------------------------------------------------------------------
+
+proc boxMarks(text: openArray[char]; into: var seq[tuple[a, b: int]]) =
+  var t = newString(text.len)
+  if text.len > 0: copyMem(addr t[0], unsafeAddr text[0], text.len)
+  for (a, b) in spellWords(t):
+    if isMisspelled(t[a ..< b]): into.add (a, b)
+
+# (`edit(spell = true)`, `editArea(spell = true)`, 0.99.48)
+speller = Speller(marks: boxMarks,
+                  suggest: proc (word: string): seq[string] = spellSuggest(word),
+                  ignore: proc (word: string) = spellIgnore(word),
+                  learn: proc (word: string) = spellAdd(word),
+                  generation: proc (): int = spellGeneration())

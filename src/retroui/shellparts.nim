@@ -65,7 +65,7 @@ proc beginSidebar*(open: var bool; width: var int; key = "sidebar"; minW = 160; 
   let id = idOfLabel("sidebar:", key)
   width = clamp(width, minW, maxW)
   let shownW = int(animatedAt(id, if open: float(dp(width)) else: 0.0, 220) + 0.5)
-  let r = place(shownW, max(dp(60), remainingH()))
+  let r = place(shownW, max(dp(60), fillH()))
   sideLast = rect(r.x, r.y, shownW, r.h)
   if shownW <= 0: return false
   fill(r, paneFace())

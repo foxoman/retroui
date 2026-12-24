@@ -44,28 +44,13 @@ when not defined(windows):
   import std/posix
 when not defined(ios) and not androidApp:
   import std/[osproc, streams]
+when not defined(windows) and not defined(macosx) and not defined(ios) and not defined(wasm):
+  import shellask       # (0.99.48: a program of the system's asked, through popen)
 when androidApp:
   import offframe   # (0.99.14: Java calls that wait, off the drawing thread)
 
-when androidApp:
-  # Android before 9 has no posix_spawn (what std/osproc uses): commands
-  # run through popen, which every version has.
-  proc c_popen(cmd, mode: cstring): File {.importc: "popen", header: "<stdio.h>".}
-  proc c_pclose(f: File): cint {.importc: "pclose", header: "<stdio.h>".}
-
-  proc shellQuote(s: string): string = "'" & s.replace("'", "'\\''") & "'"
-
-  proc runShell(cmd: string): tuple[output: string; code: int] =
-    ## Runs `cmd` with /system/bin/sh and gives what it printed and its exit code.
-    let f = c_popen(cmd.cstring, "r")
-    if f == nil: return ("", -1)
-    var buf = newString(4096)
-    while true:
-      let n = readBuffer(f, addr buf[0], buf.len)
-      if n <= 0: break
-      result.output.add buf[0 ..< n]
-    let st = c_pclose(f)
-    result.code = if st == -1: -1 else: (st shr 8) and 0xff
+# (Android before 9 has no posix_spawn, what std/osproc uses: commands run through popen there,
+# which every version has -- `askShell`)
 
 # ---- shared libraries, on every system ---------------------------------------------------------
 
@@ -578,12 +563,12 @@ proc termuxApi*(command: string; args: openArray[string] = []; input = "";
     if command.len == 0 or not command.allCharsInSet(Letters + Digits + {'-'}): return ""
     let exe = findExe("termux-" & command)
     if exe.len == 0: return ""
-    var cmd = shellQuote(exe)
-    for a in args: cmd.add " " & shellQuote(a)
+    var cmd = quoted(exe)
+    for a in args: cmd.add " " & quoted(a)
     let limit = findExe("timeout")
-    if limit.len > 0: cmd = shellQuote(limit) & " " & $max(1, (timeoutMs + 999) div 1000) & " " & cmd
-    if input.len > 0: cmd = "printf '%s' " & shellQuote(input) & " | " & cmd
-    try: runShell(cmd & " 2>&1").output
+    if limit.len > 0: cmd = quoted(limit) & " " & $max(1, (timeoutMs + 999) div 1000) & " " & cmd
+    if input.len > 0: cmd = "printf '%s' " & quoted(input) & " | " & cmd
+    try: askShell(cmd & " 2>&1").output
     except CatchableError, Defect: ""
   else:
     if command.len == 0 or not command.allCharsInSet(Letters + Digits + {'-'}): return ""
@@ -625,7 +610,7 @@ proc getprop(key: string): string =
   ## An Android system property, from Termux (getprop); "" elsewhere.
   when androidApp and not defined(ios):
     try:
-      let (o, code) = runShell("getprop " & shellQuote(key))
+      let (o, code) = askShell("getprop " & quoted(key))
       if code == 0: o.strip else: ""
     except CatchableError: ""
   else: ""
@@ -805,7 +790,7 @@ var systemKept* = ""
   ## "": asked each start.
 when not defined(windows) and not defined(macosx) and not defined(ios) and not defined(wasm) and
      not androidApp:
-  var darkAsk: Process
+  var darkAsk: ShellAsk
     # (GNOME's color scheme asked again, the frames not waiting for it: the
     # last answer kept until it comes)
 
@@ -835,7 +820,7 @@ proc askSystemLookAgain*() =
 proc systemLookPending*(): bool =
   ## (0.99.43) The system's light or dark is being asked in the background (GNOME's, a program
   ## started): its answer is taken in a frame to come -- the kit asks for one while it is.
-  when declared(darkAsk): darkAsk != nil else: false
+  when declared(darkAsk): darkAsk.asking else: false
 
 proc systemDarkMode*(): bool =
   ## The user chose a dark look for the system (Android's dark theme, iOS
@@ -905,26 +890,23 @@ proc systemDarkMode*(): bool =
               dark = true
             else:
               when not androidApp:
-                if darkAsk != nil:
+                if darkAsk.asking:
                   # (an answer asked for before: taken when it has come)
-                  let code = darkAsk.peekExitCode()
-                  if code == -1: return darkCache.v
-                  let o = try: darkAsk.outputStream.readAll() except CatchableError: ""
-                  darkAsk.close()
-                  darkAsk = nil
+                  var o = ""
+                  var code = 0
+                  if not darkAsk.answered(o, code): return darkCache.v
                   dark = code == 0 and "dark" in o
                 else:
                   let gs = findExe("gsettings")
                   if gs.len > 0:
                     if darkCache.at < 0:
                       # the first time: waited for (the app's first look follows it)
-                      let (o, code) = execCmdEx(gs & " get org.gnome.desktop.interface color-scheme")
+                      let (o, code) = askShell(quoted(gs) & " get org.gnome.desktop.interface color-scheme")
                       dark = code == 0 and "dark" in o
                     else:
                       # then asked in the background (starting gsettings takes from a few
                       # milliseconds to half a second): the frames go on
-                      darkAsk = startProcess(gs, args = ["get", "org.gnome.desktop.interface", "color-scheme"],
-                                             options = {poStdErrToStdOut})
+                      darkAsk = startAsk(quoted(gs) & " get org.gnome.desktop.interface color-scheme 2>&1")
                       return darkCache.v
     except CatchableError, Defect:
       dark = false
@@ -1103,7 +1085,7 @@ proc contentSizeScale*(category: string): float =
     if n == k: return pt / 15.0
   1.0
 when not (defined(windows) or defined(macosx) or defined(ios) or defined(wasm) or androidApp):
-  var prefsAsk: Process
+  var prefsAsk: ShellAsk
 
   proc linuxDesktop(): string =
     ## (the desktop the app runs on, as its session says: "gnome", "kde", "xfce", "mate"... or "")
@@ -1233,7 +1215,7 @@ proc askedPrefs(): SystemPrefs =
       else:
         # (GNOME's settings, then the desktop's interface font -- GNOME's, MATE's, Xfce's; KDE's
         # is read from its file --, each line there even when one is missing, 0.95)
-        if not prefsChanged() and prefsAsk == nil and prefsCache.at >= 0:
+        if not prefsChanged() and not prefsAsk.asking and prefsCache.at >= 0:
           prefsCache.at = now
           return prefsCache.v
         let desk = linuxDesktop()
@@ -1267,12 +1249,11 @@ proc askedPrefs(): SystemPrefs =
               writeFile(systemKept, key & o)
             except CatchableError, OSError: discard
         if findExe("gsettings").len == 0 and findExe("xfconf-query").len == 0: discard
-        elif prefsAsk != nil:
+        elif prefsAsk.asking:
           # (asked before: taken when it has come)
-          if prefsAsk.peekExitCode() == -1: return prefsCache.v
-          let o = try: prefsAsk.outputStream.readAll() except CatchableError: ""
-          prefsAsk.close()
-          prefsAsk = nil
+          var o = ""
+          var code = 0
+          if not prefsAsk.answered(o, code): return prefsCache.v
           p = prefsOfGnome(o)
           keep(o)
         elif prefsCache.at < 0:
@@ -1281,11 +1262,11 @@ proc askedPrefs(): SystemPrefs =
           if k.startsWith(key):
             p = prefsOfGnome(k[key.len .. ^1])
           else:
-            let o = execCmdEx("sh -c " & quoteShell(keys)).output
+            let o = askShell(keys).output
             p = prefsOfGnome(o)
             keep(o)
         else:
-          prefsAsk = startProcess("/bin/sh", args = ["-c", keys])
+          prefsAsk = startAsk(keys)
           return prefsCache.v
         if desk == "kde": p.textScale = clamp(p.textScale * kdeFontScale(), 0.5, 3.0)
     except CatchableError, Defect:

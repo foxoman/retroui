@@ -2644,7 +2644,7 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
   ## `navPages` changes the pages it draws.
   navTransition = transition
   let rw = if w > 0: max(w, dp(64)) else: dp(80)     # (0.99.47: its capsule is 56 wide)
-  let full = place(rw, max(dp(80), remainingH()))
+  let full = place(rw, max(dp(80), fillH()))
   let th = ui.theme
   if glossLook(): fill(full, sideMenuFace())
   elif not (glassLook() or modernGlass()): fill(full, th.face)
@@ -4904,8 +4904,9 @@ proc messageBubble*(text: string; kind = bkTheirs; time = ""; maxW = 0) =
   elif gloss:
     let base = case kind
                of bkTheirs: (if dark: color(84, 86, 92) else: color(221, 221, 221))
-               of bkMine: glossTint(color(152, 199, 255))
-               of bkMineText: color(140, 207, 62)
+               # (0.99.48: on a dark window yours too are deep, their words white: they shone as by day)
+               of bkMine: glossTint(if dark: color(44, 96, 172) else: color(152, 199, 255))
+               of bkMineText: (if dark: color(52, 116, 34) else: color(140, 207, 62))
     let rad = float(min(dp(13), bh div 2))
     let edge = mixColor(base, black, 0.45)
     # (its shadow, its dark edge, then its face: lighter at its foot, a shine along its top)
@@ -4913,11 +4914,12 @@ proc messageBubble*(text: string; kind = bkTheirs; time = ""; maxW = 0) =
     roundRect(b, rad, edge)
     bubbleTail(rect(b.x, b.y, b.w, b.h), mine, edge)
     let f = inset(b, 1)
-    roundRectShaded(f, rad - 1, base, mixColor(base, white, 0.35))
-    bubbleTail(inset(rect(b.x, b.y, b.w, b.h), 1), mine, mixColor(base, white, 0.3))
+    roundRectShaded(f, rad - 1, base, mixColor(base, white, if dark: 0.12 else: 0.35))
+    bubbleTail(inset(rect(b.x, b.y, b.w, b.h), 1), mine, mixColor(base, white, if dark: 0.1 else: 0.3))
     let shine = rect(f.x + dp(6), f.y, f.w - dp(12), min(dp(13), f.h div 2))
-    if shine.w > 0: roundRectShaded(shine, float(shine.h) / 2, mixColor(base, white, 0.7), mixColor(base, white, 0.2))
-    ink = if dark and kind == bkTheirs: white else: black
+    let lit = if dark: 0.38 else: 0.7
+    if shine.w > 0: roundRectShaded(shine, float(shine.h) / 2, mixColor(base, white, lit), mixColor(base, white, if dark: 0.08 else: 0.2))
+    ink = if dark: white else: black
   elif glassLook():
     let base = case kind
                of bkTheirs: mixColor(th.window, th.text, if dark: 0.18 else: 0.1)
@@ -4936,7 +4938,7 @@ proc messageBubble*(text: string; kind = bkTheirs; time = ""; maxW = 0) =
     ink = if kind == bkTheirs: th.fieldText else: th.selectText
   for i, l in lines:
     let y = b.y + padY + dp(1) + i * FontH
-    if gloss and not (dark and kind == bkTheirs): text(b.x + padX, y + 1, l, withAlpha(white, 150))
+    if gloss and not dark: text(b.x + padX, y + 1, l, withAlpha(white, 150))
     text(b.x + padX, y, l, ink)
   if time.len > 0:
     let tw2 = textWidth(time, small)

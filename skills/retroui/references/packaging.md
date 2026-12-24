@@ -5,9 +5,23 @@
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
 
+## New in 0.99.48
+
+- `retrokit tiny app.nim --looks:classic`: under 1 MB on Linux and Windows. `--gpu`: the graphics
+  card's drawing too (Vulkan, Direct3D 12 and 11, Metal), 0.4 MB more; `--gpu:all`: OpenGL behind it.
+  `retroapk app.nim --tiny [--gpu] [--looks:LIST]`: an APK of 0.7 MB. The icons' font, the pixel icons
+  and India's scripts go in when the source names them; text that comes from elsewhere: `-d:retroIndic`.
+  No `RETRO_SCRIPT`, `RETRO_SNAPSHOT` or inspector in a tiny program: test a full build.
+- `retrokit check app.nim [--fix] [--source]` before any package.
+- iOS and macOS want a reason for each thing the app asks: `--usage:"camera=To scan a code; place=To show
+  what is near"` (`retroios`, `retrokit mac`); without it a plain one is written.
+- A web page: its words are chosen and copied, links are links, the browser's keys and menu work: do not
+  stop them. An app with its own font waits for no font of the kit's; `-d:retroFonts=none` leaves
+  them out of the folder. `retrokit spell en ar`: the dictionaries `retrokit web` packs.
+
 ## New in 0.99.47
 
-- `retrokit tiny app.nim [--looks:classic,web]`: the smallest program (Linux; clang and lld): the
+- `retrokit tiny app.nim [--looks:classic,web]`: the smallest program: the
   processor draws, the system's fonts, only the looks named, no crash screen and no inspector. For a
   small tool with controls. It keeps Arabic, screen readers, the keyboard, every control. An app with
   icons adds `-d:retroIcons` (the symbols) or `-d:retroPixelIcons`.

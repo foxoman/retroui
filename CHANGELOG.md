@@ -1,5 +1,117 @@
 # Changes
 
+## 0.99.48
+
+The last round before the freeze: it builds on a Mac again, a tiny program under a megabyte with the
+GPU if you want it, web apps that behave as pages do, spelling on every system, India's scripts,
+and a first app that is right from its first minute. From here to 1.0: fixes only.
+
+**Under a megabyte, on every system**
+
+- `retrokit tiny app.nim --looks:classic`: Hello is 973 KB on Linux, 965 KB on Windows, 432 KB
+  compressed (1.25 MB before), 7.4 MB of memory with the shared libraries, one thread, and no
+  slower. It starts from the system's own font.
+- `--gpu`: drawn by the graphics card too -- Vulkan on Linux and Android, Direct3D 12 and 11 on
+  Windows, Metal on a Mac --, 0.4 MB more; `--gpu:all` with OpenGL behind it. The processor
+  draws where there is none.
+- `retroapk app.nim --tiny` (`--gpu`, `--looks:LIST`): an APK of 0.7 MB where `--small` made 3.1.
+- What a tiny program needs beyond that is seen in your code and put in: the icons' font when you name
+  an icon, the pixel icons, the syllables of India's scripts when you write in one. `--why` says so.
+
+**A web app acts as a web page**
+
+- Text is text: choose it with the mouse, copy it, find it with Ctrl+F, right click it for the
+  browser's own menu. Where your app has a menu of its own, yours opens. A text box has the
+  browser's menu too, its Paste and its corrections.
+- `link("Our site", url = "https://...")` and Markdown's links are links: a new tab with Ctrl, the
+  address in the corner, Copy Link. F5, F12, Ctrl+P and the rest are the browser's unless your
+  app takes them.
+- **The page starts in half the time**: it waited for all twelve of the kit's font files (1.4 MB)
+  before it asked for the program, even in an app with a font of its own. The program, your files and
+  what the app saved are asked for side by side now, FreeSans only by an app that draws in it, the rest in
+  the quiet afterwards. An app with its own font: 2.5 s to the first frame on 10 Mbit/s, now 1.4;
+  7.3 s on a slow phone's 3 Mbit/s, now 3.6. `-d:retroFonts=ui` or `none` leaves the others out
+  of the page's folder.
+- Movement at the screen's full pace: every second picture was missed (30 a second). A touch pad scrolls
+  pixel by pixel, a wheel's notch glides.
+- A page inside the app (`webView`) says when it changed: an app at rest with one draws a frame every
+  5 seconds, not ten a second.
+
+**Two fingers on a touch pad, everywhere**
+
+- Scrolling follows the fingers by the pixel on Linux (X11 and Wayland), Windows, macOS and the web:
+  sideways too, and it glides on when they let go where the system makes no glide of its own. Before, a
+  pad moved in a wheel's steps.
+
+**Spelling on every system**
+
+- `edit(name, spell = true)`, `editArea`, rich text: the red line, a right click for the corrections.
+  `setSpellBoxes()` turns it on for every box. Windows, macOS, iOS and Android ask the system's checker as
+  before; Linux without one, Termux, tiny programs and the web have the kit's own reader of the Hunspell
+  dictionaries every office suite uses.
+- `retrokit spell en ar`: fetches a language's dictionary into `dict/` beside your app (each with
+  its own license, said as it comes); `retrokit web` packs that folder with the page.
+
+**`retrokit check app.nim`**
+
+- Reads your code for what goes wrong most: a width that is a third of its size on a phone, `dp()`
+  taken twice, an old name. `--fix` mends them. Then it runs the app off the screen, on a desktop and on a
+  phone, and tells of words cut or too pale, buttons with no name, controls too small for a finger -- each
+  with where it is and what to write.
+
+**The first five minutes**
+
+- `height = -1` leaves room for what you write under it: a table, then its buttons, are both seen.
+  Before, the table took it all and the buttons were pushed out of the window. In columns, tabs, groups and
+  splits too. In your own control: `canvas(0, fillH())`.
+- `retrokit new`: the business app is a real one -- a table and a form made from one type, orders
+  added, changed and deleted; the chart has one scale; the project has tasks for a small build, a tiny
+  one, an APK and a web page; what it prints says what to do next.
+- `gridOf`: numbers on the right, written as the form writes them (1,250.50).
+- `tests/first/run.sh`: installed, a first app of each kind made, built, used, checked and made
+  tiny, on a clean Linux, Windows and macOS, on every push.
+
+**Words of more languages**
+
+- Hindi, Marathi, Nepali, Bengali, Assamese, Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada and
+  Malayalam are put together as their readers write them -- conjuncts, signs before and round a
+  letter, the reph --, and Khmer and Burmese. Each held to HarfBuzz's answer on 20,000 lines a font. The caret, Backspace and the arrows go by whole syllables. Your font, or the
+  system's: the kit carries none of them.
+
+**A web page in the app stays alive under a menu**
+
+- A menu or a drop-down list over a `webView` is seen through an opening cut in the page, which
+  goes on playing round it -- Linux, Windows, macOS, iOS and the web. Before, a picture of the page
+  stood there meanwhile. (On Android it was alive already; under a dialog elsewhere the picture
+  still stands.)
+
+**Mended**
+
+- **Drawing on several threads at once** -- PDF pages ahead of the open one, a canvas each -- lost
+  lines and now and then crashed (0.99.22 to 0.99.47): four of a stroke's lists were shared by the
+  threads. Nim gives a pragma after a list of names to the last name alone, without a word. Found and
+  mended in Waraq. A thread that ends lets go of its document and of the letters it drew, too. An
+  app that drew one page at a time to go round it can draw them together again.
+  `python3 tools/pragmacheck.py app.nim src/` finds the same slip in yours.
+- macOS: 0.99.47 did not build there (`applyUnified`, called before it was declared). A check reads
+  every C and Objective-C file for that now.
+- `location()` asked for nothing in an app packaged for iOS or macOS: the reason the system shows was
+  missing. `--usage:"camera=...; place=..."` for `retroios`, `retrokit mac` and the store's
+  package writes every reason in your words.
+- macOS with `setLowLatency(true)`: resizing the window could wait up to a second for the screen, two
+  pictures being too few then; there are three while it is resized.
+- An iPad prints from where the button is (UIKit gives it no full page).
+- Gloss on a dark window: chips and message bubbles are deep under white words.
+- A button narrower than its words cuts them with "..." inside its frame, not over it.
+- An animated PNG with a frame outside its picture, on 32-bit systems.
+- The record buttons' box has its name on a phone. The kit installs with no warning.
+
+**Tested further**
+
+- The Vulkan renderer runs on a second driver of the processor's, VROOOM, beside lavapipe.
+- The tiny APKs are opened, turned and brought back in Android's emulator; the web tests read the page as a
+  person does: text chosen, copied, a right click, links, one font at the start.
+
 ## 0.99.47
 
 A round of the whole kit: the everyday calls written down and held to a test, the system in one

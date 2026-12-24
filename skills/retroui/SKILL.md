@@ -52,7 +52,8 @@ code under its control, `var` lines at the top -- and never write a file it hold
    value: `proc ask(i: int) = runWhenStill(proc () = use(i))`. In the `app` block a
    closure keeps the block's `let`s and `var`s it uses.
 5. Rows take widths: a number is design pixels, `0` the control's own width, `-1` a share of
-   what is left: `row([50, -1]):`. A control's own `w =` is the screen's: `w = dp(110)`. A `col` in a plain `row` takes all the room (a debug build
+   what is left: `row([50, -1]):`. A control's own `w =` is the screen's: `w = dp(110)`.
+   `height = -1` takes the page's rest, less what you write under it. A `col` in a plain `row` takes all the room (a debug build
    says so once a row when a control comes after it: give the `col` a width).
 6. A control of your own: `let r = place(w, h)`, `let h = interact(idOf("dial"), r)`, draw with
    the kit's shapes, `accessNode(arSlider, "Volume", $v)` so a screen reader and a script find it.
@@ -236,7 +237,7 @@ window, glass over the wallpaper.
 
 ## Check your work
 
-Run it and look at it, in every look it runs in, light and dark (on a headless Linux under
+`retrokit check app.nim` first: sizes, names, words cut or pale, on a desktop and a phone. Then run it and look at it, in every look it runs in, light and dark (on a headless Linux under
 `Xvfb`). Try the text at 200 % (`setTextScale(200)`), a phone's size (`RETRO_SIZE=420x840
 RETRO_TOUCH=1 ./app`), a tablet (`RETRO_TOUCH=1`), a script (`RETRO_SCRIPT="click:Add;type:Milk;key:enter"`), the kit's
 headless harness (`tests/harness.nim`: `fakeDriver`, `run`, `click`, `px`). Then put it to the

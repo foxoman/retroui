@@ -29,6 +29,10 @@ name: Every system
 #            off the frame, no Java garbage from the polls, notifyAt with the
 #            app's process killed
 #
+#   First    (0.99.48, tests/first/run.sh, on Linux, Windows and macOS) a
+#            newcomer's first five minutes: nimble's install, `retrokit new`,
+#            each kind of app built, used and checked, the first made tiny
+#
 # On Linux, Windows and macOS the apps are also started for real, each in a
 # home of its own (tests/smoke/run.sh): left alone 3 seconds -- they must
 # do next to nothing --, then clicked, keyed and typed at; a fault, a stop
@@ -174,6 +178,45 @@ jobs:
             live-gpu/
             build/smoke/*.txt
             build/tasks/
+
+  # (0.99.48) a newcomer's first five minutes on a machine that has nothing of the kit's: nimble's
+  # install, `retrokit new`, each kind of app built, used and checked, the first made tiny
+  first:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true   # (a download cut off: tried once more below)
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Installed, a first app made, built, used, checked, made tiny
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sh tools/apt.sh xvfb
+            xvfb-run -a -s "-screen 0 1280x800x24" sh tests/first/run.sh
+          else
+            sh tests/first/run.sh
+          fi
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: first-${{ matrix.os }}
+          path: build/first/
 
   web:
     runs-on: ubuntu-latest
@@ -537,6 +580,12 @@ jobs:
           # (0.99.40: a launcher's calls -- Kaff's list -- with --home)
           build/retroapk tests/android/launchercheck.nim --abi:x86_64 --debuggable --home \
             --id:org.retro.launchercheck --name:Launchercheck --nim:--path:src -o:build/launchercheck.apk
+          # (0.99.48: the tiny APKs, the processor's drawing and the GPU's too)
+          build/retroapk examples/hello.nim --tiny --abi:x86_64 \
+            --id:org.retro.hellotiny --name:Hellotiny --nim:--path:src -o:build/hellotiny.apk
+          build/retroapk examples/hello.nim --tiny --gpu --abi:x86_64 \
+            --id:org.retro.hellotinygpu --name:Hellotinygpu --nim:--path:src -o:build/hellotinygpu.apk
+          ls -la build/hellotiny.apk build/hellotinygpu.apk
           nim c -d:release --hints:off --path:src -o:build/colorcount tests/android/colorcount.nim
       - name: The stream check's APK -- retro_exoplayer with FFmpeg's sound decoders (x86_64; 0.99.7)
         # (FFmpeg 6.0 and Media3's JNI built with the runner's NDK, the emulator's ABI alone; ffmpeg

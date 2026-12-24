@@ -38,7 +38,8 @@ form 0:
 ```nim
 proc edit*(s: var string; w = 0; password = false;
            enabled = true; readOnly = false; invalid = false;
-           h = 0; style = TextStyle(); hint = ""; maxLen = 0; autoExit = false): bool {.discardable.}
+           h = 0; style = TextStyle(); hint = ""; maxLen = 0; autoExit = false;
+           spell = false): bool {.discardable.}
 ```
 
 A one-line text box bound to `s`; true when the text changed.
@@ -49,12 +50,13 @@ text's (large, bold, serif): the box grows with it; `h`: its height.
 `maxLen`: at most that many characters (more typed or pasted are left out). `autoExit`
 with it: filled, the focus goes on to the next box by itself, with what was typed past its
 end -- for the parts of a fixed code (a card's groups of four, a date's day, month and
-year), sparingly, as the guide says.
+year), sparingly, as the guide says. `spell` (0.99.48): misspelled words underlined, their
+corrections in its menu -- a title, a subject, not a name or a code (`import retroui/spell`).
 
 ```nim
 proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
              allowed: set[char] = {}; right = false; frameless = false;
-             wrap = false; readOnly = false; invalid = false): bool
+             wrap = false; readOnly = false; invalid = false; spell = false): bool
 ```
 
 A text box at `r` (for widgets made of one: spin, number fields...).
@@ -64,7 +66,8 @@ around draws them -- or the app's own box shows under the text: 0.99.9),
 `wrap` (several lines) wraps long lines at the words, `readOnly`: the
 text is selected, copied and scrolled through, not changed.
 `invalid`: what is typed is not right yet (a date that is none): the
-box is red until it is.
+box is red until it is. `spell` (0.99.48): its misspelled words underlined in red, corrections
+in its menu (`import retroui/spell`).
 Its menu (a right click, a long press): Cut, Copy, Paste, Delete,
 Select all. In a right-to-left interface its text keeps its own
 direction (a line of Arabic at the right, of Latin at the left, an
@@ -109,7 +112,8 @@ row:
 ```nim
 proc edit*(s: var string; w = 0; password = false;
            enabled = true; readOnly = false; invalid = false;
-           h = 0; style = TextStyle(); hint = ""; maxLen = 0; autoExit = false): bool {.discardable.}
+           h = 0; style = TextStyle(); hint = ""; maxLen = 0; autoExit = false;
+           spell = false): bool {.discardable.}
 ```
 
 A one-line text box bound to `s`; true when the text changed.
@@ -120,7 +124,8 @@ text's (large, bold, serif): the box grows with it; `h`: its height.
 `maxLen`: at most that many characters (more typed or pasted are left out). `autoExit`
 with it: filled, the focus goes on to the next box by itself, with what was typed past its
 end -- for the parts of a fixed code (a card's groups of four, a date's day, month and
-year), sparingly, as the guide says.
+year), sparingly, as the guide says. `spell` (0.99.48): misspelled words underlined, their
+corrections in its menu -- a title, a subject, not a name or a code (`import retroui/spell`).
 
 ## editArea
 
@@ -146,13 +151,54 @@ editArea(notes, lines = 4)
 
 ```nim
 proc editArea*(s: var string; lines = 6; w = 0;
-               enabled = true; wrap = true; readOnly = false): bool {.discardable.}
+               enabled = true; wrap = true; readOnly = false; spell = false): bool {.discardable.}
 ```
 
 A multi-line text box with a scroll bar. `lines` < 0 fills the
 height left in the window. Long lines wrap at the words (`wrap`
 false: they scroll sideways). `readOnly`: the text can be selected,
-copied and scrolled through, not changed (a log, a message's source).
+copied and scrolled through, not changed (a log, a message's source). `spell` (0.99.48): the
+misspelled words underlined in red, a right click on one offers its corrections, Ignore All and
+Add to Dictionary (`import retroui/spell`; for every such box: `setSpellBoxes()`).
+
+## Spelling: spell = true, setSpellBoxes
+
+With `import retroui/spell`: a red line under a misspelled word; a right click on it (a long press) for the corrections, Ignore All and Add to Dictionary. `setSpellBoxes()`: every box of several lines. Your own text: `squiggle` in `spellRed()`. The checker is the system's, or the dictionaries in `dict/` (`retrokit spell en ar`).
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![Spelling: spell = true, setSpellBoxes, normal](../controls/spelling-normal.png) | ![Spelling: spell = true, setSpellBoxes, touch screen](../controls/spelling-touch-screen.png) | ![Spelling: spell = true, setSpellBoxes, dark scheme](../controls/spelling-dark-scheme.png) |
+
+```nim
+var subject = "Your order"
+var reply = "Dear Salim, we recieved your order and will sned it on Monday."
+
+edit(subject, spell = true)
+editArea(reply, spell = true, lines = 4)
+```
+
+**API**
+
+```nim
+proc squiggle*(x, y, w: int; c: Color; clip: Rect)
+```
+
+A misspelled word's wavy line, `w` pixels wide from `x`, its top at `y`, inside `clip`; the
+waves keep their places on the screen, so pieces of a word join up. (Before 0.99.48:
+`retroui/richedit`'s.)
+
+```nim
+proc spellRed*(): Color
+```
+
+The red of a misspelled word's line, on the fields' color now.
+
+```nim
+proc setSpellBoxes*(on = true)
+```
+
+(0.99.48) Every text box of several lines checks its spelling, as a browser's do -- not only
+those given `spell = true`. The checker: `import retroui/spell`.
 
 ## searchBox
 

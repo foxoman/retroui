@@ -461,8 +461,8 @@ first fix comes. `precise` asks for the GPS (more battery; a phone
 outdoors) instead of the network's few hundred meters. Web pages
 (served over https), Android (the APK needs
 `retroapk --permission:ACCESS_COARSE_LOCATION`, or FINE for `precise`),
-iOS and macOS (the app's Info.plist says why:
-NSLocationWhenInUseUsageDescription), Termux (Termux:API), Windows (its location
+iOS and macOS (the app's Info.plist says why: `retroios` and `retrokit mac` write it,
+`--usage:"place=..."` in your words), Termux (Termux:API), Windows (its location
 service, which the user allows in Settings: 0.87), Linux with GeoClue's where-am-i
 (0.87); `psNone` elsewhere.
 

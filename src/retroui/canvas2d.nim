@@ -1331,7 +1331,12 @@ proc arcPoints(res: var seq[Vec]; c: Vec; r, a0, sweep: float; segs: int) =
     res.add (c.x + r * cos(t), c.y + r * sin(t))
 
 var
-  spPts, spLeft, spRight, spDirs {.threadvar.}: seq[Vec]
+  # (each its own pragma: one on a list of names is the last name's alone, the others
+  # were shared by the threads drawing pages -- a stroke on two at once broke the heap)
+  spPts {.threadvar.}: seq[Vec]
+  spLeft {.threadvar.}: seq[Vec]
+  spRight {.threadvar.}: seq[Vec]
+  spDirs {.threadvar.}: seq[Vec]
   spLens {.threadvar.}: seq[float]
     ## (0.99.22: a stroke's lists, kept -- a frame's strokes make none)
 
@@ -1490,6 +1495,8 @@ proc fitSize(w, h: int; ratio: float): tuple[w, h: int] =
     bh = bh * 3 div 4
   (bw, bh)
 
+proc keptRoomLetGo()
+
 proc newCanvas2D*(w, h: int; pixelRatio = 1.0): Canvas2D =
   ## A canvas of `w` x `h` (logical pixels) without a window: draw on it,
   ## then take `toBitmap`, `getImageData` or `savePng`. `pixelRatio`:
@@ -1497,6 +1504,7 @@ proc newCanvas2D*(w, h: int; pixelRatio = 1.0): Canvas2D =
   ## capped at 8192 pixels a side.
   let r = if fin(pixelRatio) and pixelRatio > 0: min(pixelRatio, 8.0) else: 1.0
   let (bw, bh) = fitSize(w, h, r)
+  keptRoomLetGo()
   result = Canvas2D(w: bw, h: bh, ratio: r, painting: true)
   result.pm = newSeq[uint32](bw * bh)
   result.st = defaultState(r)
@@ -2107,7 +2115,8 @@ proc fillPolys(c: Canvas2D; ps: openArray[seq[Vec]]; rule: CanvasFillRule; p: Pa
   c.paintCov(scratch, ar, p)
 
 var
-  stUsers, strokeKept {.threadvar.}: seq[seq[Vec]]
+  stUsers {.threadvar.}: seq[seq[Vec]]
+  strokeKept {.threadvar.}: seq[seq[Vec]]
   stDashes {.threadvar.}: seq[bool]
     ## (0.99.22: a stroke's subpaths in user space, its polygons: kept)
 
@@ -2173,6 +2182,26 @@ type
   MaskRef = ref Mask
 var glyphCache {.threadvar.}: Table[GlyphKey, MaskRef]
 var glyphBytes {.threadvar.}: int
+
+when compileOption("threads"):
+  var roomHooked {.threadvar.}: bool
+
+  proc freeKeptRoom() {.gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      reset(colorsRead); reset(sparepts); reset(polyKept); reset(acc)
+      reset(spPts); reset(spLeft); reset(spRight); reset(spDirs); reset(spLens)
+      reset(blurTmp); reset(scratch); reset(contKept)
+      reset(stUsers); reset(strokeKept); reset(stDashes)
+      reset(glyphCache)
+      glyphBytes = 0
+
+proc keptRoomLetGo() =
+  ## (0.99.48: what a thread keeps from canvas to canvas -- its lists, the letters it drew -- let go
+  ## as the thread ends: a thread's own variables are not)
+  when compileOption("threads"):
+    if roomHooked: return
+    roomHooked = true
+    onThreadDestruction(freeKeptRoom)
 
 proc glyphMask(f: FaceId; gid: uint16; size: float; frac: float; hint: bool): MaskRef =
   ## A glyph rendered at `size` backing pixels (kept: up to ~48 MB of them):
@@ -3338,8 +3367,10 @@ proc beginCanvas2D*(w, h: int; key = ""; retained = false; focusable = false;
     c.lastY = inp.y
   inp.released = hit.clicked or (c.input.down and not inp.down)
   inp.clicked = hit.clicked
-  if ui.rpressed and mouseIn(r) and canInput(): inp.rightClicked = true
-  if canInput() and mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
+  if ui.rpressed and mouseIn(r) and canInput():
+    inp.rightClicked = true
+    takePageRight()
+  if canInput() and mouseIn(r) and wheeled() and not ui.wheelUsed:
     inp.wheel = ui.wheel
     if captureWheel: ui.wheelUsed = true
   inp.focused = hit.focused

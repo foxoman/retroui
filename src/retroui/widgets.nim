@@ -14,11 +14,12 @@
 ## - the pieces they are made of: `buttonFace`, `raised`, `sunken`,
 ##   `checkbox`, `radioDisc`, `arrow`, `scrollbarAt`, `focusDots`
 
+from otshape import syllableSign, joinsNext, scriptOf, syllabic   # (0.99.48: India's letters: a caret's steps)
 import std/[strutils, tables, math, hashes, monotimes, times]
 from std/os import getEnv
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/input
-import core, lumen, nerdicons, pixelicons, busy, memwatch, lru
+import core, lumen, nerdicons, pixelicons, busy, memwatch, lru, spellhook
 export lumen   # (0.99.46: the Lumen look's parts)
 from typeset import bidiInfo, visualOrderOf, isMark, shownRtl, plainLetters, joinsAt, plainAscii, textIsRtl
 
@@ -4455,6 +4456,14 @@ var
   dlgLast: tuple[on: bool; y, h: int]
     ## (... and its last push button, the lowest)
 
+proc shortLabel(r: Rect; y: int; label: string; ink: Color; st: TextStyle) =
+  ## (0.99.48: a button narrower than its words, as the app gave its width: cut with "..." inside it.
+  ## They ran out over what is beside it, to both sides)
+  let room = max(dp(8), r.w - dp(8))
+  let words = splitMnemonic(label)[0]          # (in the app's language, its letter not underlined)
+  let shown = elided(words, room, st)
+  text(r.x + (r.w - textWidth(shown, st)) div 2, y, shown, ink, st)
+
 proc pushButton(label: string; isDefault, enabled: bool; w, h, uiFontH: int): bool =
   let id = idOf(label)
   let sty = buttonStyle
@@ -4480,7 +4489,8 @@ proc pushButton(label: string; isDefault, enabled: bool; w, h, uiFontH: int): bo
     let tw = labelWidth(label, sty.text)
     let tx = r.x + (r.w - tw) div 2
     let ty = r.y + (r.h - lineHeight(sty.text)) div 2
-    drawLabel(tx, ty, label, styledInk(sty, primary, enabled), sty.text)
+    if tw > r.w: shortLabel(r, ty, label, styledInk(sty, primary, enabled), sty.text)
+    else: drawLabel(tx, ty, label, styledInk(sty, primary, enabled), sty.text)
     if hit.focused: focusDots(inset(r, dp(3)))
     if accessOn:
       accessNode(arButton, label, id = id, r = r,
@@ -4493,10 +4503,12 @@ proc pushButton(label: string; isDefault, enabled: bool; w, h, uiFontH: int): bo
   let d = if hit.down and not bold: 1 else: 0
   let tx = r.x + (r.w - tw) div 2 + d
   let ty = r.y + (r.h - FontH) div 2 + d
-  if not enabled and not bold and not glassLook():
-    drawLabel(tx + 1, ty + 1, label, th.light, bold)   # embossed, as 3.1 grays text (0.99.46: 3.1 alone -- a dark Glass had it)
-  buttonLabel(tx, ty, label, buttonInk(hit.down, enabled, primary), bold)
-  if hit.focused: focusDots(rect(tx - 2, ty - 1, tw + 4, FontH + 2))
+  if tw > r.w: shortLabel(r, ty, label, buttonInk(hit.down, enabled, primary), style(bold = bold))
+  else:
+    if not enabled and not bold and not glassLook():
+      drawLabel(tx + 1, ty + 1, label, th.light, bold)   # embossed, as 3.1 grays text (0.99.46: 3.1 alone -- a dark Glass had it)
+    buttonLabel(tx, ty, label, buttonInk(hit.down, enabled, primary), bold)
+  if hit.focused: focusDots(if tw > r.w: inset(r, dp(4)) else: rect(tx - 2, ty - 1, tw + 4, FontH + 2))
   if accessOn:
     accessNode(arButton, label, id = id, r = r,
                states = (if isDefault: {asDefault} else: {}) + offWhen(enabled))
@@ -5028,7 +5040,7 @@ pageBarX = proc (view: Rect; v: var int; hi: int): bool {.nimcall.} =
 
 proc wheelOn(r: Rect; v: var int; lo, hi, step: int; enabled: bool): bool =
   ## The wheel over `r` moves `v` by `step` a notch.
-  if enabled and canInput() and mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
+  if enabled and canInput() and mouseIn(r) and wheeled() and not ui.wheelUsed:
     ui.wheelUsed = true
     let nv = clamp(v - ui.wheel * step, lo, max(lo, hi))
     if nv != v:
@@ -5101,7 +5113,7 @@ proc extends(cp: int): bool {.inline.} =
   ## vowel, an accent --, a joiner or non-joiner; 0.99.36: an emoji's skin
   ## tone, a flag's tags)
   cp >= 0x300 and (isMark(cp) or cp == 0x200C or cp == 0x200D or cp in 0x1F3FB .. 0x1F3FF or
-                   cp in 0xE0020 .. 0xE007F)
+                   cp in 0xE0020 .. 0xE007F or syllableSign(cp))
 
 proc pictographic(cp: int): bool {.inline.} =
   ## (an emoji's own character: what a joiner after it joins to the next)
@@ -5109,6 +5121,14 @@ proc pictographic(cp: int): bool {.inline.} =
     cp in 0x2B00 .. 0x2BFF or cp in [0xA9, 0xAE, 0x203C, 0x2049, 0x2122]
 
 proc regional(cp: int): bool {.inline.} = cp in 0x1F1E6 .. 0x1F1FF   # (a flag's half)
+
+proc boundBefore(s: string; i: int): bool =
+  ## (0.99.48: the consonant at `i` is bound to what is before it by a virama -- Hindi's ksha, drawn as
+  ## one: no caret between them; a joiner after the virama too)
+  if i <= 0 or i >= s.len: return false
+  var k = runeBefore(s, i)
+  if cpAt(s, k) == 0x200D and k > 0: k = runeBefore(s, k)
+  joinsNext(cpAt(s, k)) and scriptOf(cpAt(s, i)).syllabic and not syllableSign(cpAt(s, i))
 
 proc clusterAfter*(s: string; i: int): int =
   ## The caret's next stop after byte `i`: a letter and the marks on it are one step (the caret
@@ -5122,6 +5142,7 @@ proc clusterAfter*(s: string; i: int): int =
     let cp = cpAt(s, result)
     if extends(cp):
       result = runeAfter(s, result)
+      if boundBefore(s, result): result = runeAfter(s, result)
       # (an emoji, a joiner, an emoji: one picture)
       if cp == 0x200D and pict and result < s.len and pictographic(cpAt(s, result)):
         result = runeAfter(s, result)
@@ -5133,7 +5154,7 @@ proc clusterAfter*(s: string; i: int): int =
 proc clusterBefore*(s: string; i: int): int =
   ## The caret's stop before byte `i` (see `clusterAfter`).
   result = runeBefore(s, i)
-  while result > 0 and extends(cpAt(s, result)): result = runeBefore(s, result)
+  while result > 0 and (extends(cpAt(s, result)) or boundBefore(s, result)): result = runeBefore(s, result)
   # (0.99.36: an emoji's sequence, a flag: its clusters counted from where one surely starts --
   # a plain letter --, a little before)
   if result > 0 and (pictographic(cpAt(s, result)) or regional(cpAt(s, result))):
@@ -5574,9 +5595,64 @@ proc heldOf(s: string): uint64 =
     for i in s.len - 4096 ..< s.len: take(i)
   result = (result and 0xFFFFFFFF'u64) or (uint64(min(s.len, 0x7FFFFFFF)) shl 32) or 1
 
+var boldMenus* = true
+  ## Menus in bold, as Windows 3.1's System font drew them. (0.99.45) In 3.1's look only: the
+  ## newer looks' menus are in the text's own weight, as today's systems draw theirs.
+
+proc squiggle*(x, y, w: int; c: Color; clip: Rect) =
+  ## A misspelled word's wavy line, `w` pixels wide from `x`, its top at `y`, inside `clip`; the
+  ## waves keep their places on the screen, so pieces of a word join up. (Before 0.99.48:
+  ## `retroui/richedit`'s.)
+  if w <= 0: return
+  let s = max(2, dp(2))
+  let r = intersect(rect(x, y, w, s + 1), clip)
+  if r.w <= 0 or r.h <= 0: return
+  pushClip(r)
+  var px = (x div s) * s
+  var up = ((px div s) and 1) == 0
+  while px < x + w:
+    line(px, (if up: y + s else: y), px + s, (if up: y else: y + s), c)
+    px += s
+    up = not up
+  popClip()
+
+proc spellRed*(): Color =
+  ## The red of a misspelled word's line, on the fields' color now.
+  if lumaOfColor(th.field) < 128: color(255, 96, 96) else: color(255, 0, 0)
+
+proc setSpellBoxes*(on = true) =
+  ## (0.99.48) Every text box of several lines checks its spelling, as a browser's do -- not only
+  ## those given `spell = true`. The checker: `import retroui/spell`.
+  spellBoxes = on
+
+var
+  lineMarks: Table[uint64, seq[tuple[a, b: int]]]    # (a shown line's misspelled words, by its text)
+  boxSpell: tuple[id: Id; a, b: int; word: string; sugs: seq[string]]
+    # (the misspelled word the box's menu is for)
+
+when not defined(release):
+  var spellTold = false
+
+proc plainLine(s: string; a, b: int): bool =
+  ## (no letter of a right-to-left script in it)
+  for i in a ..< b:
+    if s[i].uint8 >= 0xD6: return false
+  true
+
+proc marksOf(s: string; a, b: int): ptr seq[tuple[a, b: int]] =
+  ## The misspelled words of bytes `a ..< b` of `s` (places from `a`), kept by the text itself.
+  var h = 0xcbf29ce484222325'u64 xor uint64(speller.generation())
+  for i in a ..< b: h = (h xor uint64(ord(s[i]))) * 0x100000001B3'u64
+  if h notin lineMarks:
+    if lineMarks.len > 4000: lineMarks.clear()
+    var m: seq[tuple[a, b: int]]
+    speller.marks(s.toOpenArray(a, b - 1), m)
+    lineMarks[h] = m
+  addr lineMarks[h]
+
 proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
              allowed: set[char] = {}; right = false; frameless = false;
-             wrap = false; readOnly = false; invalid = false): bool =
+             wrap = false; readOnly = false; invalid = false; spell = false): bool =
   ## A text box at `r` (for widgets made of one: spin, number fields...).
   ## `allowed` limits the characters typed, `right` aligns the text right,
   ## `frameless` leaves out the border and the field's face (the widget
@@ -5584,7 +5660,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   ## `wrap` (several lines) wraps long lines at the words, `readOnly`: the
   ## text is selected, copied and scrolled through, not changed.
   ## `invalid`: what is typed is not right yet (a date that is none): the
-  ## box is red until it is.
+  ## box is red until it is. `spell` (0.99.48): its misspelled words underlined in red, corrections
+  ## in its menu (`import retroui/spell`).
   ## Its menu (a right click, a long press): Cut, Copy, Paste, Delete,
   ## Select all. In a right-to-left interface its text keeps its own
   ## direction (a line of Arabic at the right, of Latin at the left, an
@@ -5598,6 +5675,12 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   # (0.99.47: one without a frame -- a composer's -- has its scroll bar, and the room for it, only when
   # its text is taller: in a box one line high it was two arrows on each other)
   var barW = if multi: SbW else: 0
+  let spellOn = (spell or (spellBoxes and multi)) and enabled and not pass and not readOnly and
+                speller.marks != nil
+  when not defined(release):
+    if spell and speller.marks == nil and not spellTold:
+      spellTold = true
+      stderr.writeLine "retroui: spell = true, but no checker: add `import retroui/spell`"
   if multi and frameless and s.len < 8192:
     shownLines(editLines, id, s, if wrap and not pass: max(FontH, r.w - 8) else: 0, multi)
     if editLines.len * FontH <= r.h - 4: barW = 0
@@ -5994,6 +6077,17 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
         if selB > b and multi and not vl[k].soft and not g.rtl: pw += 4
         fill(px0, y, pw, FontH, th.select)
         text(px0, y, shown(s, sa, sb, pass), th.selectText)
+    if spellOn and b > a:
+      let bad = marksOf(s, a, b)
+      if bad[].len > 0:
+        let g2 = if marked or not g.rtl and plainLine(s, a, b): g else: lineGeo(s, a, b, pass, tx, inner.w - 6)
+        for (wa, wb) in bad[]:
+          # (not the word being written: its end is not there yet; nor half a word a line was cut in)
+          if focusedNow and st.caret == a + wb: continue
+          if vl[k].soft and a + wb == b and b < s.len and s[b] != ' ' and s[b - 1] != ' ': continue
+          let xa = x0 + vxOf(s, a, a + wa, pass, g2)
+          let xb = x0 + vxOf(s, a, a + wb, pass, g2)
+          squiggle(min(xa, xb), y + FontAscent + 1, abs(xb - xa), spellRed(), inset(inner, 1))
     if focusedNow and ui.active31 and st.caret >= a and
        (st.caret < b or (st.caret == b and not vl[k].soft)) and
        (ui.now - caretT >= CaretBlinkFor or ((ui.now - caretT) div 530) mod 2 == 0):
@@ -6050,7 +6144,24 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   if enabled and canInput() and ui.rpressed and mouseIn(area):
     ui.focus = id
     st.aux = 1                            # (focused by the menu: what was chosen stays so)
-    if finger() and longPressed() and st.caret != st.anchor and not pass:
+    boxSpell.id = Id(0)
+    if spellOn:
+      # (the misspelled word it is on: its corrections first)
+      let at = if ui.menuKey: st.caret else: hitIndex(st)
+      let ln = lineOf(vl, at)
+      for (wa, wb) in marksOf(s, vl[ln].a, vl[ln].b)[]:
+        let (a, b) = (vl[ln].a + wa, vl[ln].a + wb)
+        if at >= a and at <= b:
+          let word = s[a ..< b]
+          boxSpell = (id, a, b, word, speller.suggest(word))
+          if not readOnly:
+            st.anchor = a
+            st.caret = b
+          break
+    if boxSpell.id != id and pageFieldMenu(if pass: "" else: s[min(st.caret, st.anchor) ..< max(st.caret, st.anchor)],
+                     not readOnly):
+      discard                             # (0.99.48: in a web page the browser's own menu)
+    elif finger() and longPressed() and st.caret != st.anchor and not pass:
       # (0.99.46: off the words chosen and their handles -- it had opened over the end one, Jamra)
       let p0 = lineFoot(min(st.caret, st.anchor))
       let p1 = lineFoot(max(st.caret, st.anchor))
@@ -6068,12 +6179,29 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       st.caret = a0 + t.len
       st.anchor = st.caret
       changed = true
+    if boxSpell.id == id and boxSpell.b <= s.len and s[boxSpell.a ..< boxSpell.b] == boxSpell.word:
+      # (0.99.48: as the rich editor's: the suggestions in bold, Ignore All, Add to Dictionary)
+      if not readOnly:
+        if boxSpell.sugs.len == 0: discard menuItem("(no spelling suggestions)", enabled = false)
+        let bold0 = boldMenus
+        boldMenus = true
+        for w in boxSpell.sugs:
+          if menuItem(w.replace("&", "&&")):
+            s = s[0 ..< boxSpell.a] & w & s[boxSpell.b .. ^1]
+            st.caret = boxSpell.a + w.len
+            st.anchor = st.caret
+            changed = true
+        boldMenus = bold0
+        menuSeparator()
+      if menuItem("&Ignore All"): speller.ignore(boxSpell.word)
+      if menuItem("&Add to Dictionary"): speller.learn(boxSpell.word)
+      menuSeparator()
     if menuItem("Cu&t", "Ctrl+X", enabled = some and not pass and enabled and not readOnly):
       putClipboardText(s[a0 ..< b0])
       put("")
     if menuItem("&Copy", "Ctrl+C", enabled = some and not pass):
       putClipboardText(s[a0 ..< b0])
-    if menuItem("&Paste", "Ctrl+V", enabled = enabled and not readOnly):
+    if menuItem("&Paste", "Ctrl+V", enabled = enabled and not readOnly) and not pagePaste():
       var t = ""
       for c in plainLetters(getClipboardText()):
         if c == '\r' or (c == '\n' and not multi): continue
@@ -6118,7 +6246,8 @@ proc focusEdit*(id: Id; caretAtEnd = true) =
 
 proc edit*(s: var string; w = 0; password = false;
            enabled = true; readOnly = false; invalid = false;
-           h = 0; style = TextStyle(); hint = ""; maxLen = 0; autoExit = false): bool {.discardable.} =
+           h = 0; style = TextStyle(); hint = ""; maxLen = 0; autoExit = false;
+           spell = false): bool {.discardable.} =
   ## A one-line text box bound to `s`; true when the text changed.
   ## `readOnly`: selected and copied, not changed. `invalid`: red, what is
   ## typed is not right yet (a form says so as it is typed). `style`: its
@@ -6127,14 +6256,15 @@ proc edit*(s: var string; w = 0; password = false;
   ## `maxLen`: at most that many characters (more typed or pasted are left out). `autoExit`
   ## with it: filled, the focus goes on to the next box by itself, with what was typed past its
   ## end -- for the parts of a fixed code (a card's groups of four, a date's day, month and
-  ## year), sparingly, as the guide says.
+  ## year), sparingly, as the guide says. `spell` (0.99.48): misspelled words underlined, their
+  ## corrections in its menu -- a title, a subject, not a name or a code (`import retroui/spell`).
   let uiFontH = FontH
   withTextStyle(style):
     let r = place(if w > 0: w else: 0, styledH(h, EditH, uiFontH), fill = w <= 0)
     if hint.len > 0 and accessOn: accessNameOr(tr(hint))
     let id = idOf(s, "edit")
     result = editAt(id, s, r, false, password, enabled, readOnly = readOnly,
-                    invalid = invalid)
+                    invalid = invalid, spell = spell)
     if result and maxLen > 0:
       var over = ""
       if s.runeLen > maxLen:
@@ -6153,14 +6283,16 @@ proc edit*(s: var string; w = 0; password = false;
       popClip()
 
 proc editArea*(s: var string; lines = 6; w = 0;
-               enabled = true; wrap = true; readOnly = false): bool {.discardable.} =
+               enabled = true; wrap = true; readOnly = false; spell = false): bool {.discardable.} =
   ## A multi-line text box with a scroll bar. `lines` < 0 fills the
   ## height left in the window. Long lines wrap at the words (`wrap`
   ## false: they scroll sideways). `readOnly`: the text can be selected,
-  ## copied and scrolled through, not changed (a log, a message's source).
-  let h = if lines < 0: remainingH() else: lines * FontH + 6
+  ## copied and scrolled through, not changed (a log, a message's source). `spell` (0.99.48): the
+  ## misspelled words underlined in red, a right click on one offers its corrections, Ignore All and
+  ## Add to Dictionary (`import retroui/spell`; for every such box: `setSpellBoxes()`).
+  let h = if lines < 0: fillH() else: lines * FontH + 6
   let r = place(if w > 0: w else: 0, h, fill = w <= 0)
-  editAt(idOf(s, "area"), s, r, true, false, enabled, wrap = wrap, readOnly = readOnly)
+  editAt(idOf(s, "area"), s, r, true, false, enabled, wrap = wrap, readOnly = readOnly, spell = spell)
 
 # ---- lists ------------------------------------------------------------------
 
@@ -6198,7 +6330,7 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
   ## A list bound to the selected index `sel`; true when it changed.
   ## Items may hold '\t' columns aligned on `tabs` (pixels at 100%: they
   ## grow with the UI's size).
-  let h = if rows < 0: remainingH() else: rows * ItemH + 2
+  let h = if rows < 0: fillH() else: rows * ItemH + 2
   let r = place(if w > 0: w else: 0, h, fill = w <= 0)
   let id = idOf(sel, "list")
   var st = state(id)
@@ -6724,7 +6856,7 @@ proc combo*(items: openArray[string]; sel: var int; w = 0;
   # (the wheel over it while it has the focus: the one before or after, as Windows' drop-down
   # lists do -- not when it hasn't, so a page scrolled past it never changes it)
   if enabled and hit.focused and canInput() and not open and items.len > 0 and mouseIn(r) and
-     ui.wheel != 0 and not ui.wheelUsed:
+     wheeled() and not ui.wheelUsed:
     ui.wheelUsed = true
     let to = clamp(sel - ui.wheel, 0, items.high)
     if to != sel:
@@ -6789,7 +6921,7 @@ proc slider*(v: var int; lo, hi: int; w = 0; ticks = 10;
     if ui.active == id and ui.mouseDown:
       ui.dragsActive = true
       nv = lo + ((ui.mx - chan.x) * span + travel div 2) div travel
-    if hit.focused and canInput() and mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
+    if hit.focused and canInput() and mouseIn(r) and wheeled() and not ui.wheelUsed:
       ui.wheelUsed = true                         # (the wheel: only when focused,
       nv += ui.wheel * max(1, span div 20)        #  so scrolling a page never moves it)
     if hit.focused and canInput():
@@ -7107,7 +7239,7 @@ proc spinBox(v: var int; lo, hi, w, step: int; enabled: bool; h, uiFontH: int;
       if keyHit(KeyDown): nv -= step
       if keyHit(KeyPageUp): nv += step * 10
       if keyHit(KeyPageDown): nv -= step * 10
-      if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
+      if mouseIn(r) and wheeled() and not ui.wheelUsed:
         ui.wheelUsed = true
         nv += ui.wheel * step
     for i, b in [ups, downs]:
@@ -7250,7 +7382,7 @@ proc numberSpin*(v: var float; lo, hi: float; step = 1.0; decimals = 1; w = 90;
         ui.popup = listId
         ui.menuOpen = false
         ui.redraw = true
-      if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
+      if mouseIn(r) and wheeled() and not ui.wheelUsed:
         ui.wheelUsed = true
         nv += float(ui.wheel) * step
     for i, b in [ups, downs]:
@@ -7398,7 +7530,7 @@ proc popupSlider*(v: var int; lo, hi: int; w = 0; unit = "%";
       if keyHit(KeyDown): dec nv
       if keyHit(KeyPageUp): nv += 10
       if keyHit(KeyPageDown): nv -= 10
-      if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
+      if mouseIn(r) and wheeled() and not ui.wheelUsed:
         ui.wheelUsed = true
         nv += ui.wheel
   if lumen: boxChevron(rect(btn.x, btn.y + dp(4), btn.w - dp(3), btn.h - dp(8)), hovered(btn), ui.popup == popId, enabled)
@@ -7767,7 +7899,7 @@ proc beginTabs*(sel: var int; labels: openArray[string]; sameHeight = false) =
         elif st.scrollY <= -dp(36) and canL:
           dec first
           st.scrollY = 0
-      if mouseIn(strip) and ui.wheel != 0 and not ui.wheelUsed:
+      if mouseIn(strip) and wheeled() and not ui.wheelUsed:
         ui.wheelUsed = true
         if ui.wheel > 0 and canL: dec first
         elif ui.wheel < 0 and canR: inc first
@@ -8048,9 +8180,9 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
   let live = enabled and canInput()
   if over and live:
     scrollPan(id + 97, off, maxOff, r, sideways = true)       # a finger (flicks too)
-    if mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:     # the wheel: it glides
+    if mouseIn(r) and wheeled() and not ui.wheelUsed:     # the wheel: it glides
       ui.wheelUsed = true
-      scrollBy(id + 97, off, -ui.wheel * dp(60), maxOff)
+      wheelScroll(id + 97, off, dp(60), maxOff)
   # keys
   let strip = rect(r.x, r.y, room + dp(2), r.h)
   if live and ui.focus == id and n > 0 and not ui.keyUsed:
@@ -8369,7 +8501,7 @@ proc beginScroll*(height: int; key = ""; framed = true) =
   ## `height` 0 or less: down to the bottom of the pane or window. Not
   ## `framed`: on the background it is in (a tab's page, a dialog), its
   ## scroll bar shown only when the content is taller.
-  let r = place(0, (if height <= 0: remainingH() else: height), fill = true)
+  let r = place(0, (if height <= 0: fillH() else: height), fill = true)
   let id = makeId(fnv(key, static(fnv("scroll-panel"))))
   let st = state(id)
   if framed and not styledField(r): fieldFrame(r)   # (0.99.43: in `fieldStyle`, as a list box)
@@ -8632,7 +8764,7 @@ proc beginPanel*(height = -1; key = ""; plain = false; scrollBy = 0) =
   ## bar only then. `height` -1: down to the bottom of the pane or window.
   ## `plain`: no frame, no white (a `pane`: the dialog's own face). `scrollBy`: its content
   ## scrolled that many pixels on from where it was, this frame (0.97).
-  let r = place(0, (if height <= 0: remainingH() else: height), fill = true)
+  let r = place(0, (if height <= 0: fillH() else: height), fill = true)
   let id = makeId(fnv(key, fnv("panel")))     # (fnv(key, static(fnv("panel"))), nothing allocated)
   var st = state(id)
   if scrollBy != 0 and st.aux != 0:
@@ -9470,9 +9602,6 @@ proc endMenu*() =
     else: discard
   popLayer()
 
-var boldMenus* = true
-  ## Menus in bold, as Windows 3.1's System font drew them. (0.99.45) In 3.1's look only: the
-  ## newer looks' menus are in the text's own weight, as today's systems draw theirs.
 
 proc menuBold(): bool {.inline.} = boldMenus and not glassLook()
 

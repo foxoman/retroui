@@ -135,6 +135,7 @@ var
   axisValue120 = false
   axisFinger = false
   axisFrac: array[2, float]       ## (fractions of a notch kept)
+  axisStopped = false             ## (the fingers left the touch pad: `axis_stop`)
   keyboardWin = -1
   xkb: XkbKeyboard
   mods: set[Modifier]
@@ -809,7 +810,23 @@ proc handleConfigure(w: WlWin; serial: uint32) =
     pushEvent(input.Event(kind: if w.suspended: WindowHiddenEvent else: WindowShownEvent))
 
 proc flushAxis() =
-  ## The wheel's notches of this frame, as the app counts them (up: y > 0).
+  ## The wheel's notches of this frame, as the app counts them (up: y > 0). A touch pad's
+  ## fingers (0.99.48): how far they went, the notches they make beside it, and when they left it
+  ## -- the compositor does not go on by itself --: the app follows them, then glides on.
+  if axisFinger and not axisValue120 and (axisAcc != [0.0, 0.0] or axisStopped):
+    let w = winById(max(0, pointerWin))
+    let k = if w != nil: float(w.scale120) / 120.0 else: 1.0
+    var e = input.Event(kind: MouseWheelEvent, hasMods: true, mods: mods)
+    var acc = [axisFrac[1], axisFrac[0]]
+    e.addPadScroll(acc, axisAcc[1] * k, -axisAcc[0] * k, PadNotch * k)
+    axisFrac = [acc[1], acc[0]]
+    if axisStopped: e.phase = gsEnd
+    axisAcc = [0.0, 0.0]
+    axisDiscrete = [0, 0]
+    axisStopped = false
+    pushEvent(e, max(0, pointerWin))
+    return
+  axisStopped = false
   for axis in 0 .. 1:
     var notches = 0.0
     if axisValue120 and axisAcc[axis] != 0: notches = axisAcc[axis] / 120.0
@@ -921,6 +938,7 @@ proc pointerEvent(m: var WlMsg) =
     if pointerId != 0 and seatVersion < 5: flushAxis()
   of 5: flushAxis()                                           # frame
   of 6: axisFinger = m.u32 == 1                               # axis_source
+  of 7: axisStopped = true                                    # axis_stop
   of 8:                                                       # axis_discrete
     let axis = int(m.u32)
     let d = m.i32

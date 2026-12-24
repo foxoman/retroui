@@ -73,7 +73,7 @@ static id<MTLCommandBuffer> cmd;
 static id<MTLRenderCommandEncoder> enc;
 static int encTarget;
 static int target, own, standIn;
-static bool targetFrame = true, seeThrough, ownFresh;
+static bool targetFrame = true, seeThrough, ownFresh, twoDrawables;
 static int clipX, clipY, clipW, clipH;
 static int calls, maxTex = 8192, started;
 static char err[256], devName[160], version[32];
@@ -447,6 +447,7 @@ int retro_mtl_start(void *v, const char *archivePath) {
         const char *ll = getenv("RETRO_LOW_LATENCY");
         if (ll && strcmp(ll, "1") == 0) {
           if (@available(macOS 10.13.2, iOS 11.2, *)) layer.maximumDrawableCount = 2;
+          twoDrawables = true;
         }
       }
 #if TARGET_OS_IPHONE
@@ -740,6 +741,16 @@ int retro_mtl_present(void) {
     ensureCmd();
     endEncoder();
     if (layer) {
+#if !TARGET_OS_IPHONE
+      /* (0.99.48: three while the window is being resized -- the window server holds one of them then,
+         and with two nextDrawable waited up to its second for it) */
+      if (twoDrawables) {
+        if (@available(macOS 10.13.2, *)) {
+          NSUInteger n = view.inLiveResize ? 3 : 2;
+          if (layer.maximumDrawableCount != n) layer.maximumDrawableCount = n;
+        }
+      }
+#endif
       id<CAMetalDrawable> d = [layer nextDrawable];
       if (d) {
         /* (the frame onto the drawable the right way up: the blit pass, its rows turned) */

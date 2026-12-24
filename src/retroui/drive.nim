@@ -340,6 +340,8 @@ when not defined(wasm):
     stepAt = 0
     scriptFailed = false
     snapshotPath = ""
+    snapshotSeen*: proc (picture: Bitmap; nodes: openArray[AccessNode]) {.nimcall.}
+      ## (0.99.48, `retrokit check`: told of the snapshot's last frame, before the app ends)
     nextStepAt = 0
     restFrom = 0                  # (the steps done: when it began to wait for the app to rest)
     dots: seq[tuple[x, y, at: int]]
@@ -1090,6 +1092,7 @@ when not defined(wasm):
       if not scriptFailed and not writeShot(snapshotPath):
         stderr.writeLine "RETRO_SNAPSHOT: could not write " & snapshotPath
         code = 1
+      if snapshotSeen != nil and not scriptFailed: snapshotSeen(headlessShot(), accessLast)
       quit(code)
     if scriptFailed and not playing: quit(1)
     scripting = false

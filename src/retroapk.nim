@@ -32,7 +32,7 @@
 import std/[os, osproc, strutils, parseopt, algorithm, sequtils, tables, streams]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import std/[xmltree, xmlparser, strtabs]
-import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks, symbolize, apkinfo]
+import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks, symbolize, apkinfo, tinybuild]
 from retroui/apkinfo import xmlElements
 from retroui/sign import jarSign, SignError
 
@@ -179,6 +179,12 @@ Options:
                      function in a section of its own and the unused ones left
                      out at the link, the same ones folded into one, no table
                      of the functions' names (--no-crash-names)
+  --tiny             (0.99.48) the smallest: as `retrokit tiny` builds a desktop's
+                     program -- drawn by the processor, the phone's own font, no
+                     crash screen, the icons only when the app names one
+  --gpu              ... with Vulkan too, the processor where there is none
+                     (--gpu:all: OpenGL ES as well)
+  --looks:LIST       ... only these looks: classic, harmony, lumen...
   --size-report      (0.99.9) after the build, what takes the room: the APK's
                      files, the library's largest functions (from the copy
                      with their names kept beside it)
@@ -2389,6 +2395,9 @@ proc main() =
     mavenMirror = ""        ## (--maven-mirror: the folder they are fetched into, 0.99.4)
     crashNames = true       ## (--no-crash-names: no table of the functions' names in it, 0.99.4)
     small, sizeReport = false   ## (--small, --size-report: 0.99.9)
+    tiny = false            ## (--tiny, its --gpu and --looks: 0.99.48)
+    tinyGpu = tgNone
+    looks = ""
     placeholders: seq[(string, string)]   ## (--placeholder:key=value: a library manifest's ${key})
     shrink = false          ## (--shrink: the libraries' classes through R8)
     keepRules: seq[string]  ## (--keep-rules:FILE)
@@ -2469,6 +2478,13 @@ proc main() =
       of "offline": mavenOffline = true
       of "nocrashnames": crashNames = false
       of "small": small = true
+      of "tiny": tiny = true
+      of "gpu":
+        case val.toLowerAscii
+        of "", "own": tinyGpu = tgOwn
+        of "all": tinyGpu = tgAll
+        else: die "--gpu (Vulkan), or --gpu:all (OpenGL ES too)"
+      of "looks", "look": looks = val
       of "sizereport": sizeReport = true
       of "shrink": shrink = true
       of "keeprules": keepRules.add val
@@ -2528,7 +2544,14 @@ proc main() =
     id = "org.retro." & (if clean.len > 0 and clean[0] in {'a'..'z'}: clean
                            else: "app" & clean)
   applyVariant(variant, javaDirs, version, nimFlags)
-  if small:
+  if not tiny and (tinyGpu != tgNone or looks.len > 0): die "--gpu and --looks go with --tiny"
+  if tiny:
+    # (0.99.48: the least of the kit, one program, and nothing of it seen from outside but what
+    # Android and the kit's Java call)
+    nimFlags.add tinyFlags(src, looks, tinyGpu, android = true)
+    noLto = true
+    crashNames = false
+  elif small:
     # (0.99.9: for size -- the C at -Os, the functions the program never calls left out and the
     # ones the same folded into one by the linker)
     nimFlags.add ["--opt:size", "--passC:-ffunction-sections", "--passC:-fdata-sections",
@@ -2551,6 +2574,10 @@ proc main() =
   createDir(work)
   let nim = findExe("nim")
   if nim.len == 0: die "nim is not on the PATH"
+
+  if tiny:
+    writeFile(work / "tiny.map", "{ global: Java_*; JNI_On*; ANativeActivity_*; local: *; };\n")
+    nimFlags.add "--passL:-Wl,--version-script=" & (work / "tiny.map").quoteShell
 
   # 1. compile libmain.so for every ABI
   var libs: seq[(string, string)]

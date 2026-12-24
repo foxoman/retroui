@@ -2245,7 +2245,7 @@ proc terminalView*(t: Terminal; w = 0; lines = 24; focusFirst = false; menu: pro
   let st = style(mono = true, size = t.fontSize)
   let cw = max(1, textWidth("M", st))
   let lh = max(1, lineHeight(st))
-  let h = if lines < 0: remainingH() else: lines * lh + 4
+  let h = if lines < 0: fillH() else: lines * lh + 4
   let r = place(if w > 0: w else: 0, h, fill = w <= 0)
   let id = makeId(mixId(fnv("terminal"), uint32(cast[uint](t) shr 4 and 0xFFFFFFFF'u)))
   t.viewId = id
@@ -2326,7 +2326,7 @@ proc terminalView*(t: Terminal; w = 0; lines = 24; focusFirst = false; menu: pro
   # the wheel: back through what scrolled off; a full-screen program gets it as the arrows (or
   # as the mouse, when it asked for it)
   let sbLines = if t.onAlt: 0 else: t.sb.len
-  if ui.wheel != 0 and not ui.wheelUsed and mouseIn(r) and canInput():
+  if wheeled() and not ui.wheelUsed and mouseIn(r) and canInput():
     let mcol = clamp((ui.mx - inner.x) div cw, 0, t.cols - 1)
     let mrow = clamp((ui.my - inner.y) div lh, 0, t.rows - 1)
     if t.mouseMode != 0 and ShiftPressed notin ui.mods:

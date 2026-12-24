@@ -216,7 +216,7 @@ template pageView*(p: var PageStack; height: int; body: untyped) =
   ## (-1: the room left), sliding in when it changed; Back goes back a
   ## page. A page longer than that scrolls in a `scrollPanel` of its own.
   block:
-    let pr = place(0, (if height < 0: remainingH() else: height), fill = true)
+    let pr = place(0, (if height < 0: fillH() else: height), fill = true)
     let swipe = pageSwipe(p, pr)
     let dx = pageOffset(p, pr.w) + (if ui.rtl: -swipe else: swipe)
     if swipe > 0:

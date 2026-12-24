@@ -1701,22 +1701,6 @@ proc drawMarker(p: RichPara; l: ParaLay; x0, py, num: int; ink: Color) =
       let s = int(r * 1.6)
       fill(rect(int(cx) - s div 2, int(cy) - s div 2, s, s), ink)
 
-proc squiggle(x, y, w: int; c: Color; clip: Rect) =
-  ## Word's wavy line under `w` pixels from `x` (its top at `y`); the waves
-  ## keep their places on the screen, so pieces of a word join up.
-  if w <= 0: return
-  let s = max(2, dp(2))
-  let r = intersect(rect(x, y, w, s + 1), clip)
-  if r.w <= 0 or r.h <= 0: return
-  pushClip(r)
-  var px = (x div s) * s
-  var up = ((px div s) and 1) == 0
-  while px < x + w:
-    line(px, (if up: y + s else: y), px + s, (if up: y else: y + s), c)
-    px += s
-    up = not up
-  popClip()
-
 proc drawPara(d: RichDoc; pi: int; x0, py: int; clipR: Rect; num: int;
               selA, selB: RichPos; focused, enabled, spellOn: bool; typingAt: RichPos) =
   ## Paragraph `pi` at `x0`, `py`; `spellOn`: red lines under its misspelled
@@ -1744,7 +1728,7 @@ proc drawPara(d: RichDoc; pi: int; x0, py: int; clipR: Rect; num: int;
     pastEnd = pi < selB.para
   let selBg = if focused: th.select else: mixColor(th.field, th.select, 0.22)
   let bad = if spellOn: badIn(d, pi) else: @[]
-  let red = if lumaOfColor(th.field) < 128: color(255, 96, 96) else: color(255, 0, 0)
+  let red = spellRed()
   for li, ln in l.lines:
     let ly = py + ln.y
     if ly + ln.h < clipR.y or ly > clipR.y + clipR.h: continue
@@ -1890,7 +1874,7 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
   fixup(d)
   d.clicked = ""
   let minH = FontH + dp(16)
-  let h = max(minH, if height < 0: remainingH() else: height)
+  let h = max(minH, if height < 0: fillH() else: height)
   let r = place(0, h, fill = true)
   let id = if key.len > 0: idOfLabel("richedit:", key) else: idOf(d, "richedit")
   let area = rect(r.x, r.y, r.w - SbW, r.h)
@@ -2273,7 +2257,7 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
       copySel(d)
       deleteSel(d)
     if menuItem("&Copy", "Ctrl+C", enabled = some): copySel(d)
-    if menuItem("&Paste", "Ctrl+V"): pasteHere(d)
+    if menuItem("&Paste", "Ctrl+V") and not pagePaste(): pasteHere(d)
     if menuItem("&Delete", "Del", enabled = some): deleteSel(d)
     menuSeparator()
     if menuItem("&Link...", "Ctrl+K"): askLink(d)

@@ -42,6 +42,10 @@ you never need Java or Gradle. The parts that need Android's own
 classes come compiled the same way: the web view, sound and video,
 printing, and the reflection calls of `retroui/native`.
 
+**The smallest APK:** `retroapk app.nim --tiny`: Hello in 0.7 MB (3 MB with `--small`), drawn by
+the processor, in the system's font; `--gpu`: by Vulkan too, 0.9 MB; `--looks:harmony`: only that look
+([Sizes](speed-and-size.md)).
+
 **On the phone or tablet, in Termux:**
 
 ```sh
@@ -188,7 +192,11 @@ layer image, touches and the keyboard (`UIKeyInput`, hardware keys with
 Cmd as Ctrl) come in. Without a Mac, `retroios app.nim --sdk:iPhoneOS.sdk`
 cross-links an unsigned bundle with `lld`. `--ipa` also writes the `.ipa`
 (`Payload/<Name>.app`, zipped) that Transporter and TestFlight take; for
-the App Store, sign with your distribution certificate and profile.
+the App Store, sign with your distribution certificate and profile. What the
+app asks the user for (the camera, the place, the contacts...) is given a reason
+in the kit's words; the store's reviewers want yours:
+`--usage:"camera=Reads the code on your ticket; place=Shows the gate nearest you"`
+(`retrokit mac` takes it too).
 
 ## Apps as web pages
 
@@ -202,6 +210,21 @@ pixels:
 retrokit web ledger.nim --files:data --icon:ledger.png    # build/web: index.html, app.wasm, retro.js, ...
 retrokit run --web --watch ledger.nim                     # served on localhost, built again on every save
 ```
+
+**It acts as a page.** The words are the page's: chosen with the mouse
+and copied, found with Ctrl+F, read by the browser's translator. A right click
+opens your app's menu where it has one (`contextMenu`), the browser's elsewhere --
+a link's menu on a link, a text box's in a text box, its Paste too. `link("Our
+site", url = "https://...")` and Markdown's links are real links: a new tab, the
+address in the corner. The browser keeps its keys -- F5, F11, F12, Ctrl+P -- unless your app
+takes one (`ui.keyUsed = true`). Two fingers on a pad scroll pixel by pixel.
+A program that wants its canvas alone: `page: false` in `Retro.boot`'s options.
+
+**It starts at once.** The program, the files of `--files` (up to 1 MB each) and what the
+app saved are asked for side by side; of the kit's fonts only FreeSans, and only by an app that
+draws in it, the others after the first frame. An app with a font of its own
+(`-d:retroAppFont=...`, or a `.ttf` among its files) waits for none;
+`-d:retroFonts=ui` or `none` leaves them out of the page's folder.
 
 The page installs (a manifest, icons) and works offline (a service worker
 keeps it); the app's files are at `/app`, and what it writes in its home
@@ -236,7 +259,7 @@ every core, and the app's own `createThread` works: Web Workers on one
 memory, real locks. The page keeps itself apart from other sites
 (crossOriginIsolated) on any server through its service worker; a browser
 that will not runs the build without threads. **Small:** SIMD,
-link-time optimization, the fonts beside the page (fetched when used), a
+link-time optimization, the fonts beside the page, a
 gzipped copy; `--small` for the least. What a page cannot do: other
 programs and raw sockets. **Safe:** a Content Security Policy in the page
 (its own scripts alone; `--no-csp` for a page with scripts in its HTML),

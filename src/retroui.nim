@@ -129,6 +129,7 @@ when not defined(retroLean):
   # retroui/drive)
   import retroui/[inspect, drive]
   export inspect, drive
+  when defined(retroCheck): import retroui/checkrun as kitCheckRun   # (`retrokit check`'s run, 0.99.48)
 
 when defined(macosx) and not defined(ios):
   import retroui/macmenu       # (the menus in the system's menu bar)
@@ -138,6 +139,8 @@ when defined(macosx) and not defined(ios):
 # fields, the focus --: retroui/keep, nothing done in a program run any other way; not exported:
 # an app imports retroui/keep for `keep`)
 import retroui/keep as kitkeep
+when defined(retroOwnMain):
+  import retroui/ownmain       # (`retrokit tiny`: the program's own `main`, 0.99.48)
 when defined(retroHot):
   import retroui/hotreload     # (`retrokit run --hot`: the frame loaded again in the running window)
 
@@ -318,7 +321,8 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
               font = uiFont(); id = ""; icon = ""; look = ""; resizable = true;
               version = ""; captionIcon = false; captionAlign = caCenter;
               captionStyle = TextStyle(); caption = true;
-              unifiedOn = core.unifiedOn) =
+              unifiedOn = core.unifiedOn;
+              readIcon: proc (png: string; sizes: openArray[int]): seq[uint32] {.nimcall.} = windowIconFromPng) =
   ## `app`'s start: opens the window with `app`'s options, which are the
   ## same by name (see `app` for each and its default). For an app that runs
   ## its own frame loop instead of `app`'s block:
@@ -341,7 +345,7 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   if font != uiFont(): setUiFont(font)
   if scale > 0: setUiScale(scale)
   if not resizable: setResizable(false)
-  if icon.len > 0: windowIcon = windowIconFromPng(icon)
+  if icon.len > 0 and readIcon != nil: windowIcon = readIcon(icon, [16, 24, 32, 48, 64, 128])
   core.captionIcon = captionIcon
   core.captionAlign = captionAlign
   core.captionStyle = captionStyle
@@ -477,7 +481,13 @@ macro app*(args: varargs[untyped]): untyped =
           "(app \"Hello\", 320, 120: ...)", args)
   let body = args[^1]
   var start = newCall(bindSym"openApp")
-  for i in 0 ..< args.len - 1: start.add args[i]
+  var pictured = args.len > 12                   # (an icon by its place: the twelfth)
+  for i in 0 ..< args.len - 1:
+    start.add args[i]
+    if args[i].kind == nnkExprEqExpr and args[i][0].eqIdent("icon"): pictured = true
+  # (0.99.48: a tiny program with no picture for its window carries no reader of pictures)
+  when defined(retroTiny):
+    if not pictured: start.add newTree(nnkExprEqExpr, ident"readIcon", newNilLit())
   let beginF = bindSym"beginFrame"
   let caption = bindSym"captionBar"
   # (0.99.47: the screen that tells of a crash the time before is not in the tiny build)

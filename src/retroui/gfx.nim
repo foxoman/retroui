@@ -6,7 +6,8 @@
 ## same pixels on every platform, nothing drawn or sent when nothing
 ## changed.
 
-import std/[tables, math, strutils, algorithm, hashes, monotimes, times]
+from rawsort import sort
+import std/[tables, math, strutils, hashes, monotimes, times]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 from std/os import getEnv, fileExists, removeFile, createDir, parentDir
@@ -1007,6 +1008,11 @@ proc setTextSize*(em: float) =
 unpackFacesSoon([styled(uiBase(), true, false), fIcons])
 setTextSize(12)
 
+when defined(wasm):
+  proc facesFirst(): cint {.exportc: "retro_faces_first", cdecl.} = cint(pageFaces(uiBase()))
+    ## (0.99.48: asked by the page once the app is set up, before its first frame: the font its text
+    ## is drawn in, brought meanwhile -- none for an app with its own)
+
 proc textSize*(): float = textEm
   ## The UI's text size in logical pixels per em.
 
@@ -1172,6 +1178,9 @@ proc emOf(st: TextStyle; f: FaceId): float32 {.inline.} =
   ## The size text in style `st` (face `f`) is drawn at, logical pixels per em.
   textEm * sizeOf(st)
 
+proc emNow*(st: TextStyle): float32 {.inline.} = textEm * sizeOf(st)
+  ## (0.99.48) How big text in style `st` is drawn now, logical pixels per em.
+
 proc flagsOf(st: TextStyle): uint16 =
   uint16(ord(st.bold)) or (uint16(ord(st.italic)) shl 1) or
     (uint16(ord(st.mono)) shl 2) or (uint16(ord(st.underline)) shl 3) or
@@ -1330,7 +1339,11 @@ proc pixelIconChar*(i: int): string =
   ## The character of pixel icon `i` (UTF-8).
   $Rune(PixIconFirst + i)
 
+const noPixIcons = defined(retroTiny) and not defined(retroPixelIcons)
+  # (0.99.48: a tiny program that names no pixel icon carries nothing that draws one)
+
 proc hasPixIcons(s: string): bool {.inline.} =
+  when noPixIcons: return false
   for i in 0 ..< s.len - 1:
     if s[i] == '\xF4' and s[i + 1] == '\x8F': return true
 
@@ -1702,6 +1715,8 @@ when defined(retroInkCheck):
     ## its color)
   var faceSeen*: seq[tuple[r: Rect; radius: float; lines: int]]
     ## (0.99.47: ... and every rounded face, `lines` drawn before it: the words after it may lie on it)
+  var wordsSeen*: seq[tuple[r: Rect; s: string]]
+    ## (0.99.48, `retrokit check`: ... and each line whole, whatever of it shows)
   var inkHidden*: bool
     ## (... and with this on, none drawn: the faces under them alone)
   var inkPaint*: Color
@@ -1727,7 +1742,9 @@ proc textWith(x, y: int; s: string; c: Color; st: TextStyle; outline = 0): bool 
   let w = textWidth(s, st)
   if intersect(rect(x - outline, y - outline, w + 2 * outline, h + 2 * outline), curClip).w == 0: return true
   when defined(retroInkCheck):
-    if outline == 0: inkSeen.add (intersect(rect(x, y, w, h), curClip), s, c, float32(sizeOf(st)))
+    if outline == 0:
+      inkSeen.add (intersect(rect(x, y, w, h), curClip), s, c, float32(sizeOf(st)))
+      wordsSeen.add (rect(x, y, w, h), s)
     if inkHidden: return true
     let c = if inkPaint.a != 0: inkPaint else: c
   let kind = if plainAscii(s) or hasGlyphs(s, faceOf(st)): ckVText else: ckSysText
@@ -1903,6 +1920,41 @@ var smoothCorners* = false
   ## straight side -- not a circle's arc: `roundRect`, `roundRectShaded`, `roundFrame` and the
   ## controls drawn with them (a capsule, a card, the Glass look's buttons). Each also takes
   ## `smooth` itself.
+
+proc hides(c: Cmd; r: Rect): bool =
+  ## (what `c` draws lies over all of `r`: a dialog's face, a menu, a picture -- not a line round it,
+  ## a frame, a path of the app's)
+  let on = intersect(c.r, if c.kind == ckFill: c.r else: c.clip)
+  if on.w < r.w or on.h < r.h or on.x > r.x or on.y > r.y or on.x + on.w < r.x + r.w or
+     on.y + on.h < r.y + r.h: return false
+  case c.kind
+  of ckFill, ckMaterial, ckBitmap, ckBlur: true
+  of ckPath: (c.flags and uint16(PathFrame or PathHollow)) == 0 and
+             ((c.flags and uint16(PathRound)) != 0 or on == screenRect)
+  else: false
+
+iterator shownWords*(): tuple[r, clip: Rect; st: TextStyle; s: string] =
+  ## (0.99.48) The lines of words the last frame drew, in the order they were drawn, where they show:
+  ## not those something drawn later covers (a dialog, a menu). What a web page lays its own text
+  ## over the picture from, and tests read.
+  for l in 0 ..< MaxLayers:
+    for i in 0 ..< layers[l].len:
+      let c = layers[l][i]
+      if c.kind notin {ckVText, ckSysText} or c.b <= 0 or (c.flags shr OutlineShift) != 0: continue
+      let r = intersect(c.r, c.clip)
+      if r.w <= 0 or r.h <= 0: continue
+      var hidden = false
+      block look:
+        for m in l ..< MaxLayers:
+          for j in (if m == l: i + 1 else: 0) ..< layers[m].len:
+            if layers[m][j].kind in {ckFill, ckMaterial, ckBitmap, ckBlur, ckPath} and
+               layers[m][j].hides(r):
+              hidden = true
+              break look
+      if hidden: continue
+      var st = styleOf(c.flags, c.size)
+      st.bold = c.bold
+      yield (c.r, c.clip, st, arena[c.a ..< c.a + c.b])
 
 proc firstPoint(a: int): (float64, float64) {.inline.} =
   ## (a path's first point, its points hashed from it: 0 where it is not a number)
@@ -2603,7 +2655,8 @@ proc toFormat*(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap =
   if b.format in {bfEtc2, bfEtc2Alpha}:
     # (its blocks read once, then as any picture of all its pixels)
     let whole = Bitmap(w: b.w, h: b.h, format: bfArgb32, opaque: b.format == bfEtc2)
-    etc2Decode(b.w, b.h, b.packed, b.format == bfEtc2Alpha, whole.px)
+    when defined(retroTiny) and not defined(retroEtc2): discard    # (0.99.48: -d:retroEtc2 keeps them)
+    else: etc2Decode(b.w, b.h, b.packed, b.format == bfEtc2Alpha, whole.px)
     if format == bfArgb32:
       changed(whole)
       return whole
@@ -5347,7 +5400,8 @@ proc rasterCmd(c: Cmd): bool =
   of ckPath: rasterPath(c)
   of ckDots: rasterDots(c)
   of ckImage: rasterImage(c)
-  of ckPixIcon: rasterPixIcon(c)
+  of ckPixIcon:
+    when not noPixIcons: rasterPixIcon(c)
   of ckBitmap: rasterBitmap(c)
   of ckMaterial:
     if materialDraw != nil: materialDraw(c)
@@ -5375,8 +5429,9 @@ var hiddenCmds {.threadvar.}: seq[bool]
 var fillParts {.threadvar.}: seq[Rect]            ## (the parts of fills left showing)
 var fillSpan {.threadvar.}: seq[tuple[a, n: int32]]  ## (each command's in `fillParts`; n < 0 whole)
 
-proc minusRect(parts: var seq[Rect]; from0: int; cv: Rect) =
-  ## (the rectangles `parts[from0 ..]` less `cv`: each one it overlaps cut in up to four)
+proc minusRect*(parts: var seq[Rect]; from0: int; cv: Rect) =
+  ## The rectangles `parts[from0 ..]` less `cv`: each one it overlaps cut in up to four, the old one
+  ## left empty.
   let e = parts.len
   for i in from0 ..< e:
     let r = parts[i]
@@ -6598,7 +6653,8 @@ proc present*(devW, devH: int; force: bool): bool =
             c.mag = 0
             if inside: prepVText(c)
           elif not inside: discard
-          elif c.kind == ckPixIcon: prepPixIcon(c)
+          elif c.kind == ckPixIcon:
+            when not noPixIcons: prepPixIcon(c)
           elif sysRunsOn():
             # (the platform's text made into pixels here, on this thread)
             discard sysRunOf(arena[c.a ..< c.a + c.b])

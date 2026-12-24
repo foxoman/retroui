@@ -6,6 +6,7 @@
 import std/os
 when not defined(windows): putEnv("RETRO_NOTIFY", "off")
 import retroui, retroui/[jobs, picture, systemall]
+import harness
 
 type Person = object
   name: string
@@ -147,6 +148,7 @@ proc boxes() =
   discard alertBox(open[8], "Sure?")
 
 putEnv("RETRO_TEST", "1")
+fakeDriver()                            # (no window: the 32-bit run has no screen)
 app "Everyday", 900, 900:
   if frames == 0:
     setTitle("Everyday calls")

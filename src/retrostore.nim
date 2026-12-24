@@ -14,7 +14,7 @@
 
 import std/[os, osproc, strutils]
 import std/json
-import retroui/[sign, msix, macapp, rsa, http, view3d, gltf, update, sha2, linuxpkg]
+import retroui/[sign, msix, macapp, applewhy, rsa, http, view3d, gltf, update, sha2, linuxpkg]
 
 proc die(msg: string) {.noreturn.} =
   stderr.writeLine "retrokit: " & msg
@@ -269,6 +269,8 @@ proc macCmd*(args: seq[string]): int =
   --sign:IDENTITY    on a Mac: codesign with your "Developer ID Application:
                      ..." (the hardened runtime, a secure timestamp);
                      without it: signed ad hoc, here, on any system
+  --usage:"KIND=WORDS; ..."   why it asks for the camera, microphone, place,
+                     contacts, calendar, photos, bluetooth, in your words
   --entitlements:F   the entitlements to sign with (with --sign)
   --notarize:PROFILE on a Mac: send it to Apple (xcrun notarytool, the
                      keychain profile made by `xcrun notarytool
@@ -310,9 +312,11 @@ proc macCmd*(args: seq[string]): int =
     if not dirExists(filesDir): die "no folder " & filesDir
     for f in walkDirRec(filesDir, relative = true):
       extra.add (f.replace('\\', '/'), readFile(filesDir / f))
+  let (why, wrong) = appleWhy(o.opt("usage"))
+  if wrong.len > 0: die "--usage: no such thing asked for: " & wrong & " (camera, microphone, place...)"
   let app = try:
       writeMacApp(outDir, program, name, id, o.opt("version", default = "1.0"), o.opt("icon"),
-                  o.opt("build"), o.opt("minmacos", default = "11.0"), extra)
+                  o.opt("build"), o.opt("minmacos", default = "11.0"), extra, why)
     except MacError as e: die e.msg
     except IOError, OSError: die getCurrentExceptionMsg()
   let identity = o.opt("sign")

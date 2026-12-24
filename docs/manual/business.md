@@ -199,7 +199,8 @@ scroll bars). `retroui/pdf` draws PDF pages directly (`newPdf`, `addPage`,
 | Linux, BSD, macOS | CUPS (`lp`): the default printer or the one named |
 | Windows | the app that prints PDF files (a PDF reader must be installed) |
 | Android | the system's print dialog (printers, Save as PDF) |
-| iOS | not yet: save the PDF and share it |
+| iPhone, iPad | the system's print sheet (AirPrint's printers) |
+| A web page | the browser's print dialog |
 
 `examples/invoice.nim` is a complete invoice app: edit the customer and
 lines at the left, the pages follow at the right; save the PDF or print.

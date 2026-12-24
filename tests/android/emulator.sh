@@ -68,7 +68,12 @@ launcher=0
 if [ -f build/launchercheck.apk ]; then
   bounded sh tests/android/launchercheck.sh build/launchercheck.apk live/launcher build/javacheck.apk; launcher=$?
 fi
+tiny=0
+if [ -f build/hellotiny.apk ]; then
+  bounded sh tests/android/tiny.sh live/tiny org.retro.hellotiny build/hellotiny.apk \
+    org.retro.hellotinygpu build/hellotinygpu.apk; tiny=$?
+fi
 sh tests/android/apps.sh build/apps/list.txt; apps=$?
 alive || echo "FAIL the emulator stopped answering during the apps"
 [ $live -eq 0 ] && [ $gpu -eq 0 ] && [ $dev -eq 0 ] && [ $stream -eq 0 ] && [ $java -eq 0 ] &&
-  [ $audit -eq 0 ] && [ $launcher -eq 0 ] && [ $apps -eq 0 ]
+  [ $audit -eq 0 ] && [ $launcher -eq 0 ] && [ $tiny -eq 0 ] && [ $apps -eq 0 ]
