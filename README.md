@@ -125,7 +125,7 @@ copy from; the ones marked • come ready with
 | **Pictures and pages** | [Retro Atelier](examples/README.md#retro-atelier) •, an image editor that also lays out books, [Retro Board](examples/README.md#retro-board) •, a whiteboard |
 | **The computer** | [Retro Files](examples/README.md#retro-files) •, [Retro Task Manager](examples/README.md#retro-task-manager), [Retro DNS](examples/README.md#retro-dns) •, [Dhakira](examples/README.md#dhakira) |
 | **Sound, video, the web** | [Ramsa TV](examples/README.md#ramsa-tv) •, [Retro Podcast](examples/README.md#retro-podcast) •, [Retro Music](examples/README.md#retro-music) •, [Now Playing](examples/README.md#now-playing), [Retro Navigator](examples/README.md#retro-navigator) •, [Retro Communicator](examples/README.md#retro-communicator) |
-| **On a phone** | [Dial](examples/README.md#dial) •, [Retro Tasks](examples/README.md#retro-tasks), [Grow](examples/README.md#grow), [Reel](examples/README.md#reel) |
+| **On a phone** | [Dial](examples/README.md#dial) •, [Retro Tasks](examples/README.md#retro-tasks), [Grow](examples/README.md#grow), [Reel](examples/README.md#reel), [Keys](examples/README.md#keys), a keyboard |
 | **To learn from** | [Hello](examples/README.md#hello), [7GUIs](examples/README.md#7guis), [the Control Gallery](examples/README.md#control-gallery) •, [the system's calls](examples/README.md#native) |
 
 ## Where it runs

@@ -311,7 +311,7 @@ block:
   fresh()
   data.setLen(0)
   for i in 0 ..< 100_000:
-    data.add @[$i, "Store " & $(i * 7919 mod 40), "Item " & $(i * 104729 mod 5000), $((i * 1299709) mod 100000), $(i mod 2)]
+    data.add @[$i, "Store " & $(i * 7919 mod 40), "Item " & $(int64(i) * 104729 mod 5000), $((int64(i) * 1299709) mod 100000), $(i mod 2)]
   run(2)
   proc timed(what: proc ()): float =
     what()

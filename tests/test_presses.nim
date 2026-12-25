@@ -6,9 +6,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/strutils
 import retroui
-import retroui/[mobile, business, modern, feed, htmlview, nerdicons]
+import retroui/[mobile, business, modern, feed, htmlview]
 import retroui/uirelays/[input, screen, coords]
 import harness
 

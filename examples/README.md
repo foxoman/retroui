@@ -59,6 +59,7 @@ nothing -- thirty of them are counted at it in CI (`tools/restallocs.sh`).
 | [starcatch](#star-catch) | Star Catch, a small game: sprites, a fixed step, keys, game controllers, a finger, particles, sounds |
 | [skinned](#skinned) | Skinned: buttons and a panel drawn from pictures (nine-patches): corners kept, sides stretched or tiled, one gray face tinted |
 | [shaderfx](#shader-effects) | Shader Effects: two shaders of the app's own -- a ripple over a picture, stripes that move -- made by `tools/shaders.py --effect` and drawn with `drawEffect` |
+| [keys](#keys) | Keys: an English and Arabic keyboard for Android made of the kit's own buttons, and the page that turns it on |
 | [appfont](#two-scripts) | Two Scripts: a card in Arabic and English in the one font the app carries, saved as a picture into the user's Pictures (a folder of its own) |
 
 Three of them are apps people use, as they are released, each the app that found what
@@ -1718,6 +1719,19 @@ whichever GPU draws the window. Where the processor draws, the same rings come f
 ```sh
 python3 tools/shaders.py --effect examples/effects/ripple.frag    # after a change to the .frag
 nim c -r -d:release examples/shaderfx.nim
+```
+
+## Keys
+
+`keys.nim` is a keyboard (`retroui/ime`): four rows of the kit's buttons, English, Arabic and
+signs, a page of digits where a number is asked for, a capital where the field wants one, Enter
+as the field means it (Next, Search, Send). The same program opened from its icon is the page
+that turns it on, sets its height and has a box to try it in; `tellIme` says to the keyboard, in
+its own process, that a setting changed.
+
+```sh
+RETRO_IME=1 nim c -r -d:release examples/keys.nim      # the keyboard in a window, writing in a field of its own
+retroapk examples/keys.nim --name:Keys --id:org.retro.keys --ime:en_US,ar --install
 ```
 
 ## Two Scripts

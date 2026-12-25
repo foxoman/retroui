@@ -32,6 +32,10 @@ static volatile int sawArabic, clicks2, lastHandled = -1;
 static volatile int sawCompose, sawKey;
 static volatile int lastClicks;
 static volatile int starts;
+static char nameNow[4096];             /* (the field's text, as the app says it) */
+static volatile int nameLen;
+static char aroundNow[8192];           /* (what the app told the keyboard of it: input.around's words) */
+static volatile int resets;            /* (input.reset asked) */
 static ANativeActivity *volatile finishedAct;
 
 /* ---- log -------------------------------------------------------------- */
@@ -47,6 +51,10 @@ int __android_log_write(int prio, const char *tag, const char *text) {
   if (strstr(text, "key ok")) sawKey = 1;
   if (strstr(text, "clicked 2")) clicks2 = 1;
   if (strstr(text, "the app starts")) starts++;
+  const char *t = strstr(text, "the text: ");
+  if (t) snprintf((char *)nameNow, sizeof nameNow, "%s", t + 10);
+  const char *n = strstr(text, "the length: ");
+  if (n) nameLen = atoi(n + 12);
   return 1;
 }
 
@@ -260,12 +268,12 @@ void ANativeActivity_hideSoftInput(ANativeActivity *a, uint32_t f) { (void)a; (v
 static void *nothing(void) { return NULL; }
 static int dummyClass;
 static void *objectClass(void) { return &dummyClass; }
-static JNINativeMethod natives[16];
+static JNINativeMethod natives[32];
 static int nativeCount;
 /* (the glue registers its natives in groups: each group added) */
 static jint registerNatives(JNIEnv *env, jclass c, const JNINativeMethod *m, jint n) {
   (void)env; (void)c;
-  for (int i = 0; i < n && nativeCount < 16; i++) natives[nativeCount++] = m[i];
+  for (int i = 0; i < n && nativeCount < 32; i++) natives[nativeCount++] = m[i];
   return 0;
 }
 /* a Java string here is { length, UTF-16 units } */
@@ -275,7 +283,71 @@ static const jchar *stringChars(JNIEnv *env, jstring s, jboolean *copy) {
   (void)env; if (copy) *copy = 0; return ((struct FakeString *)s)->chars;
 }
 static void releaseChars(JNIEnv *env, jstring s, const jchar *c) { (void)env; (void)s; (void)c; }
-/* RetroActivity's methods the glue looks up: only systemBars here */
+static jstring newStringOf(JNIEnv *env, const jchar *u, jsize n) {
+  (void)env;
+  struct FakeString *s = malloc(sizeof *s);
+  jchar *c = malloc(sizeof(jchar) * (size_t)(n + 1));
+  memcpy(c, u, sizeof(jchar) * (size_t)n);
+  s->len = n;
+  s->chars = c;
+  return (jstring)s;
+}
+/* ... as ASCII, a letter past it '?' */
+static void asciiOf(jstring j, char *out, size_t room) {
+  struct FakeString *s = (struct FakeString *)j;
+  size_t k = 0;
+  for (jsize i = 0; s && i < s->len && k + 1 < room; i++) out[k++] = s->chars[i] < 128 ? (char)s->chars[i] : '?';
+  out[k] = 0;
+}
+#ifdef MOCK_IME
+/* (android_ime.c's test: what the made-up service has waiting for the program, what the program did to the
+ * made-up field) */
+struct FakeBytes { jsize len; char bytes[1024]; };
+static char imeWaits[1024];            /* (ime.heard's answer) */
+static char imeDid[2048];              /* (each other call, a line each) */
+static pthread_mutex_t imeMu = PTHREAD_MUTEX_INITIALIZER;
+static jobject imeAsked(const char *n, jstring arg) {
+  if (strncmp(n, "ime.", 4) != 0) return NULL;
+  struct FakeBytes *b = calloc(1, sizeof *b);
+  pthread_mutex_lock(&imeMu);
+  if (strcmp(n, "ime.heard") == 0) {
+    strcpy(b->bytes, imeWaits);
+    imeWaits[0] = 0;
+  } else {
+    char a[256];
+    asciiOf(arg, a, sizeof a);
+    snprintf(imeDid + strlen(imeDid), sizeof imeDid - strlen(imeDid), "%s(%s)\n", n + 4, a);
+    strcpy(b->bytes, "1");
+  }
+  pthread_mutex_unlock(&imeMu);
+  b->len = (jsize)strlen(b->bytes);
+  return (jobject)b;
+}
+static jsize arrayLength(JNIEnv *env, jarray a) { (void)env; return ((struct FakeBytes *)a)->len; }
+static void byteRegion(JNIEnv *env, jbyteArray a, jsize at, jsize n, jbyte *out) {
+  (void)env;
+  memcpy(out, ((struct FakeBytes *)a)->bytes + at, (size_t)n);
+}
+#endif
+#define CALL_METHOD ((jmethodID)0x53)
+/* uirelaysCall: what the app tells the keyboard's side kept, all else not there */
+static jobject callObject(JNIEnv *env, jobject o, jmethodID m, ...) {
+  (void)env; (void)o;
+  if (m != CALL_METHOD) return NULL;
+  va_list ap;
+  va_start(ap, m);
+  jstring name = va_arg(ap, jstring), arg = va_arg(ap, jstring);
+  va_end(ap);
+  char n[64];
+  asciiOf(name, n, sizeof n);
+  if (strcmp(n, "input.around") == 0) asciiOf(arg, aroundNow, sizeof aroundNow);
+  if (strcmp(n, "input.reset") == 0) resets++;
+#ifdef MOCK_IME
+  return imeAsked(n, arg);
+#endif
+  return NULL;
+}
+/* RetroActivity's methods the glue looks up: systemBars, isChangingConfigurations and uirelaysCall here */
 #define BARS_METHOD ((jmethodID)0x51)
 static volatile int barsCalls;
 static volatile uint32_t barsTop, barsBottom;
@@ -284,6 +356,7 @@ static volatile int changingConfig;    /* what isChangingConfigurations answers 
 static jmethodID methodId(JNIEnv *env, jclass c, const char *name, const char *sig) {
   (void)env; (void)c; (void)sig;
   if (strcmp(name, "isChangingConfigurations") == 0) return CHANGING_METHOD;
+  if (strcmp(name, "uirelaysCall") == 0) return CALL_METHOD;
   return strcmp(name, "systemBars") == 0 ? BARS_METHOD : NULL;
 }
 static jboolean callBoolean(JNIEnv *env, jobject o, jmethodID m, ...) {
@@ -345,7 +418,7 @@ static void key(AInputQueue *q, int code) {
   ms(100);
 }
 
-int main(void) {
+static void setUp(void) {
   realErr = dup(2);
   for (int i = 0; i < 300; i++) envTable[i] = (void *)nothing;
 #define SLOT(f) (offsetof(struct JNINativeInterface, f) / sizeof(void *))
@@ -356,6 +429,8 @@ int main(void) {
   envTable[SLOT(ReleaseStringChars)] = (void *)releaseChars;
   envTable[SLOT(GetMethodID)] = (void *)methodId;
   envTable[SLOT(CallVoidMethod)] = (void *)callVoid;
+  envTable[SLOT(CallObjectMethod)] = (void *)callObject;
+  envTable[SLOT(NewString)] = (void *)newStringOf;
   envTable[SLOT(CallBooleanMethod)] = (void *)callBoolean;
   setenv("RETRO_CAPTION", "1", 1);   /* the title bar, as on a phone */
   envPtr = (const struct JNINativeInterface *)envTable;
@@ -363,6 +438,104 @@ int main(void) {
   vmTable.AttachCurrentThread = attach;
   vmTable.DetachCurrentThread = detach;
 
+}
+
+#ifdef MOCK_IME
+/* ---- a keyboard: the service in place of the activity (android_ime.c, retroui/ime) ---- */
+
+#include <android/native_window_jni.h>
+#include <android/asset_manager_jni.h>
+
+extern void Java_org_retro_RetroIme_start(JNIEnv *, jclass, jobject, jobject, jstring, jint);
+extern void Java_org_retro_RetroIme_window(JNIEnv *, jclass, jobject);
+extern void Java_org_retro_RetroIme_resized(JNIEnv *, jclass);
+
+ANativeWindow *ANativeWindow_fromSurface(JNIEnv *env, jobject s) { (void)env; return (ANativeWindow *)s; }
+void ANativeWindow_release(ANativeWindow *w) { (void)w; }
+AAssetManager *AAssetManager_fromJava(JNIEnv *env, jobject a) { (void)env; return (AAssetManager *)a; }
+static jint javaVM(JNIEnv *env, JavaVM **vm) { (void)env; *vm = (JavaVM *)&vmPtr; return 0; }
+static jobject same(JNIEnv *env, jobject o) { (void)env; return o; }
+static const char *utfChars(JNIEnv *env, jstring s, jboolean *copy) { (void)env; (void)s; (void)copy; return "/tmp"; }
+
+static JNIEnv *const E = (JNIEnv *)&envPtr;
+static void hears(const char *s) {
+  pthread_mutex_lock(&imeMu);
+  if (imeWaits[0]) strcat(imeWaits, "\1");
+  strcat(imeWaits, s);
+  pthread_mutex_unlock(&imeMu);
+  ((void (*)(JNIEnv *, jclass))nativeNamed("nativeWake"))(E, NULL);
+}
+static void finger(int kind, int x, int y) {
+  ((void (*)(JNIEnv *, jclass, jint, jint, jint))nativeNamed("nativeTouch"))(E, NULL, kind, x, y);
+}
+static int did(const char *what) {
+  pthread_mutex_lock(&imeMu);
+  int at = strstr(imeDid, what) != NULL;
+  pthread_mutex_unlock(&imeMu);
+  return at;
+}
+
+int main(void) {
+  setUp();
+  envTable[SLOT(GetJavaVM)] = (void *)javaVM;
+  envTable[SLOT(NewGlobalRef)] = (void *)same;
+  envTable[SLOT(GetStringUTFChars)] = (void *)utfChars;
+  envTable[SLOT(GetArrayLength)] = (void *)arrayLength;
+  envTable[SLOT(GetByteArrayRegion)] = (void *)byteRegion;
+  static int service, assets, files, again;
+  Java_org_retro_RetroIme_start(E, NULL, (jobject)&service, (jobject)&assets, (jstring)&files, 34);
+  ms(200);
+  check(nativeNamed("nativeWake") != NULL && nativeNamed("nativeTouch") != NULL, "the service is the program's activity");
+  ANativeWindow w;
+  memset(&w, 0, sizeof w);
+  w.w = 640; w.h = 400;
+  w.px = calloc((size_t)(w.w + 16) * w.h, 4);
+  hears("draw");
+  Java_org_retro_RetroIme_window(E, NULL, (jobject)&w);
+  hears("field\t0\t5\t2\t33\t0\t0\torg.chat\tSay something");
+  ms(500);
+  check(w.posts > 0, "the keyboard draws in the service's window");
+  check(did("drawn("), "... and says so once its first picture is there");
+  check(strcmp(nameNow, "field kbText keSend kcSentences lines dark org.chat Say something") == 0, "the field it writes in is told");
+  /* the first key; the second one pressed before it is let go */
+  finger(0, 60, 60);
+  ms(60);
+  finger(2, 60, 60);
+  finger(0, 220, 60);
+  ms(60);
+  finger(2, 220, 60);
+  ms(200);
+  check(did("commit(a)\ncommit(b)\n"), "two keys, the second down as the first is let go: both typed, in order");
+  finger(0, 60, 200);
+  ms(60);
+  finger(2, 60, 200);
+  ms(200);
+  check(did("enter()"), "Enter as the field means it");
+  hears("finger\t0\t3\t100\t80\t1234");
+  ms(200);
+  check(strstr(nameNow, "finger itDown 3 50 40 1234") != NULL, "each finger told, in the page's pixels");
+  /* the window goes and comes: hidden, shown again */
+  int before = w.posts;
+  Java_org_retro_RetroIme_window(E, NULL, NULL);
+  ms(100);
+  check(!w.locked, "the window let go of when the keyboard hides");
+  Java_org_retro_RetroIme_window(E, NULL, (jobject)&w);
+  ms(300);
+  check(w.posts > before, "... and drawn in when it is back");
+  /* the service made again in the same process: the program goes on */
+  Java_org_retro_RetroIme_start(E, NULL, (jobject)&again, (jobject)&assets, (jstring)&files, 34);
+  finger(0, 60, 60);
+  ms(60);
+  finger(2, 60, 60);
+  ms(200);
+  check(did("enter()\ncommit(a)"), "the service made again: the program goes on in it");
+  check(!finished && kbShown == 0, "no activity ended, no keyboard asked for");
+  dprintf(realErr, "android mock tests passed\n");
+  _exit(0);
+}
+#else
+int main(void) {
+  setUp();
   ANativeActivityCallbacks cb;
   memset(&cb, 0, sizeof cb);
   ANativeActivity act;
@@ -446,6 +619,44 @@ int main(void) {
     keyOf((JNIEnv *)&envPtr, NULL, AKEYCODE_DEL, 0);
     ms(200);
     check(sawKey, "the keyboard's Delete, sent as a key, edits the field");
+    /* (0.99.50, Naqra's 4) words and keys in one go, in the order they were said: a word typed, taken
+     * back, another in its place */
+    void (*text)(JNIEnv *, jclass, jstring) =
+      (void (*)(JNIEnv *, jclass, jstring))nativeNamed("nativeText");
+    jint (*said)(JNIEnv *, jclass) = (jint (*)(JNIEnv *, jclass))nativeNamed("nativeSaid");
+    check(said != NULL, "how much the keyboard said: known to its side");
+    static const jchar teh[] = { ' ', 't', 'e', 'h' }, he[] = { 'h', 'e' };
+    struct FakeString fteh = { 4, teh }, fhe = { 2, he };
+    text((JNIEnv *)&envPtr, NULL, (jstring)&fteh);
+    for (int i = 0; i < 2; i++) {
+      keyOf((JNIEnv *)&envPtr, NULL, AKEYCODE_DEL, 1);
+      keyOf((JNIEnv *)&envPtr, NULL, AKEYCODE_DEL, 0);
+    }
+    text((JNIEnv *)&envPtr, NULL, (jstring)&fhe);
+    ms(300);
+    check(strcmp(nameNow, "don the") == 0, "a word taken back and another put in its place, in order");
+    char want[64];
+    snprintf(want, sizeof want, "%d\t7\tdon the\t\t", (int)said((JNIEnv *)&envPtr, NULL));
+    check(strcmp(aroundNow, want) == 0, "the keyboard told what is before the caret, and how much of its own words that has");
+    /* a press while it composes: the word is settled in the box first */
+    static const jchar end[] = { ' ', 'e', 'n', 'd' };
+    struct FakeString fend = { 4, end };
+    compose((JNIEnv *)&envPtr, NULL, (jstring)&fend, 4);
+    ms(200);
+    check(strcmp(nameNow, "don the") == 0, "a word being composed is not the text's yet");
+    int r0 = resets;
+    tap(q, 2 * 20, 50 + 64 + 2 * (8 + 32 + 8 + 10));
+    check(strcmp(nameNow, "don the end") == 0 && resets == r0 + 1,
+          "a press settles the word being composed, and the keyboard's side of it is dropped");
+    /* a page pasted from the keyboard's clipboard: longer than the queue of events */
+    key(q, AKEYCODE_MOVE_END);
+    jchar *page = malloc(sizeof(jchar) * 3000);
+    for (int i = 0; i < 3000; i++) page[i] = (jchar)('a' + i % 26);
+    struct FakeString fpage = { 3000, page };
+    text((JNIEnv *)&envPtr, NULL, (jstring)&fpage);
+    ms(600);
+    check(nameLen == 3011 && strncmp(nameNow, "don the endabc", 14) == 0,
+          "a long text comes whole");
   }
   /* a cancelled touch (a system gesture) does not click */
   send(q, (struct AInputEvent){ AINPUT_EVENT_TYPE_MOTION, AINPUT_SOURCE_TOUCHSCREEN,
@@ -606,3 +817,4 @@ int main(void) {
   }
   return 1;
 }
+#endif

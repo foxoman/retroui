@@ -1989,6 +1989,44 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.50 taught** (keep to it):
+  - Whoever holds a lock calls nothing of the app's or the kit's that may draw: `fontsHeld` keeps `busyTick`
+    quiet. A hook called "now and then" is called everywhere.
+  - A command that keeps a point beside its box (`imgArena`, `pathArena`) moves it in `mirrorCmd` too; each kind is
+    drawn right to left in `tests/test_v09950.nim`. The `else` branch there is right for a box alone.
+  - A renderer that gives up lets go of the window it had (`letWindowGo`), also after a start that failed
+    half way: a surface belongs to one of them.
+  - What comes from another thread in several kinds (letters, keys, a word composed) waits in **one** list. Three
+    lists lose the order, and a correction is an order. Bounded lists say what they do when full: these grow.
+  - A box takes its frame's key first, then its letters: a key or a press that came after letters waits for the
+    next frame (`waitsForText`). Try a text box with everything in one frame, as a scanner sends it.
+  - After a release its CI is read (`gh run list`, `gh run view ID --json jobs`) before the next one is made: 0.99.49
+    failed five jobs nobody looked at. `tools/cicheck.sh` has those steps now (guide-words, guide-looks,
+    thirty-two-bit).
+  - An id is a `uint32`: never `int(id)`, which half of them do not fit in a page. `keptText(id)` and `hash(id)` take it
+    as it is. A hash cut to a table's size is masked before it is an `int`.
+  - A profile, a cache, a build's file made by one compiler goes to another by its text.
+  - A program in a test that failed leaves its report, and the next run of it waits at the "stopped" screen: a test
+    with a window has a data folder of its own.
+  - A test types, runs a frame, then presses Enter: typed and pressed in one breath hid a path bar that no hand
+    could use. (The kit now takes them apart by itself; what a box remembers between the two is what to test.)
+  - A word being composed is the user's text to the user: it is laid in the line, seen in every editor, and
+    settled by a press. `ui.composing` is not in the app's string: an app that reads it at a press has it
+    settled by then.
+  - The kit tells the system's keyboard what is round the caret (`noteTextAround`) at the frame's end, with how much of
+    the keyboard's own words that has in it (`nativeSaid`): what is told late never undoes what was typed since.
+  - A text's color has its alpha in the command's high byte, as a fill's: 0 is all of it. A see-through line is
+    laid down once (`lineMask`) where its letters may lie on each other: joined Arabic, outlines, marks.
+  - Emoji are glyphs of a face that is no font (`fEmoji`), made by gfx (`emojiOf`), only in the interface's text:
+    `shape` alone gives a font's glyphs, for a PDF, a canvas, a report. A new reader of `Run.glyphs` in gfx
+    skips `fEmoji` or draws its picture.
+  - The system's text is asked for a whole line only where it finds fonts by itself (`systemLays`); X11's does not.
+  - Java that can be run is run: `tests/android_input` has the few classes of Android a file needs, written
+    small, and `tests/android_mock` runs the driver: it found that letters and keys said in one breath came
+    out of order, which no test that types slowly could.
+  - Android makes a view anew when the phone turns, and may take the old one down after the new one is up:
+    `surfaceDestroyed` lets go of its own window alone (RetroIme's `now`). A finger's moves, 120 a second, wait
+    as the last place of each finger; downs and ups all wait.
 - **What 0.99.49 taught** (keep to it):
   - A struct shared with C is written once a side and its size asserted on both (`static: doAssert
     sizeof(NEEvent) == 76`, `_Static_assert`). No third copy in an `emit`. Before a release that touches a

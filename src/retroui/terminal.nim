@@ -2273,6 +2273,7 @@ proc terminalView*(t: Terminal; w = 0; lines = 24; focusFirst = false; menu: pro
   let mac = defined(macosx) or defined(ios)
   if hit.focused and canInput():
     ui.takesText = true
+    ui.keyboard = kbCode                  # (0.99.50: each letter as it is typed, nothing put right)
     ui.editsText = true
     ui.takesEnter = true
     let copyKey = if mac: ui.key == KeyC and CtrlPressed in ui.mods
@@ -2568,6 +2569,10 @@ proc terminalView*(t: Terminal; w = 0; lines = 24; focusFirst = false; menu: pro
     if t.cursorShape in [3, 4]: fill(rect(x, y + lh - max(2, lh div 8), cw, max(2, lh div 8)), cc)
     elif t.cursorShape in [5, 6]: fill(rect(x, y, max(2, cw div 6), lh), cc)
     elif not hit.focused or not ui.active31: box(rect(x, y, cw, lh), cc)   # (hollow: another has the keys)
+    if hit.focused:
+      # (0.99.50: what the keyboard composes shown where it will go)
+      noteTextCaret(rect(globalX(x), y, 1, lh))
+      drawComposed(x, y, lh, inner, t.colors.fg, t.colors.bg, styles[0])
   drawPictures(false)
   popClip()
   endKeepSides()

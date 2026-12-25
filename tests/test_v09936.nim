@@ -8,7 +8,7 @@
 
 import std/[strutils, unicode, algorithm, math, os]
 import retroui
-import retroui/[media, gifanim, frameprof, typeset]
+import retroui/[media, frameprof, typeset]
 import retroui/uirelays/[screen, eglload]
 from retroui/gfx import timedRedraws, redrawTimed, present, drawingTextures, gpuCut, gpuCoverCut, gpuBatchesJoined,
                         gpuJoinBatches, gpuPathCover, gpuPathsCovered, gpuPathsKept

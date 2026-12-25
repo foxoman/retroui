@@ -602,6 +602,7 @@ proc vdStart(why: var string): bool {.nimcall.} =
       h = l.height
   if not vgStart(kind, a, b, max(1, w), max(1, h)):
     why = vulkanRendererError()
+    vgStop()                             # (0.99.50: the window let go of, for who draws instead)
     return false
   let tMake = profBegin("screen: Vulkan's shaders and layouts made")   # (0.99.25: named)
   let made = vdMake()

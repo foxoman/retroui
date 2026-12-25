@@ -11,6 +11,8 @@ import ../input, ../screen, ../services, ../access, ../coords
 import surface_driver
 
 {.compile: "android_glue.c".}
+when defined(retroIme):
+  {.compile: "android_ime.c".}   # (0.99.50, `retroapk --ime`: the app is a keyboard)
 {.passL: "-landroid -llog -ldl".}
 
 proc uirelaysMainEnded() {.exportc: "uirelays_main_ended", cdecl.} =

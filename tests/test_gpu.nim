@@ -163,4 +163,20 @@ for (lookName, look) in [("Glass", lookGlass), ("Gloss", lookGloss)]:
 uiLook = lookClassic
 ui.theme = themeBefore
 run(2)
+# (0.99.50) text that shows a part of its color -- its letters laid down once where they join --, and
+# emoji in their own colors in it
+doAssert useEmojiFont(currentSourcePath().parentDir / "data" / "fonts" / "EmojiTest.ttf")
+view = proc () =
+  fill(rect(0, 0, W, H), color(240, 240, 235))
+  let ink = color(20, 30, 90)
+  for i, a in [255, 160, 70]:
+    let y = 20 + i * 130
+    text(20, y, "Faint words, small", withAlpha(ink, a))
+    text(20, y + 20, "Large", withAlpha(ink, a), style(bold = true, size = 3, underline = true))
+    text(220, y + 20, "\u0633\u0644\u0627\u0645\u0651 \u0639\u0644\u064A\u0643\u0645", withAlpha(ink, a), style(size = 3))
+    textOutlined(20, y + 70, "Edge", withAlpha(ink, a), withAlpha(color(200, 60, 20), a), style(bold = true, size = 3), 2)
+    text(220, y + 70, "a \u{1F600} b \u{1F468}\u200D\u{1F469}", withAlpha(ink, a), style(size = 2))
+    textCells(420, y + 70, "cells 123", withAlpha(ink, a), style(mono = true), 14)
+run(3)
+compare("faint text and emoji")
 echo "gpu tests passed"

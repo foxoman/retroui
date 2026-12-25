@@ -14,6 +14,7 @@
 set -u
 out=build/warncheck
 mkdir -p $out
+rm -f $out/*.found           # (an earlier run's, of tests this one may not look at)
 here=$(pwd)
 # the modules: every file in src/retroui but the ones `include`d by another
 inc=$(grep -rh "^include \|^  include \|^    include " src/retroui/*.nim | awk '{print $NF}' | sort -u | tr '\n' ' ')

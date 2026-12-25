@@ -47,7 +47,7 @@ import std/[strutils, monotimes, times, envvars, algorithm]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/services          # (the system's memory warning: `memoryWarning`)
 import core
-from typeset import userFontBytes, fontMemory, fontsHeld, FaceId, systemLettersDrawn, systemFontsUsed
+from typeset import userFontBytes, systemFontBytes, fontMemory, fontsHeld, FaceId, systemLettersDrawn, systemFontsUsed
 from gfx import drawingMemory
 from gpubackend import gpuBackendFacts, gpuMemoryAsked
 from frameprof import profilerFacts, memoryReportHook, profiled, profBegin, profEnd, profOn
@@ -383,7 +383,10 @@ proc residentParts(): seq[(string, int64)] =
             while x < e and smapsText[x] in {'0' .. '9'}:
               kb = kb * 10 + int64(ord(smapsText[x]) - ord('0'))
               inc x
-            result[k][1] += kb * 1024
+            if kb >= 32768 and result[k][0] == "the rest":
+              # (0.99.50: a big one of no known kind by its own name -- a soak's log said "the rest 456 MB")
+              result.add ("the rest, " & smapsName, kb * 1024)
+            else: result[k][1] += kb * 1024
         i = e + 1
       # (the cut line to the front, the next read after it)
       have = 0
@@ -720,9 +723,10 @@ proc logHeld(now: MonoTime) =
   let held = heapHeld()
   if held <= 0: return
   measured = false
-  # (what the app holds on purpose, and the UI's font from a file -- read and laid out, about
-  # twice its bytes)
-  let acc = (if heldAccounted != nil: heldAccounted() else: 0'i64) + 2 * userFontBytes()
+  # (what the app holds on purpose, the UI's font from a file -- read and laid out, about twice its
+  # bytes --, and the system's fonts of letters no other has: a click on a file with Chinese in its
+  # name was 58 MB of the nightly's soak)
+  let acc = (if heldAccounted != nil: heldAccounted() else: 0'i64) + 2 * userFontBytes() + systemFontBytes()
   try:
     var f: File
     if open(f, heldLog, fmAppend):

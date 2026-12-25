@@ -27,6 +27,7 @@ from rawsort import sort
 import std/[tables, unicode, locks, monotimes, times, math]
 when compileOption("threads"): import std/[atomics, typedthreads]
 import ttf, arabicdata, unpacking, otshape, lru
+from busy import busyQuiet
 from fontconv import emptyTtf
 
 type
@@ -44,6 +45,8 @@ type
     fSys7, fSys7Bold, fSys7Italic, fSys7BoldItalic,
     fSys8, fSys8Bold, fSys8Italic, fSys8BoldItalic,
     fIcons                                                ## the icons (Nerd Fonts symbols)
+    fEmoji                                                ## (0.99.50) no font: the system's pictures of
+                                                          ## emoji, by their number (`emojiOf`)
 
   FontFallback* = enum
     ## (0.99.40) Where a letter the text's font has not drawn is looked for, in the order
@@ -75,7 +78,7 @@ const
   # (0.99.47: a tiny build carries the icons -- `nf...`, 58 KB -- when it is asked to, as `retrokit
   # tiny` does for an app that names one)
   iconsPacked = when defined(retroTiny) and not defined(retroIcons): "" else: staticRead("fonts/Icons.ttf.z")
-  IconCell = 1.25'f32        ## icons sit centered in cells this many ems wide
+  IconCell* = 1.25'f32       ## icons sit centered in cells this many ems wide
   FauxBoldEm* = 1'f32 / 24   ## a style made bold: its strokes this much thicker, its letters wider
   TabStops = 4               ## a tab moves to the next stop, every this many spaces (0.99.37: a stop,
                              ## not a tab this wide wherever it falls)
@@ -173,6 +176,7 @@ var
   asciiAdv: array[FaceId, array[128, float32]]
   asciiKern: array[FaceId, seq[float32]]   ## 96 x 96 pairs of 32..127, in ems
   runCache, rtlCache: array[FaceId, LruCache[string, Run]]
+  picCache: array[2, array[FaceId, LruCache[string, Run]]]   # (0.99.50: texts with the system's emoji)
     ## (the lines shaped, the 4,096 used most recently of each face: 0.97)
   joinsArabic: array[FaceId, int8]          # the face has Arabic's joined forms: 1 yes, 0 no, -1 not known
   chains: array[FaceId, seq[FaceId]]        # the faces characters are looked for in (`chainOf`)
@@ -213,6 +217,12 @@ var
 
 var unpackLock: Lock
 initLock(unpackLock)
+
+template fontsHeld(body: untyped) =
+  ## (what the faces' files are is changed under one lock; nothing drawn meanwhile: the busy box's words
+  ## would wait for it, held by this very thread -- 0.99.50)
+  busyQuiet:
+    withLock unpackLock: body
 
 proc regularOf*(id: FaceId): FaceId {.inline.} =
   ## The regular of face `id`'s family.
@@ -337,7 +347,7 @@ proc unpackFacesSoon*(ids: openArray[FaceId]) =
   ## Starts unpacking built-in faces on a thread of their own (`unpacking`),
   ## for the first frame to find them there: the bold of the UI, the icons.
   when nonePacked: return
-  withLock unpackLock:
+  fontsHeld:
     for id in ids:
       # (0.99.48: a web page's faces are files beside it, asked for when one is used: not at the start)
       when defined(wasm):
@@ -357,7 +367,7 @@ when defined(wasm):
   proc pageFaces*(id: FaceId): int =
     ## (0.99.48) The files beside the page that drawing in face `id` reads, one bit each (`fSans`'s the
     ## first): none when the app gave a font of its own, or it was read.
-    withLock unpackLock:
+    fontsHeld:
       let d = faceSource(id)
       if builtinFace(d) and d != fIcons and fontFiles[d].size == 0 and builtin.card > 0:
         result = 1 shl ord(if d in builtin: d else: fSans)
@@ -365,7 +375,7 @@ when defined(wasm):
 proc faceUnpacked*(id: FaceId): bool =
   ## (0.99.46) Face `id`'s font is here, or can be had without unpacking it: its first use is only its
   ## reading. False while a thread unpacks it (`unpackFacesSoon`).
-  withLock unpackLock:
+  fontsHeld:
     let d = faceSource(id)
     result = fontFiles[d].size > 0 or soon[d] < 0 or (when nonePacked: true else: unpackDone(soon[d]))
 
@@ -375,7 +385,7 @@ proc faceMade*(id: FaceId): bool {.inline.} = faces[id] != nil
 proc unpackSourceSoon*(id: FaceId) =
   ## (0.99.46) `unpackFacesSoon` of the face `id` is drawn from.
   var d: FaceId
-  withLock unpackLock: d = faceSource(id)
+  fontsHeld: d = faceSource(id)
   unpackFacesSoon([d])
 
 proc forgetSoonBut*(keep: openArray[FaceId]) =
@@ -383,7 +393,7 @@ proc forgetSoonBut*(keep: openArray[FaceId]) =
   ## `keep` (and the icons): let go of -- the UI's font became the system's or a file's, and
   ## FreeSans's bold, unpacked for it, stayed unasked for (432 KB).
   when nonePacked: return
-  withLock unpackLock:
+  fontsHeld:
     for id in FaceId:
       if soon[id] >= 0 and id != fIcons and id notin keep:
         forgetUnpacked(soon[id])
@@ -424,7 +434,7 @@ proc dataOf(id: FaceId): FaceId =
   ## string freed twice; an LZMA face takes long enough to unpack for it to
   ## happen.)
   {.cast(gcsafe).}:
-    withLock unpackLock:
+    fontsHeld:
       result = dataOfLocked(id)
 
 proc fauxStyle*(id: FaceId): tuple[bold, italic: bool] =
@@ -447,7 +457,7 @@ proc faceBytes*(id: FaceId): string =
   ## The font file of face `id`, a copy: for a worker thread to parse a face
   ## of its own (faces are not shared between threads; see `threadFace`).
   {.cast(gcsafe).}:
-    withLock unpackLock:
+    fontsHeld:
       let d = dataOfLocked(id)
       result = fontFiles[d].copyBytes   # (a mapped file's not kept copied)
       # (0.99.40: a collection's face alone -- the system's fonts are often .ttc)
@@ -457,7 +467,7 @@ proc threadFace*(id: FaceId): Face =
   ## Face `id` parsed anew, for a worker thread.
   {.cast(gcsafe).}:
     var v = id
-    withLock unpackLock:
+    fontsHeld:
       discard dataOfLocked(id)
       let s = standIn[id]
       # (0.99.40: drawn as an instance of another family's variable font: that instance)
@@ -557,7 +567,7 @@ proc forgetFaces(ids: openArray[FaceId]) =
   for id in ids:
     faces[id] = nil
     checked[id] = nil
-    withLock unpackLock: fontFiles[id] = nil
+    fontsHeld: fontFiles[id] = nil
     resolved[id] = false
     joinsArabic[id] = -1
     ownArabic[id] = -1      # (0.99.42: with the joining -- known for the empty face, it stayed no)
@@ -568,6 +578,7 @@ proc forgetFaces(ids: openArray[FaceId]) =
       resolved[id] = false
     runCache[id].clear()
     rtlCache[id].clear()
+    for c in picCache.mitems: c[id].clear()
     chains[id] = @[]
   if fUser in ids:
     # (0.99.40: FreeFont's faces not carried are drawn as the font given: worked out again)
@@ -575,7 +586,7 @@ proc forgetFaces(ids: openArray[FaceId]) =
       if not carried(id):
         faces[id] = nil
         checked[id] = nil
-        withLock unpackLock: fontFiles[id] = nil
+        fontsHeld: fontFiles[id] = nil
         resolved[id] = false
         joinsArabic[id] = -1
         ownArabic[id] = -1
@@ -658,12 +669,23 @@ proc userFontBytes*(): int64 =
   ## soak's count takes it off, `memwatch`; 0.95).
   for id in fUser .. fUserBoldItalic: result += int64(given[id].size)
 
+proc systemFontBytes*(): int64 =
+  ## (0.99.50) The memory the system's fonts take that were opened for letters no other font has (Chinese, an
+  ## old script's): held while they are drawn from, eight families at most.
+  var seen: array[FaceId, Face]
+  var n = 0
+  for id in SysFaces:
+    if faces[id] == nil or faces[id] in seen.toOpenArray(FaceId(0), FaceId(max(0, n - 1))): continue
+    seen[FaceId(n)] = faces[id]
+    inc n
+    result += faces[id].bytesKept
+
 proc fontMemory*(): int64 =
   ## (0.99.14, `memwatch.memoryFacts`) The bytes of the fonts the kit holds: the built-in faces
   ## unpacked as they were first drawn, the fonts from files (`userFontBytes`) and the copies of
   ## them in use.
   {.cast(gcsafe).}:
-    withLock unpackLock:
+    fontsHeld:
       for id in FaceId:
         if id notin SysFaces: result += int64(fontFiles[id].size)
   result += userFontBytes()
@@ -672,7 +694,7 @@ proc fontsHeld*(): seq[tuple[face: FaceId; bytes: int]] =
   ## (0.99.18, `memwatch.memoryFacts`) The faces whose fonts are unpacked or read now, the
   ## largest first: which of the kit's faces a program has drawn with.
   {.cast(gcsafe).}:
-    withLock unpackLock:
+    fontsHeld:
       for id in FaceId:
         # (the system's fonts mapped for their letters: the system's pages, said apart -- `systemFontsUsed`)
         if fontFiles[id].size > 0 and id notin SysFaces: result.add (id, fontFiles[id].size)
@@ -1697,6 +1719,7 @@ proc systemLookTake*(): bool =
       for id in FaceId:
         runCache[id].clear()
         rtlCache[id].clear()
+        for c in picCache.mitems: c[id].clear()
       if facesChanged != nil: facesChanged()
     true
   else: false
@@ -1750,6 +1773,7 @@ proc setFontFallback*(order: openArray[FontFallback]) =
     chains[id] = @[]
     runCache[id].clear()
     rtlCache[id].clear()
+    for c in picCache.mitems: c[id].clear()
   if facesChanged != nil: facesChanged()
 
 proc fontFallback*(): seq[FontFallback] = fallbackOrder
@@ -1937,17 +1961,123 @@ proc ownShaped(cp: int): bool {.inline.} =
     cp in 0x06FA .. 0x06FF or cp in 0x0750 .. 0x077F or cp in 0x08A0 .. 0x08FF or
     cp == 0x0670 or cp in [0x200C, 0x200D]
 
+# ---- emoji in their colors (0.99.50, Naqra's 6) ----
+#
+# The system paints an emoji in colors; the kit's fonts have an outline of it at best, and its text is
+# drawn in one color. In the interface's text an emoji -- a face, a family joined, a flag -- is one
+# picture the system painted, laid in the line as a letter is: gfx paints them (`emojiOf`).
+
+var emojiOf*: proc (cluster: string): int {.nimcall.}
+  ## The number of the system's picture of the emoji `cluster`, 0 when it has none in color (gfx's; nil:
+  ## no picture at all, an emoji is a letter of a font).
+
+const emojiRanges: array[56, (int32, int32)] = [
+  # (Unicode's Emoji_Presentation from U+1F000 on: those shown in color with nothing asked. The older
+  # signs -- a star, an umbrella, a heart -- are letters unless U+FE0F after them asks)
+  (0x1F004'i32, 0x1F004'i32), (0x1F0CF, 0x1F0CF), (0x1F18E, 0x1F18E), (0x1F191, 0x1F19A), (0x1F1E6, 0x1F1FF),
+  (0x1F201, 0x1F201), (0x1F21A, 0x1F21A), (0x1F22F, 0x1F22F), (0x1F232, 0x1F236), (0x1F238, 0x1F23A),
+  (0x1F250, 0x1F251), (0x1F300, 0x1F320), (0x1F32D, 0x1F335), (0x1F337, 0x1F37C), (0x1F37E, 0x1F393),
+  (0x1F3A0, 0x1F3CA), (0x1F3CF, 0x1F3D3), (0x1F3E0, 0x1F3F0), (0x1F3F4, 0x1F3F4), (0x1F3F8, 0x1F43E),
+  (0x1F440, 0x1F440), (0x1F442, 0x1F4FC), (0x1F4FF, 0x1F53D), (0x1F54B, 0x1F54E), (0x1F550, 0x1F567),
+  (0x1F57A, 0x1F57A), (0x1F595, 0x1F596), (0x1F5A4, 0x1F5A4), (0x1F5FB, 0x1F64F), (0x1F680, 0x1F6C5),
+  (0x1F6CC, 0x1F6CC), (0x1F6D0, 0x1F6D2), (0x1F6D5, 0x1F6D8), (0x1F6DC, 0x1F6DF), (0x1F6EB, 0x1F6EC),
+  (0x1F6F4, 0x1F6FC), (0x1F7E0, 0x1F7EB), (0x1F7F0, 0x1F7F0), (0x1F90C, 0x1F93A), (0x1F93C, 0x1F945),
+  (0x1F947, 0x1F9FF), (0x1FA70, 0x1FA7C), (0x1FA80, 0x1FA8A), (0x1FA8E, 0x1FAC6), (0x1FAC8, 0x1FAC8),
+  (0x1FACD, 0x1FADC), (0x1FADF, 0x1FAEA), (0x1FAEF, 0x1FAF8),
+  # (joined after another, or with a tone of skin)
+  (0x1F321, 0x1F321), (0x1F324, 0x1F32C), (0x1F336, 0x1F336), (0x1F3CB, 0x1F3CE), (0x1F3D4, 0x1F3DF),
+  (0x1F3F3, 0x1F3F3), (0x1F574, 0x1F575), (0x1F5E8, 0x1F5E8)]
+const emojiShown = 48            # (the first of them: in color by themselves)
+
+proc emojiIn(cp: int; most: int): bool =
+  for i in 0 ..< most:
+    if cp >= int(emojiRanges[i][0]) and cp <= int(emojiRanges[i][1]): return true
+
+proc emojiEnd*(cps: openArray[int]; i: int): int =
+  ## Where the emoji that starts at `cps[i]` ends -- a flag's two halves, a key's cap, a face with its
+  ## tone of skin, people joined, all of it one -- `i` when none starts there.
+  template at(k: int): int = (if k < cps.len: cps[k] else: 0)
+  let cp = cps[i]
+  if cp < 0x23 or (cp > 0x39 and cp < 0xA9): return i
+  if cp <= 0x39:
+    # (a key's cap: a digit, # or *, the sign round it)
+    if cp in {0x24 .. 0x29, 0x2B .. 0x2F}: return i
+    return if at(i + 1) == 0xFE0F and at(i + 2) == 0x20E3: i + 3 else: i
+  if cp in 0x1F1E6 .. 0x1F1FF:
+    return if at(i + 1) in 0x1F1E6 .. 0x1F1FF: i + 2 else: i
+  let next = at(i + 1)
+  if next == 0xFE0E: return i                       # (a letter's look asked for)
+  let tone = next in 0x1F3FB .. 0x1F3FF
+  if cp >= 0x1F000:
+    if not (next == 0xFE0F or emojiIn(cp, (if tone or next == 0x200D: emojiRanges.len else: emojiShown))): return i
+  elif not (next == 0xFE0F and (cp >= 0x203C or cp in [0xA9, 0xAE])) and
+       not (tone and cp in [0x261D, 0x26F9, 0x270A, 0x270B, 0x270C, 0x270D]): return i
+  result = i + 1
+  while result < cps.len:
+    let c = cps[result]
+    if c == 0xFE0F or c == 0x20E3 or c in 0x1F3FB .. 0x1F3FF or c in 0xE0020 .. 0xE007F: inc result
+    elif c == 0x200D and at(result + 1) >= 0x2190: inc result, 2
+    else: break
+
+const shownSigns = [0x231A'i32, 0x231B, 0x23E9, 0x23EA, 0x23EB, 0x23EC, 0x23F0, 0x23F3, 0x25FD, 0x25FE, 0x2614,
+  0x2615, 0x2648, 0x2649, 0x264A, 0x264B, 0x264C, 0x264D, 0x264E, 0x264F, 0x2650, 0x2651, 0x2652, 0x2653, 0x267F,
+  0x2693, 0x26A1, 0x26AA, 0x26AB, 0x26BD, 0x26BE, 0x26C4, 0x26C5, 0x26CE, 0x26D4, 0x26EA, 0x26F2, 0x26F3, 0x26F5,
+  0x26FA, 0x26FD, 0x2705, 0x270A, 0x270B, 0x2728, 0x274C, 0x274E, 0x2753, 0x2754, 0x2755, 0x2757, 0x2795, 0x2796,
+  0x2797, 0x27B0, 0x27BF, 0x2B1B, 0x2B1C, 0x2B50, 0x2B55]
+  ## (the older signs Unicode shows in color too: here only where no font has them)
+
+proc shownSign(cp: int): bool =
+  cp >= 0x231A and cp <= 0x2B55 and int32(cp) in shownSigns
+
+proc mayHaveEmoji(s: string): bool =
+  ## (a character of four bytes, U+FE0F, or a sign between U+2300 and U+2BFF: a look at the bytes)
+  for i, c in s:
+    if c >= '\xF0': return true
+    if i + 2 < s.len and ((c == '\xEF' and s[i + 1] == '\xB8' and s[i + 2] == '\x8F') or
+                          (c == '\xE2' and s[i + 1] >= '\x8C' and s[i + 1] <= '\xAD')): return true
+
 var shapeTmp {.threadvar.}: tuple[cps, order, at: seq[int]]
   ## (0.99.22) `build`'s lists, their room kept from line to line: a line scrolled in makes its
   ## run and nothing on the way
 
-proc build(s: string; base: FaceId; rtl: int): Run =
-  ## `rtl`: -1 from the text, 0 left to right, 1 right to left.
+proc build(s: string; base: FaceId; rtl: int; pictures = false): Run =
+  ## `rtl`: -1 from the text, 0 left to right, 1 right to left. `pictures`: its emoji the system's
+  ## pictures (`emojiOf`), where it has them.
   template cps: untyped = shapeTmp.cps
   template order: untyped = shapeTmp.order
   template at: untyped = shapeTmp.at
   cps.setLen(0)
   for r in s.runes: cps.add int(r)
+  # (each emoji one sign where its first character is, its number kept beside; the others gone)
+  const EmojiSign = 0x1F600
+  var emos: seq[tuple[at, ix: int]]
+  if pictures:
+    var i = 0
+    while i < cps.len:
+      var e = emojiEnd(cps, i)
+      if e == i and shownSign(cps[i]) and (i + 1 >= cps.len or cps[i + 1] != 0xFE0E) and pick(base, cps[i])[1] == 0:
+        e = i + 1                # (a star, a cross no font has: the system's picture of it)
+      if e == i:
+        inc i
+        continue
+      var c = ""
+      for k in i ..< e: c.add Rune(cps[k])
+      var ix = emojiOf(c)
+      var last = e
+      while ix == 0:
+        # (people the system has not joined: each as it has them)
+        dec last
+        while last > i and cps[last] != 0x200D: dec last
+        if last <= i: break
+        c.setLen(0)
+        for k in i ..< last: c.add Rune(cps[k])
+        ix = emojiOf(c)
+      if ix > 0:
+        emos.add (i, ix)
+        cps[i] = EmojiSign
+        for k in i + 1 ..< last: cps[k] = -1
+        i = last
+      else: i = e
   let sc = scanText(cps)
   # (a face with its own Arabic shaping: the letters kept for it, else joined here into their
   # presentation forms)
@@ -2049,6 +2179,17 @@ proc build(s: string; base: FaceId; rtl: int): Run =
       prevGid = 0
       continue
     if cp < 0 or isInvisible(cp): continue
+    if cp == EmojiSign and emos.len > 0:
+      var ix = 0
+      for e in emos:
+        if e.at == li: ix = e.ix
+      if ix > 0:
+        at[li] = result.glyphs.len
+        result.glyphs.add PGlyph(face: fEmoji, gid: uint16(ix), x: x)
+        x += IconCell
+        prevFace = fEmoji
+        prevGid = 0
+        continue
     if levels.len > 0 and (levels[li] and 1) == 1: cp = mirror(cp)
     if cp == 9:
       # (0.99.37: to the next stop -- every `TabStops` spaces from the line's start --, not a tab's
@@ -2087,7 +2228,7 @@ proc build(s: string; base: FaceId; rtl: int): Run =
     if segOf.len > 0 and segOf[li] >= 0: continue     # (placed by the face's GPOS)
     var b = li - 1
     while b >= 0 and (cps[b] < 0 or isMark(cps[b])): dec b
-    if b < 0 or at[b] < 0: continue
+    if b < 0 or at[b] < 0 or result.glyphs[at[b]].face == fEmoji: continue
     if cps[li] in 0x0E31 .. 0x0E4E:
       thaiMark(result, cps, at, li, b)
       continue
@@ -2124,6 +2265,7 @@ proc setRtlInterface*(on: bool) =
   for id in FaceId:
     runCache[id].clear()
     rtlCache[id].clear()
+    for c in picCache.mitems: c[id].clear()
 
 proc shownRtl*(s: string): bool =
   ## Whether line `s`, drawn on its own (`shape` with `rtl` -1), reads right
@@ -2164,16 +2306,25 @@ proc shapesMade*(): int = shapesDone
   ## How many lines were shaped (not found among those kept) since the program started (0.97):
   ## a frame that shapes none found every line it drew kept.
 
-proc shapeCached*(s: string; base = fSans; rtl = -1): ptr Run =
+proc shapeCached*(s: string; base = fSans; rtl = -1; pictures = false): ptr Run =
   ## `shape`, the run kept in the cache itself rather than a copy of it --
   ## for reading at once (its width, its glyphs): it stays valid only until
   ## the next string is shaped. `rtl` 1 or -1 (0 is never kept: see `shape`).
-  let cache = if rtl == 1: addr rtlCache[base] else: addr runCache[base]
-  if cache[].capacity == 0: cache[] = initLru[string, Run](4096)
+  ## `pictures` (0.99.50): its emoji the system's pictures (`fEmoji`), as the interface's text has
+  ## them; else every glyph is a font's.
+  let pic = pictures and emojiOf != nil and mayHaveEmoji(s)
+  let cache = if pic: addr picCache[ord(rtl == 1)][base]
+              elif rtl == 1: addr rtlCache[base] else: addr runCache[base]
+  if cache[].capacity == 0: cache[] = initLru[string, Run](if pic: 512 else: 4096)
   let kept = cache[].lookup(s)
   if kept != nil: return kept
   inc shapesDone
-  cache[].put(s, build(s, base, rtl))
+  cache[].put(s, build(s, base, rtl, pic))
+
+proc forgetPictures*() =
+  ## (0.99.50: what has emoji shaped again: `setColorEmoji`)
+  for c in picCache.mitems:
+    for id in FaceId: c[id].clear()
 
 proc shape*(s: string; base = fSans; rtl = -1): Run =
   ## The glyphs of `s` (one line) in `base`'s style; `rtl` 1 makes it a
@@ -2184,13 +2335,13 @@ proc shape*(s: string; base = fSans; rtl = -1): Run =
     return build(s, base, rtl)
   shapeCached(s, base, rtl)[]
 
-proc widthEm*(s: string; base = fSans; rtl = -1): float32 =
-  ## Width of `s` in ems.
+proc widthEm*(s: string; base = fSans; rtl = -1; pictures = false): float32 =
+  ## Width of `s` in ems. `pictures`: see `shapeCached`.
   if s.len == 0: return 0
   parsed(base)
   if isAscii(s) and rtl != 1: asciiWidth(s, base)
   elif rtl == 0: build(s, base, rtl).width
-  else: shapeCached(s, base, rtl).width
+  else: shapeCached(s, base, rtl, pictures).width
 
 iterator asciiGlyphs*(s: openArray[char]; base: FaceId): PGlyph =
   ## The glyphs of a plain ASCII string, without building a run.
@@ -2211,9 +2362,9 @@ proc plainAscii*(s: openArray[char]): bool =
     if ord(c) < 32 or ord(c) > 126: return false
   true
 
-proc hasGlyphs*(s: string; base = fSans): bool =
-  ## Whether the built-in faces draw every character of `s`.
-  if isAscii(s): true else: not shapeCached(s, base).missing
+proc hasGlyphs*(s: string; base = fSans; pictures = false): bool =
+  ## Whether the built-in faces draw every character of `s` (`pictures`: the system its emoji).
+  if isAscii(s): true else: not shapeCached(s, base, -1, pictures).missing
 
 proc fontData*(id: FaceId): lent string =
   ## The bytes of the TrueType file of face `id` (FreeSans, FreeSerif,

@@ -514,7 +514,7 @@ Words on buttons: OK only when nothing says it better; never "Yes" and "No"; no 
 | The one action of a page | `bigButton`, `glassButton(prominent = true)` |
 | Something done to go on (a payment, deleting all) | `slideToConfirm` |
 
-**Text**: the keyboard fits what is typed (`textKeyboard`: numbers, an address, a mail); its
+**Text**: the keyboard fits what is typed (`textKeyboard`: numbers, an address, a mail, a name's capitals); its
 Enter key says what it does (`enter`: Next, Done, Search, Go); a box has a gray `hint` saying
 what goes in it. In the kit's text boxes a tap places the caret, a double tap selects a word, and
 a long press opens their menu: Cut, Copy, Paste, Delete, Select All.

@@ -1,0 +1,32 @@
+package android.view;
+import android.content.Context;
+import android.view.inputmethod.*;
+public class View {
+  final Context c;
+  boolean focus;
+  public View(Context c) { this.c = c; }
+  public Context getContext() { return c; }
+  public void setFocusable(boolean b) { }
+  public void setFocusableInTouchMode(boolean b) { }
+  public boolean requestFocus() { focus = true; return true; }
+  public void clearFocus() { focus = false; }
+  public boolean hasFocus() { return focus; }
+  public Object getWindowToken() { return null; }
+  public static final int SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR = 16;
+  public int w, h;
+  public static class MeasureSpec { public static int getSize(int s) { return s; } }
+  protected void onMeasure(int a, int b) { }
+  public void measure(int a, int b) { onMeasure(a, b); }
+  protected void setMeasuredDimension(int a, int b) { w = a; h = b; }
+  public void requestLayout() { }
+  public void setBackgroundColor(int c) { }
+  public void setBackground(Object o) { }
+  public void setHapticFeedbackEnabled(boolean b) { }
+  public boolean performHapticFeedback(int k) { return true; }
+  public WindowInsets onApplyWindowInsets(WindowInsets i) { return i; }
+  public boolean onTouchEvent(MotionEvent e) { return false; }
+  public int getSystemUiVisibility() { return 0; }
+  public void setSystemUiVisibility(int f) { }
+  public boolean onCheckIsTextEditor() { return false; }
+  public InputConnection onCreateInputConnection(EditorInfo o) { return null; }
+}

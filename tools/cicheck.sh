@@ -49,7 +49,20 @@ if [ "$quick" != quick ]; then
     nim c -r -d:release --hints:off tests/fuzz/fuzzui.nim 200 &&
     for f in fuzz_store fuzz_models fuzz_maps; do nim c -r -d:release --hints:off tests/fuzz/$f.nim 500 || exit 1; done'
 fi
+# (0.99.50: the guide's examples read and seen in every look, as CI has them: 0.99.49 went out with a grayed
+# word it took for a pale one and placeholders too pale to see; and the newest tests as 32-bit programs,
+# where a phone's or a page's `int` is 32 bits -- gcc -m32 wanted, else left out)
+if [ "$quick" != quick ]; then
+  step guide-words sh -c 'nim c -d:release -d:retroInkCheck --hints:off --warnings:off -o:build/shotinks tools/shots.nim &&
+    SHOTS_INKS=build/inks.tsv RETRO_SYSTEM_DARK=0 build/shotinks'
+  step guide-looks sh -c 'nim c -d:release --hints:off --warnings:off -o:build/shots tools/shots.nim &&
+    SHOTS_AUDIT=build/looks-audit.tsv build/shots'
+  if echo 'int main(void) { return 0; }' > "$out/m32.c" && gcc -m32 "$out/m32.c" -o "$out/m32" 2>/dev/null; then
+    step thirty-two-bit sh -c 'RETRO32_UBSAN=1 sh tests/run32.sh $(ls -t tests/test_*.nim | head -12 | xargs -n1 basename | sed "s/\.nim$//")'
+  fi
+fi
 step android-mock sh tests/android_mock/run.sh
+step android-input sh tests/android_input/run.sh
 if [ "$quick" != quick ] && command -v node >/dev/null && command -v clang >/dev/null; then
   step wasm-node sh tests/web/node.sh
 fi

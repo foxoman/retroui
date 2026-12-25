@@ -10,6 +10,7 @@ from ../pixelutils import resizedRGBA
 import std/[strutils, os, dynlib, unicode, monotimes]
 when defined(nimony):
   {.feature: "lenientnils".}
+  {.feature: "assumeSync".}
   import std/syncio  # for `quit`
 
 # Nothing is linked: libX11's entry points are loaded at runtime via the
@@ -18,13 +19,8 @@ when defined(nimony):
 # the extensions (Xi, Xrandr, Xcursor, EGL) when they are there, with
 # std/dynlib. No `-lX11` at link time, no dev packages to build.
 
-# ---- Cross-compiler helpers ----
-# Nimony needs `toCString` for runtime string -> cstring; Nim uses the
-# `cstring` converter.
-
-proc cstr(s: var string): cstring =
-  when defined(nimony): toCString(s)
-  else: s.cstring
+# Nim 2 / Nimony shims: `cstr`, `relayFailure`, `HostIsLittleEndian`.
+include ../private/compat
 
 # ---- POSIX timing (libc; works under Nim and Nimony) ----
 
@@ -454,7 +450,7 @@ proc openWakePipe() =
 
 proc drainWakePipe() =
   if gWakeRead < 0: return
-  var buf: array[64, char]
+  var buf {.noinit.}: array[64, char]
   while c_read(gWakeRead, addr buf[0], csize_t(buf.len)) > 0: discard
 
 # ---- X11 function imports ----
@@ -3505,6 +3501,7 @@ proc x11RenderText(f: screen.Font; text: string; fg: screen.Color;
                   pixels: var seq[uint32]): TextExtent =
   ## Xft draws the run into an 8-bit alpha pixmap of its own: what lands
   ## there is coverage, and coverage times `fg` is the premultiplied pixel.
+  result = TextExtent()
   pixels.setLen 0
   let fp = getFontPtr(f)
   if fp == nil or text.len == 0: return
@@ -3527,7 +3524,7 @@ proc x11RenderText(f: screen.Font; text: string; fg: screen.Color;
                                          blue: 0xFFFF, alpha: 0xFFFF))
   XftDrawStringUtf8(draw, addr ink, fp, 0, fp.ascent, cstr(t), text.len.cint)
   let image = XGetImage(gDisplay, pixmap, 0, 0, w.cuint, h.cuint,
-    not 0.culong, ZPixmap)
+    not 0.culong, ZPixmap.cint)
   XftDrawDestroy(draw)
   discard XFreePixmap(gDisplay, pixmap)
   if image == nil: return
@@ -3570,10 +3567,10 @@ proc x11FillRect(r: coords.Rect; color: screen.Color) =
     # Translucent fills need Over.
     let format = XRenderFindVisualFormat(gDisplay, gVisual)
     if format == nil:
-      raise newException(ValueError, "Cannot find the XRender destination format")
+      relayFailure "Cannot find the XRender destination format"
     let dest = XRenderCreatePicture(gDisplay, gBackPixmap, format, 0, nil)
     if dest == None:
-      raise newException(ValueError, "Cannot create the XRender destination")
+      relayFailure "Cannot create the XRender destination"
     defer: XRenderFreePicture(gDisplay, dest)
     if rgbaClipActive:
       XRenderSetPictureClipRectangles(gDisplay, dest, 0, 0, addr rgbaClip, 1)
@@ -3615,13 +3612,13 @@ proc x11BlendRGBA(pixels: ptr UncheckedArray[uint32]; w, h: int;
   let gc = copyGC(gDisplay, pixmap)
   if gc == nil: return false
   defer: discard XFreeGC(gDisplay, gc)
-  let image = XCreateImage(gDisplay, gVisual, 32, ZPixmap, 0,
+  let image = XCreateImage(gDisplay, gVisual, 32, ZPixmap.cint, 0,
     cast[pointer](pixels), w.cuint, h.cuint, 32, (w * 4).cint)
   if image == nil: return false
   defer:
     image.data = nil
     discard XFree(cast[pointer](image))
-  when cpuEndian == littleEndian:
+  when HostIsLittleEndian:
     let hostOrder = LSBFirst
   else:
     let hostOrder = MSBFirst
@@ -3678,7 +3675,7 @@ proc x11BlitRGBA(pixels: ptr UncheckedArray[uint32]; w, h: int;
   # a client almost always talks to a server on its own machine. Where they
   # do not hold there is no fix worth having here, so the answer is no, once,
   # and the caller draws whatever it draws when there is no picture.
-  let hostOrder = (if cpuEndian == littleEndian: LSBFirst else: MSBFirst).cint
+  let hostOrder = (if HostIsLittleEndian: LSBFirst else: MSBFirst).cint
   if img.bitsPerPixel != 32 or img.byteOrder != hostOrder:
     img.data = nil
     discard XFree(cast[pointer](img))
@@ -3879,8 +3876,12 @@ proc x11DrawRGBA(pixels: ptr UncheckedArray[uint32]; w, h: int;
     return false
   if w == dst.w and h == dst.h:
     return x11BlitRGBA(pixels, w, h, dst, format)
-  let resized = resizedRGBA(pixels, w, h, dst.w, dst.h,
-    preserveAlpha = format == RGBAFormat.argbPremultiplied)
+  var resized: seq[uint32]
+  try:
+    resized = resizedRGBA(pixels, w, h, dst.w, dst.h,
+      preserveAlpha = format == RGBAFormat.argbPremultiplied)
+  except:
+    return false # cannot happen: the sizes were checked above
   x11BlitRGBA(cast[ptr UncheckedArray[uint32]](unsafeAddr resized[0]),
               dst.w, dst.h, dst, format)
 

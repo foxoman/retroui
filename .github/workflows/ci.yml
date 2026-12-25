@@ -210,7 +210,10 @@ jobs:
       - name: Android driver on a fake Android
         if: matrix.part == 3
         # (Android's headers from the sysroot retroapk carries: no NDK)
-        run: sh tests/android_mock/run.sh
+        run: |
+          sh tests/android_mock/run.sh
+          # (0.99.50: the keyboard's side of a text box, its Java, on a made-up Android)
+          sh tests/android_input/run.sh
 
   mac-c:
     # (0.99.49: what Nim makes for a Mac and an iPhone, compiled on Linux by zig, which carries

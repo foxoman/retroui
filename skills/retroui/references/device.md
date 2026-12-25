@@ -201,6 +201,18 @@ expanded), `upright()`, `keyboardRect()` -- SKILL.md's third recipe.
   folder shared with widgets and extensions (iOS's app group: `retroios --app-group:ID`).
   `textKeyboard(kbText, keSend)` -- the keyboard's Enter says Send.
 
+- (0.99.50) An app that is a keyboard (Android): `import retroui/ime`, `retroapk app.nim --ime:en_US,ar`.
+  One program, two runs: `if isIme(): keys() else: settings()` in the `app` block. Keys are ordinary
+  buttons (`buttonAt(key, r, "q")`), each `imeCommit("q")`; `imeBackspace()`, `imeEnter()` (Next, Search or
+  a new line, as the field means), `imeReplace(old, by)` for a correction, `imeCompose` for a word not
+  settled, `imeKey(KeyLeft)`. `imeField()`: `kind` (`kbNumber`: show digits), `enter`, `secret` and
+  `private` (learn nothing), `dark`; `imeChanged()` when it is another; `imeCapital()` when a capital comes
+  next. `imeFingers()` for keys that follow each finger. `imeNext()` for a globe key, `imeHide()`,
+  `imeTap()` the buzz, `setImeHeight(dp)`, `setImeGround(color)`. The settings page: `imeState()`,
+  `openImeSettings()`, `chooseIme()`; save settings as always, then `tellIme("changed")` -- the keyboard
+  is another process, it reads them again when `imeTold()` has something. Try it on the computer:
+  `RETRO_IME=1 ./app` writes in `imeTried`. examples/keys.nim is one whole.
+
 - Android extras (`retroui/system`): `notify(..., actions = ["Mark as
   read"])` puts buttons on a notification and `notificationActions()`
   (each frame) gives the presses as (tag, action) -- on Linux and the BSDs

@@ -95,10 +95,20 @@ proc busyCheck*() =
     when defined(busyDebug): writeStackTrace()
     raise newException(BusyCancelled, "cancelled")
 
+var busyHeld {.threadvar.}: int       # (`busyQuiet`: how many deep)
+
+template busyQuiet*(body: untyped) =
+  ## (0.99.50) `body` with no word of the busy box, however long it takes: work done while a lock is
+  ## held that drawing the box may want -- a font unpacked, whose lock the box's words ask for (Naqra's
+  ## keyboard stood still at its first emoji on a slow phone).
+  inc busyHeld
+  try: body
+  finally: dec busyHeld
+
 proc busyTick*() {.gcsafe.} =
   ## Keeps the window alive during long work (cheap when called often). Safe on any thread:
   ## only the one that draws runs the hook.
-  if uiThread and busyHook != nil:
+  if uiThread and busyHook != nil and busyHeld == 0:
     {.cast(gcsafe).}: busyHook()
 
 proc busyTickCheck*() =

@@ -6,9 +6,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils]
+import std/os
 import retroui
-import retroui/[mobile, business, morecontrols, extras, parts, nerdicons]
+import retroui/[mobile, extras, nerdicons]
 import retroui/uirelays/[input, screen]
 from retroui/typeset import faceMade, faceUnpacked
 from retroui/gfx import faceOf

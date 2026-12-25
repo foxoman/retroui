@@ -649,7 +649,8 @@ proc pointColor(o: ChartOpts; s: Series; k, i: int): Color =
 proc lum(c: Color): int = (299 * int(c.r) + 587 * int(c.g) + 114 * int(c.b)) div 1000
 
 proc textOn(c: Color): Color =
-  if lum(c) > 150: color(0, 0, 0) else: color(255, 255, 255)
+  # (0.99.50: black where white has not 3 to 1 there -- on a sky blue)
+  if lum(c) > 150 or contrastOf(color(255, 255, 255), c) < 3: color(0, 0, 0) else: color(255, 255, 255)
 
 proc gridColor(): Color = mixColor(th.field, th.fieldText, 0.13)
 

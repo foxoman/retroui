@@ -72,6 +72,7 @@ retrokit package new retro_maps                                # a Retro package
 nim c -d:release -d:retroFonts=ui app.nim                      # fewer fonts built in: a smaller program
 nim c -d:release -d:retroFonts=none -d:retroAppFontDastkhat app.nim   # its own font only; the rest the system's (setFontFallback([ffSystem]))
 retroapk app.nim --home                                         # a launcher: it answers Home
+retroapk app.nim --ime:en_US,ar                                 # a keyboard (retroui/ime), its settings page at its icon
 ```
 
 For the stores (all made in Nim; `--help` on each; BUILDING.md "Shipping

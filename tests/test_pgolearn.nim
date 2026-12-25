@@ -4,7 +4,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, osproc, strutils, sets]
+import std/[os, osproc, strutils, strtabs, sets]
 include retroui/pgolearn
 
 var passed = 0
@@ -53,5 +53,25 @@ check core > 100 and found * 100 > core * 60, "the kit's core: " & $found & " of
 check kitPaths("/home/me/apps/hello.nim", "/home/me/.nimble/pkgs2/retroui-0.99.49-0a1b/retroui") ==
       @["OOZOnimbleZpkgs2Zretroui450O99O49450a1bZretrouiZ", "pkgZretrouiZ"],
       "the kit as a nimble package: its folder's name, and the name Nim gives a package it knows"
+
+# (0.99.50: a profile made by a newer Clang than the one that builds -- a new system's beside an NDK's: refused
+# as it is, read by way of its text. Tried where two are here)
+check profileFor(clang, file, dir / "work") == (file, ""), "a profile the compiler reads: as it is"
+var tried = false
+for v in countdown(29, 15):
+  let newer = findExe("clang-" & $v)
+  if newer.len == 0 or merger(newer).len == 0: continue
+  writeFile(dir / "a.c", "int f(int x) { return x > 3 ? x * 2 : x + 1; }\nint main(void) { return f(5) == 10 ? 0 : 1; }\n")
+  let theirs = dir / "newer.profdata"
+  if execCmdEx(quoteShellCommand([newer, "-fprofile-instr-generate", dir / "a.c", "-o", dir / "a.out"])).exitCode != 0: continue
+  if execCmdEx(quoteShellCommand([dir / "a.out"]), env = newStringTable({"LLVM_PROFILE_FILE": dir / "a.profraw"})).exitCode != 0: continue
+  if execCmdEx(quoteShellCommand([merger(newer), "merge", "-sparse", "-o", theirs, dir / "a.profraw"])).exitCode != 0: continue
+  if readsProfile(clang, theirs): continue
+  let got = profileFor(clang, theirs, dir / "work", [merger(newer)])
+  check got.file.len > 0 and got.file != theirs and readsProfile(clang, got.file),
+        "Clang " & $v & "'s profile, which this one refuses, read by way of its text " & got.why
+  tried = true
+  break
+if not tried: echo "  (no newer Clang here: its profile not tried)"
 removeDir(dir)
 echo "test_pgolearn: ", passed, " checks passed"

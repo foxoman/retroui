@@ -3,6 +3,23 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.50 (keyboards that see the text, emoji in color, faint text, an app that is a keyboard)
+
+- Drop what stood in for these: `busyHook = nil` in a keyboard or a service, `beginNoMirror()` round
+  `drawBitmapPart`, `setGpuApis([gaGl])` for an emulator's black window, a color mixed by hand for faint text
+  (`withAlpha(c, 125)` works in `text`), a sheet of emoji pictures made with `renderText`.
+- Look at text drawn with `withAlpha`: it was solid, it is as faint as you asked now.
+- Emoji in labels, buttons, text boxes are the system's, in color. `setColorEmoji(false)` where they must be
+  in the ink's color; an app's own font of them: `useEmojiFont(path)`.
+- Android's keyboards see the text of every box: a box of several lines starts its sentences with a capital
+  by itself. `textKeyboard(kbText, caps = kcWords)` before a name, `caps = kcNone` before a box that is not
+  writing, `kbCode` before a code. A box of your own: `noteTextAround(s, caret, anchor)` each frame it has
+  the keys, `drawComposed(...)` for the word being typed.
+- A press settles the word a keyboard is still composing: drop a "wait for the last word" of your own before Send.
+- Enter after typing in a `comboEdit` is the app's or the default button's, as in `edit`: drop a check of your own
+  round its list. With nothing typed it opens the list, as before.
+- `import retroui/ime` and `retroapk --ime`: an app that is a keyboard (references/device.md).
+
 ## 0.99.49 (looks drawn with more care, faster APKs, PDF outlines)
 
 - Nothing to change for the looks: tables, trees, charts and pages have the rounded frame, `&` letters

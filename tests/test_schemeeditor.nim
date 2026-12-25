@@ -6,7 +6,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils]
+import std/os
 import retroui
 import retroui/uirelays/[input, access]
 import harness

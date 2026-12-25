@@ -3846,10 +3846,11 @@ proc dragNumbers*[T: SomeFloat](v: var openArray[T]; speed = 0.1; lo = NegInf; h
 proc comboEdit*(text: var string; items: openArray[string]; w = 0;
                 enabled = true): bool {.discardable.} =
   ## A text field that suggests matching `items` as you type (or lists
-  ## them all from its button, Alt+Down, F4, or Enter when no list is
-  ## open; F4, Alt+Up or Esc close it). Up/Down, Enter, Esc work in the
+  ## them all from its button, Alt+Down, F4, or Enter when nothing was
+  ## typed; F4, Alt+Up or Esc close it). Up/Down, Enter, Esc work in the
   ## list; none is picked until Down (or the mouse) points at one, so Enter
-  ## on its own keeps what was typed.
+  ## on its own keeps what was typed -- and is then the app's or the default
+  ## button's, as in any text box (0.99.50).
   let r = place(if w > 0: w else: 160, EditH)
   let id = idOf(text, "comboedit")
   let editId = id + 31
@@ -3858,14 +3859,18 @@ proc comboEdit*(text: var string; items: openArray[string]; w = 0;
   let btn = rect(r.x + r.w - SbW, r.y, SbW, r.h)
   let live = canInput()          # before the list goes to the popup layer
   let home = layer()
-  if enabled and ui.focus == editId: ui.takesEnter = true   # (Enter opens its list, or picks: #9)
+  # (Enter opens its list, or picks: #9. After something was typed -- `anchor` 1 -- it is the text's: a
+  # path typed whole in the path bar opened the list instead of going there, 0.99.50)
+  if ui.focus != editId: st.anchor = 0
+  if enabled and ui.focus == editId and (st.aux == 1 or st.anchor == 0): ui.takesEnter = true
   if enabled and takePressIn(btn):
     st.aux = 1 - st.aux
     st.aux2 = 1
     st.caret = -1
     ui.focus = editId
   elif enabled and live and ui.focus == editId and not ui.keyUsed and st.aux == 0 and
-       ((ui.key == KeyDown and AltPressed in ui.mods) or ui.key == KeyF4 or ui.key == KeyEnter):
+       ((ui.key == KeyDown and AltPressed in ui.mods) or ui.key == KeyF4 or
+        (ui.key == KeyEnter and st.anchor == 0)):
     # (the whole list from the keyboard)
     st.aux = 1
     st.aux2 = 1
@@ -3881,6 +3886,7 @@ proc comboEdit*(text: var string; items: openArray[string]; w = 0;
     st.aux = 1
     st.aux2 = 0
     st.caret = -1
+    st.anchor = 1
   if ui.focus != editId: st.aux = 0
   var list: seq[int]
   if st.aux == 1:
@@ -3982,6 +3988,7 @@ proc comboEdit*(text: var string; items: openArray[string]; w = 0;
     if pick >= 0:
       text = items[pick]
       st.aux = 0
+      st.anchor = 0
       result = true
       var es = state(editId)
       es.caret = text.len

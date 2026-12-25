@@ -25,7 +25,7 @@ app "pagecheck", 700, 660:
   rows.add ("first", ui.lastRect)
   label "The second line, a little longer"
   rows.add ("second", ui.lastRect)
-  discard button("A button")
+  if button("A button"): echo "PRESSED ", name
   rows.add ("button", ui.lastRect)
   edit name
   rows.add ("box", ui.lastRect)

@@ -558,7 +558,7 @@ proc tableView*(v: var TableView; cols: var seq[Column]; rows: int; cell: proc (
   if v.menuOpen: v.columnMenu(cols, rows, cell, groups, filters)
   # the columns' list: a right click on a header
   template key: untyped =
-    keptText(int(gridId)):
+    keptText(gridId):
       "tableview-columns:" & $gridId
   if extra.headMenu >= 0: openPopupMenu(key, ui.mx, ui.my)
   popupMenu(key):

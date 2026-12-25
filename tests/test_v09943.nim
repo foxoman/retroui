@@ -11,7 +11,7 @@
 
 import std/[os, strutils]
 import retroui
-import retroui/[dashboard, mobile, morecontrols, extras, inspect, notify, assistant, picture, mapview, webread,
+import retroui/[dashboard, mobile, extras, inspect, notify, picture, mapview, webread,
                 feed, system]
 import retroui/uirelays/[access, input]
 import harness

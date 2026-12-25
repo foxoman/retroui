@@ -60,6 +60,8 @@ public class RetroActivity extends NativeActivity {
   static native void nativeCompose(String text, int caret);
   /** A key of the keyboard's (delete, Enter) as a key: `down` pressed, else let go. */
   static native void nativeKey(int code, boolean down);
+  /** (0.99.50) How many times nativeText, nativeCompose and nativeKey were called. */
+  static native int nativeSaid();
   /** Where the app's picture is in its window (a free window's title bar over it). */
   static native void nativeSurfaceAt(int x, int y);
   /** A finger on a window of the app's besides this one (RetroFloat): 0 down, 1 moved, 2 up,

@@ -34,7 +34,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.49"
+const RetroVersion* = "0.99.50"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -736,11 +736,21 @@ type ControlSizes* = enum
 type
   KeyboardKind* = enum
     ## The on-screen keyboard a text box asks for on a phone or a tablet (`textKeyboard`).
-    kbText, kbNumber, kbDecimal, kbPhone, kbEmail, kbUrl, kbPassword
+    kbText, kbNumber, kbDecimal, kbPhone, kbEmail, kbUrl, kbPassword,
+    kbCode   ## (0.99.50) letters as they are typed: no suggestions, nothing put right -- code, a
+             ## terminal, a serial number
   KeyboardEnter* = enum
     ## What the on-screen keyboard's Enter key says (`textKeyboard`).
     keReturn, keNext, keDone, keSearch, keGo,
     keSend   ## (0.99.43) a message's box: Send -- Android's send action, iOS's Send key
+  KeyboardCaps* = enum
+    ## (0.99.50) When a phone's keyboard puts its shift on by itself (`textKeyboard`).
+    kcAuto,        ## as the box is: at a sentence's start where one writes (several lines, formatted
+                   ## text), never elsewhere
+    kcNone,
+    kcSentences,   ## at a sentence's start
+    kcWords,       ## at each word's: a name's
+    kcAll          ## every letter: a plate's, a code's
 
 type
   NodeKind* = enum
@@ -941,7 +951,8 @@ type Ctx* = object
   takesText*, prevTakesText: bool     ## the focused widget takes typing (keyboard on phones)
   keyboard*, prevKeyboard: KeyboardKind     ## ... the keyboard it asks for (`textKeyboard`)
   keyboardEnter*, prevKeyboardEnter: KeyboardEnter   ## ... and what its Enter key says
-  nextKeyboard*: tuple[kind: KeyboardKind; enter: KeyboardEnter; set: bool]
+  keyboardCaps*, prevKeyboardCaps: KeyboardCaps     ## ... and when its shift goes on by itself
+  nextKeyboard*: tuple[kind: KeyboardKind; enter: KeyboardEnter; set: bool; caps: KeyboardCaps]
                                  ## (`textKeyboard`: what the next text box asks for)
   editsText*, prevEditsText: bool     ## ... and is a text box: the arrows move its caret
   focusWanted: bool
@@ -1536,6 +1547,15 @@ static int retroInFakeStack(void *p) { (void)p; return 0; }
 """.}
   proc retroInFakeStack(p: pointer): cint {.importc, nodecl.}
 
+when stackIds:
+  template stackFootHere(here: var int): uint =
+    ## (where the stack is now: below what the frame has made so far. Under AddressSanitizer `here` may lie
+    ## in its fake stack, anywhere -- under the heap, once in a while, and all of it was taken for the
+    ## frame's: the frame's own address then, 0.99.50)
+    when defined(retroSanitized):
+      (if retroInFakeStack(addr here) != 0: stackTopHere() else: cast[uint](addr here))
+    else: cast[uint](addr here)
+
 proc idOf*[T](v: var T; extra = ""): Id =
   ## Id of a widget bound to a variable: its address. (0.99.43) A variable made in the frame -- a
   ## copy on the stack of a proc the frame calls (`var n = int(x); intEdit(n)`) -- whose address is
@@ -1549,7 +1569,7 @@ proc idOf*[T](v: var T; extra = ""): Id =
   when stackIds:
     if frameStackTop != 0:
       var here = 0
-      let h = cast[uint](addr here)
+      let h = stackFootHere(here)
       if cast[uint](addr v) > h and cast[uint](addr v) < frameStackTop:
         when idCheck: localId(extra)
         return makeId(fnv(extra, 0x5AFE_57AC'u32))
@@ -1563,7 +1583,7 @@ proc idSeedOf[T](v: var T; extra: string): uint32 =
   when stackIds:
     if frameStackTop != 0:
       var here = 0
-      let h = cast[uint](addr here)
+      let h = stackFootHere(here)
       if cast[uint](addr v) > h and cast[uint](addr v) < frameStackTop:
         return fnv(extra, 0x5AFE_57AC'u32)
   fnv(extra, mixId(uint32(a and 0xFFFFFFFF'u64), uint32(a shr 32)))
@@ -1759,6 +1779,87 @@ proc keyboardForget*() =
   ui.composeCaret = 0
   when androidApp: discard systemCall("input.reset", "")
 
+# ---- the text round the caret, for the system's keyboard (0.99.50, Naqra's 4) ----
+
+type TextAround* = object
+  ## What a keyboard sees of the box it types in (`textAround`): the letters chosen, those before
+  ## them and those after, about a thousand each.
+  start*: int                    ## how far into the text the chosen ones start (UTF-16's count, as
+                                 ## Android has it: a letter one, an emoji two)
+  before*, chosen*, after*: string
+
+const AroundBytes = 1200         # (of each part: a few paragraphs)
+
+proc letterStart(s: string; i: int): int =
+  ## (the start of the character byte `i` is in)
+  result = clamp(i, 0, s.len)
+  while result > 0 and result < s.len and (ord(s[result]) and 0xC0) == 0x80: dec result
+
+proc utf16Of(s: string; a, b: int): int =
+  ## (how many UTF-16 units the bytes a ..< b of `s` are)
+  for i in a ..< b:
+    let c = ord(s[i])
+    if (c and 0xC0) != 0x80: inc result, (if c >= 0xF0: 2 else: 1)
+
+proc textAround*(s: string; caret, anchor: int; start = 0): TextAround =
+  ## What the keyboard is told of `s`, its caret and the other end of what is chosen at those bytes;
+  ## `start`: the letters of the text before `s`, when `s` is a part of it.
+  let a = clamp(min(caret, anchor), 0, s.len)
+  let b = clamp(max(caret, anchor), 0, s.len)
+  let lo = letterStart(s, a - AroundBytes)
+  let mid = if b - a > AroundBytes: letterStart(s, a + AroundBytes) else: b
+  let hi = letterStart(s, b + AroundBytes)
+  TextAround(start: start + utf16Of(s, 0, a), before: s[lo ..< a], chosen: s[a ..< mid],
+             after: s[b ..< hi])
+
+const tellsKeyboard = androidApp or defined(retroAndroidMock)     # (tests/android_mock's fake Android)
+var keyboardSees* = tellsKeyboard
+  ## The system's keyboard asks what is round the caret (Android's: it puts a capital at a sentence's
+  ## start, corrects the word a tap went to). Else no box works it out.
+var aroundTold*: TextAround      ## ... what it was told last (tests)
+var
+  aroundNow: tuple[key: Hash; start, len, caret, anchor: int]    # (this frame's box's, 0 none)
+  aroundLast: tuple[key: Hash; start, len, caret, anchor: int]
+  aroundSaid = low(int)
+  aroundText: TextAround
+
+proc noteTextAround*(s: string; caret, anchor: int; start = 0) =
+  ## The text box that has the keyboard: its text (or the part round the caret, `start` letters into
+  ## it), its caret and the other end of what is chosen (bytes). A box of one's own calls it each
+  ## frame it has the keys and `keyboardSees`; not for a password.
+  if not keyboardSees: return
+  let a = clamp(min(caret, anchor), 0, s.len)
+  let b = clamp(max(caret, anchor), 0, s.len)
+  let lo = max(0, a - AroundBytes)
+  let hi = min(s.len, b + AroundBytes)
+  # (nothing made, nothing counted in a frame that changed nothing)
+  aroundNow = (hash(toOpenArray(s, lo, hi - 1)) !& 1, start, s.len, caret, anchor)
+  if aroundNow != aroundLast: aroundText = textAround(s, caret, anchor, start)
+
+proc tellAround() =
+  ## (the end of a frame: the keyboard told what is round the caret, when that changed -- or when it
+  ## said something meanwhile, to set right what it works out itself)
+  let now = aroundNow
+  aroundNow.key = 0
+  if not ui.takesText: return
+  var said = 0
+  when tellsKeyboard:
+    try: said = parseInt(systemCall("input.said", ""))
+    except ValueError: return
+    if said < 0: return          # (more of what it said waits: told after)
+  if now == aroundLast and said == aroundSaid: return
+  if now.key == 0: aroundText = TextAround()        # (a box that shows nothing: a password's, a terminal)
+  aroundLast = now
+  aroundSaid = said
+  aroundTold = aroundText
+  when tellsKeyboard:
+    # (a tab in the text apart from the ones between the parts)
+    var arg = $said & "\t" & $aroundText.start
+    for part in [aroundText.before, aroundText.chosen, aroundText.after]:
+      arg.add '\t'
+      for c in part: arg.add(if c == '\t': '\x01' else: c)
+    discard systemCall("input.around", arg)
+
 proc hasKeys*(): bool = ui.lastId != 0 and ui.focus == ui.lastId
   ## (0.99.44) The control drawn just before has the keys -- the keyboard's focus: a `searchBar`,
   ## a text box, a list. Ramsa TV's 8: `idOf(v, "search")` asked a second time in a frame is
@@ -1786,12 +1887,14 @@ proc upright*(): bool = ui.h > ui.w
 proc sideways*(): bool = ui.w > ui.h
   ## (0.99.9) The window is wider than it is tall: a tablet on its side, a desktop's.
 
-proc textKeyboard*(kind: KeyboardKind; enter = keReturn) =
+proc textKeyboard*(kind: KeyboardKind; enter = keReturn; caps = kcAuto) =
   ## The keyboard the text box drawn next asks for on a phone or a tablet: digits, a phone
   ## number's, an email's, a web address's, a password's -- and what its Enter key says (Next
   ## comes as Tab: the next box; Done, Search, Go and Send as Enter). The number boxes ask for digits
-  ## by themselves, a password box for a password's, a search box's Enter says Search.
-  ui.nextKeyboard = (kind, enter, true)
+  ## by themselves, a password box for a password's, a search box's Enter says Search. `caps`
+  ## (0.99.50): when its shift goes on by itself -- `kcWords` for a name, `kcNone` for a box of
+  ## several lines that is not writing --; by itself at a sentence's start in a box of several lines.
+  ui.nextKeyboard = (kind, enter, true, caps)
 
 proc keyboardFlags(): set[InputFlag]
 
@@ -1811,6 +1914,13 @@ proc keyboardFlags(): set[InputFlag] =
   of kbEmail: result.incl WantEmail
   of kbUrl: result.incl WantUrl
   of kbPassword: result.incl WantSecret
+  of kbCode: result.incl WantLetters
+  if ui.prevKeyboard == kbText:
+    case ui.prevKeyboardCaps
+    of kcAuto, kcNone: discard
+    of kcSentences: result.incl CapSentences
+    of kcWords: result.incl CapWords
+    of kcAll: result.incl CapAll
   case ui.prevKeyboardEnter
   of keReturn: discard
   of keNext: result.incl EnterNext
@@ -5935,6 +6045,23 @@ proc noteTextCaret*(r: Rect) =
   let x = if ui.rtl: mirroredX(r.x + w - 1) else: r.x
   setTextCaret(x * zoom, r.y * zoom, w * zoom, max(1, r.h) * zoom)
 
+proc drawComposed*(x, y, h: int; area: Rect; ink, paper: Color; style = TextStyle()) =
+  ## (0.99.50) What the system's keyboard composes now (`ui.composing`: a word being typed, a
+  ## Japanese one being picked), drawn at the caret `x`, `y`, its line `h` high, underlined, over what
+  ## is there -- for an editor of one's own; nothing when nothing is composed. A word that reads right
+  ## to left goes to the caret's left; in `area` whatever its length.
+  if ui.composing.len == 0: return
+  let w = textWidth(ui.composing, style)
+  let rtl = typeset.textIsRtl(ui.composing)
+  let at = clamp(if rtl: x - w else: x, area.x, max(area.x, area.x + area.w - w - 2))
+  let before = textWidth(ui.composing[0 ..< clamp(ui.composeCaret, 0, ui.composing.len)], style)
+  pushClip(area)
+  fill(rect(at - 1, y, w + 3, h), paper)
+  text(at, y + (h - lineHeight(style)) div 2, ui.composing, ink, style)
+  hline(at, y + h - 1, max(1, w), ink)
+  vline(if rtl: at + w - before else: at + before, y, h - 1, ink)
+  popClip()
+
 const macKeys = defined(macosx)
   ## (macOS and iOS: Cmd is the Ctrl of shortcuts -- the drivers report it so)
 
@@ -7076,11 +7203,26 @@ var eventTap*: proc (e: Event): bool {.closure.}
   ## Sees each event of the app's window before the kit does: true, it took it and the kit
   ## leaves it (the Retro Player hands its program the clicks and keys, `retroui/player`).
 
+proc waitsForText(e: Event): bool =
+  ## (0.99.50) The frame has typed letters, and this press or key would come before them: a box takes
+  ## its key first, then what is typed -- a letter and Enter that came together (a barcode reader's, a
+  ## slow frame's) were an Enter without the letter, a letter and Backspace the letter kept.
+  if ui.typed.len == 0: return false
+  case e.kind
+  of MouseDownEvent: true
+  of KeyDownEvent:
+    e.key in {KeyF1 .. KeyEnter, KeyEsc .. KeyEnd, KeyMenu} or
+      e.mods * {CtrlPressed, GuiPressed, AltPressed} != {}
+  else: false
+
 proc takeEvent(e: Event): bool =
   if e.window != 0:
     # (another window's: kept for its frame, which runs in this one)
     routeToWindow(e)
     return false
+  if waitsForText(e):
+    deferred.insert(e, 0)           # (the next frame's)
+    return true
   if eventTap != nil and eventTap(e): return true
   applyEvent(e)
 
@@ -9007,6 +9149,7 @@ proc frameSetup(main: bool) =
   ui.takesText = false
   ui.keyboard = kbText
   ui.keyboardEnter = keReturn
+  ui.keyboardCaps = kcNone
   ui.nextKeyboard.set = false
   ui.editsText = false
   ui.tip.setLen(0)
@@ -10136,6 +10279,8 @@ proc frameFinish(main: bool) =
   ui.prevTakesText = ui.takesText
   ui.prevKeyboard = ui.keyboard
   ui.prevKeyboardEnter = ui.keyboardEnter
+  ui.prevKeyboardCaps = ui.keyboardCaps
+  if keyboardSees: tellAround()
   ui.prevEditsText = ui.editsText
   ui.prevBottom = ui.bottom
   if (ui.frameNo and 1023) == 0:
@@ -10658,6 +10803,7 @@ proc beginWindow*(open: var bool; title: string; w, h: int; key = ""): bool =
   frameReset()
   var used = 0
   for e in win.events:
+    if waitsForText(e): break       # (the next frame's)
     inc used
     case e.kind
     of WindowResizeEvent, WindowMetricsEvent:

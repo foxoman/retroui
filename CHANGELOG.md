@@ -1,5 +1,92 @@
 # Changes
 
+## 0.99.50
+
+What Naqra, my keyboard, found in 0.99.48 while it ran the kit inside an Android service -- seven things,
+all of them mended here -- and what I found looking for them: a last word lost at a press, a letter lost before
+Enter. Emoji in their own colors in every line of text. And an app can be a keyboard.
+
+**Fixed**
+
+- **The window could stop for ever while a font was unpacked**: the unpacking holds the fonts' lock and
+  tells the busy box now and then that it goes on; the box's own words asked for a font, and waited for the
+  same lock. Nothing is drawn while it is held. (Naqra: the first emoji on a slow phone.)
+- **`drawBitmapPart` and `drawBitmapTurned` drew nothing in a right-to-left interface**: the box was moved to
+  its place in the mirrored window, the picture's middle was not.
+- **A black window where Vulkan is only software** (an emulator with no GPU): Vulkan started, the kit turned
+  to the processor, and the window still belonged to Vulkan. It is let go of first -- and at each start of the
+  GPU after, where a surface was left behind.
+- **Android's keyboards could not see the text of a box.** They see what is before the caret, what is
+  after, what is chosen, as in any app: a capital at a sentence's start, a word corrected after a tap in it, the
+  next word offered. Nothing of a password. A box of several lines asks for capitals by itself; `textKeyboard(kbText,
+  caps = kcWords)` before a name's box, `kcAll` for a plate, `kcNone` for neither. For a box of your own:
+  `noteTextAround`.
+- **Text drawn in a color that shows a part of itself was solid** (`withAlpha(c, 125)`), where a shape in the
+  same color was faint. Text is as faint as you ask, underlined, outlined, in cells, on the CPU and the GPU; the
+  letters of an Arabic word are no darker where they join. The engraved words of Gloss are as light as they
+  were meant to be.
+- **Emoji came out as shapes in one color.** See below.
+- **The word a phone's keyboard was still composing was lost at a press**: type "hello", tap Send, and the
+  message had nothing in it, or all but its last word. A press settles the word first, on Android and in a page.
+- **A letter and Enter that came together were taken Enter first** -- a barcode reader, a slow frame:
+  the form was sent without its last letters. Backspace, the arrows and a press waited no better. What was
+  typed first is taken first, on every system.
+- **A path typed whole in the path bar, then Enter, opened a list instead of the folder.** Enter after typing
+  is the text's in every `comboEdit` too: the app's, or the default button's. With nothing typed it opens the list, as
+  before.
+- Android: a word taken back and another put in its place could come in the other order; a page pasted from the
+  keyboard's clipboard lost its start past 512 letters; an emoji taken back took the letter before it too.
+- **A word being composed covered the text** after the caret -- in Arabic, the words before it -- and was cut
+  off at a line's end. It is laid in the text, the lines broken as they will be. In formatted text, the code editor and
+  the terminal it was not shown at all. Japanese and Chinese on a computer gain the same.
+- The code editor brings up a phone's keyboard; it never did. It and the terminal ask for letters as they
+  are typed, nothing put right (`kbCode`).
+- In a page a line with a letter the kit's fonts lack was drawn in a monospaced font: it is the page's own.
+- Linux: a line with one letter no font has was drawn whole in another font, its Arabic unjoined and
+  backwards. It is the kit's own line, that letter an empty box.
+
+- **In a page and on a 32-bit system** `tableView` could stop the app at its first frame, by luck of where its
+  state lay, and `graphView` and the board's tidying of arrows did as soon as shapes were moved apart: numbers
+  made for 64 bits.
+- `retroapk --pgo` stopped where this computer's Clang is newer than the NDK's, which does not read its profile. It
+  is handed over as text, which every one reads.
+- `pieMenu`: a command that is off is grayed as everywhere else, not paler still. The placeholders of what is loading
+  (`waitFor`, `skeletonRows`, `shimmer`) can be seen on any screen, in Gloss too. Numbers on a chart's bars are
+  dark where white would not read.
+
+**Emoji in color**
+
+- In a label, a button, a list, a text box, a chat, a terminal an emoji is the system's own picture, laid in the
+  line as a letter is and as big as every system draws it: a face with its tone of skin, a family joined, a
+  flag, a key's cap are one. After Arabic words it stands at their left. It fades with faint text, and is the same
+  on the CPU and the GPU.
+- Android, iOS, macOS and the browser paint them; on Linux and Windows the kit reads the system's font of them
+  itself (`retroui/emojifont`: pictures, or layers of color). `useEmojiFont(path)` for one your app brings.
+- A heart, a phone, a star (the signs older than emoji) stay letters where a font has them, unless U+FE0F
+  follows them. `setColorEmoji(false)`: all of them in the text's ink, as before.
+
+**An app that is a keyboard**
+
+- `retroapk app.nim --ime:en_US,ar` and `import retroui/ime`: Android lists the app among the keyboards. The same
+  program draws in the keyboard's window (`isIme()`) and opens from its icon as its settings page.
+- A page of ordinary buttons is a keyboard: the next finger down lets the one before go, so two thumbs type
+  as fast as they can. `imeCommit`, `imeReplace`, `imeCompose`, `imeKey`, `imeEnter` write; `imeField` says
+  what is written in, what Enter does there, whether to learn nothing; `imeCapital`; `imeFingers` for keys that
+  follow each finger; `setImeHeight`, `imeNext`, `imeTap`. The page has `imeState`, `openImeSettings`,
+  `chooseIme`, `tellIme`.
+- It is made and tried in a window on a computer (`RETRO_IME=1`). [Keys](examples/keys.nim) is one, in English and
+  Arabic, in a hundred lines. (Not there before the phone's first unlock after a start: Android's own
+  keyboard is.)
+
+**The rest**
+
+- nim-lang/uirelays's port to Nimony (42fc6b9) is merged.
+- `drawComposed` for an editor of your own: the word being typed, at its caret.
+- `systemFontBytes`: the memory of the system's fonts opened for letters no other font has. A soak takes it
+  off what an app holds, and memory of no known kind is said by its own name past 32 MB.
+- Tests: `sh tests/android_input/run.sh`, the Java of a text box and of a keyboard on a made-up Android, with any
+  JDK; the fake Android runs a keyboard's service too.
+
 ## 0.99.49
 
 It builds on a Mac again, a picture changed in part shows everywhere, every look drawn with more care,

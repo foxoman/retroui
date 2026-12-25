@@ -171,6 +171,7 @@ required, so the app installs on a device without a camera or GPS.
 | in the other apps' share sheets (`sharedIn`) | | `--share-target:text/plain,image/*` |
 | in a file manager's "Open with" (`sharedIn`, `adoptSystemFile`) | | `--opens:image/*,application/pdf` |
 | a widget on the home screen (`homeWidget`) | | `--widget` |
+| the app is a keyboard (`retroui/ime`) | | `--ime:en_US,ar` |
 | a sound playing on in the background (`audioView`, `audioPlayer`) | ✓ (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, the playback service) | `--permission:FOREGROUND_SERVICE --permission:FOREGROUND_SERVICE_MEDIA_PLAYBACK` |
 | the equalizer (`setPlayerEqualizer`) | ✓ (`MODIFY_AUDIO_SETTINGS`) | `--permission:MODIFY_AUDIO_SETTINGS` |
 | the music on the phone (`askMusicAccess`) | ✓ (`READ_MEDIA_AUDIO`; `READ_EXTERNAL_STORAGE` up to Android 12) | `--permission:READ_MEDIA_AUDIO` |

@@ -111,6 +111,7 @@ import retroui/[desktop, native, uistrings, commandhud, mobile, modern, nif, per
 export desktop, native, uistrings, commandhud, mobile, modern, nif, persist, appstate, powerwatch,
        morecontrols, envread, parts, toolcustom
 
+import retroui/uirelays/target   # (androidApp)
 import std/macros as umbrellaMacros
 
 macro umbrella(names: varargs[untyped]): untyped =
@@ -132,6 +133,9 @@ when not defined(retroLean):
   export inspect, drive
   when defined(retroCheck): import retroui/checkrun as kitCheckRun   # (`retrokit check`'s run, 0.99.48)
 
+when not (defined(emscripten) or defined(retroTiny)):
+  import retroui/emojifont     # (0.99.50: emoji in the system's colors)
+  export emojifont
 when defined(macosx) and not defined(ios):
   import retroui/macmenu       # (the menus in the system's menu bar)
   export macmenu
@@ -146,7 +150,6 @@ when defined(retroHot):
   import retroui/hotreload     # (`retrokit run --hot`: the frame loaded again in the running window)
 
 import std/[macros, os, locks]
-import retroui/uirelays/target   # (androidApp)
 when androidApp: from retroui/uirelays/input import interruptWaitEvent
 from retroui/uirelays/services import systemCall, dataDir
 from retroui/ttf import fontCacheDir

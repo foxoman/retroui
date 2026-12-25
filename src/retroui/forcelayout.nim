@@ -166,7 +166,9 @@ proc settled*(g: ForceGraph): bool = g.alpha < g.alphaMin and g.alphaTarget < g.
 
 proc cellSlot(x, y, mask: int): int {.inline.} =
   # (where a cell's nodes are looked for: `mask` one less than a power of two)
-  int((uint64(cast[uint32](int32(x))) * 0x9E3779B1'u64 xor uint64(cast[uint32](int32(y))) * 0x85EBCA77'u64) shr 7) and mask
+  # (masked before it is an int: in a page and on a 32-bit system the rest does not fit one)
+  int(((uint64(cast[uint32](int32(x))) * 0x9E3779B1'u64 xor uint64(cast[uint32](int32(y))) * 0x85EBCA77'u64) shr 7) and
+      uint64(mask))
 
 proc sortCells(g: var ForceGraph; cell: float) =
   ## (each node's cell, and the nodes sorted by it -- counted, then placed --, in their own order

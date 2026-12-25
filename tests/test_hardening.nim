@@ -301,7 +301,7 @@ block androidStartRunsOnce:
     if line.strip.startsWith("uirelays_main_ended();"): inc ended
   doAssert mains >= 2 and ended == mains, "NimMain without the collect after it"
   doAssert "if (!ended) {" in glue and "ANativeActivity_finish(old);" in glue and
-           "setCallbacks(activity);\n      ANativeActivity_finish(old);" in glue
+           "setCallbacks(activity);\n      if (!uirelays_service) ANativeActivity_finish(old);" in glue
   doAssert "uirelays_main_ended" in readFile(root / "src/retroui/uirelays/drivers/android_driver.nim")
   let apk = readFile(root / "src/retroapk.nim")
   doAssert "iAttr(\"launchMode\", 0x0101001d, 2)" in apk, "the activity: singleTask"

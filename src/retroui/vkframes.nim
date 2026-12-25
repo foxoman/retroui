@@ -824,6 +824,19 @@ var
   gShared = false       ## (... the window's swapchain is one image the screen shows as it is drawn)
   gSharedHeld = false   ## (... and that image acquired: once, it stays the app's)
 
+proc letWindowGo() =
+  ## (0.99.50) The window's swapchain and surface destroyed -- the device idle --: another may draw in
+  ## it then. Android's window has one producer at a time: while Vulkan held it, the processor's frames
+  ## and OpenGL's were refused ("already connected"), a black window (Naqra's 3).
+  gHeld = -1
+  gSharedHeld = false
+  dropSwapViews()
+  if vk.dev != nil and gSwap != 0: gf.destroySwapchain(vk.dev, gSwap, nil)
+  if vk.inst != nil and gSurface != 0: gf.destroySurface(vk.inst, gSurface, nil)
+  gSwap = 0
+  gSurface = 0
+  gSwapStale = true
+
 proc surfaceModes(s: VkObj): seq[int32] =
   let f = cast[proc (pd: VkHandle; s: VkObj; n: ptr uint32; m: ptr int32): VkResult {.vkcall.}](
     vk.f.getInstanceProc(vk.inst, "vkGetPhysicalDeviceSurfacePresentModesKHR"))
@@ -1296,12 +1309,7 @@ proc vgWindowOk(): bool =
   settleAcquire()
   discard flushWait()
   discard gf.deviceWaitIdle(vk.dev)
-  gHeld = -1
-  dropSwapViews()
-  if gSwap != 0: gf.destroySwapchain(vk.dev, gSwap, nil)
-  if gSurface != 0: gf.destroySurface(vk.inst, gSurface, nil)
-  gSwap = 0
-  gSurface = 0
+  letWindowGo()
   let (s, why) = makeSurface(kind, a, b)
   if s == 0:
     discard glFail(why)
@@ -1314,8 +1322,16 @@ proc vgWindowOk(): bool =
   discard makeGlSwapchain("a new window")
   not gLost
 
+proc vulkanHoldsWindow*(): bool = gSurface != 0
+  ## (0.99.50) The window is Vulkan's: nothing else can draw in it on Android (for tests).
+
 proc vgStop() =
-  if not gStarted: return
+  if not gStarted:
+    # (a start that went wrong half way may hold the window already)
+    if gSurface != 0:
+      if gf.deviceWaitIdle != nil: discard gf.deviceWaitIdle(vk.dev)
+      letWindowGo()
+    return
   settleAcquire()
   discard gf.deviceWaitIdle(vk.dev)
   # (0.99.3: all sent is done -- a slot left marked busy waited, after a start, for a fence no
@@ -1323,6 +1339,7 @@ proc vgStop() =
   for s in gSlots.mitems: s.busy = false
   gDone = gSent
   gStarted = false
+  letWindowGo()
 
 proc vulkanTurn*(): int = gTurn
   ## (0.99.25) How the window's images are turned -- Android's pre-rotation: the screen held other

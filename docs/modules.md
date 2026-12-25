@@ -34,6 +34,7 @@ Each module's own page, with every name in it, is in
 | `dock` •, `toolcustom` • | docked panels; a tool bar the user arranges |
 | `commandhud` • | the command search (Ctrl+Shift+P) over the app's menus |
 | `icons` •, `pixelicons` •, `nerdicons` •, `lineicons` | icons |
+| `emojifont` • | the system's emoji, in color, in the UI's text |
 
 ## Looks
 
@@ -91,6 +92,7 @@ Each module's own page, with every name in it, is in
 | `device`, `hardware` | links, one copy, unlocking, motion, purchases; the torch, brightness, volume, sensors |
 | `tray`, `shell`, `macmenu` • | the tray's icon; file types, recent files, the Dock; a Mac's menu bar |
 | `service`, `bgcheck` | work that goes on with the app away; a check now and then, the app closed |
+| `ime` | an app that is a keyboard (Android) |
 | `mediasession` | media keys, the lock screen, what other apps play |
 | `capture`, `scanner`, `barcode`, `qrcode` | the camera, the microphone; codes read and made |
 | `sysmon`, `powerwatch` •, `memwatch` • | the processes, the processor, the memory; saving power; caches that let go |

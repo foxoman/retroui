@@ -13,6 +13,7 @@ var
   clicks = 0
   name = "abc"
   wasPaused = false
+  shown = ""
   composed = false
   keyed = false
 
@@ -31,6 +32,10 @@ app "mock", 300, 200:
   if name == "don" and not keyed:
     echo "key ok"
     keyed = true
+  if name != shown:
+    echo "the text: ", name
+    echo "the length: ", name.len
+    shown = name
   label "Arabic: مرحبا"
   if ui.paused and not wasPaused: echo "paused"
   wasPaused = ui.paused

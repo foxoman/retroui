@@ -82,6 +82,14 @@ tile to the quick settings with Java of its own (`--java`). `--icon-fg` and `--i
 the icon Android 8's adaptive one, `--shortcut:"New list=new"` a shortcut on the icon (its
 press: the tag "shortcut"), and `--tv` puts the app on a TV box's home row (`--banner`).
 
+**A keyboard.** `retroapk app.nim --ime:en_US,ar` makes the app a keyboard
+(`retroui/ime`): the same program draws in the keyboard's window (`isIme()`), over
+whatever app the user writes in, and opens from its icon as its settings page. A
+page of ordinary buttons is a keyboard already; `imeCommit`, `imeBackspace`,
+`imeEnter` write, `imeField()` says what is written in, `imeFingers` gives each
+finger to keys of your own. It is tried in a window on a computer first
+(`RETRO_IME=1`). [Keys](../../examples/README.md#keys) is one, in English and Arabic.
+
 **Work with no window**: `onBoot` runs after the phone starts (`retroapk --boot`;
 `runAtBoot(true)` turns it on -- on a desktop a logon task, a launch agent or an autostart
 entry); `--tile:"Swap=swap"` puts up to three tiles in the quick settings (`onTile`,

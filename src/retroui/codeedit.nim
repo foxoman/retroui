@@ -269,7 +269,13 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
   var memo = memos.getOrDefault(id)
   let dark = themeIsDark(ui.theme)
   let hit = interact(id, r)
-  if hit.focused: ui.editsText = true     # (a caret in it: the arrows are its own)
+  let kb = ui.nextKeyboard
+  ui.nextKeyboard.set = false
+  if hit.focused:
+    ui.editsText = true                   # (a caret in it: the arrows are its own)
+    ui.takesText = true                   # (0.99.50: a phone's keyboard comes up for it)
+    ui.takesEnter = true
+    ui.keyboard = if kb.set: kb.kind else: kbCode
   var starts = lineStarts(s)
   if not caretMoved.hasKey(id): caretMoved[id] = ui.now
   let cw = max(1, textWidth("M", mono))
@@ -709,6 +715,9 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
     if focused and ui.active31 and k == ck and
        ((ui.now div 530) mod 2 == 0 or moved or changed or ui.now - caretAt >= CaretBlinkFor):
       vline(x0 + textWidth(ln[0 ..< clamp(st.caret - la, 0, ln.len)], mono), y, lh, th.fieldText)
+    if focused and k == ck and ui.composing.len > 0:    # (0.99.50)
+      drawComposed(x0 + textWidth(ln[0 ..< clamp(st.caret - la, 0, ln.len)], mono), y, lh,
+                   rect(textX, inner.y, viewW + dp(4), inner.h), th.fieldText, th.field, mono)
     popClip()
   popClip()
   endView(face)
@@ -716,6 +725,7 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
   # as a text box's, 0.97)
   if focused and ui.now - caretAt < CaretBlinkFor:
     wakeInShown(r, min(530 - ui.now mod 530, CaretBlinkFor - (ui.now - caretAt)), "a caret blinking")
+  if focused and keyboardSees: noteTextAround(s, st.caret, st.anchor)
   if focused:
     noteTextCaret(rect(globalX(textX - st.scrollX + xOfPos(st.caret)),
                        inner.y + ck * lh - st.scrollY, 1, lh))

@@ -2636,6 +2636,9 @@ proc pathBar*(path: string; key = ""; editNow = false; w = 0): PathBarEvent =
       es.anchor = 0
       es.caret = st.buf.len
       state(editId) = es
+      var box = state(editId - 31)   # (its list's: as if typed in, so that Enter goes there)
+      box.anchor = 1
+      state(editId - 31) = box
     if ui.focus == editId and canInput():
       ui.takesEnter = true                # (Enter goes there: #9)
       # Enter on what is typed, or on a suggestion picked with Down

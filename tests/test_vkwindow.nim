@@ -25,6 +25,7 @@ var frames = 0
 var drawn = false
 var top = color(40, 120, 200)
 var lw = 0
+var held: array[3, bool]
 
 proc grab(): string =
   sleep(150)
@@ -61,6 +62,21 @@ app "Vulkan window", 160, 100:
     invalidate()
   elif frames == 12:
     shots.add grab()
+    # (0.99.50, Naqra's 3: the processor draws from here -- as where Vulkan is only software --: the window
+    # must not be Vulkan's any more, or Android refuses it to anyone else)
+    held[0] = vulkanHoldsWindow()
+    setGpuMode(gmCpu)
+    top = color(120, 40, 200)
+    invalidate()
+  elif frames == 16:
+    held[1] = vulkanHoldsWindow()
+    shots.add grab()
+    setGpuMode(gmGpu)
+    top = color(10, 90, 90)
+    invalidate()
+  elif frames == 20:
+    held[2] = vulkanHoldsWindow() and drawnWithVulkan()
+    shots.add grab()
     quitApp()
   wakeIn(20)
 
@@ -77,4 +93,9 @@ doAssert near(rgbAt(shots[1], 20, 80, w), 200, 40, 40), "the rest kept"
 doAssert near(rgbAt(shots[2], 20, 10, w), 200, 200, 40) and near(rgbAt(shots[2], 20, 80, w), 200, 40, 40) and
          near(rgbAt(shots[2], 20, 45, w), 250, 250, 250),
          "after a rest's trim (the frame's image let go of): drawn whole again -- " & $rgbAt(shots[2], 20, 80, w)
+doAssert held == [true, false, true], "the window let go of for the processor, taken again: " & $held
+doAssert near(rgbAt(shots[3], 20, 10, w), 120, 40, 200) and near(rgbAt(shots[3], 20, 80, w), 200, 40, 40),
+         "the processor's frame in the window Vulkan let go of -- " & $rgbAt(shots[3], 20, 10, w)
+doAssert near(rgbAt(shots[4], 20, 10, w), 10, 90, 90) and near(rgbAt(shots[4], 20, 80, w), 200, 40, 40),
+         "Vulkan's again -- " & $rgbAt(shots[4], 20, 10, w)
 echo "test_vkwindow: ok (", vulkanDevice(), ")"

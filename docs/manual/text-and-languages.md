@@ -23,8 +23,9 @@ the UI's font), `underline`, `strike`, `size` (times the UI's text size)
 and `rtl`. `textWidth`, `lineHeight` and
 `FontH` measure. The icon constants (`nfFolder`, `nfCog`, `nfGithub`...,
 `nerdIconNames` lists them all) come from Font Awesome, Material Design,
-Seti and Devicons via Nerd Fonts. Characters in no built-in font (CJK,
-emoji) are drawn by the platform.
+Seti and Devicons via Nerd Fonts. Characters in no built-in font (CJK)
+come from the system's fonts, and emoji are the system's own pictures. A color
+that shows a part of itself (`withAlpha`) does so in text as in a shape.
 
 **Drawing.** Apps draw into one software framebuffer cut in tiles: only
 the tiles whose commands changed are drawn (on all cores) and sent, and a
@@ -120,7 +121,7 @@ without Arabic gets FreeSans's in the same style. The same holds in text boxes,
 the rich editor, `htmlView`, the canvas, PDF files and reports, and in
 documents (`retroui/textengine`: FreeSans's and FreeSerif's OpenType
 tables set the Arabic). Characters no
-built-in font has (CJK, emoji) are drawn by the platform.
+built-in font has (CJK) come from the system's fonts.
 
 **Right to left** is the whole Unicode bidirectional algorithm (UAX #9):
 numbers and brackets, the direction marks, and the explicit embeddings,
@@ -179,13 +180,21 @@ letters placed at quarter pixels without drift; FreeMono's thin strokes
 (half a pixel at 12) are darkened to a whole pixel there; small text is
 drawn with a light gamma (1.2). Lines take the font's own line gap.
 
-**Colour fonts and emoji.** In documents (`retroui/textengine`: the
+**Emoji** in the UI's text -- a label, a button, a text box, a terminal -- are
+the system's, in their own colours, one picture each laid in the line as a
+letter is: a face with its tone of skin, a family joined, a flag. Android, iOS,
+macOS and a browser paint them; on Linux and Windows the kit reads the
+system's font of them (Noto Color Emoji, Segoe UI Emoji), or one your app
+brings (`useEmojiFont`). The older signs, a star or a heart, are letters where a
+font has them, unless U+FE0F follows. `setColorEmoji(false)` draws them all in the text's ink.
+
+**Colour fonts.** In documents (`retroui/textengine`: the
 canvas, PDF, SVG), a colour font's glyphs are drawn in its colours: layers
 of colour (COLR and CPAL, any of its palettes) and pictures (sbix, as
 Apple's emoji are; CBDT, as Noto Color Emoji is), turned and scaled with
 their text. A character no font of the text's has comes from an emoji
 font in the font folders. In a PDF the pictures go in as pictures and the
-other letters stay text. (The UI's own labels draw in one colour.)
+other letters stay text.
 
 **Every font Windows has.** Besides TrueType and OpenType (.ttf, .otf,
 .ttc, .otc), the kit reads the older kinds and web fonts, each made a
@@ -406,12 +415,16 @@ items share lights the next of them (Enter then chooses it), as Windows'
 menus do; a submenu opens by its letter.
 
 **Input methods.** What the system's input method is composing (pinyin,
-kana, hangul, a phone keyboard's word) is drawn underlined in the text box
-at the caret, and typed when it is settled: XIM on X11, IMM on Windows,
+kana, hangul, a phone keyboard's word) is drawn underlined in the text, which
+goes on round it, and typed when it is settled -- by the keyboard, or by a press
+anywhere, so a Send button has the last word too: XIM on X11, IMM on Windows,
 marked text on macOS, GTK 4's preedit, the kit's own input connection on
 Android, UITextInput on iOS, SDL 2's and SDL 3's text editing (their
-candidates under the caret). `ui.composing` holds it for a text box of
-your own. On a phone a box that takes the focus while the on-screen
+candidates under the caret). For a text box of your own `ui.composing` holds it
+and `drawComposed` draws it. Android's keyboards see the text round the caret, so they put
+a capital at a sentence's start and correct a word you tap; `textKeyboard(kbText,
+caps = kcWords)` before a name's box asks for one at each word, `kbCode` for
+letters as they are typed (`noteTextAround` for a box of your own). On a phone a box that takes the focus while the on-screen
 keyboard comes up is scrolled above it, and the keyboard goes when the
 focus leaves the box (`keyboardWanted()`).
 

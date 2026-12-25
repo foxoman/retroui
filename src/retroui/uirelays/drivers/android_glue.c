@@ -67,7 +67,7 @@ typedef struct {
 enum {
   CMD_INPUT = 1, CMD_WINDOW, CMD_RESIZE, CMD_RECT, CMD_FOCUS, CMD_UNFOCUS,
   CMD_CONFIG, CMD_DESTROY, CMD_START, CMD_STOP, CMD_TEXT, CMD_ACCESS,
-  CMD_COMPOSE, CMD_KEYS, CMD_TOUCH
+  CMD_TOUCH
 };
 
 #define QN 512
@@ -217,6 +217,9 @@ static int64_t nowMs(void) {
 static int64_t g_evTime;     /* (0.99.25: the input event being read: its time, ms; 0 none) */
 static int64_t g_evUs;       /* (0.99.26: ... in us, for a move's place) */
 
+/* (0.99.50) 1 where a service of the app's stands in for its activity (android_ime.c: a keyboard) */
+int uirelays_service = 0;
+
 static UrEvent *push(int kind) {
   if (g.qLen == QN) { g.qHead = (g.qHead + 1) % QN; g.qLen--; }
   UrEvent *e = &g.q[(g.qHead + g.qLen) % QN];
@@ -232,11 +235,14 @@ static UrEvent *lastQueued(void) {
   return g.qLen ? &g.q[(g.qHead + g.qLen - 1) % QN] : NULL;
 }
 
+static void inboxGoesOn(void);
+
 static int pop(UrEvent *out) {
   if (!g.qLen) return 0;
   *out = g.q[g.qHead];
   g.qHead = (g.qHead + 1) % QN;
   g.qLen--;
+  inboxGoesOn();
   return 1;
 }
 
@@ -480,27 +486,77 @@ static int unicodeChar(AInputEvent *ev) {
 
 /* Text from the Java side (a soft keyboard's characters without key codes):
  * a key press, then a text event per character. App thread. */
+/* ... (0.99.50) with its keys and what it composes in between, as they were said: a word taken back and
+ * another put in its place came out of order when they waited apart. A key is INBOX_KEY, 1 down or 0 up,
+ * its code in two bytes; INBOX_COMPOSE is what it composes changed (`composeText`). What the queue has no
+ * room for waits (a page pasted from the keyboard's clipboard lost its start). */
+#define INBOX_KEY 1
+#define INBOX_COMPOSE 2
+static char *taking = NULL;           /* (the app's thread's: the part being read) */
+static size_t takingN = 0, takingAt = 0;
+static int takingText = 0;            /* (in a run of letters: one frame's) */
+
 static void takeInbox(void) {
-  pthread_mutex_lock(&g.mu);
-  char *u = g.inbox;
-  size_t n = g.inboxLen;
-  g.inbox = NULL;
-  g.inboxLen = 0;
-  pthread_mutex_unlock(&g.mu);
-  if (!u) return;
-  push(UR_KEYDOWN);
-  for (size_t i = 0; i < n;) {
-    unsigned char c = (unsigned char)u[i];
-    size_t len = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
-    if (i + len > n) break;
-    UrEvent *t = push(UR_TEXT);
-    memcpy(t->text, u + i, len);
-    i += len;
+  for (;;) {
+    if (!taking) {
+      pthread_mutex_lock(&g.mu);
+      taking = g.inbox;
+      takingN = g.inboxLen;
+      g.inbox = NULL;
+      g.inboxLen = 0;
+      pthread_mutex_unlock(&g.mu);
+      takingAt = 0;
+      takingText = 0;
+      if (!taking) return;
+    }
+    while (takingAt < takingN) {
+      if (g.qLen > QN - 16) return;
+      unsigned char *u = (unsigned char *)taking + takingAt;
+      size_t left = takingN - takingAt;
+      if (u[0] == INBOX_KEY && left >= 4) {
+        UrEvent *e = push(u[1] ? UR_KEYDOWN : UR_KEYUP);
+        e->key = u[2] | (u[3] << 8);
+        takingAt += 4;
+        takingText = 0;
+        continue;
+      }
+      if (u[0] == INBOX_COMPOSE) {
+        push(UR_COMPOSE);
+        takingAt += 1;
+        takingText = 0;
+        continue;
+      }
+      size_t len = u[0] < 0x80 ? 1 : u[0] < 0xE0 ? 2 : u[0] < 0xF0 ? 3 : 4;
+      if (len > left) { takingAt = takingN; break; }
+      if (!takingText) push(UR_KEYDOWN);
+      takingText = 1;
+      UrEvent *t = push(UR_TEXT);
+      memcpy(t->text, u, len);
+      takingAt += len;
+    }
+    free(taking);
+    taking = NULL;
   }
-  free(u);
 }
 
+/* (room again for more of a long text) */
+static void inboxGoesOn(void) { if (taking) takeInbox(); }
+
 static void writeCmd(int8_t cmd);
+
+/* how many times the keyboard's side said something (text, a key, what it composes): under g.mu */
+static int saidByKeyboard = 0;
+
+/* `n` bytes more for the app's thread (under g.mu) */
+static void inboxAdd(const char *u, size_t n) {
+  char *grown = (char *)realloc(g.inbox, g.inboxLen + n + 1);
+  if (grown) {
+    memcpy(grown + g.inboxLen, u, n);
+    g.inbox = grown;
+    g.inboxLen += n;
+  }
+  saidByKeyboard++;
+}
 
 /* UiRelaysActivity.nativeText, on the UI thread */
 static void JNICALL nativeText(JNIEnv *env, jclass cls, jstring s) {
@@ -508,13 +564,11 @@ static void JNICALL nativeText(JNIEnv *env, jclass cls, jstring s) {
   if (!s) return;
   int n = 0;
   char *u = utf8String(env, s, &n);
+  size_t k = 0;
+  for (int i = 0; i < n; i++)
+    if (u[i] != INBOX_KEY && u[i] != INBOX_COMPOSE) u[k++] = u[i];
   pthread_mutex_lock(&g.mu);
-  char *grown = (char *)realloc(g.inbox, g.inboxLen + (size_t)n + 1);
-  if (grown) {
-    memcpy(grown + g.inboxLen, u, (size_t)n);
-    g.inbox = grown;
-    g.inboxLen += (size_t)n;
-  }
+  inboxAdd(u, k);
   pthread_mutex_unlock(&g.mu);
   free(u);
   writeCmd(CMD_TEXT);
@@ -544,8 +598,6 @@ static void JNICALL nativeSurfaceAt(JNIEnv *env, jclass cls, jint x, jint y) {
 
 static char *composeText = NULL;      /* malloc'ed UTF-8, under g.mu */
 static int composeCaret = 0;
-static int keyAsks[64][2];            /* (Android key code, down) */
-static int keyAskN = 0;
 
 /* RetroActivity.nativeCompose, on the UI thread */
 static void JNICALL nativeCompose(JNIEnv *env, jclass cls, jstring s, jint caret) {
@@ -556,21 +608,57 @@ static void JNICALL nativeCompose(JNIEnv *env, jclass cls, jstring s, jint caret
   free(composeText);
   composeText = u;
   composeCaret = (int)caret;
+  const char said[1] = { INBOX_COMPOSE };
+  inboxAdd(said, 1);
   pthread_mutex_unlock(&g.mu);
-  writeCmd(CMD_COMPOSE);
+  writeCmd(CMD_TEXT);
 }
 
 /* RetroActivity.nativeKey, on the UI thread */
 static void JNICALL nativeKey(JNIEnv *env, jclass cls, jint code, jboolean down) {
   (void)env; (void)cls;
+  const char said[4] = { INBOX_KEY, down ? 1 : 0, (char)(code & 255), (char)((code >> 8) & 255) };
   pthread_mutex_lock(&g.mu);
-  if (keyAskN < 64) {
-    keyAsks[keyAskN][0] = (int)code;
-    keyAsks[keyAskN][1] = down ? 1 : 0;
-    keyAskN++;
-  }
+  inboxAdd(said, 4);
   pthread_mutex_unlock(&g.mu);
-  writeCmd(CMD_KEYS);
+  writeCmd(CMD_TEXT);
+}
+
+/* RetroActivity.nativeSaid, on the UI thread: how many times it said something */
+static jint JNICALL nativeSaid(JNIEnv *env, jclass cls) {
+  (void)env; (void)cls;
+  pthread_mutex_lock(&g.mu);
+  int n = saidByKeyboard;
+  pthread_mutex_unlock(&g.mu);
+  return n;
+}
+
+/* The same number for the app's thread once all of it was read -- its text box is as the keyboard left
+ * it --, -1 while something waits. */
+int uirelays_keyboard_said(void) {
+  pthread_mutex_lock(&g.mu);
+  int n = (g.inbox || taking || g.qLen) ? -1 : saidByKeyboard;
+  pthread_mutex_unlock(&g.mu);
+  return n;
+}
+
+char *uirelays_call(const char *name, int nn, const char *arg, int na, int *len);
+
+/* A press: the word the keyboard still composes is settled into its box first, as in any text box --
+ * a button pressed (Send, Save) had the text without its last word. The app's thread. */
+static void settleComposed(void) {
+  pthread_mutex_lock(&g.mu);
+  char *u = composeText;
+  composeText = NULL;
+  composeCaret = 0;
+  if (u && *u) inboxAdd(u, strlen(u));
+  pthread_mutex_unlock(&g.mu);
+  if (u && *u) {
+    takeInbox();
+    int len = 0;
+    free(uirelays_call("input.reset", 11, "", 0, &len));    /* (the keyboard's own part of it dropped) */
+  }
+  free(u);
 }
 
 /* ---- touches from a window of the app's besides its activity's (RetroFloat) ---- */
@@ -711,6 +799,10 @@ static void registerNatives(JNIEnv *env, jobject activity) {
     if (have) (*env)->CallStaticVoidMethod(env, cls, have);
   }
   jniFailed(env);
+  JNINativeMethod ms1[] = {
+    { "nativeSaid", "()I", (void *)nativeSaid },
+  };
+  if ((*env)->RegisterNatives(env, cls, ms1, 1) != 0) jniFailed(env);  /* (an activity without it) */
   g.keyboardMethod = (*env)->GetMethodID(env, cls, "keyboard", "(Z)V");
   if (!g.keyboardMethod) jniFailed(env);
   g.keyboardKindMethod = (*env)->GetMethodID(env, cls, "keyboardKind", "(II)V");
@@ -823,7 +915,8 @@ const char *uirelays_data_dir(void) {
 int uirelays_sdk(void) { return g.activity ? g.activity->sdkVersion : 0; }
 
 /* The keyboard the field with the focus wants -- 0 letters, 1 digits, 2 a decimal number,
- * 3 a phone number, 4 an email, 5 a web address, 6 a password -- and what its Enter key says
+ * 3 a phone number, 4 an email, 5 a web address, 6 a password, 7 letters as typed, 16 more its shift on at a sentence's
+ * start, 32 at each word's, 48 for every letter -- and what its Enter key says
  * (0 Return, 1 Next, 2 Done, 3 Search, 4 Go): told to the activity when it changes, which
  * shows that keyboard from then on (RetroActivity.keyboardKind). */
 void uirelays_keyboard_kind(int kind, int enter) {
@@ -849,6 +942,7 @@ void uirelays_keyboard(int show) {
                              (jboolean)(show != 0));
     if (!jniFailed(g.env)) return;
   }
+  if (uirelays_service) return;           /* (a keyboard asks for none) */
   if (show) ANativeActivity_showSoftInput(act, 0);
   else ANativeActivity_hideSoftInput(act, 0);
 }
@@ -959,8 +1053,13 @@ uint32_t *uirelays_decode_image(const char *path, int n, int maxW, int maxH,
 /* A call into the activity's uirelaysCall (documents of other apps, ...):
  * malloc'ed UTF-8 text in *len bytes, NULL when it failed. Any thread. */
 char *uirelays_call(const char *name, int nn, const char *arg, int na, int *len) {
-  JNIEnv *env = threadEnv();
   *len = 0;
+  if (nn == 10 && !memcmp(name, "input.said", 10)) {       /* (this side's own: asked each frame) */
+    char *n = (char *)malloc(16);
+    if (n) *len = snprintf(n, 16, "%d", uirelays_keyboard_said());
+    return n;
+  }
+  JNIEnv *env = threadEnv();
   /* no activity (a background check), or one not set up yet:
    * the job class's static uirelaysCall */
   int viaJob = bg.cls && bg.call && (!g.activity || !g.callMethod);
@@ -1048,7 +1147,7 @@ static void syncSystemBars(void) {
 
 void uirelays_finish(void) {
   ANativeActivity *act = liveActivity(1);
-  if (act && !g.destroyRequested) ANativeActivity_finish(act);
+  if (act && !g.destroyRequested && !uirelays_service) ANativeActivity_finish(act);
 }
 
 void uirelays_layout(int *w, int *h, int *density, int *top, int *left,
@@ -1267,19 +1366,23 @@ static int textRoom(JNIEnv *env, int w, int h) {
 }
 
 /* (the run `s` drawn on `ground` -- 0: none --, its w x h pixels into g.textPx, unpremultiplied) */
-static int textInto(JNIEnv *env, const char *s, int n, int size, int w, int h, uint32_t fg,
-                    jint ground) {
+static int textIntoAt(JNIEnv *env, const char *s, int n, float base, int w, int h, uint32_t fg,
+                      jint ground) {
   if (!g.eraseColor || !textRoom(env, w, h)) return 0;
   (*env)->CallVoidMethod(env, g.textBmp, g.eraseColor, ground);
   (*env)->CallVoidMethod(env, g.paint, g.setColor, (jint)(0xFF000000u | fg));
   jstring js = newString(env, s, n);
   (*env)->CallVoidMethod(env, g.textCanvas, g.drawText, js, 0.0f,
-                         (jfloat)(size * 11 / 13.0f), g.paint);
+                         (jfloat)base, g.paint);
   if (jniFailed(env)) return 0;
   (*env)->CallVoidMethod(env, g.textBmp, g.getPixels, g.textArr, 0, w, 0, 0, w, h);
   if (jniFailed(env)) return 0;
   (*env)->GetIntArrayRegion(env, g.textArr, 0, w * h, (jint *)g.textPx);
   return !jniFailed(env);
+}
+
+static int textInto(JNIEnv *env, const char *s, int n, int size, int w, int h, uint32_t fg, jint ground) {
+  return textIntoAt(env, s, n, size * 11 / 13.0f, w, h, fg, ground);
 }
 
 /* Width in pixels of UTF-8 text in the system font, `size` pixels a line. */
@@ -1341,18 +1444,17 @@ int uirelays_text_draw(const char *s, int n, int size, int x, int y, uint32_t fg
  * what is drawn over it, or puts it on the GPU): w x h premultiplied ARGB
  * pixels in `*out` (malloc'd: the caller frees them); returns the width,
  * 0 for none. */
-int uirelays_text_render(const char *s, int n, int size, uint32_t fg, uint32_t **out, int *outH) {
+static int textRender(const char *s, int n, int size, int h, float base, uint32_t fg, uint32_t **out, int *outH) {
   JNIEnv *env = g.env;
   *out = NULL;
   *outH = 0;
   if (!env || !g.paintInit || !g.bitmapConfig || n <= 0) return 0;
   int w = uirelays_text_width(s, n, size);
-  int h = size;
   if (w <= 0 || h <= 0) return 0;
   int done = 0;
   (*env)->PushLocalFrame(env, 8);
   usePaint(env, size);
-  if (g.paint && textInto(env, s, n, size, w, h, fg, 0)) {
+  if (g.paint && textIntoAt(env, s, n, base, w, h, fg, 0)) {
     uint32_t *p = (uint32_t *)malloc((size_t)w * h * 4);
     if (p) {
       /* getPixels gives them unpremultiplied. */
@@ -1372,6 +1474,16 @@ int uirelays_text_render(const char *s, int n, int size, uint32_t fg, uint32_t *
   jniFailed(env);
   (*env)->PopLocalFrame(env, NULL);
   return done ? w : 0;
+}
+
+int uirelays_text_render(const char *s, int n, int size, uint32_t fg, uint32_t **out, int *outH) {
+  return textRender(s, n, size, size, size * 11 / 13.0f, fg, out, outH);
+}
+
+/* An emoji (retroui/emojifont), in a font of `size` * 10 / 13: with room over a line's letters and under
+ * them -- the pictures of Android's font of them go a little lower than a line does. */
+int uirelays_emoji_render(const char *s, int n, int size, uint32_t fg, uint32_t **out, int *outH) {
+  return textRender(s, n, size, size * 3 / 2, (float)size, fg, out, outH);
 }
 
 /* ---- commands from the UI thread, run on the app thread ---------------------- */
@@ -1825,21 +1937,6 @@ static void processCmd(int cmd) {
     break;
   case CMD_TEXT: takeInbox(); break;
   case CMD_ACCESS: push(UR_NONE); break;     /* (the app's loop goes on: a screen reader asked) */
-  case CMD_COMPOSE: push(UR_COMPOSE); break;
-  case CMD_KEYS: {
-    int keys[64][2];
-    int n;
-    pthread_mutex_lock(&g.mu);
-    n = keyAskN;
-    memcpy(keys, keyAsks, sizeof(int) * 2 * (size_t)n);
-    keyAskN = 0;
-    pthread_mutex_unlock(&g.mu);
-    for (int i = 0; i < n; i++) {
-      UrEvent *e = push(keys[i][1] ? UR_KEYDOWN : UR_KEYUP);
-      if (e) e->key = keys[i][0];
-    }
-    break;
-  }
   case CMD_TOUCH: {
     int t[128][3];
     int n;
@@ -2109,6 +2206,7 @@ static int translate(AInputEvent *ev) {
     }
     switch (a) {
     case AMOTION_EVENT_ACTION_DOWN: {
+      settleComposed();
       g.pointerId = AMotionEvent_getPointerId(ev, 0);
       penOf(ev, 0);
       int x = (int)evX(ev, 0), y = (int)evY(ev, 0);
@@ -2650,7 +2748,7 @@ static void appEnd(void) {
   g.finished = 1;
   pthread_cond_broadcast(&g.cond);
   pthread_mutex_unlock(&g.mu);
-  if (act) ANativeActivity_finish(act);
+  if (act && !uirelays_service) ANativeActivity_finish(act);
 }
 
 /* (the Nim side, android_driver.nim) NimMain has returned on this thread:
@@ -3098,7 +3196,7 @@ void ANativeActivity_onCreate(ANativeActivity *activity, void *savedState,
       g.activity = activity;
       pthread_mutex_unlock(&g.mu);
       setCallbacks(activity);
-      ANativeActivity_finish(old);
+      if (!uirelays_service) ANativeActivity_finish(old);
       return;
     }
     LOGI("the app ended in another activity: it starts again here");

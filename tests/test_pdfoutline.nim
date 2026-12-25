@@ -93,7 +93,7 @@ var seed = 12345
 for k in 0 ..< 400:
   var s = forms
   for j in 0 .. 3:
-    seed = (seed * 1103515245 + 12345) and 0x7FFFFFFF
+    seed = int((int64(seed) * 1103515245 + 12345) and 0x7FFFFFFF)
     s[seed mod s.len] = char((seed shr 8) and 255)
   try: n += openPdf(s).outline.len
   except PdfError: discard

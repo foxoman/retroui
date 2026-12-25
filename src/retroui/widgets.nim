@@ -239,9 +239,15 @@ proc lumaOfColor*(c: Color): int =
   ## How light a color is (0..255).
   (int(c.r) * 77 + int(c.g) * 151 + int(c.b) * 28) shr 8
 
+proc contrastOf*(a, b: Color): float
+
 proc contrastInk*(bg, a, b: Color): Color =
-  ## Of `a` and `b`, the one that shows better on `bg`.
-  if abs(lumaOfColor(a) - lumaOfColor(bg)) >= abs(lumaOfColor(b) - lumaOfColor(bg)): a else: b
+  ## Of `a` and `b`, the one that shows better on `bg` -- and reads there: 3 to 1 at least, where one of
+  ## them does (0.99.50: white on a sky blue is further from it than the scheme's text, and less read).
+  let (near, other) = if abs(lumaOfColor(a) - lumaOfColor(bg)) >= abs(lumaOfColor(b) - lumaOfColor(bg)): (a, b)
+                      else: (b, a)
+  let c = contrastOf(near, bg)
+  if c < 3 and contrastOf(other, bg) > c: other else: near
 
 proc softLight*(): Color =
   ## The second, softer highlight inside a raised face (`Theme.face2`).
@@ -5989,6 +5995,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     # (a phone's keyboard for it: a password's, what the app asked, else letters)
     ui.keyboard = if pass: kbPassword elif kb.set: kb.kind else: kbText
     ui.keyboardEnter = if kb.set: kb.enter else: keReturn
+    # (0.99.50: its shift on at a sentence's start in a box of several lines)
+    ui.keyboardCaps = if kb.set and kb.caps != kcAuto: kb.caps elif multi: kcSentences else: kcNone
     # mouse; a tap puts the caret where the finger was
     if tapAt:
       st.caret = hitIndex(st)
@@ -6155,6 +6163,25 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       if t.len > 0: replaceSel(t)
   if moved: caretT = ui.now
   if changed: shownLines(editLines, id, s, wrapW, multi)
+  # What the system's keyboard composes, drawn in the text at the caret, underlined (0.99.50: it was
+  # laid over the text -- the words after it covered, in Arabic the words before it, and at a line's
+  # end it was cut off): the lines laid out with it, the text put back as it was after.
+  let composes = focusedNow and not pass and not readOnly and ui.composing.len > 0
+  var plain: tuple[s: string; caret, anchor: int]
+  var composed: tuple[a, b: int]
+  if composes:
+    let a = min(st.caret, st.anchor)
+    let b = max(st.caret, st.anchor)
+    swap(plain.s, s)
+    plain.caret = st.caret
+    plain.anchor = st.anchor
+    let part = if multi: ui.composing else: ui.composing.replace('\n', ' ')
+    s = plain.s[0 ..< a] & part & plain.s[b .. ^1]
+    composed = (a, a + part.len)
+    st.caret = a + clamp(ui.composeCaret, 0, part.len)
+    st.anchor = st.caret
+    shownLines(editLines, id, s, wrapW, multi)
+    moved = true
   # keep the caret in view
   let ln = if multi: lineOf(vl, st.caret) else: 0
   let cl = vl[ln].a
@@ -6256,6 +6283,18 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
           let xa = x0 + vxOf(s, a, a + wa, pass, g2)
           let xb = x0 + vxOf(s, a, a + wb, pass, g2)
           squiggle(min(xa, xb), y + FontAscent + 1, abs(xb - xa), spellRed(), inset(inner, 1))
+    if composes and composed.a < b and composed.b > a:
+      # (underlined in each piece of one direction)
+      let ca = max(composed.a, a)
+      let cb = min(composed.b, b)
+      let pieces = if g.runs.len > 0: g.runs else: @[(a: a, b: b, x: 0, w: g.w, rtl: g.rtl)]
+      for r in pieces:
+        let ra = max(ca, r.a)
+        let rb = min(cb, r.b)
+        if ra >= rb: continue
+        let wa = partW(s, r.a, ra)
+        let wb = partW(s, r.a, rb)
+        hline(if r.rtl: x0 + r.x + r.w - wb else: x0 + r.x + wa, y + FontH - 1, max(1, wb - wa), fg)
     if focusedNow and ui.active31 and st.caret >= a and
        (st.caret < b or (st.caret == b and not vl[k].soft)) and
        (ui.now - caretT >= CaretBlinkFor or ((ui.now - caretT) div 530) mod 2 == 0):
@@ -6271,20 +6310,11 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     # (the system's input method composes at the caret)
     noteTextCaret(rect(globalX(gc.left - st.scrollX + vxOf(s, cl, st.caret, pass, gc)),
                        (if multi: ty + ln * FontH - st.scrollY else: ty), 1, FontH))
-  if focusedNow and ui.composing.len > 0 and not pass:
-    # What the input method composes, in the box at the caret, underlined,
-    # its own caret in it -- over the text, until it is settled (then it
-    # comes as typed text).
-    let cx = gc.left - st.scrollX + vxOf(s, cl, st.caret, pass, gc)
-    let cy = if multi: ty + ln * FontH - st.scrollY else: ty
-    let cw = textWidth(ui.composing)
-    pushClip(inset(inner, 1))
-    fill(rect(cx, cy, cw + 3, FontH), th.field)
-    text(cx + 1, cy, ui.composing, ink)
-    hline(cx + 1, cy + FontH - 1, max(1, cw), ink)
-    let kx = cx + 1 + textWidth(ui.composing[0 ..< clamp(ui.composeCaret, 0, ui.composing.len)])
-    vline(kx, cy, FontH - 1, ink)
-    popClip()
+  if composes:
+    swap(plain.s, s)
+    st.caret = plain.caret
+    st.anchor = plain.anchor
+    shownLines(editLines, id, s, wrapW, multi)
   if gripsWanted():
     # (on top of what is around: the dots reach out of the box)
     let grips = gripsOf()
@@ -6397,6 +6427,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       let a = runeLenOf(s, clamp(min(st.caret, st.anchor), 0, s.len))
       let b = runeLenOf(s, clamp(max(st.caret, st.anchor), 0, s.len))
       accessText(k, c, a, b)
+  if focusedNow and keyboardSees and not pass: noteTextAround(s, st.caret, st.anchor)
   st.held = if ui.focus == id: heldOf(s) else: 0
   swap(state(id), st)
   if barW > 0:
@@ -10545,7 +10576,7 @@ proc pieMenu*(key: string; items: openArray[string]; icons: openArray[string] = 
       softShadow(q, round)
       roundRect(q, round, if lit: ink else: th.field)
       if not lit: roundFrame(q, round, 1.0, glassHair())
-      c = if lit: inkOver(ink, th.selectText) elif i in off: mixColor(th.fieldText, th.field, 0.6) else: th.fieldText
+      c = if lit: inkOver(ink, th.selectText) elif i in off: th.gray else: th.fieldText
     else:
       buttonFace(q, lit, 1)
       c = if i in off: th.gray else: th.text

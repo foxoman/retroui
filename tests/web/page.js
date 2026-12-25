@@ -143,6 +143,16 @@ const { chromium } = require("playwright");
     await page.waitForTimeout(500);
     const steps = lines.slice(n0).filter((x) => x.startsWith("SCROLL ")).length;
     say(+last("SCROLL ") - s1 >= 48 && steps >= 7, "a wheel's notch glides (" + (+last("SCROLL ") - s1) + " pixels in " + steps + " steps)");
+    // (0.99.50) a word an input method still composes, and a button pressed: the program has the word by then
+    await page.mouse.click(at.box[0] + at.box[2] - 20, at.box[1] + at.box[3] / 2);
+    await page.waitForTimeout(150);
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Input.imeSetComposition", { text: "\u0645\u0631\u062d\u0628\u0627", selectionStart: 5, selectionEnd: 5 });
+    await page.waitForTimeout(200);
+    const kept = last("NAME ");
+    await page.mouse.click(...mid(at.button));
+    await page.waitForTimeout(300);
+    say(!(kept || "").includes("\u0645") && (last("PRESSED ") || "").endsWith("\u0645\u0631\u062d\u0628\u0627"), "a word being composed is settled by a press: the button has it (" + last("PRESSED ") + ")");
   } catch (e) {
     say(false, "it stopped: " + (e && e.stack || e));
   }

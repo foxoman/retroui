@@ -1016,6 +1016,9 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
         // (what a hardware keyboard types goes to the hidden box: a touch screen shows no keyboard of
         // its own for it while no text box has the keys -- inputmode none)
         if (e.pointerType === "touch" && this.wantText === 0) t.inputMode = "none";
+        // (0.99.50: a word still being composed is settled before the press, as in the browser's own
+        // boxes: a button pressed had the text without its last word)
+        if (this.composes) t.blur();
         t.focus({ preventScroll: true });
         this.resumeAudio();
         if (page) {
@@ -1175,9 +1178,11 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
       this.fieldEnd();
     });
     t.addEventListener("compositionupdate", (e) => {
+      this.composes = !!e.data;
       this.push({ kind: EV.compose, text: e.data || "", x: textEncoder.encode(e.data || "").length });
     });
     t.addEventListener("compositionend", (e) => {
+      this.composes = false;
       this.push({ kind: EV.compose, text: "", x: 0 });
       t.value = "";
       if (e.data) this.push({ kind: EV.text, text: e.data });
@@ -2961,6 +2966,30 @@ registerProcessor("retro-sound", RetroSound);`;
         const d = c.getImageData(0, 0, w, h).data;
         const m = rt.u8();
         for (let i = 0; i < w * h; i++) m[out + i] = d[i * 4 + 3];
+        return w;
+      },
+      rw_emoji_render: (size, ink, p, n, out, cap) => {
+        // (0.99.50: an emoji in the browser's own colors, `size` pixels an em, with room round it:
+        // premultiplied pixels, half as high again as its size)
+        const s = text(p, n), c = self.measureCtx();
+        const css = size + "px system-ui, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif";
+        c.font = css;
+        const w = Math.max(1, Math.ceil(c.measureText(s).width)), h = Math.ceil(size * 1.5);
+        if (w * h > cap) return 0;
+        const cv = c.canvas;
+        if (cv.width < w || cv.height < h) { cv.width = Math.max(cv.width, w); cv.height = Math.max(cv.height, h); }
+        c.font = css;
+        c.clearRect(0, 0, w, h);
+        c.fillStyle = "#" + (ink >>> 0).toString(16).padStart(6, "0");
+        c.textBaseline = "alphabetic";
+        c.fillText(s, 0, Math.round(size * 1.15));
+        const d = c.getImageData(0, 0, w, h).data;
+        const m = new DataView(rt.mem.buffer);
+        for (let i = 0; i < w * h; i++) {
+          const a = d[i * 4 + 3], k = a / 255;
+          m.setUint32(out + i * 4, ((a << 24) | (Math.round(d[i * 4] * k) << 16) | (Math.round(d[i * 4 + 1] * k) << 8) |
+                                    Math.round(d[i * 4 + 2] * k)) >>> 0, true);
+        }
         return w;
       },
       rw_open_url: (p) => { const w = window.open(str(p), "_blank", "noopener"); return w || true ? 1 : 0; },

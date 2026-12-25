@@ -78,7 +78,10 @@ proc largeTitleShown*(title: string): bool =
 proc skeletonAt(r: Rect; c: Color; radius: float; now: int) {.nimcall.} =
   ## (a gray placeholder at `now`, a band of light sweeping across it -- `timedPart` draws it again
   ## by itself, 0.99.36)
-  let base = mixColor(th.window, th.text, if onDark(): 0.14 else: 0.09)
+  # (0.99.50: in the light 28 of 255 from the window, on white and on Gloss's gray alike, where 9 % of
+  # the text's color was a shade most screens lose)
+  let base = mixColor(th.window, th.text, if onDark(): 0.14
+                                          else: 28 / max(80, lumaOfColor(th.window) - lumaOfColor(th.text)))
   roundRect(r, radius, base)
   if not smoothScrolling or r.w <= 0: return
   let period = 1400

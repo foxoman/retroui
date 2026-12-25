@@ -173,6 +173,14 @@ proc srcOf(data: sink string): FontSrc =
 
 proc len(s: FontSrc): int {.inline.} = s.n
 
+proc bytesKept*(f: Face): int64 =
+  ## (0.99.50) The memory face `f`'s font takes: nothing of its own when its file is mapped, all of it when it
+  ## was read -- or made TrueType from PostScript's outlines, a Chinese font 20 MB of it.
+  if f == nil or f.src == nil: return 0
+  when canMap:
+    if f.src.mapped: return 0
+  int64(f.src.n)
+
 type FontBytes* = FontSrc
   ## (0.99.21) A font file's bytes held once: the faces parsed from them share them
   ## (`parseFace(FontBytes)`), nothing copied -- a face parsed from a string holds a copy of it.

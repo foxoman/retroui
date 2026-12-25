@@ -6,7 +6,7 @@
 ## and copying text.
 
 import std/[os, strutils]
-import retroui/uirelays/[coords, input, screen, access]
+import retroui/uirelays/[coords, input, access]
 import retroui, retroui/[terminal, imaging, codec]
 import std/base64
 import harness

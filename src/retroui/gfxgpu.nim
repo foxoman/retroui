@@ -887,7 +887,7 @@ proc lcdPut(key: uint64; m: ptr Mask; lut: ptr array[256, uint8]): AtlasEntry =
   colorAtlas.atlasPut(key, m.w, m.h, addr scratchPx[0])
 
 proc lcdQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
-             lut: ptr array[256, uint8]): bool =
+             lut: ptr array[256, uint8]; alpha = 255'u8): bool =
   ## A glyph in the screen's color strips (`Mask.lcd`) at `x`, `y`: its
   ## coverage as the colors of a picture in the color atlas, mixed by the
   ## blend (see `flushDraw`). False when the GPU cannot (no blend colour).
@@ -896,7 +896,7 @@ proc lcdQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
   if m.w <= 0 or m.h <= 0 or m.a.len < 3 * m.w * m.h: return
   let e = lcdPut(key, m, lut)
   if e.w < 0: return
-  colorAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), 0xFFFFFF'u32, 255,
+  colorAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), 0xFFFFFF'u32, alpha,
                        clip, lcd = (col and 0xFFFFFF'u32) or (1'u32 shl 24))
 
 type StripRun = object
@@ -1378,7 +1378,24 @@ proc gpuSysText(c: Cmd; clip: Rect) =
   if e.w < 0: return
   let y = c.r.y * pxScale + max(0, (c.r.h * pxScale - run.h) div 2)
   maskAtlas.atlasQuad(e, float32(c.r.x * pxScale), float32(y), float32(run.w), float32(run.h),
-                      c.color, 255, clip)
+                      c.color and 0xFFFFFF'u32, uint8(textShows(c.color)), clip)
+
+proc emojiPut(key: uint64; w, h: int; px: seq[uint32]): AtlasEntry =
+  ## (0.99.50: an emoji's picture in the atlas of colors, whose pictures keep their colors whole: the
+  ## shader makes them as much as they show)
+  colorAtlas.map.withValue(key, found):
+    return found[]
+  scratchPx.setLen(w * h)
+  for i in 0 ..< w * h:
+    let v = px[i]
+    let a = v shr 24
+    if a == 0 or a == 255:
+      scratchPx[i] = v
+      continue
+    var o = a shl 24
+    for c in 0 .. 2: o = o or (min(255'u32, (((v shr (8 * c)) and 255) * 255 + a div 2) div a) shl (8 * c))
+    scratchPx[i] = o
+  colorAtlas.atlasPut(key, w, h, addr scratchPx[0])
 
 proc gpuVText(c: Cmd; clip: Rect) =
   ## Vector text: the glyphs made ready as for the CPU, their masks drawn.
@@ -1388,22 +1405,41 @@ proc gpuVText(c: Cmd; clip: Rect) =
   let lut = lutFor(c.color, sp.emDev < 20)
   let lutBits = if lut == nil: 0'u64 else: 1'u64
   let st = styleOf(c.flags, c.size)
+  let shows = uint8(textShows(c.color))        # (0.99.50: `withAlpha`'s text, Naqra's 5)
+  let col = c.color and 0xFFFFFF'u32
+  let whole = shows != 255 and overlaps(c)
+  if whole:
+    # (its letters laid on each other once: one mask of the line, the same however faint)
+    var key = 0xcbf29ce484222325'u64
+    for i in c.a ..< c.a + c.b: key = (key xor uint64(ord(arena[i]))) * 0x100000001B3'u64
+    key = (key xor uint64(c.flags)) * 0x100000001B3'u64
+    key = (key xor uint64(cast[uint32](sp.emDev))) * 0x100000001B3'u64
+    key = (0x5F'u64 shl 56) xor (key shr 8)
+    let at = lineMask(sp.a, sp.n, lut, faintLine)
+    maskQuad(key, addr faintLine, at.x, at.y, col, clip, alpha = shows)
   for i in sp.a ..< sp.a + sp.n:
     let g = prepGlyphs[i]
+    if g.slot <= EmojiSlot:
+      # (0.99.50: an emoji's picture, in the atlas of colors)
+      let p = addr emojiPics[EmojiSlot - g.slot]
+      let e = emojiPut(p.key, p.w, p.h, p.px)
+      if e.w >= 0: colorAtlas.atlasQuad(e, float32(g.x), float32(g.y), float32(p.w), float32(p.h), 0, shows, clip)
+      continue
+    if whole: continue
     let m = maskAt(g.slot)
     var key = if g.slot >= 0: maskKeys[g.slot] or (lutBits shl 61)
               else: (0x7F'u64 shl 56) or (uint64(gpuFrame and 0xFFFF) shl 24) or uint64(-g.slot) or
                     (lutBits shl 61)
     if m.lcd:
       # (in the color atlas: kept apart from its pictures by bit 60)
-      if lcdQuad(key or (1'u64 shl 60), m, int(g.x), int(g.y), c.color, clip, lut): continue
+      if lcdQuad(key or (1'u64 shl 60), m, int(g.x), int(g.y), col, clip, lut, shows): continue
       # (a GPU without the blend color: its strips' middle, as gray)
       var gray = Mask(w: m.w, h: m.h, left: m.left, top: m.top)
       gray.a = newSeq[uint8](m.w * m.h)
       for j in 0 ..< m.w * m.h: gray.a[j] = m.a[3 * j + 1]
-      maskQuad(key, addr gray, int(g.x), int(g.y), c.color, clip, lut)
+      maskQuad(key, addr gray, int(g.x), int(g.y), col, clip, lut, shows)
       continue
-    maskQuad(key, m, int(g.x), int(g.y), c.color, clip, lut)
+    maskQuad(key, m, int(g.x), int(g.y), col, clip, lut, shows)
   if st.underline or st.strike:
     let emDev = sp.emDev
     let base = int(sp.base)
@@ -1412,11 +1448,11 @@ proc gpuVText(c: Cmd; clip: Rect) =
     if st.underline:
       let y = base + max(1, int(round(emDev * 0.09)))
       quad(float32(c.r.x * pxScale), float32(y), float32(c.r.x * pxScale + w), float32(y + t),
-           0, 0, 0, 0, c.color, 255, ModeSolid, clip)
+           0, 0, 0, 0, col, shows, ModeSolid, clip)
     if st.strike:
       let y = base - int(round(emDev * 0.3))
       quad(float32(c.r.x * pxScale), float32(y), float32(c.r.x * pxScale + w), float32(y + t),
-           0, 0, 0, 0, c.color, 255, ModeSolid, clip)
+           0, 0, 0, 0, col, shows, ModeSolid, clip)
 
 proc gpuRound(c: Cmd; clip: Rect): bool =
   ## A rectangle with rounded corners, its frame or its soft edge (`PathRound`), one rectangle
@@ -3039,6 +3075,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   inc frameNo
   glyphsMadeKinds = 0              # (0.99.17: this frame's glyphs made, counted afresh)
   prepGlyphs.setLen(0)
+  trimEmoji()
   prepSpans.setLen(0)
   frameMaskN = 0
   intoKept = false

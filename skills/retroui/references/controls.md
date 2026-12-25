@@ -853,7 +853,8 @@ costs what its visible rows cost.
   `tableRow(...).menu` -- a finger held on a row, a right click -- is when to open one for it),
   `cardShelf(cards, key)` (a sideways shelf of `ShelfCard`s: the one tapped),
   `textKeyboard(kbEmail, keNext)` before a text box (the phone's keyboard it asks for; number
-  boxes ask for digits by themselves; Next comes as Tab), `pullRefresh(loading)` right after
+  boxes ask for digits by themselves; Next comes as Tab; `caps = kcWords` for a name, `kbCode` for
+  a code or a command: letters as typed), `pullRefresh(loading)` right after
   `beginPanel` (true once when pulled down: fetch again),
   `bottomSheet(open, title): ...`, `popover(open, anchor, width): ...` (`anchor`:
   `ui.lastRect` after the button), `alertBox(open, title, message, buttons, cancel)`

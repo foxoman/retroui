@@ -359,10 +359,11 @@ proc comboEdit*(text: var string; items: openArray[string]; w = 0;
 ```
 
 A text field that suggests matching `items` as you type (or lists
-them all from its button, Alt+Down, F4, or Enter when no list is
-open; F4, Alt+Up or Esc close it). Up/Down, Enter, Esc work in the
+them all from its button, Alt+Down, F4, or Enter when nothing was
+typed; F4, Alt+Up or Esc close it). Up/Down, Enter, Esc work in the
 list; none is picked until Down (or the mouse) points at one, so Enter
-on its own keeps what was typed.
+on its own keeps what was typed -- and is then the app's or the default
+button's, as in any text box (0.99.50).
 
 ## hotkeyEdit
 

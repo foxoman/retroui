@@ -139,6 +139,11 @@ Options:
                      Home (MAIN, HOME, DEFAULT), its task cleared when brought
                      back, nothing kept for the system to restore; Home pressed
                      while it is in front is retroui/system's homePressed()
+  --ime              (0.99.50) the app is a keyboard (retroui/ime): Android's input
+                     method, drawing in the keyboard's window in a process of its own;
+                     opened from its icon it is an app, the keyboard's settings.
+                     --ime:"en_US,ar": the languages it types, as the system lists them
+                     (its first is what it is when none is said: en_US)
   --overlay          the app floats its window over the other apps (retroui/
                      floating's setFloatingWindow: "Display over other apps";
                      added by itself when the code uses it)
@@ -776,6 +781,7 @@ type
     adaptive*: bool        ## --icon-fg: the icon's two layers for Android 8 and later
     banner*: bool          ## --banner: a TV's banner
     shortcuts*: seq[string]   ## --shortcut: the launcher's shortcuts' labels
+    ime*: bool                ## --ime: what the system reads of the keyboard
 
 const
   WidgetIds = ["box", "icon", "title", "text", "button1", "button2", "picture"]
@@ -787,11 +793,13 @@ const
   IconBgPath = "res/drawable-nodpi/icon_bg.png"
   BannerPath = "res/drawable-nodpi/banner.png"
   ShortcutsXml = "res/xml/shortcuts.xml"
+  ImeXml = "res/xml/retro_ime.xml"
 
 proc resTypes(o: ResOptions): seq[(string, seq[ResEntry])] =
   ## The app's resources, a type at a time (ids 0x7f01..., 0x7f02...): the
   ## icon (its layers, a TV's banner); with the widget, its views' ids, its
-  ## layout and its info; the launcher's shortcuts and their labels.
+  ## layout and its info; the launcher's shortcuts and their labels; a
+  ## keyboard's method.
   var drawables = @[ResEntry(key: "icon", kind: TString, path: IconPath)]
   if o.adaptive:
     drawables.add ResEntry(key: "icon", kind: TString, path: AdaptiveIcon, cfg: rcV26)
@@ -807,6 +815,7 @@ proc resTypes(o: ResOptions): seq[(string, seq[ResEntry])] =
     result.add ("layout", @[ResEntry(key: "retro_widget", kind: TString, path: WidgetLayout)])
     xmls.add ResEntry(key: "retro_widget", kind: TString, path: WidgetInfo)
   if o.shortcuts.len > 0: xmls.add ResEntry(key: "shortcuts", kind: TString, path: ShortcutsXml)
+  if o.ime: xmls.add ResEntry(key: "retro_ime", kind: TString, path: ImeXml)
   if xmls.len > 0: result.add ("xml", xmls)
   if o.shortcuts.len > 0:
     var labels: seq[ResEntry]
@@ -947,6 +956,22 @@ proc shortcutsXml(o: ResOptions; pkg: string; actions: openArray[string]): XNode
         kids: @[XNode(name: "extra", attrs: @[
           sAttr("name", 0x01010003, ShortcutExtra),
           sAttr("value", 0x01010024, a)])])])
+
+proc imeXml(langs: openArray[string]): XNode =
+  ## (0.99.50, --ime: what Android lists of the keyboard -- its settings page, the app's activity; a
+  ## subtype for each language)
+  result = XNode(name: "input-method", attrs: @[
+    sAttr("settingsActivity", 0x01010225, "org.retro.RetroActivity"),
+    bAttr("supportsSwitchingToNextInputMethod", 0x010103eb, true)])
+  for i, l in langs:
+    let latin = l.split({'_', '-'})[0].toLowerAscii notin ["ar", "fa", "ur", "he", "iw", "ru", "uk", "bg", "el", "hi",
+      "bn", "ta", "te", "th", "ja", "ko", "zh", "ka", "hy", "am", "ckb", "ps", "sd", "ug"]
+    result.kids.add XNode(name: "subtype", attrs: @[
+      sAttr("imeSubtypeLocale", 0x010102ec, l.replace('-', '_')),
+      sAttr("imeSubtypeMode", 0x010102ed, "keyboard"),
+      bAttr("isAsciiCapable", 0x010103e9, latin),
+      iAttr("subtypeId", 0x010103c1, 0x5254 + i),
+      sAttr("languageTag", 0x01010508, l.replace('_', '-'))])
 
 proc widgetLayout(): XNode =
   ## The widget (RemoteViews' views only): a dark line round a grey face,
@@ -2025,6 +2050,7 @@ proc linkAars(aars: seq[Aar]; res: ResOptions; id: string; minSdk, targetSdk: in
           "<background android:drawable=\"@drawable/icon_bg\"/><foreground android:drawable=\"@drawable/icon_fg\"/></adaptive-icon>"
       of "shortcuts": "<shortcuts/>"
       of "appwidget-provider": "<appwidget-provider/>"
+      of "input-method": "<input-method/>"
       else: "<FrameLayout/>"
     put(path, stand)
   var values = "<resources>\n"
@@ -2424,6 +2450,7 @@ proc main() =
     shortcuts: seq[(string, string)]   ## (label, action)
     tiles: seq[(string, string)]       ## (0.99.34: --tile, label and action)
     boot = false                       ## (0.99.34: --boot)
+    imeLangs: seq[string]              ## (0.99.50: --ime, the languages it types)
     launchersSeen = false              ## (0.99.34: the launchers' apps in <queries>: sysmon's names)
     signer = "auto"
     workDir = ""
@@ -2458,6 +2485,15 @@ proc main() =
         if tiles.len >= 3: die "--tile: three at most"
         tiles.add (val[0 ..< eq].strip, val[eq + 1 .. ^1].strip)
       of "boot": boot = true
+      of "ime":
+        for l in val.split(','):
+          let t = l.strip
+          if t.len == 0: continue
+          if not t.allCharsInSet({'a'..'z', 'A'..'Z', '0'..'9', '_', '-'}):
+            die "--ime:LANGUAGES -- en_US,ar (not \"" & val & "\")"
+          imeLangs.add t
+        if imeLangs.len == 0: imeLangs.add "en_US"
+        if "-d:retroIme" notin nimFlags: nimFlags.add "-d:retroIme"
       of "abi": abiList = val.split(',')
       of "orientation": orientation = val.toLowerAscii
       of "permission":
@@ -2668,8 +2704,10 @@ proc main() =
       args.add "--path:" & d
     args.add nimFlags
     if profile.len > 0:
-      if readsProfile(tc.cc, profile): args.add profileFlags(profile)
-      else: die "--pgo: " & tc.what & " does not read the profile this computer's Clang made (an older one)"
+      # (0.99.50: by way of its text where this computer's Clang is newer than the NDK's)
+      let read = profileFor(tc.cc, profile, work / "pgo")
+      if read.file.len == 0: die "--pgo: " & tc.what & " does not read the profile: " & read.why
+      args.add profileFlags(read.file)
     elif kitTaught and not (tiny or small or debuggable):
       # (0.99.49: the kit's functions that run often, made fast; without it where the compiler
       # has no llvm-profdata beside it -- zig's -- or does not read one)
@@ -2780,7 +2818,7 @@ proc main() =
   # 2. manifest, resources, icon
   if iconBg.len > 0 and iconFg.len == 0: die "--icon-bg goes with --icon-fg (the icon's front layer)"
   let res = ResOptions(widget: widget, adaptive: iconFg.len > 0, banner: bannerPath.len > 0,
-                       shortcuts: shortcuts.mapIt(it[0]))
+                       shortcuts: shortcuts.mapIt(it[0]), ime: imeLangs.len > 0)
   let orient = case orientation
     of "portrait": 7         # sensorPortrait
     of "landscape": 6        # sensorLandscape
@@ -2985,6 +3023,22 @@ proc main() =
         XNode(name: "meta-data", attrs: @[
           sAttr("name", 0x01010003, "android.service.quicksettings.TOGGLEABLE_TILE"),
           bAttr("value", 0x01010024, true)])])
+  if imeLangs.len > 0:
+    # (0.99.50) a keyboard: the service only the system binds, in a process of its own -- the app's
+    # window, its settings, is another run of the same program
+    app.kids.add XNode(name: "service", attrs: @[
+      sAttr("label", 0x01010001, name),
+      iAttr("icon", 0x01010002, int(IconRes), TRef),
+      sAttr("name", 0x01010003, "org.retro.RetroIme"),
+      sAttr("permission", 0x01010006, "android.permission.BIND_INPUT_METHOD"),
+      bAttr("exported", 0x01010010, true),
+      sAttr("process", 0x01010011, ":ime")],
+      kids: @[
+        XNode(name: "intent-filter", kids: @[XNode(name: "action", attrs: @[
+          sAttr("name", 0x01010003, "android.view.InputMethod")])]),
+        XNode(name: "meta-data", attrs: @[
+          sAttr("name", 0x01010003, "android.view.im"),
+          iAttr("resource", 0x01010025, resId(res, "xml", "retro_ime"), TRef)])])
   if tvApp:
     app.attrs.add iAttr("banner", 0x010103f2,
                         if res.banner: resId(res, "drawable", "banner") else: int(IconRes), TRef)
@@ -3079,6 +3133,7 @@ proc main() =
     resXml.add (AdaptiveIcon, adaptiveIconXml(res))
   if res.banner: resFiles.add (BannerPath, pngFile(bannerPath, "--banner"))
   if shortcuts.len > 0: resXml.add (ShortcutsXml, shortcutsXml(res, id, shortcuts.mapIt(it[1])))
+  if imeLangs.len > 0: resXml.add (ImeXml, imeXml(imeLangs))
   if widget:
     resXml.add (WidgetLayout, widgetLayout())
     resXml.add (WidgetInfo, widgetInfo())

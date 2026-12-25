@@ -425,6 +425,23 @@ block widget:
                "textSize(0x01010095)=15.000000sp" in lay and "layout_width(0x010100f4)=-1" in lay, lay
     removeDir(dir)
 
+block ime:
+  # (0.99.50, --ime: what Android lists of a keyboard -- its settings, a subtype a language, Latin letters
+  # or not --, its id beside the widget's and the shortcuts')
+  doAssert resId(ResOptions(ime: true), "xml", "retro_ime") == 0x7f020000
+  let all = ResOptions(ime: true, widget: true, shortcuts: @["New"])
+  doAssert resId(all, "xml", "retro_widget") == WidgetInfoRes and resId(all, "xml", "retro_ime") == WidgetInfoRes + 2
+  let x = imeXml(["en_US", "ar", "pt-BR"])
+  proc has(n: XNode; name, value: string): bool = n.attrs.anyIt(it.name == name and it.str == value)
+  doAssert x.name == "input-method" and x.has("settingsActivity", "org.retro.RetroActivity") and x.kids.len == 3
+  doAssert x.kids[1].has("imeSubtypeLocale", "ar") and x.kids[2].has("imeSubtypeLocale", "pt_BR") and
+           x.kids[2].has("languageTag", "pt-BR")
+  doAssert x.kids.mapIt(it.attrs.filterIt(it.name == "isAsciiCapable")[0].data != 0) == @[true, false, true]
+  let ids = x.kids.mapIt(it.attrs.filterIt(it.name == "subtypeId")[0].data)
+  doAssert ids.deduplicate.len == 3, "each language an id of its own"
+  doAssert axml(x).len > 200 and protoXml(x).len > 100
+  echo "a keyboard's method ok"
+
 block permissionsFromCode:
   # (the permissions an app's code needs, read from its C: Nim 2.4 names a proc `name_u12__...`,
   # Nim 2.2 `name__...` -- both found; a longer name that starts the same is not it)

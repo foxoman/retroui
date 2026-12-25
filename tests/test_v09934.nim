@@ -3,7 +3,6 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[strutils]
 import retroui
 import std/[math, os]
 import retroui/[frameprof, shellparts, motion, canvas2d, svganim, svgimport, business, morecontrols]

@@ -216,6 +216,12 @@ proc forgetGlyphs() =
 proc pack(c: Color): uint32 {.inline.} =
   (c.r.uint32 shl 16) or (c.g.uint32 shl 8) or c.b.uint32
 
+proc packText(c: Color): uint32 {.inline.} =
+  ## (text's color: how much of it shows in the high byte, 0 all of it -- as a fill's, 0.99.50)
+  pack(c) or (if c.a == 0 or c.a == 255: 0'u32 else: uint32(c.a) shl 24)
+
+proc textShows(c: uint32): uint32 {.inline.} = (if c shr 24 == 0: 255'u32 else: c shr 24)
+
 proc mix(h: var uint64; x: uint64) {.inline.} =
   h = (h xor x) * 0x9E3779B97F4A7C15'u64
   h = h xor (h shr 29)
@@ -449,6 +455,13 @@ proc mirrorCmd(c: var Cmd) =
           put(i, m - at(i + 2))
           put(i + 2, m - x0)
           put(i + 4, m - at(i + 4))
+    mirrorRect(c.r)
+  of ckTurned:
+    # (0.99.50, Naqra's 2: its middle goes across as its box does -- it stayed, and the picture was cut
+    # off by its own box --; the picture is not turned round, as no picture is)
+    let s = float32(max(1, pxScale))
+    let x = cast[float32](imgArena[c.a])
+    imgArena[c.a] = cast[uint32](if noMirror.len > 0: x + float32(noMirror[^1]) * s else: float32(mirrorW) * s - x)
     mirrorRect(c.r)
   of ckMesh:
     # (0.99.31: the mesh moved where its box goes, as a picture is -- not turned round)
@@ -1257,12 +1270,15 @@ proc lineHeight*(st = TextStyle()): int =
   if k == 1: FontH
   else: max(4, int(round(emOf(st, uiBase()) * lineK())))
 
+const SysFontPath = when defined(wasm): "sans" else: ""
+  ## (the system's own font: each driver's, but the page's, whose "" is monospaced)
+
 proc sysFontFor(): Font =
   let size = FontH * zoom
   if sysFontSize != size:
     if sysFontSize != 0: closeFont(sysFont)
     var fm = FontMetrics()
-    sysFont = openFont("", size, fm)
+    sysFont = openFont(SysFontPath, size, fm)
     sysFontSize = size
   sysFont
 
@@ -1280,6 +1296,16 @@ proc sysTextWidth(s: string): int =
   let e = sysWidths.slot(key)
   e.s = s
   e.w = result
+
+var systemLays* = androidApp or defined(macosx) or defined(ios) or defined(windows) or defined(wasm)
+  ## (0.99.50) The system's own text finds a font for each letter and joins them: a line with a letter
+  ## no font of the kit's has is drawn whole by it. Not X11's, whose text has one font: there such a
+  ## line -- its Arabic unjoined, every letter after the missing one in another font -- is the kit's,
+  ## the letter an empty box.
+
+proc kitDraws(s: string; f: FaceId): bool =
+  ## (text the kit draws itself: every letter has a glyph, or the system would draw it no better)
+  hasGlyphs(s, f, true) or not systemLays or sysTextWidth(s) <= 0
 
 # The platform's text as pictures (`renderText`): drawn into the frame in its
 # place among the other drawing -- under a menu over it, on the GPU too --
@@ -1312,7 +1338,7 @@ proc sysRunOf(s: string; make = true): ptr SysRun =
   if runFontSize != size:
     if runFontSize != 0: closeFont(runFont)
     var fm = FontMetrics()
-    runFont = openFont("", size, fm)
+    runFont = openFont(SysFontPath, size, fm)
     runFontSize = size
     sysRuns.clear()
   let key = (s, size)
@@ -1330,6 +1356,158 @@ proc sysRunOf(s: string; make = true): ptr SysRun =
       r.h = 0
     sysRuns[key] = r
   addr sysRuns[key]
+
+# ---- emoji as the system paints them (0.99.50, Naqra's 6) ---------------------
+#
+# In the interface's text an emoji the system has in colors is its picture, laid in the line as a letter
+# is (`typeset.emojiOf`): it was drawn as the text of a script the kit's fonts lack is, by how much of
+# each pixel it covers, in the text's one color.
+
+type
+  EmojiPixels* = object
+    ## An emoji's picture (`emojiDrawn`), premultiplied 0xAARRGGBB, row by row.
+    w*, h*: int
+    px*: seq[uint32]
+  EmojiInk = object
+    s: string              ## (its characters: one, a flag's two, a family joined)
+    part: float32          ## (its picture's longer side, of the font's size)
+  EmojiPic = object
+    w, h: int
+    px: seq[uint32]        ## (premultiplied 0xAARRGGBB)
+    key: uint64            ## (its number and size: the GPU's atlas knows it by)
+
+const
+  EmojiEm = 1.17'f32       # (as big as this of the text's em, as every system draws them)
+  EmojiSlot = -(1'i32 shl 30)   # (a prepared glyph's slot from here down: a picture of `emojiPics`)
+
+var
+  emojiInks: seq[EmojiInk]                 # (by its number - 1)
+  emojiNumber: Table[string, int]          # (0: none in color)
+  emojiPics: seq[EmojiPic]
+  emojiPicAt: Table[(int32, int32), int32] # (its number, its longer side in pixels: where in `emojiPics`)
+
+var emojiDrawn*: proc (cluster: string; size: int): EmojiPixels {.nimcall.}
+  ## An emoji from a font of them the kit reads itself, about `size` pixels an em, all it covers
+  ## (`retroui/emojifont`'s: Linux, Windows); empty: none. nil: the system's own text alone.
+
+const emojiInkColor* = Color(r: 255, g: 0, b: 255, a: 255)
+  ## (the ink an emoji is painted in to see whether it has colors of its own: no emoji's)
+
+proc emojiCut*(w, h: int; px: openArray[uint32]): EmojiPixels =
+  ## `px`, text painted in `emojiInkColor`, cut to what it covers; empty when it has no colors but
+  ## that one -- a sign drawn in the text's ink.
+  if w <= 0 or h <= 0 or px.len < w * h: return
+  var x0 = w
+  var y0 = h
+  var x1, y1 = -1
+  var ink, own = 0
+  for y in 0 ..< h:
+    for x in 0 ..< w:
+      let v = px[y * w + x]
+      let a = int(v shr 24)
+      if a < 8: continue
+      x0 = min(x0, x); x1 = max(x1, x)
+      y0 = min(y0, y); y1 = max(y1, y)
+      if a < 64: continue
+      inc ink
+      if int((v shr 16) and 255) < a - 12 or int((v shr 8) and 255) > 12 or int(v and 255) < a - 12: inc own
+  if own * 4 < ink or x1 < x0: return
+  result.w = x1 - x0 + 1
+  result.h = y1 - y0 + 1
+  result.px = newSeq[uint32](result.w * result.h)
+  for y in 0 ..< result.h:
+    for x in 0 ..< result.w: result.px[y * result.w + x] = px[(y0 + y) * w + x0 + x]
+
+proc emojiPainted(s: string; size: int): EmojiPic =
+  ## `s` in the system's font of `size`, cut to what it covers; empty when it is a sign drawn in one
+  ## color -- the text's.
+  if emojiDrawn != nil:
+    var p = emojiDrawn(s, size)
+    if p.w > 0 and p.h > 0 and p.px.len >= p.w * p.h: return EmojiPic(w: p.w, h: p.h, px: move p.px)
+  if not sysRunsOn(): return
+  var fm = FontMetrics()
+  let f = openFont(SysFontPath, size, fm)
+  var px: seq[uint32]
+  # (in magenta: what comes out in another color is its own)
+  let e = renderText(f, s, emojiInkColor, px)
+  closeFont(f)
+  var c = emojiCut(e.w, e.h, px)
+  EmojiPic(w: c.w, h: c.h, px: move c.px)
+
+proc emojiFound(cluster: string): int {.nimcall.} =
+  ## (`typeset.emojiOf`: asked once for each)
+  if not sysRunsOn() and emojiDrawn == nil: return 0
+  let kept = emojiNumber.getOrDefault(cluster, -1)
+  if kept >= 0: return kept
+  const probe = 32
+  let p = emojiPainted(cluster, probe)
+  # (wider than it is high by half: not one picture but the parts of one the system has not joined)
+  if p.w > 0 and p.w * 2 <= p.h * 3 and emojiInks.len < 65000:
+    emojiInks.add EmojiInk(s: cluster, part: float32(max(p.w, p.h)) / probe)
+    result = emojiInks.len
+  emojiNumber[cluster] = result
+
+proc fitted(p: EmojiPic; w, h: int): EmojiPic =
+  ## (`p` as `w` x `h`: each pixel what it covers of the old ones)
+  result = EmojiPic(w: w, h: h, px: newSeq[uint32](w * h))
+  for y in 0 ..< h:
+    let fy0 = float32(y) * float32(p.h) / float32(h)
+    let fy1 = float32(y + 1) * float32(p.h) / float32(h)
+    for x in 0 ..< w:
+      let fx0 = float32(x) * float32(p.w) / float32(w)
+      let fx1 = float32(x + 1) * float32(p.w) / float32(w)
+      var acc: array[4, float32]
+      var sum = 0'f32
+      for sy in int(fy0) .. min(p.h - 1, int(ceil(fy1)) - 1):
+        let wy = min(fy1, float32(sy + 1)) - max(fy0, float32(sy))
+        for sx in int(fx0) .. min(p.w - 1, int(ceil(fx1)) - 1):
+          let k = wy * (min(fx1, float32(sx + 1)) - max(fx0, float32(sx)))
+          let v = p.px[sy * p.w + sx]
+          for c in 0 .. 3: acc[c] += k * float32((v shr (8 * c)) and 255)
+          sum += k
+      if sum <= 0: continue
+      var v = 0'u32
+      for c in 0 .. 3: v = v or (uint32(clamp(int(acc[c] / sum + 0.5), 0, 255)) shl (8 * c))
+      result.px[y * w + x] = v
+
+proc emojiPicture(n: int; em: float32): int32 =
+  ## Where in `emojiPics` emoji `n` is for text of `em` device pixels, made when it is not (-1: none).
+  if n < 1 or n > emojiInks.len: return -1
+  let side = max(4, int(round(em * EmojiEm)))
+  let key = (int32(n), int32(side))
+  result = emojiPicAt.getOrDefault(key, -1)
+  if result >= 0: return
+  let ink = addr emojiInks[n - 1]
+  var p = emojiPainted(ink.s, max(4, int(round(float32(side) / ink.part))))
+  if p.w <= 0: return -1
+  if abs(max(p.w, p.h) - side) > 1:          # (a font of pictures of one size)
+    let k = float32(side) / float32(max(p.w, p.h))
+    p = fitted(p, max(1, int(round(float32(p.w) * k))), max(1, int(round(float32(p.h) * k))))
+  p.key = (0x5E'u64 shl 56) xor (uint64(n) shl 20) xor uint64(side)
+  result = int32(emojiPics.len)
+  emojiPics.add p
+  emojiPicAt[key] = result
+
+proc trimEmoji() =
+  ## (a frame's start: too many sizes of too many kept, all let go: those shown made again)
+  if emojiPics.len > 600:
+    emojiPics.setLen(0)
+    emojiPicAt.clear()
+
+proc setColorEmoji*(on: bool) =
+  ## (0.99.50) Emoji in the interface's text in the system's own colors, where it paints them so
+  ## (Android, macOS, iOS, a web page, Linux with a font of them) -- the default --, or in the
+  ## text's one color, from the kit's fonts.
+  let was = emojiOf != nil
+  if on == was: return
+  emojiOf = if on: emojiFound else: nil
+  forgetPictures()
+  inc fontGen
+
+proc colorEmoji*(): bool = emojiOf != nil
+  ## See `setColorEmoji`.
+
+when not defined(retroTiny): emojiOf = emojiFound
 
 # ---- pixel icons in text ------------------------------------------------------
 #
@@ -1525,9 +1703,9 @@ proc textWidth*(s: string; st: TextStyle): int =
   if s.len == 0: return 0
   if hasPixIcons(s): return iconTextWidth(s, st)
   let f = faceOf(st)
-  if not plainAscii(s) and not hasGlyphs(s, f):
+  if not plainAscii(s) and not kitDraws(s, f):
     return (sysTextWidth(s) + zoom - 1) div zoom
-  let em = widthEm(s, f, if st.rtl: 1 else: -1)
+  let em = widthEm(s, f, (if st.rtl: 1 else: -1), true)
   int(ceil(em * emOf(st, f) - 0.01))
 
 proc textWidthF*(s: string; st: TextStyle): float32 =
@@ -1536,9 +1714,9 @@ proc textWidthF*(s: string; st: TextStyle): float32 =
   if s.len == 0: return 0
   if hasPixIcons(s): return float32(iconTextWidth(s, st))
   let f = faceOf(st)
-  if not plainAscii(s) and not hasGlyphs(s, f):
+  if not plainAscii(s) and not kitDraws(s, f):
     return float32((sysTextWidth(s) + zoom - 1) div zoom)
-  widthEm(s, f, if st.rtl: 1 else: -1) * emOf(st, f)
+  widthEm(s, f, (if st.rtl: 1 else: -1), true) * emOf(st, f)
 
 var inkReachCache = initLru[(Hash, uint16, float32, float32, int), tuple[s: string; above, below: int]](4096)
   ## (0.99.16: keyed by the text's hash, the text kept beside -- looked up without it copied)
@@ -1550,7 +1728,7 @@ proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
   ## `styledText` and `heading` grow by it, so such a line is not cut or run into its neighbours.
   if s.len == 0 or plainAscii(s): return
   let f = faceOf(st)
-  if not hasGlyphs(s, f): return
+  if not kitDraws(s, f): return
   let key = (hash(s), flagsOf(st), sizeOf(st), textEm, FontH)
   let kept = inkReachCache.lookup(key)
   if kept != nil and kept.s == s: return (kept.above, kept.below)
@@ -1558,10 +1736,11 @@ proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
   let lh = float32(lineHeight(st))
   let mf = uiBase()
   let base = (lh - lineFactor(mf, true) * em) / 2 + ascentFactor(mf, true) * em
-  let run = shapeCached(s, f, if st.rtl: 1 else: -1)
+  let run = shapeCached(s, f, (if st.rtl: 1 else: -1), true)
   var top = 0'f32
   var foot = 0'f32
   for g in run.glyphs:
+    if g.face == fEmoji: continue             # (within the line)
     let ff = face(g.face)
     let b = ff.bounds(int(g.gid))
     if b.x1 <= b.x0: continue                 # (no outline: a space)
@@ -1687,7 +1866,7 @@ proc noteTextAhead(x, y: int; s: string; c: Color; st: TextStyle; outline: int; 
   ## (a line just out of view: held for `prepareTextAhead`, once; `everywhere`: `warmText`'s, for
   ## wherever it will be drawn)
   if s.len > 400 or hasPixIcons(s) or
-     not (plainAscii(s) or not faceMade(faceOf(st)) or hasGlyphs(s, faceOf(st))): return
+     not (plainAscii(s) or not faceMade(faceOf(st)) or kitDraws(s, faceOf(st))): return
   var k = 0xcbf29ce484222325'u64 xor uint64(cast[uint32](sizeOf(st))) xor (uint64(flagsOf(st)) shl 40) xor
           (uint64(ord(st.bold)) shl 60) xor uint64(x and 3) shl 56
   for ch in s: k = (k xor ord(ch).uint64) * 0x100000001B3'u64
@@ -1805,11 +1984,11 @@ proc textWith(x, y: int; s: string; c: Color; st: TextStyle; outline = 0): bool 
       wordsSeen.add (rect(x, y, w, h), s)
     if inkHidden: return true
     let c = if inkPaint.a != 0: inkPaint else: c
-  let kind = if plainAscii(s) or hasGlyphs(s, faceOf(st)): ckVText else: ckSysText
+  let kind = if plainAscii(s) or kitDraws(s, faceOf(st)): ckVText else: ckSysText
   if outline > 0 and kind != ckVText: return false
   let a = arena.len
   arena.add s
-  add Cmd(kind: kind, color: pack(c), bold: st.bold, flags: flagsOf(st) or uint16(outline shl OutlineShift),
+  add Cmd(kind: kind, color: packText(c), bold: st.bold, flags: flagsOf(st) or uint16(outline shl OutlineShift),
           size: sizeOf(st), r: rect(x, y, w, h), clip: curClip,
           a: a.int32, b: s.len.int32)
   var th = 0xcbf29ce484222325'u64
@@ -1876,7 +2055,7 @@ proc textCells*(x, y: int; s: string; c: Color; st: TextStyle; cellW: int) =
   ## Plain ASCII `s` in style `st` (monospaced: `mono`), each letter in a cell of its own
   ## `cellW` wide from `x` -- where `text` would put each one alone: a terminal's row, a grid of
   ## letters. One command for all of them, not one a letter. Not plain ASCII: drawn by `text`.
-  if s.len == 0: return
+  if s.len == 0 or c.a == 1: return        # (withAlpha(c, 0): nothing)
   if st.rtl or not plainAscii(s):
     text(x, y, s, c, st)
     return
@@ -1886,7 +2065,7 @@ proc textCells*(x, y: int; s: string; c: Color; st: TextStyle; cellW: int) =
   if intersect(rect(x, y, w, h), curClip).w == 0: return
   let a = arena.len
   arena.add s
-  add Cmd(kind: ckVText, color: pack(c), bold: st.bold, flags: flagsOf(st) or CellText,
+  add Cmd(kind: ckVText, color: packText(c), bold: st.bold, flags: flagsOf(st) or CellText,
           size: sizeOf(st), r: rect(x, y, w, h), clip: curClip, a: a.int32, b: s.len.int32)
   var th = 0xcbf29ce484222325'u64 xor uint64(cellW)
   for ch in s: th = (th xor ord(ch).uint64) * 0x100000001B3'u64
@@ -3570,6 +3749,17 @@ proc rfill(x, y, w, h: int; c: uint32; clip: Rect) {.inline.} =
     else:
       for xx in x0 ..< x1: p[row + xx] = c
 
+proc rfillShown(x, y, w, h: int; c: uint32; clip: Rect) =
+  ## (a line under text or through it: as much of its color as the text shows)
+  let shows = textShows(c)
+  if shows == 255:
+    rfill(x, y, w, h, c, clip)
+    return
+  let r = intersect(rect(x, y, w, h), clip)
+  let p = fbPtr()
+  for yy in r.y ..< r.y + r.h:
+    for xx in r.x ..< r.x + r.w: p[yy * fbW + xx] = blend(p[yy * fbW + xx], c or 0xFF000000'u32, shows)
+
 type
   PrepGlyph = object
     x, y: int32          ## where the glyph's mask goes (device pixels)
@@ -3597,11 +3787,12 @@ proc rasterSysRun(c: Cmd; run: SysRun) =
   let cr = (c.color shr 16) and 255
   let cg = (c.color shr 8) and 255
   let cb = c.color and 255
+  let shows = textShows(c.color)
   for y in r.y ..< r.y + r.h:
     let src = (y - y0) * run.w - x0
     let row = y * fbW
     for x in r.x ..< r.x + r.w:
-      let a = uint32(run.cover[src + x])
+      let a = (uint32(run.cover[src + x]) * shows + 127) div 255
       if a == 0: continue
       let o = p[row + x]
       if a == 255:
@@ -3672,6 +3863,30 @@ proc blendMask(m: Mask; x0, y0: int; col: uint32; clip: Rect; lut: ptr array[256
         if lut != nil: a = uint32(lut[a])
         if a >= 255: fp[row + x] = col
         else: fp[row + x] = blend(fp[row + x], col, a)
+
+proc blendEmoji(m: EmojiPic; x0, y0: int; shows: uint32; clip: Rect) =
+  ## An emoji's picture, `shows` of 255 of it.
+  let r = intersect(rect(x0, y0, m.w, m.h), clip)
+  let p = fbPtr()
+  for y in r.y ..< r.y + r.h:
+    let src = (y - y0) * m.w - x0
+    let row = y * fbW
+    for x in r.x ..< r.x + r.w:
+      var v = m.px[src + x]
+      if v == 0: continue
+      if shows != 255:
+        var w = 0'u32
+        for c in 0 .. 3: w = w or ((((v shr (8 * c)) and 255) * shows + 127) div 255) shl (8 * c)
+        v = w
+      let ia = 255 - (v shr 24)
+      if ia == 0:
+        p[row + x] = v
+        continue
+      let o = p[row + x]
+      var w = 0'u32
+      for c in 0 .. 3:
+        w = w or (min(255'u32, ((v shr (8 * c)) and 255) + (((o shr (8 * c)) and 255) * ia + 127) div 255) shl (8 * c))
+      p[row + x] = w
 
 const LcdFilter = [0, 85, 86, 85, 0]
   ## (FreeType's light filter, near ClearType's: a strip's coverage shared
@@ -4069,8 +4284,19 @@ proc prepVText(c: var Cmd) =
     # (the cached run read where it is: nothing in `one` shapes text)
     shapeKey.setLen(c.b)            # (the text copied into a buffer kept: nothing allocated)
     if c.b > 0: copyMem(addr shapeKey[0], addr arena[c.a], c.b)
-    let run = shapeCached(shapeKey, f, if st.rtl: 1 else: -1)
-    for i in 0 ..< run.glyphs.len: one(run.glyphs[i], x0 + run.glyphs[i].x * emDev)
+    let run = shapeCached(shapeKey, f, (if st.rtl: 1 else: -1), true)
+    for i in 0 ..< run.glyphs.len:
+      if run.glyphs[i].face == fEmoji:
+        # (0.99.50: a picture, in the middle of its cell and of the capitals' height; none in an
+        # outline's pass)
+        if grow > 0: continue
+        let k = emojiPicture(int(run.glyphs[i].gid), emDev)
+        if k < 0: continue
+        let p = addr emojiPics[k]
+        prepGlyphs.add PrepGlyph(
+          x: int32(round(x0 + (run.glyphs[i].x + IconCell / 2) * emDev - float32(p.w) / 2)),
+          y: int32(round(float32(base) - 0.36'f32 * emDev - float32(p.h) / 2)), slot: EmojiSlot - k)
+      else: one(run.glyphs[i], x0 + run.glyphs[i].x * emDev)
   prepSpans.add (int32(a), int32(prepGlyphs.len - a), int32(base), emDev)
   c.mag = int32(prepSpans.len)
 
@@ -4144,15 +4370,73 @@ proc prepareLetters*(budgetMs = 4.0; color = Color(r: 0, g: 0, b: 0, a: 255)): i
     warmExtra.setLen(0)
   warmingAhead = false
 
+proc overlaps(c: Cmd): bool =
+  ## (a line whose letters may lie on each other: joined ones -- Arabic's --, marks, outlines, slanted)
+  (c.flags shr OutlineShift) != 0 or not plainAscii(arena.toOpenArray(c.a, c.a + c.b - 1)) or
+    isItalic(faceOf(styleOf(c.flags, c.size)))
+
+proc lineMask(a, n: int; lut: ptr array[256, uint8]; m: var Mask): tuple[x, y: int] =
+  ## (0.99.50) The prepared glyphs `a ..< a + n` as one mask into `m`, and where it goes: a see-through
+  ## line is laid down once -- letter by letter, where two lie on each other it was darker.
+  var x0, y0 = int32.high
+  var x1, y1 = int32.low
+  for i in a ..< a + n:
+    let g = prepGlyphs[i]
+    if g.slot <= EmojiSlot: continue
+    let k = maskAt(g.slot)
+    if k.w <= 0 or k.h <= 0 or k.a.len < k.w * k.h * (if k.lcd: 3 else: 1): continue
+    x0 = min(x0, g.x); x1 = max(x1, g.x + int32(k.w))
+    y0 = min(y0, g.y); y1 = max(y1, g.y + int32(k.h))
+  m.w = 0
+  m.h = 0
+  if x1 <= x0: return
+  m.w = int(x1 - x0)
+  m.h = int(y1 - y0)
+  m.lcd = false
+  m.a.setLen(m.w * m.h)
+  zeroMem(addr m.a[0], m.a.len)
+  for i in a ..< a + n:
+    let g = prepGlyphs[i]
+    if g.slot <= EmojiSlot: continue
+    let k = maskAt(g.slot)
+    if k.w <= 0 or k.h <= 0 or k.a.len < k.w * k.h * (if k.lcd: 3 else: 1): continue
+    for y in 0 ..< k.h:
+      let row = (int(g.y - y0) + y) * m.w + int(g.x - x0)
+      for x in 0 ..< k.w:
+        var v = uint32(if k.lcd: k.a[3 * (y * k.w + x) + 1] else: k.a[y * k.w + x])
+        if v == 0: continue
+        if lut != nil: v = uint32(lut[v])
+        let o = uint32(m.a[row + x])
+        m.a[row + x] = uint8(v + o - (v * o + 127) div 255)
+  (int(x0), int(y0))
+
+var faintLine {.threadvar.}: Mask        # (`lineMask`'s, its room kept)
+
 proc blitVText(c: Cmd) =
   ## Vector text `c`, prepared (`prepVText`), drawn.
   let clip = devClip(c.clip)
   if clip.w <= 0 or clip.h <= 0 or c.mag <= 0: return
   let sp = prepSpans[c.mag - 1]
-  let lut = lutFor(c.color, sp.emDev < 20)
+  var lut = lutFor(c.color, sp.emDev < 20)
+  let shows = textShows(c.color)
+  var faded {.noinit.}: array[256, uint8]
+  if shows != 255:
+    # (0.99.50, Naqra's 5: a color that shows a part of itself -- `withAlpha` -- in text too: each
+    # pixel's cover that much less)
+    for i in 0 .. 255: faded[i] = uint8((uint32(if lut == nil: uint8(i) else: lut[i]) * shows + 127) div 255)
+    lut = addr faded
   let st = styleOf(c.flags, c.size)
+  let whole = shows != 255 and overlaps(c)
+  if whole:
+    let at = lineMask(sp.a, sp.n, lutFor(c.color, sp.emDev < 20), faintLine)
+    for i in 0 .. 255: faded[i] = uint8((uint32(i) * shows + 127) div 255)
+    blendMask(faintLine, at.x, at.y, c.color, clip, addr faded)
   for i in sp.a ..< sp.a + sp.n:
     let g = prepGlyphs[i]
+    if g.slot <= EmojiSlot:
+      blendEmoji(emojiPics[EmojiSlot - g.slot], int(g.x), int(g.y), shows, clip)
+      continue
+    if whole: continue
     let m = maskAt(g.slot)
     if m.lcd: blendLcd(m[], int(g.x), int(g.y), c.color, clip, lut)
     else: blendMask(m[], int(g.x), int(g.y), c.color, clip, lut)
@@ -4162,10 +4446,10 @@ proc blitVText(c: Cmd) =
     let t = max(1, int(round(emDev / 14)))
     let w = c.r.w * pxScale
     if st.underline:
-      rfill(c.r.x * pxScale, base + max(1, int(round(emDev * 0.09))), w, t,
-            c.color, clip)
+      rfillShown(c.r.x * pxScale, base + max(1, int(round(emDev * 0.09))), w, t,
+                 c.color, clip)
     if st.strike:
-      rfill(c.r.x * pxScale, base - int(round(emDev * 0.3)), w, t, c.color, clip)
+      rfillShown(c.r.x * pxScale, base - int(round(emDev * 0.3)), w, t, c.color, clip)
 
 proc rasterVText(c: Cmd) =
   if c.mag > 0: blitVText(c)
@@ -6922,6 +7206,7 @@ proc present*(devW, devH: int; force: bool): bool =
   inc frameNo
   glyphsMadeKinds = 0              # (0.99.17: this frame's glyphs made, counted afresh)
   prepGlyphs.setLen(0)
+  trimEmoji()
   prepSpans.setLen(0)
   frameMaskN = 0
   if runs.len > 0:

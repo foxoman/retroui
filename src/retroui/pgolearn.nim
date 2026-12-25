@@ -45,6 +45,31 @@ proc readsProfile*(cc, file: string): bool =
   let (_, code) = execCmdEx(quoteShellCommand([cc, "-c", "-fprofile-instr-use=" & file, "-o", dir / "a.o", dir / "a.c"]))
   code == 0
 
+proc profileFor*(cc, file, work: string; readers: openArray[string] = []): tuple[file, why: string] =
+  ## (0.99.50) The profile `file` as the compiler `cc` reads it: itself, or -- an NDK's Clang older than
+  ## this computer's, whose profiles it refuses -- the same counts written out by the newer
+  ## `llvm-profdata` (`readers`, else this computer's) and packed again, in `work`, by the one beside `cc`.
+  ## "" where it cannot be: `why`.
+  if readsProfile(cc, file): return (file, "")
+  let theirs = merger(cc)
+  if theirs.len == 0: return ("", cc & " does not read it, and has no llvm-profdata beside it")
+  createDir(work)
+  let plain = work / "app.proftext"
+  defer: removeFile(plain)
+  var said = "no llvm-profdata here reads it"
+  let mine = findExe("clang", followSymlinks = false)
+  for reader in @readers & @[(if mine.len > 0: merger(mine) else: ""), findExe("llvm-profdata")]:
+    if reader.len == 0: continue
+    let (words, code) = execCmdEx(quoteShellCommand([reader, "merge", "-text", "-sparse", "-o", plain, file]))
+    if code != 0:
+      said = "llvm-profdata: " & words.strip
+      continue
+    let made = work / ("app-" & toHex(hash(readFile(plain)) !& hash(theirs), 8) & "-cc.profdata")
+    let (why, packed) = execCmdEx(quoteShellCommand([theirs, "merge", "-sparse", "-o", made, plain]))
+    if packed == 0 and readsProfile(cc, made): return (made, "")
+    said = "llvm-profdata: " & why.strip
+  ("", said)
+
 proc learnProfile*(nim, app: string; flags: openArray[string]; secs = 12; work: string;
                    phone = true): tuple[file, why: string] =
   ## Builds `app` with counters in it (`flags`: Nim's, those the real build has), runs it `secs`

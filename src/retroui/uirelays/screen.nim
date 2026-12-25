@@ -10,6 +10,10 @@
 
 import coords
 
+when defined(nimony):
+  {.feature: "assumeSync".}
+  {.feature: "lenientnils".}
+
 type
   Color* = object
     ## A color, 0..255 each; `a` 255 is opaque.
@@ -490,6 +494,7 @@ proc renderText*(f: Font; text: string; fg: Color;
   if fontRelays.renderText != nil:
     result = fontRelays.renderText(f, text, fg, pixels)
   else:
+    result = TextExtent()
     pixels.setLen 0
 
 proc fillRect*(r: Rect; color: Color) = drawRelays.fillRect(r, color)

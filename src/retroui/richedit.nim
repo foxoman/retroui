@@ -1873,6 +1873,8 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
   ## English at the left), not mirrored with the frame.
   fixup(d)
   d.clicked = ""
+  let kb = ui.nextKeyboard                 # (0.99.50: `textKeyboard`, taken by this box)
+  ui.nextKeyboard.set = false
   let minH = FontH + dp(16)
   let h = max(minH, if height < 0: fillH() else: height)
   let r = place(0, h, fill = true)
@@ -1930,6 +1932,9 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
     ui.takesText = true
     ui.editsText = true
     ui.takesEnter = true
+    ui.keyboard = if kb.set: kb.kind else: kbText
+    ui.keyboardEnter = if kb.set: kb.enter else: keReturn
+    ui.keyboardCaps = if kb.set and kb.caps != kcAuto: kb.caps else: kcSentences
     let shift = ShiftPressed in ui.mods
     let ctrl = CtrlPressed in ui.mods
     # the mouse; a tap puts the caret where the finger was
@@ -2193,9 +2198,29 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
   if focused and ui.active31 and (ui.now - caretT >= CaretBlinkFor or
                                  ((ui.now - caretT) div 530) mod 2 == 0):
     vline(ox + cg.x, y0 + cg.y, cg.h, th.fieldText)
+  if focused:
+    # (0.99.50: a word the keyboard composes was not seen until it was done)
+    drawComposed(ox + cg.x, y0 + cg.y, cg.h, inner, th.fieldText, th.field,
+                 textStyleOf(typingStyle(d), 1.0, false))
   popClip()
   endKeepSides()
   endView(face)
+  if focused:
+    noteTextCaret(d.caretBox)              # (0.99.50: where an input method shows what it offers)
+    if keyboardSees:
+      # (the caret's paragraph, and those round it; what is chosen over many, its caret alone)
+      let p = clampPos(d, d.caret)
+      var q = clampPos(d, d.anchor)
+      if abs(p.para - q.para) > 6: q = p
+      let first = max(0, min(p.para, q.para) - 1)
+      var part = ""
+      var at, bt = 0
+      for i in first .. min(d.paras.high, first + 8):
+        if i > first: part.add '\n'
+        if i == p.para: at = part.len + p.off
+        if i == q.para: bt = part.len + q.off
+        part.add paraText(d.paras[i])
+      noteTextAround(part, at, bt, charsAt(d, RichPos(para: first)))
   template inBox(px: int): int =
     # (a point of the window in the text's box as drawn, and back)
     (if ui.rtl: 2 * area.x + area.w - 1 - px else: px)

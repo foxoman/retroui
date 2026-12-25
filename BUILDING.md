@@ -834,7 +834,11 @@ link comes as `takeLink()`, `retroui/device`), and `--pip` lets it go on in a
 small window over the others (`pictureInPicture()`). `--home` (0.99.40) makes
 it a launcher: it answers Home, `retroui/system`'s `homePressed()` says when
 Home comes with it in front, `installedApps()` lists every app with an icon
-(tests/android/launchercheck.nim checks them on the emulator). `--overlay` lets it
+(tests/android/launchercheck.nim checks them on the emulator). `--ime` (0.99.50) makes it a
+keyboard, `--ime:en_US,ar` one that types those languages: a service only the system binds
+(`org.retro.RetroIme`, in a process of its own, `:ime`), its `res/xml/retro_ime.xml` with a
+subtype a language, the app's activity its settings; the program asks `isIme()` which of the two
+it is (`retroui/ime`, examples/keys.nim). `--overlay` lets it
 float its window over the other apps (`retroui/floating`'s
 `setFloatingWindow`; added by itself when the code floats), `--float-only`
 makes an app that is only a floating window (its activity see-through,

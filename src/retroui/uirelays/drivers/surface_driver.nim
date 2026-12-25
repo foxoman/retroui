@@ -72,7 +72,7 @@ proc urDecodeImage(s: cstring; n, maxW, maxH: cint; w, h: ptr cint):
   ptr UncheckedArray[uint32] {.importc: "uirelays_decode_image", cdecl.}
 proc urFill(x, y, w, h: cint; c: uint32) {.importc: "uirelays_fill", cdecl.}
 proc c_free(p: pointer) {.importc: "free", header: "<stdlib.h>".}
-when defined(android):
+when defined(android) or defined(retroAndroidMock):       # (tests/android_mock's fake Android)
   proc urCall(name: cstring; nn: cint; arg: cstring; na: cint; len: ptr cint): cstring
     {.importc: "uirelays_call", cdecl.}
 
@@ -102,10 +102,12 @@ var composeTake*: proc (caret: var int): string {.nimcall.}
 proc next(e: var Event; timeoutMs: int; flags: set[InputFlag]): bool =
   if WantTextInput in flags:
     let kind = if WantNumbers in flags: 1 elif WantDecimal in flags: 2 elif WantPhone in flags: 3
-               elif WantEmail in flags: 4 elif WantUrl in flags: 5 elif WantSecret in flags: 6 else: 0
+               elif WantEmail in flags: 4 elif WantUrl in flags: 5 elif WantSecret in flags: 6
+               elif WantLetters in flags: 7 else: 0
     let enter = if EnterNext in flags: 1 elif EnterDone in flags: 2 elif EnterSearch in flags: 3
                 elif EnterGo in flags: 4 elif EnterSend in flags: 5 else: 0
-    urKeyboardKind(cint(kind), cint(enter))
+    let caps = if CapSentences in flags: 1 elif CapWords in flags: 2 elif CapAll in flags: 3 else: 0
+    urKeyboardKind(cint(kind or (caps shl 4)), cint(enter))
   urKeyboard(cint(WantTextInput in flags))
   var r: UrEvent
   if urWait(addr r, cint(timeoutMs)) == 0: return false
@@ -306,7 +308,7 @@ proc initSurfaceDriver*(keys: proc (code: int32): KeyCode {.nimcall.}) =
   systemRelays.storageAccess = proc (): bool = urHasStorage() != 0
   systemRelays.requestStorageAccess = proc () = urAskStorage()
   systemRelays.minimize = proc (): bool = urMinimize() != 0
-  when defined(android):
+  when defined(android) or defined(retroAndroidMock):
     systemRelays.call = proc (name, arg: string): string =
       var n: cint
       let r = urCall(cstring(name), cint(name.len), cstring(arg), cint(arg.len), addr n)

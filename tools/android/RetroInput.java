@@ -3,11 +3,14 @@ package org.retro;
 import android.app.Activity;
 import android.content.Context;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
@@ -16,7 +19,12 @@ import android.view.inputmethod.InputMethodManager;
  *  swipe typing, voice typing, what it composes (shown by the app in its
  *  text box, RetroActivity.nativeCompose) and what it settles on
  *  (RetroActivity.nativeText). Its keys (delete, Enter) go to the app as
- *  keys (RetroActivity.nativeKey). */
+ *  keys (RetroActivity.nativeKey).
+ *
+ *  (0.99.50) And it sees the text round the caret, as in any text box: what the
+ *  app last told ("input.around", core.nim's `noteTextAround`), and what the
+ *  keyboard did to it since -- so it can put a capital at a sentence's start,
+ *  correct the word a tap went to, and offer the next one. */
 public class RetroInput extends View {
   String composing = "";
   static int kind, enter;     // the keyboard the field wants, its Enter key (setKind)
@@ -32,7 +40,7 @@ public class RetroInput extends View {
 
   @Override
   public InputConnection onCreateInputConnection(EditorInfo out) {
-    switch (kind) {
+    switch (kind & 15) {
       case 1: out.inputType = InputType.TYPE_CLASS_NUMBER; break;
       case 2: out.inputType = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
                               | InputType.TYPE_NUMBER_FLAG_SIGNED; break;
@@ -40,7 +48,19 @@ public class RetroInput extends View {
       case 4: out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS; break;
       case 5: out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI; break;
       case 6: out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD; break;
-      default: out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
+      case 7:
+        // (code, a terminal: each letter as it is typed -- what every keyboard does for a password that
+        // is shown)
+        out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                        | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+        break;
+      default:
+        out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT;
+        switch (kind >> 4) {
+          case 1: out.inputType |= InputType.TYPE_TEXT_FLAG_CAP_SENTENCES; break;
+          case 2: out.inputType |= InputType.TYPE_TEXT_FLAG_CAP_WORDS; break;
+          case 3: out.inputType |= InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS; break;
+        }
     }
     int action;
     switch (enter) {
@@ -52,9 +72,66 @@ public class RetroInput extends View {
       default: action = EditorInfo.IME_ACTION_NONE;
     }
     out.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI | action;
-    if (kind == 6) out.imeOptions |= 0x1000000;   // IME_FLAG_NO_PERSONALIZED_LEARNING
+    if ((kind & 15) == 6) out.imeOptions |= 0x1000000;   // IME_FLAG_NO_PERSONALIZED_LEARNING
     last = new Connection(this);
+    out.initialSelStart = start + composing.length();
+    out.initialSelEnd = out.initialSelStart + chosen.length();
+    out.initialCapsMode = last.getCursorCapsMode(out.inputType);
     return last;
+  }
+
+  // ---- the text round the caret (0.99.50) ------------------------------------------------------
+
+  static String before = "", chosen = "", after = "";   // (as much as the app told: 1,000 letters each way)
+  static int start;                                      // (letters before the chosen ones, in the whole text)
+  static final int KEEP = 2000;
+
+  /** Told by the app, on its thread: `said` how many of the keyboard's words it had read by then. */
+  static void around(final Activity a, final int said, final int from, final String b, final String c,
+                     final String e) {
+    a.runOnUiThread(new Runnable() {
+      public void run() {
+        try {
+          // (the keyboard said more meanwhile: what is kept here is newer, the app tells again)
+          if (said != RetroActivity.nativeSaid()) return;
+        } catch (Throwable t) { return; }
+        boolean moved = from != start || !b.equals(before);
+        before = b;
+        chosen = c;
+        after = e;
+        start = from;
+        if (moved && last != null) last.regionBefore = last.regionAfter = 0;
+        tell(a);
+      }
+    });
+  }
+
+  /** The keyboard told where the caret is, and the word it composes or took up. */
+  static void tell(Context a) {
+    if (view == null || !view.hasFocus()) return;
+    InputMethodManager imm = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
+    if (imm == null) return;
+    int at = start + view.composing.length();
+    int from = -1, to = -1;
+    if (view.composing.length() > 0) { from = start; to = at; }
+    else if (last != null && last.regionBefore + last.regionAfter > 0) {
+      from = start - last.regionBefore;
+      to = start + last.regionAfter;
+    }
+    imm.updateSelection(view, at, at + chosen.length(), from, to);
+  }
+
+  /** `n` letters of `s` from its end (or its start), no pair cut in two. */
+  static String cut(String s, int n, boolean fromEnd) {
+    if (n <= 0) return "";
+    if (n >= s.length()) return s;
+    if (fromEnd) {
+      int i = s.length() - n;
+      if (Character.isLowSurrogate(s.charAt(i))) i++;
+      return s.substring(i);
+    }
+    if (Character.isHighSurrogate(s.charAt(n - 1))) n--;
+    return s.substring(0, n);
   }
 
   /** (the connection the keyboard took last: null while none has) */
@@ -64,6 +141,11 @@ public class RetroInput extends View {
    *  connection the keyboard has, as a soft keyboard that sends keys does -- tests/android's
    *  device check types a digit so. "1" sent, "0" no keyboard connected. */
   public static String call(Activity a, String what, String[] args) {
+    if (what.equals("around") && args.length > 4) {
+      around(a, Integer.parseInt(args[0]), Integer.parseInt(args[1]), args[2].replace('\u0001', '\t'),
+             args[3].replace('\u0001', '\t'), args[4].replace('\u0001', '\t'));
+      return "1";
+    }
     if (what.equals("reset")) {
       // (0.99.44) The box's text was set by the app: what the keyboard composed is dropped, not
       // settled into it as the keys go, and the keyboard starts again on it
@@ -103,13 +185,34 @@ public class RetroInput extends View {
   final class Connection extends BaseInputConnection {
     Connection(View v) { super(v, false); }
 
+    // (0.99.50: the letters round the caret the keyboard took up to correct -- `setComposingRegion`: a
+    // word a tap went to --; they stay in the app's text until it puts others in their place)
+    int regionBefore, regionAfter;
+
+    /** `s` put in at the caret, as far as this side knows. */
+    void typed(String s) {
+      before = cut(before + s, KEEP, true);
+      chosen = "";
+      start += s.length();
+    }
+
+    /** The word taken up goes: others come in its place. */
+    void dropRegion() {
+      int b = regionBefore, e = regionAfter;
+      regionBefore = regionAfter = 0;
+      if (b + e > 0) deleteSurroundingText(b, e);
+    }
+
     @Override
     public boolean commitText(CharSequence text, int cursor) {
+      dropRegion();
       composing = "";
       try {
         RetroActivity.nativeCompose("", 0);
         if (text != null && text.length() > 0) typeText(text.toString());
       } catch (Throwable t) { return false; }
+      if (text != null) typed(text.toString());
+      tell(getContext());
       return true;
     }
 
@@ -133,36 +236,82 @@ public class RetroInput extends View {
 
     @Override
     public boolean setComposingText(CharSequence text, int cursor) {
+      dropRegion();
       composing = text == null ? "" : text.toString();
       try { RetroActivity.nativeCompose(composing, composing.length()); } catch (Throwable t) { return false; }
+      tell(getContext());
+      return true;
+    }
+
+    @Override
+    public boolean setComposingRegion(int from, int to) {
+      if (composing.length() > 0) finishComposingText();
+      int lo = Math.min(from, to), hi = Math.max(from, to);
+      regionBefore = regionAfter = 0;
+      if (chosen.length() > 0 || lo > start || hi < start || start - lo > before.length() || hi - start > after.length())
+        return lo == hi;
+      regionBefore = start - lo;
+      regionAfter = hi - start;
+      tell(getContext());
       return true;
     }
 
     @Override
     public boolean finishComposingText() {
-      // (what it composed is settled as it is)
+      // (what it composed is settled as it is; a word it took up stays as it was)
+      regionBefore = regionAfter = 0;
       String s = composing;
       composing = "";
       try {
         RetroActivity.nativeCompose("", 0);
         if (s.length() > 0) typeText(s);
       } catch (Throwable t) { return false; }
+      if (s.length() > 0) typed(s);
       return true;
     }
 
     @Override
-    public boolean deleteSurroundingText(int before, int after) {
+    public boolean deleteSurroundingText(int nBefore, int nAfter) {
+      // (0.99.50: as many Backspaces as there are characters in those letters -- an emoji is two of the
+      // keyboard's letters, and one Backspace: the one before it went too)
+      String gone = cut(before, nBefore, true), next = cut(after, nAfter, false);
+      int keysBack = nBefore <= before.length() ? gone.codePointCount(0, gone.length()) : nBefore;
+      int keysOn = nAfter <= after.length() ? marksIn(next) : nAfter;
       try {
-        for (int i = 0; i < before; i++) {
+        for (int i = 0; i < Math.min(keysBack, 200); i++) {
           RetroActivity.nativeKey(KeyEvent.KEYCODE_DEL, true);
           RetroActivity.nativeKey(KeyEvent.KEYCODE_DEL, false);
         }
-        for (int i = 0; i < after; i++) {
+        for (int i = 0; i < Math.min(keysOn, 200); i++) {
           RetroActivity.nativeKey(KeyEvent.KEYCODE_FORWARD_DEL, true);
           RetroActivity.nativeKey(KeyEvent.KEYCODE_FORWARD_DEL, false);
         }
       } catch (Throwable t) { return false; }
+      before = before.substring(0, before.length() - gone.length());
+      start = Math.max(0, start - gone.length());
+      after = after.substring(next.length());
       return true;
+    }
+
+    @Override
+    public boolean deleteSurroundingTextInCodePoints(int nBefore, int nAfter) {
+      int b = before.length(), e = 0;
+      for (int i = 0; i < nBefore && b > 0; i++) b = before.offsetByCodePoints(b, -1);
+      for (int i = 0; i < nAfter && e < after.length(); i++) e = after.offsetByCodePoints(e, 1);
+      return deleteSurroundingText(before.length() - b, e);
+    }
+
+    /** The characters in `s` as the Delete key takes them: a letter with its marks one. */
+    int marksIn(String s) {
+      int n = 0;
+      for (int i = 0; i < s.length(); ) {
+        int c = s.codePointAt(i);
+        int t = Character.getType(c);
+        if (n == 0 || t != Character.NON_SPACING_MARK && t != Character.ENCLOSING_MARK
+            && t != Character.COMBINING_SPACING_MARK) n++;
+        i += Character.charCount(c);
+      }
+      return n;
     }
 
     @Override
@@ -170,11 +319,24 @@ public class RetroInput extends View {
       if (e.getAction() != KeyEvent.ACTION_DOWN && e.getAction() != KeyEvent.ACTION_UP) return false;
       try {
         RetroActivity.nativeKey(e.getKeyCode(), e.getAction() == KeyEvent.ACTION_DOWN);
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getKeyCode() == KeyEvent.KEYCODE_DEL) {
+          // (as far as this side knows, until the app tells)
+          if (chosen.length() > 0) chosen = "";
+          else if (before.length() > 0) {
+            int i = before.offsetByCodePoints(before.length(), -1);
+            start = Math.max(0, start - (before.length() - i));
+            before = before.substring(0, i);
+          }
+        }
         // (0.99.3: a keyboard that sends a digit -- or any character -- as a key: its character
         // typed too, as the keyboards that commit it as text do; Enter, Tab and the like stay keys)
         if (e.getAction() == KeyEvent.ACTION_DOWN) {
           int c = e.getUnicodeChar();
-          if (c >= 32 && c != 127) RetroActivity.nativeText(new String(Character.toChars(c)));
+          if (c >= 32 && c != 127) {
+            String s = new String(Character.toChars(c));
+            RetroActivity.nativeText(s);
+            typed(s);
+          }
         }
       } catch (Throwable t) { return false; }
       return true;
@@ -195,11 +357,34 @@ public class RetroInput extends View {
       return true;
     }
 
-    @Override
-    public CharSequence getTextBeforeCursor(int n, int flags) { return ""; }
+    // (0.99.50, Naqra's 4: these said "" -- no keyboard could see the text of an app of the kit's)
 
     @Override
-    public CharSequence getTextAfterCursor(int n, int flags) { return ""; }
+    public CharSequence getTextBeforeCursor(int n, int flags) { return cut(before + composing, n, true); }
+
+    @Override
+    public CharSequence getTextAfterCursor(int n, int flags) { return cut(after, n, false); }
+
+    @Override
+    public CharSequence getSelectedText(int flags) { return chosen.length() > 0 ? chosen : null; }
+
+    @Override
+    public int getCursorCapsMode(int modes) {
+      String s = before + composing;
+      return TextUtils.getCapsMode(s, s.length(), modes);
+    }
+
+    @Override
+    public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
+      ExtractedText t = new ExtractedText();
+      t.text = before + composing + chosen + after;
+      t.startOffset = Math.max(0, start - before.length());
+      t.partialStartOffset = -1;
+      t.partialEndOffset = -1;
+      t.selectionStart = before.length() + composing.length();
+      t.selectionEnd = t.selectionStart + chosen.length();
+      return t;
+    }
   }
 
   static RetroInput view;

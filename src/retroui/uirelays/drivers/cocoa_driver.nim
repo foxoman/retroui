@@ -10,6 +10,13 @@
 import ../coords, ../input, ../screen, ../services, ../access, ../waitinterrupt
 import penaxes
 
+when defined(nimony):
+  {.feature: "lenientnils".}
+  {.feature: "assumeSync".}
+
+# Nim 2 / Nimony shims: `cstr`.
+include ../private/compat
+
 proc prepareSiwinSurface*(width, height: cint; scale: cdouble): cint
   {.importc: "cocoa_prepareSiwinSurface", cdecl.}
 proc presentSiwinSurface*(pixels: pointer; width, height: cint): cint
@@ -157,7 +164,7 @@ proc cSetTextCaret(x, y, w, h: cint) {.importc: "cocoa_setTextCaret", cdecl.}
 # --- Relay implementations ---
 
 proc cocoaCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
-  var w, h, sx, sy: cint
+  var w, h, sx, sy = 0.cint
   cCreateWindow(layout.width.cint, layout.height.cint,
                 addr w, addr h, addr sx, addr sy)
   layout.width = w
@@ -170,7 +177,7 @@ proc cocoaCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   layout.uiScale = 100
 
 proc cocoaGetWindowLayout(): ScreenLayout =
-  var w, h, sx, sy: cint
+  var w, h, sx, sy = 0.cint
   cGetWindowLayout(addr w, addr h, addr sx, addr sy)
   ScreenLayout(width: w, height: h,
                scaleX: max(1, sx.int), scaleY: max(1, sy.int), uiScale: 100)
@@ -183,7 +190,8 @@ proc cocoaSetClipRect(r: Rect) =
   cSetClipRect(r.x.cint, r.y.cint, r.w.cint, r.h.cint)
 
 proc cocoaLoadImage(path: string): Image =
-  let handle = cLoadImage(path.cstring)
+  var p = path
+  let handle = cLoadImage(cstr(p))
   result = Image(handle)
 
 proc cocoaDrawImage(img: Image; src, dst: Rect) =
@@ -199,7 +207,7 @@ proc cocoaFreeImage(img: Image) =
   cFreeImage(img.int.cint)
 
 proc cocoaImageSize(img: Image): tuple[w, h: int] =
-  var w, h: cint
+  var w, h = 0.cint
   cImageSize(img.int.cint, addr w, addr h)
   (w.int, h.int)
 
@@ -217,8 +225,9 @@ proc cocoaDrawRGBA(pixels: ptr UncheckedArray[uint32]; w, h: int;
 
 proc cocoaOpenFont(path: string; size: int; style: FontStyles;
                    metrics: var FontMetrics): Font =
-  var asc, desc, lh: cint
-  let handle = cOpenFont(cstring(path), size.cint,
+  var asc, desc, lh = 0.cint
+  var p = path
+  let handle = cOpenFont(cstr(p), size.cint,
                          cint(FontStyle.bold in style),
                          cint(FontStyle.italics in style),
                          addr asc, addr desc, addr lh)
@@ -233,15 +242,17 @@ proc cocoaCloseFont(f: Font) =
 
 proc cocoaMeasureText(f: Font; text: string): TextExtent =
   if text == "": return TextExtent()
-  var w, h: cint
-  cMeasureText(f.int.cint, cstring(text), addr w, addr h)
+  var w, h = 0.cint
+  var t = text
+  cMeasureText(f.int.cint, cstr(t), addr w, addr h)
   result = TextExtent(w: w, h: h)
 
 proc cocoaDrawText(f: Font; x, y: int; text: string;
                    fg, bg: Color): TextExtent =
   if text == "": return TextExtent()
-  var w, h: cint
-  cDrawText(f.int.cint, x.cint, y.cint, cstring(text),
+  var w, h = 0.cint
+  var t = text
+  cDrawText(f.int.cint, x.cint, y.cint, cstr(t),
             fg.r.cint, fg.g.cint, fg.b.cint, fg.a.cint,
             bg.r.cint, bg.g.cint, bg.b.cint, bg.a.cint,
             addr w, addr h)
@@ -254,12 +265,13 @@ proc cocoaRenderText(f: Font; text: string; fg: Color;
   let size = cocoaMeasureText(f, text)
   if size.w <= 0 or size.h <= 0: return TextExtent()
   pixels.setLen size.w * size.h  # zeroed: transparent until drawn on
-  cRenderText(f.int.cint, cstring(text), size.w.cint, size.h.cint,
+  var t = text
+  cRenderText(f.int.cint, cstr(t), size.w.cint, size.h.cint,
               fg.r.cint, fg.g.cint, fg.b.cint, fg.a.cint, addr pixels[0])
   result = size
 
 proc cocoaGetFontMetrics(f: Font): FontMetrics =
-  var asc, desc, lh: cint
+  var asc, desc, lh = 0.cint
   cGetFontMetrics(f.int.cint, addr asc, addr desc, addr lh)
   result = FontMetrics(ascent: asc, descent: desc, lineHeight: lh)
 
@@ -279,7 +291,8 @@ proc cocoaSetCursor(c: CursorKind) =
   cSetCursor(ord(c).cint)
 
 proc cocoaSetWindowTitle(title: string) =
-  cSetWindowTitle(cstring(title))
+  var t = title
+  cSetWindowTitle(cstr(t))
 
 # --- Event translation ---
 
@@ -388,7 +401,7 @@ proc translateNEEvent(ne: NEEvent; e: var input.Event) =
   e.window = ne.window.int
 
 proc cocoaPollEvent(e: var input.Event; flags: set[InputFlag]): bool =
-  var ne: NEEvent
+  var ne {.noinit.}: NEEvent
   if cPollEvent(addr ne) == 0:
     return false
   translateNEEvent(ne, e)
@@ -396,7 +409,7 @@ proc cocoaPollEvent(e: var input.Event; flags: set[InputFlag]): bool =
 
 proc cocoaWaitEvent(e: var input.Event; timeoutMs: int;
                     flags: set[InputFlag]): bool =
-  var ne: NEEvent
+  var ne {.noinit.}: NEEvent
   # Do not pump the native event queue here when our own queue already has
   # events: doing so fills the queue with every intermediate mouse-move event
   # instead of letting AppKit coalesce them, causing input/hover lag.
@@ -414,7 +427,8 @@ proc cocoaGetClipboardText(): string =
   else: result = ""
 
 proc cocoaPutClipboardText(text: string) =
-  cPutClipboardText(cstring(text))
+  var t = text
+  cPutClipboardText(cstr(t))
 
 proc cocoaPutClipboardImage(png: string; w, h: int; px: seq[uint32]): bool =
   png.len > 0 and cPutClipboardPng(cstring(png), clong(png.len)) != 0
