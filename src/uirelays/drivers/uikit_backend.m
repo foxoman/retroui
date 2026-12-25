@@ -419,12 +419,17 @@ static int touchMeta(UIEvent *event) {
 - (BOOL)hasText { return YES; }
 - (UITextAutocorrectionType)autocorrectionType { return UITextAutocorrectionTypeNo; }
 - (UITextAutocapitalizationType)autocapitalizationType {
-  return UITextAutocapitalizationTypeNone;
+  switch (kbKind >> 4) {
+    case 1: return UITextAutocapitalizationTypeSentences;
+    case 2: return UITextAutocapitalizationTypeWords;
+    case 3: return UITextAutocapitalizationTypeAllCharacters;
+    default: return UITextAutocapitalizationTypeNone;
+  }
 }
 - (UITextSpellCheckingType)spellCheckingType { return UITextSpellCheckingTypeNo; }
 /* the keyboard the field wants: digits, a phone number's, an email's, a web address's */
 - (UIKeyboardType)keyboardType {
-  switch (kbKind) {
+  switch (kbKind & 15) {
     case 1: return UIKeyboardTypeNumberPad;
     case 2: return UIKeyboardTypeDecimalPad;
     case 3: return UIKeyboardTypePhonePad;
@@ -433,7 +438,7 @@ static int touchMeta(UIEvent *event) {
     default: return UIKeyboardTypeDefault;
   }
 }
-- (BOOL)isSecureTextEntry { return kbKind == 6; }
+- (BOOL)isSecureTextEntry { return (kbKind & 15) == 6; }
 - (UIReturnKeyType)returnKeyType {
   switch (kbEnter) {
     case 1: return UIReturnKeyNext;

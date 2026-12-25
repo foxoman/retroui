@@ -91,6 +91,10 @@ type
     EnterSearch     ## ... Search
     EnterGo         ## ... Go
     EnterSend       ## ... Send (a message's)
+    WantLetters     ## letters as typed: no suggestions, no corrections (code, a terminal)
+    CapSentences    ## the keyboard's shift comes on by itself at a sentence's start
+    CapWords        ## ... at each word's (a name's)
+    CapAll          ## ... for every letter (a code's)
 
   Event* = object
     kind*: EventKind
