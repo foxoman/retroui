@@ -65,6 +65,7 @@ typedef struct {
   int window;         /* the window it is for: 0 the app's own, else cocoa_openWindow's */
   float wheelX, wheelY; /* NE_MOUSE_WHEEL: a touch pad's points, right and up > 0; 0 for a wheel */
 } NEEvent;
+_Static_assert(sizeof(NEEvent) == 76, "cocoa_driver.nim's NEEvent has the same fields");
 
 /* What an input method composes now (cocoa_markedText). */
 static char markedUTF8[1024];
