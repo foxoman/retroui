@@ -626,7 +626,7 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
   sel = clamp(sel, 0, max(0, props.high))
   let contentH = lines.len * rh
   let bar = contentH > gridR.h - 2
-  let area = rect(gridR.x + 1, gridR.y + 1, gridR.w - 2 - (if bar: SbW - 1 else: 0),
+  let area = rect(gridR.x + 1, gridR.y + 1, gridR.w - 2 - (if bar: barRoom() else: 0),
                   gridR.h - 2)
   let indent = if grouped: dp(14) else: 0
   var nameW = if st.aux2 > 0: st.aux2 else: area.w * 2 div 5
@@ -791,13 +791,16 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
   if follow and selLine >= 0:
     scrollShow(id, top, selLine * rh, (selLine + 1) * rh, area.h, maxTop)
   scrollTick(id, top, maxTop)
+  # (0.99.49: moved here, drawn over the face -- which covered it: this grid's bar could not be seen)
   if bar:
-    scrollBarFor(id + 9, id, rect(gridR.x + gridR.w - SbW, gridR.y, SbW, gridR.h), true,
-                 top, maxTop, max(rh, area.h - 2 * rh), rh)
+    scrollBarFor(id + 9, id, viewBar(gridR), true, top, maxTop, max(rh, area.h - 2 * rh), rh, paint = false)
   top = clamp(top, 0, maxTop)
   # draw
-  fill(gridR, th.field)
-  box(gridR, th.edge)
+  let glass = glassLook()
+  let face = beginView(gridR, th.field)
+  if not glass: box(gridR, th.edge)
+  let line = if glass: glassHair() else: th.face
+  let band = if glass: mixColor(th.field, th.fieldText, if themeIsDark(th): 0.08 else: 0.035) else: th.face
   pushClip(area)
   let first = top div rh
   for k in first .. min(lines.high, first + area.h div rh + 1):
@@ -805,10 +808,20 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
     let l = lines[k]
     if l.prop < 0:
       # a category: its fold box and its name, on the face color
-      fill(rect(area.x, y, area.w, rh), th.face)
       let folded = propFold.getOrDefault(key & "\0" & l.cat, false)
       let bs = dp(9)
       let b = rect(area.x + (indent - bs) div 2, y + (rh - bs) div 2, bs, bs)
+      if glass:                                        # (0.99.49: a light band, a tree's chevron)
+        popClip()                                      # (to the frame, under the scroll bar)
+        pushClip(inset(gridR, 1))
+        viewBand(face, rect(area.x, y, gridR.w - 2, rh), band)
+        popClip()
+        pushClip(area)
+        dropArrow(b.x + bs div 2, b.y + bs div 2, secondaryText(), if folded: dRight else: dDown)
+        text(area.x + indent + dp(4), y + (rh - FontH) div 2, l.cat, th.fieldText, true)
+        hline(area.x, y + rh - 1, area.w, line)
+        continue
+      fill(rect(area.x, y, area.w, rh), th.face)
       fill(b, th.field)
       box(b, th.shadow)
       hline(b.x + 2, b.y + bs div 2, bs - 4, th.text)
@@ -818,20 +831,23 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
       continue
     let i = l.prop
     let p = props[i]
-    if grouped: fill(rect(area.x, y, indent, rh), th.face)
+    if grouped and not glass: fill(rect(area.x, y, indent, rh), th.face)
     let nameR = rect(area.x + indent, y, nameW, rh)
     let valR = rect(divX + 1, y, area.x + area.w - divX - 1, rh - 1)
     let isSel = i == sel
-    if isSel and lumenLook(): lumenRow(nameR, chosen = true)        # (0.99.46)
-    elif isSel and hit.focused and glassLook(): selectFill(nameR)
+    if isSel and glass and (hit.focused or lumenLook()):             # (0.99.49: from the row's start)
+      selectFill(rect(area.x, y, nameR.x + nameR.w - area.x, rh))
+    elif isSel and glass:
+      roundRect(rect(area.x + dp(3), y + 1, nameR.x + nameR.w - area.x - 2 * dp(3), rh - 3),
+                float(dp(5)), withAlpha(th.fieldText, 20))
     elif isSel: fill(nameR, if hit.focused: th.select else: th.face)
     pushClip(intersect(nameR, area))
     text(nameR.x + dp(4), y + (rh - FontH) div 2, p.name,
          if isSel and hit.focused and glassLook(): selectInk()
          elif isSel and hit.focused: th.selectText elif p.readOnly: th.gray else: th.fieldText)
     popClip()
-    vline(divX, y, rh, th.face)
-    hline(area.x + indent, y + rh - 1, area.w - indent, th.face)
+    vline(divX, y, rh, line)
+    hline(area.x + indent, y + rh - 1, area.w - indent, line)
     # the value
     pushClip(intersect(valR, area))
     let editing = ui.focus == editId and isSel
@@ -856,8 +872,10 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
       if isSel and p.kind == pkChoice and not p.readOnly:
         let bw = SbW
         let br = rect(valR.x + valR.w - bw, y + 1, bw, rh - 3)
-        buttonFace(br, false, rounded = false, bevel = 1)
-        dropArrow(br.x + br.w div 2, br.y + br.h div 2, size = 3)
+        if glass: boxChevron(br, hovered(br), false, true)
+        else:
+          buttonFace(br, false, rounded = false, bevel = 1)
+          dropArrow(br.x + br.w div 2, br.y + br.h div 2, size = 3)
     popClip()
     # the editor of the chosen text, number or color
     if isSel and not p.readOnly and p.kind in {pkText, pkNumber, pkInt, pkColor}:
@@ -903,6 +921,9 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
       else:
         propBuf.del editId
   popClip()
+  vline(divX, area.y + max(0, lines.len * rh - top), max(0, area.h - lines.len * rh + top), line)
+  if bar: scrollBarPaint(id + 9, viewBar(gridR), true, top, maxTop, max(rh, area.h - 2 * rh))
+  endView(face)
   if accessOn:
     # (a table of names and values; a category a row that folds)
     accessBegin(arTable, "", gridR, id, takesLabel = true)
@@ -928,7 +949,6 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
       if i == sel and hit.focused: accessFocus(v)
       accessEnd()
     accessEnd()
-  vline(divX, area.y + max(0, lines.len * rh - top), max(0, area.h - lines.len * rh + top), th.face)
   # the date of the chosen one: its calendar under the grid row
   if sel in 0 .. props.high and props[sel].kind == pkDate and not props[sel].readOnly and
      selLine >= 0:
@@ -947,8 +967,10 @@ proc propertyGrid*(props: var seq[Prop]; sel: var int; height = -1;
   # the help line
   if help:
     let hr = rect(whole.x, whole.y + whole.h - helpH, whole.w, helpH)
-    fill(hr, th.face)
-    sunken(hr)
+    if glass: roundRect(hr, fieldRadius(hr), band)          # (0.99.49: a quiet card)
+    else:
+      fill(hr, th.face)
+      sunken(hr)
     if sel in 0 .. props.high:
       let p = props[sel]
       text(hr.x + dp(6), hr.y + dp(4), p.name, th.text, true)
@@ -1010,10 +1032,10 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
     if hasKids(rows, i) and not row.open: hideBelow = row.level
   var vBar, hBar = false
   for _ in 0 .. 1:
-    hBar = totalW > r.w - 2 - (if vBar: SbW - 1 else: 0)
-    vBar = shown.len * rowH > max(1, r.h - 2 - hdrH - (if hBar: SbW - 1 else: 0))
-  let area = rect(r.x + 1, r.y + 1, r.w - 2 - (if vBar: SbW - 1 else: 0),
-                  r.h - 2 - (if hBar: SbW - 1 else: 0))
+    hBar = totalW > r.w - 2 - (if vBar: barRoom() else: 0)
+    vBar = shown.len * rowH > max(1, r.h - 2 - hdrH - (if hBar: barRoom() else: 0))
+  let area = rect(r.x + 1, r.y + 1, r.w - 2 - (if vBar: barRoom() else: 0),
+                  r.h - 2 - (if hBar: barRoom() else: 0))
   let body = rect(area.x, area.y + hdrH, area.w, area.h - hdrH)
   let vis = max(1, body.h div rowH)
   # the rows scroll by the pixel (`oy`), smoothly
@@ -1022,14 +1044,13 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
   let sxId = id + 26
   var oy = clamp(st.scrollY, 0, maxOy)
   var sx = clamp(st.scrollX, 0, maxX)
+  # (0.99.49: within its frame in the newer looks, as `grid`'s)
+  let vLane = viewBar(r, before = (if glassLook(): hdrH else: 0), after = (if hBar: SbW - 1 else: 0))
+  let hLane = viewBar(r, vert = false, after = (if vBar: SbW - 1 else: 0))
   if vBar:
-    scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW,
-                 r.h - (if hBar: SbW - 1 else: 0)), true, oy,
-                 maxOy, max(rowH, body.h - rowH), rowH)
+    scrollBarFor(id + 9, id, vLane, true, oy, maxOy, max(rowH, body.h - rowH), rowH, paint = not glassLook())
   if hBar:
-    scrollBarFor(id + 15, sxId, rect(r.x, r.y + r.h - SbW,
-                 r.w - (if vBar: SbW - 1 else: 0), SbW), false, sx,
-                 maxX, max(10, area.w - 20), dp(20))
+    scrollBarFor(id + 15, sxId, hLane, false, sx, maxX, max(10, area.w - 20), dp(20), paint = not glassLook())
   let hit = interact(id, body)
   if hit.focused: focusFrame(r)
   let indentW = dp(16)
@@ -1049,6 +1070,8 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
     rows[ti].open = not rows[ti].open
     ev.toggled = true
     ev.row = ti
+  # (0.99.49: in the newer looks the first column in from the chosen row's end)
+  let padL = if not glassLook(): 0 elif lumenLook(): dp(8) else: dp(5)
   # header: resizing by the edges
   var x = x0
   for ci in 0 ..< cols.len:
@@ -1071,7 +1094,7 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
       let k = (ui.my - body.y + oy) div rowH
       if k in 0 .. shown.high:
         let i = shown[k]
-        let boxX = x0 + rows[i].level * indentW
+        let boxX = x0 + padL + rows[i].level * indentW
         if hasKids(rows, i) and ui.mx >= boxX and ui.mx < boxX + indentW:
           toggleAt(i, result)
         else:
@@ -1149,32 +1172,49 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
   oy = clamp(oy, 0, maxNow)
   let top = oy div rowH
   # draw
-  fill(rect(r.x, r.y, area.w + 2, area.h + 2), th.field)
-  box(rect(r.x, r.y, area.w + 2, area.h + 2), th.edge)
-  if vBar and hBar: fill(r.x + r.w - SbW, r.y + r.h - SbW, SbW, SbW, th.face)
+  let glass = glassLook()
+  let whole = if glass: r else: rect(r.x, r.y, area.w + 2, area.h + 2)
+  var face: ViewFace
+  if glass:                                            # (0.99.49: a table's face and header, `grid`'s)
+    face = beginView(whole, th.field)
+    if vBar: scrollBarPaint(id + 9, vLane, true, oy, maxNow, max(rowH, body.h - rowH))
+    if hBar: scrollBarPaint(id + 15, hLane, false, sx, maxX, max(10, area.w - 20))
+  else:
+    fill(whole, th.field)
+    box(whole, th.edge)
+  let hdrBack = mixColor(th.field, th.fieldText, if themeIsDark(th): 0.08 else: 0.035)
+  if glass:
+    viewBand(face, rect(area.x, area.y, whole.w - 2, hdrH), hdrBack)
+    if vBar: hline(area.x + area.w, area.y + hdrH - 1, whole.w - 2 - area.w, glassHair())
+  elif vBar and hBar: fill(r.x + r.w - SbW, r.y + r.h - SbW, SbW, SbW, th.face)
   pushClip(area)
   x = x0
   for ci in 0 ..< cols.len:
     let hr = rect(x, area.y, widths[ci], hdrH)
-    fill(hr, th.face)
-    hline(hr.x, hr.y, hr.w - 1, th.light)
-    vline(hr.x, hr.y, hr.h - 1, th.light)
-    hline(hr.x, hr.y + hr.h - 1, hr.w, th.edge)
-    vline(hr.x + hr.w - 1, hr.y, hr.h, th.edge)
+    if glass:
+      hline(hr.x, hr.y + hr.h - 1, hr.w, glassHair())
+      vline(hr.x + hr.w - 1, hr.y + hr.h div 4, hr.h div 2, glassHair())
+    else:
+      fill(hr, th.face)
+      hline(hr.x, hr.y, hr.w - 1, th.light)
+      vline(hr.x, hr.y, hr.h - 1, th.light)
+      hline(hr.x, hr.y + hr.h - 1, hr.w, th.edge)
+      vline(hr.x + hr.w - 1, hr.y, hr.h, th.edge)
     pushClip(intersect(rect(hr.x + 1, hr.y, hr.w - 2, hr.h), area))
     let tw = textWidth(cols[ci].title)
     let tx = case cols[ci].align
-             of alLeft: hr.x + 4
+             of alLeft: hr.x + 4 + (if ci == 0: padL else: 0)
              of alCenter: hr.x + (hr.w - tw) div 2
              of alRight: hr.x + hr.w - 5 - tw
-    text(tx, hr.y + (hr.h - FontH) div 2, cols[ci].title, th.text)
+    text(tx, hr.y + (hr.h - FontH) div 2, cols[ci].title,
+         if glass: mixColor(th.fieldText, th.field, 0.3) else: th.text)
     popClip()
     x += widths[ci]
   if x < area.x + area.w:
-    fill(x, area.y, area.x + area.w - x, hdrH, th.face)
-    hline(x, area.y + hdrH - 1, area.x + area.w - x, th.edge)
+    if not glass: fill(x, area.y, area.x + area.w - x, hdrH, th.face)
+    hline(x, area.y + hdrH - 1, area.x + area.w - x, if glass: glassHair() else: th.edge)
   pushClip(body)
-  let rowW = min(area.w, x - area.x)
+  let rowW = if glass: max(area.w, x - area.x) else: min(area.w, x - area.x)
   for k in top ..< min(shown.len, top + vis + 2):
     let i = shown[k]
     let row = rows[i]
@@ -1193,7 +1233,7 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
         pushClip(intersect(rect(cr.x, cr.y, cr.w - 1, cr.h), body))
         let v = if ci < row.cells.len: row.cells[ci] else: ""
         if ci == 0:
-          let bx = cr.x + row.level * indentW
+          let bx = cr.x + padL + row.level * indentW
           if parent:
             let bs = dp(9)
             let b = rect(bx + (indentW - bs) div 2, y + (rowH - bs) div 2, bs, bs)
@@ -1215,12 +1255,14 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
                    of alRight: cr.x + cr.w - 5 - tw
           text(tx, y + (rowH - FontH) div 2, v, fg, bold)
         popClip()
-      vline(cx + widths[ci] - 1, y, rowH, th.face)
+      if not glass: vline(cx + widths[ci] - 1, y, rowH, th.face)
       cx += widths[ci]
-    hline(area.x, y + rowH - 1, rowW, th.face)
-    if selected and hit.focused: dots(rect(area.x, y, rowW, rowH - 1), th.selectText)
+    if not glass: hline(area.x, y + rowH - 1, rowW, th.face)
+    elif not selected: hline(area.x + dp(8), y + rowH - 1, rowW - dp(16), mixColor(th.field, th.fieldText, 0.07))
+    if selected and hit.focused and not glass: dots(rect(area.x, y, rowW, rowH - 1), th.selectText)
   popClip()
   popClip()
+  endView(face)
   if accessOn:
     # (a tree: each row an item at its depth, its other cells told after its name)
     accessBegin(arTree, "", r, id, takesLabel = true)

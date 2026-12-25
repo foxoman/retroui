@@ -608,9 +608,34 @@ type PieGeo = object
 var pie: PieGeo
 var histEdges: seq[float]
 
+const softColors = [color(242, 128, 40), color(48, 164, 108), color(142, 84, 214), color(0, 157, 173),
+                    color(225, 70, 120), color(222, 162, 24), color(86, 98, 214), color(160, 108, 68),
+                    color(126, 134, 146)]
+  ## (0.99.49) The newer looks' series after the first, which is the accent's.
+
 proc palColor(o: ChartOpts; i: int): Color =
-  if o.palette.len > 0: o.palette[i mod o.palette.len]
-  else: chartColors[i mod chartColors.len]
+  if o.palette.len > 0: return o.palette[i mod o.palette.len]
+  if not glassLook(): return chartColors[i mod chartColors.len]
+  # (0.99.49: the VGA palette is 3.1's: in the newer looks the accent, then colors as quiet as it,
+  # the one nearest the accent left out)
+  let a = accentColor()
+  if i mod softColors.len == 0: return a
+  var near = 0
+  var least = high(int)
+  for k, c in softColors:
+    let d = abs(int(c.r) - int(a.r)) + abs(int(c.g) - int(a.g)) + abs(int(c.b) - int(a.b))
+    if d < least: (least, near) = (d, k)
+  var k = i mod softColors.len - 1
+  if k >= near: inc k
+  softColors[k]
+
+proc axisInk(): Color {.inline.} =
+  ## The zero line's and the axes': black in 3.1, a quiet line in the newer looks.
+  if glassLook(): mixColor(th.field, th.fieldText, 0.38) else: th.fieldText
+
+proc sideAxis(x, y, h: int) =
+  ## The line up a chart's side; the newer looks leave it to the grid's.
+  if not glassLook(): vline(x, y, h, th.fieldText)
 
 proc seriesColor(o: ChartOpts; s: Series; k: int): Color =
   if s.color.a != 0: return s.color
@@ -630,6 +655,26 @@ proc gridColor(): Color = mixColor(th.field, th.fieldText, 0.13)
 
 proc darker(c: Color): Color = mixColor(c, color(0, 0, 0), 0.35)
 proc lighter(c: Color): Color = mixColor(c, color(255, 255, 255), 0.3)
+
+proc drawBar(br: Rect; c: Color; isHot: bool; ends = 0; many = false) =
+  ## A bar. `ends`: its free end -- 1 up, 2 down, 3 right, 4 left --, round in the newer looks
+  ## (0.99.49; not where there are `many`).
+  let cc = if isHot: lighter(c) else: c
+  if glassLook() and not glossLook():
+    let rad = min(dpf(3.0), float(min(br.w, br.h)) / 2)
+    if ends == 0 or many or rad < 1.5: fill(br, cc)
+    else:
+      let k = int(ceil(rad)) + 1
+      pushClip(br)
+      roundRect(case ends
+                of 1: rect(br.x, br.y, br.w, br.h + k)
+                of 2: rect(br.x, br.y - k, br.w, br.h + k)
+                of 3: rect(br.x - k, br.y, br.w + k, br.h)
+                else: rect(br.x, br.y, br.w + k, br.h), rad, cc, false)
+      popClip()
+    return
+  fill(br, cc)
+  if br.w >= 4 and br.h >= 3: box(br, darker(c))
 
 proc shown(hidden, k: int): bool {.inline.} = k >= 30 or (hidden and (1 shl k)) == 0
 
@@ -973,10 +1018,8 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
         let x0 = float(plot.x) + s0
         rect(iround((x0)), iround((min(p, q))), max(1, iround((x0 + bw)) - iround((x0))),
              max(1, iround((abs(q - p)))))
-  proc drawBar(br: Rect; c: Color; isHot: bool) =
-    let cc = if isHot: lighter(c) else: c
-    fill(br, cc)
-    if br.w >= 4 and br.h >= 3: box(br, darker(c))
+  # (0.99.16, 0.99.49: at the module's level, not a proc in here -- one that captures a local makes its
+  # room each frame)
   template label(br: Rect; v: float; f: NumFormat; inside = false) =
     block:
       let s = fmtValue(v, f)
@@ -1004,7 +1047,8 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
         if not ok(v): continue
         let br = barRect(i, 0.0, v, j, bars.len)
         let c = pointColor(o, ser[k], k, i)
-        drawBar(br, c, hot == (k, i) or hot == (-1, i))
+        drawBar(br, c, hot == (k, i) or hot == (-1, i),
+                if horiz: (if v < 0: 4 else: 3) elif v < 0: 2 else: 1, n > 400)
         hits.add (br, k, i)
         if o.dataLabels: label(br, v, o.format)
   of chStacked, chStacked100:
@@ -1168,10 +1212,10 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
       dots(rect(x, plot.y, 1, plot.h), th.gray)
   # the zero line and the axis
   if horiz:
-    vline(iround((zero)), plot.y, plot.h, th.fieldText)
+    vline(iround((zero)), plot.y, plot.h, axisInk())
   else:
-    hline(plot.x, iround((zero)), plot.w, th.fieldText)
-    vline(plot.x, plot.y, plot.h + 1, th.fieldText)
+    hline(plot.x, iround((zero)), plot.w, axisInk())
+    sideAxis(plot.x, plot.y, plot.h + 1)
   popClip()
 
 proc histogramChart(ser: openArray[Series]; o: ChartOpts; area: Rect; hot: (int, int)) =
@@ -1227,8 +1271,8 @@ proc histogramChart(ser: openArray[Series]; o: ChartOpts; area: Rect; hot: (int,
       fill(br, if hot == (0, k): lighter(c) else: c)
       box(br, darker(c))
     hits.add (rect(x0, plot.y, max(1, x1 - x0), plot.h), 0, k)
-  hline(plot.x, plot.y + plot.h, plot.w, th.fieldText)
-  vline(plot.x, plot.y, plot.h + 1, th.fieldText)
+  hline(plot.x, plot.y + plot.h, plot.w, axisInk())
+  sideAxis(plot.x, plot.y, plot.h + 1)
 
 var pieGaps: seq[(float, float, float, float)]   # (each slice's centre and angles: its gaps drawn after)
 
@@ -1378,8 +1422,8 @@ proc scatterChart(kind: ChartKind; ser: openArray[Series]; o: ChartOpts; area: R
   if o.xTitle.len > 0:
     centerText(plot.x + plot.w div 2, area.y + area.h - FontH, o.xTitle, secondaryText())
   if o.yTitle.len > 0: text(area.x, area.y - FontH div 2 + 1, o.yTitle, secondaryText())
-  hline(plot.x, plot.y + plot.h, plot.w, th.fieldText)
-  vline(plot.x, plot.y, plot.h + 1, th.fieldText)
+  hline(plot.x, plot.y + plot.h, plot.w, axisInk())
+  sideAxis(plot.x, plot.y, plot.h + 1)
   pushClip(rect(plot.x + 1, area.y, plot.w + dp(10), plot.y + plot.h - area.y))
   let maxR = clamp(float(min(plot.w, plot.h)) / 10, dpf(8), dpf(36))
   for k in 0 ..< ser.len:
@@ -1928,9 +1972,15 @@ proc drawTip(x, y: int; head: string; lines: openArray[(string, Color)]) =
   if tx + w > ui.w - 2: tx = max(2, x - w - dp(8))
   if ty + h > ui.h - 2: ty = max(2, y - h - dp(8))
   let r = rect(tx, ty, w, h)
-  fill(rect(r.x + 2, r.y + 2, r.w, r.h), th.shadow)
-  fill(r, th.tip)
-  box(r, th.frame)
+  if glassLook():
+    let rad = dpf(6.0)
+    softRoundRect(rect(r.x, r.y + dp(2), r.w, r.h), rad, dpf(10.0), withAlpha(color(0, 0, 0), 60))
+    roundRect(r, rad, th.tip, false)
+    roundFrame(r, rad, 1, glassHair(), false)
+  else:
+    fill(rect(r.x + 2, r.y + 2, r.w, r.h), th.shadow)
+    fill(r, th.tip)
+    box(r, th.frame)
   var yy = r.y + dp(4)
   if head.len > 0:
     text(r.x + dp(6), yy, fitText(head, r.w - dp(12), style(bold = true))[], th.tipText, true)
@@ -2023,9 +2073,12 @@ proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series
   let hotPrev = if st.aux2 > 0: ((st.aux2 - 1) div 1_000_000 - 1, (st.aux2 - 1) mod 1_000_000)
                 else: (-2, -2)
   let hot = if exporting(): (-2, -2) else: hotPrev
+  var face: ViewFace
   if o.frame:
-    fill(r, th.field)
-    box(r, th.edge)
+    if glassLook(): face = beginView(r, th.field)
+    else:
+      fill(r, th.field)
+      box(r, th.edge)
   var inner = inset(r, dp(8))
   pushClip(inset(r, 1))
   # titles
@@ -2130,6 +2183,7 @@ proc chartImpl(kind: ChartKind; labels: openArray[string]; ser: openArray[Series
     if off: hline(tx, lr.y + 1 + FontH div 2, textWidth(t[]), th.gray)
     if hovered(lr): hline(tx, lr.y + FontH, textWidth(t[]), th.fieldText)
   popClip()
+  endView(face)
   # what is under the mouse, tapped, or chosen with the keys
   proc targetAt(px, py: int): (int, int) =
     if pie.on:

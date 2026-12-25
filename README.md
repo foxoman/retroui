@@ -79,7 +79,8 @@ and [llms.txt](llms.txt): the kit in the words it needs.
 
 ## What you get
 
-- **Controls for real work.** Data grids of 100,000 rows, forms with checks,
+- **Controls for real work.** Data grids of 100,000 rows the user sorts,
+  groups, filters and arranges, forms with checks,
   trees, property grids, calendars, 21 kinds of chart, reports and PDF, a rich
   text and a code editor, maps, a 3D view, a canvas -- and a phone's own
   controls: bars, sheets, swipes, wheels, pull to refresh.

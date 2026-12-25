@@ -936,6 +936,9 @@ proc makeGlSwapchainImpl(): bool =
   discard gf.swapchainImages(vk.dev, gSwap, addr k, nil)
   gSwapImgs.setLen(k)
   if k > 0: discard gf.swapchainImages(vk.dev, gSwap, addr k, addr gSwapImgs[0])
+  # (0.99.49, Ramsa TV's 2: a queue can hold all but the one shown and the one drawn)
+  setReportFact("Vulkan's window images", $count & " asked for, the least the window allows; the system made " & $k &
+                (if ink: "" else: ": at most " & $max(0, int(k) - 2) & " wait behind the one shown"))
   # (0.99.12: the images as the kit's textures -- drawn into straight, a view and a framebuffer each;
   # else only their layouts kept)
   let fmt = fmts[pick].format

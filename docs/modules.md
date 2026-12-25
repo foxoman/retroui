@@ -25,6 +25,7 @@ Each module's own page, with every name in it, is in
 | `desktop` • | windows in the window, find and replace, shortcuts, the About box |
 | `dashboard` •, `planning` • | tiles, rings, meters, trends; kanban, Gantt, agenda, org charts |
 | `shellparts` •, `threadrow` • | a sidebar, a command palette, rows dragged into order; a thread's replies |
+| `tableview` • | a table the user sorts, groups, filters and arranges, over your rows |
 | `shelves` | a film or music service's rows of posters |
 | `charts` • | 21 kinds of chart, CSV tables |
 | `typeforms` • | a form and a grid made from your own type |
@@ -138,7 +139,7 @@ Each module's own page, with every name in it, is in
 | Module | What is in it |
 |---|---|
 | `report` •, `pdf` •, `templates` • | reports from HTML or Nim, PDF, printing, text with fields |
-| `pdfview`, `pdfread` | PDF shown and read |
+| `pdfview`, `pdfread` | PDF shown and read: its pages, its words, its table of contents |
 | `infographics`, `diagrams`, `citations`, `calendarmaker` | charts as SVG; slides' diagrams; a bibliography; calendars to print |
 | `publish`, `flipbook`, `idml` | e-books and web pages; pages that turn; a layout program's files |
 
@@ -189,7 +190,7 @@ or a layout program calls things.
 
 `appicon`, `sign`, `msix`, `macapp`, `apkinfo`, `peres`, `buildjobs`, `hotbuild`,
 `hotreload`, `tinybuild` (what `retrokit tiny` tells the compiler), `appcheck`, `checkrun`
-(`retrokit check`), `applewhy` (`--usage`) are the tools' own. `gpuframes`, `gpubackend`, `gpucompute`,
+(`retrokit check`), `applewhy` (`--usage`), `pgolearn` (`--pgo`) are the tools' own. `gpuframes`, `gpubackend`, `gpucompute`,
 `vulkan`, `angle`, `d3dbuilt`, `gpushaders`, `glapi` are the GPU's: the kit
 picks by itself ([which API draws](manual/speed-and-size.md#which-api-draws)).
 `simd`, `simdkit`, `unpacking`, `envread`, `etc2dec`, `dastkhatdata`,

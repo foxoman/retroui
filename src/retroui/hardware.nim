@@ -25,6 +25,10 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, osproc, times, streams]
+when not (defined(wasm) or defined(windows) or defined(ios)):
+  import std/locks
+  import offframe
+  from uirelays import interruptWaitEvent
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target
 when not (defined(windows) or (defined(macosx) and not defined(ios))): import std/math
@@ -252,16 +256,73 @@ when not (androidApp or defined(ios) or defined(macosx) or defined(windows) or d
         return (try: clamp(parseFloat(o[s ..< k]) / 100, 0.0, 1.0) except ValueError: -1.0)
     -1.0
 
-var volCache: tuple[at: float; v: float] = (-100.0, -1.0)
+# (0.99.49, Ramsa TV's 4: "system: volume 6.4 ms" of a frame a finger had just begun -- Android's
+# volume is a call to another process, a computer's a program started. It is asked the first time it is
+# wanted, then on the kit's thread, the last answer given meanwhile: the volume as it was a third of a
+# second ago at most, and a frame when it changed)
+const volumeKept = androidApp or not (defined(ios) or defined(windows) or defined(wasm))
+when volumeKept:
+  var
+    volLock: Lock
+    volNow = -2.0                  # guarded by volLock (-2 never asked)
+    volSteps = 0                   # ... (Android's: how many there are)
+    volAsking = false              # ...
+    volSet = 0                     # ... (how many times the app set it: an answer from before is dropped)
+    volAt = -100.0                 # (the UI thread's: when it was asked last)
+  initLock(volLock)
+
+  proc askVolume(): tuple[v: float; steps: int] {.gcsafe.} =
+    {.cast(gcsafe).}:
+      result = (-1.0, 0)
+      when androidApp:
+        if not javaAvailable(): return
+        let p = javaStatic("org.retro.RetroHardware", "volume", jactivity()).splitWhitespace
+        if p.len < 2: return
+        try:
+          result.steps = parseInt(p[1])
+          result.v = parseFloat(p[0]) / max(1.0, float(result.steps))
+        except ValueError: discard
+      elif defined(macosx):
+        let o = outOf("osascript", ["-e", "output volume of (get volume settings)"])
+        result.v = try: parseFloat(o) / 100 except ValueError: -1.0
+      else: result.v = linuxVolume()
+
+  proc volumeSoon() =
+    ## (asked on the kit's thread, one question at a time)
+    var set = 0
+    withLock volLock:
+      if volAsking: return
+      volAsking = true
+      set = volSet
+    offFrame(proc () {.gcsafe.} =
+      let a = askVolume()
+      var changed = false
+      {.cast(gcsafe).}:
+        withLock volLock:
+          volAsking = false
+          if volSet == set:
+            changed = abs(a.v - volNow) > 0.001
+            volNow = a.v
+            volSteps = a.steps
+        if changed: interruptWaitEvent()          # (a frame, to show it)
+    , "system: volume")
 
 proc volume*(): float =
   ## The sound's volume, 0 .. 1 (a phone's music volume; a computer's speakers'); -1 when it
-  ## can't be told.
-  when androidApp:
-    if not javaAvailable(): return -1
-    let p = javaStatic("org.retro.RetroHardware", "volume", jactivity()).splitWhitespace
-    if p.len < 2: return -1
-    try: parseFloat(p[0]) / max(1.0, parseFloat(p[1])) except ValueError: -1.0
+  ## can't be told. (0.99.49) Asked off the frame after the first time: ask it as the page with the
+  ## slider opens, not as the finger comes down on it.
+  when volumeKept:
+    var v = 0.0
+    withLock volLock: v = volNow
+    if v < -1.5:
+      let a = askVolume()
+      withLock volLock: (volNow, volSteps) = (a.v, a.steps)
+      volAt = epochTime()
+      return a.v
+    if epochTime() - volAt > 0.3:
+      volAt = epochTime()
+      volumeSoon()
+    v
   elif defined(ios):
     try: float(objcSend(float32, objcSend(ObjcId, objcClass("AVAudioSession"), "sharedInstance"), "outputVolume"))
     except CatchableError: -1.0
@@ -272,16 +333,7 @@ proc volume*(): float =
     # IAudioEndpointVolume::GetMasterVolumeLevelScalar
     if cast[proc (s: ComObj; v: ptr float32): int32 {.stdcall.}](ev.vt[9])(ev, addr f) != 0: return -1
     float(f)
-  elif defined(macosx):
-    if epochTime() - volCache.at < 0.5: return volCache.v
-    let o = outOf("osascript", ["-e", "output volume of (get volume settings)"])
-    volCache = (epochTime(), (try: parseFloat(o) / 100 except ValueError: -1.0))
-    volCache.v
-  elif defined(wasm): -1.0
-  else:
-    if epochTime() - volCache.at < 0.5: return volCache.v
-    volCache = (epochTime(), linuxVolume())
-    volCache.v
+  else: -1.0
 
 proc canVolume*(): bool =
   ## The app can set the volume here (`setVolume`; iOS only tells it).
@@ -293,21 +345,35 @@ proc setVolume*(v: float; show = false): bool {.discardable.} =
   ## The volume `v` (0 .. 1); `show`: the system's own volume bar shows it (Android). False
   ## when it can't (iOS: only the user sets it).
   let v = clamp(v, 0.0, 1.0)
-  volCache = (epochTime(), v)
   when androidApp:
-    if not javaAvailable(): return false
-    let p = javaStatic("org.retro.RetroHardware", "volume", jactivity()).splitWhitespace
-    let mx = if p.len >= 2: (try: parseInt(p[1]) except ValueError: 15) else: 15
-    javaStatic("org.retro.RetroHardware", "setVolume", jactivity(), int(v * float(mx) + 0.5), show) == "1"
+    # (0.99.49: off the frame as well: a finger along a slider sets it each frame -- a step is told
+    # once, the system's own number of them known from the first question)
+    if not javaAvailable() or volume() < 0: return false
+    var steps = 0
+    var step, was: int
+    withLock volLock:
+      steps = max(1, volSteps)
+      step = int(v * float(steps) + 0.5)
+      was = int(volNow * float(steps) + 0.5)
+      volNow = float(step) / float(steps)
+      inc volSet
+    volAt = epochTime()
+    if step != was or show:
+      offFrame(proc () {.gcsafe.} =
+        {.cast(gcsafe).}: discard javaStatic("org.retro.RetroHardware", "setVolume", jactivity(), step, show)
+      , "system: the volume set")
+    true
   elif defined(windows):
     let ev = endpointVolume()
     if ev == nil: return false
     cast[proc (s: ComObj; v: float32; ctx: pointer): int32 {.stdcall.}](ev.vt[7])(ev, float32(v), nil) == 0
+  elif defined(ios) or defined(wasm): false          # (before macosx: it is said of iOS as well)
   elif defined(macosx):
+    withLock volLock: (volNow, volSet) = (v, volSet + 1)
     spawnQuiet("osascript", ["-e", "set volume output volume " & $int(v * 100 + 0.5)])
     true
-  elif defined(ios) or defined(wasm): false
   else:
+    withLock volLock: (volNow, volSet) = (v, volSet + 1)
     let wp = findExe("wpctl")
     if wp.len > 0:
       spawnQuiet(wp, ["set-volume", "@DEFAULT_AUDIO_SINK@", formatFloat(v, ffDecimal, 2)])

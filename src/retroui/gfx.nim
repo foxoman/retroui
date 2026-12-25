@@ -7,6 +7,7 @@
 ## changed.
 
 from rawsort import sort
+from uirelays/target import androidApp   # (an APK, not a program in Termux)
 import std/[tables, math, strutils, hashes, monotimes, times]
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
@@ -172,6 +173,13 @@ var
 when defined(windows) and not defined(retroFake):
   proc SystemParametersInfoW(action, param: uint32; pv: pointer; winIni: uint32): int32 {.
     stdcall, winapi: "user32", importc.}
+
+proc lettersAlways*(): bool =
+  ## (Windows: the user asks for the access keys underlined always, not only while Alt is held:
+  ## `accessLetters`)
+  when defined(windows) and not defined(retroFake):
+    var cues: int32 = 0
+    result = SystemParametersInfoW(0x100A, 0, addr cues, 0) != 0 and cues != 0     # (SPI_GETKEYBOARDCUES)
 
 proc screenStripsBgr(): bool =
   ## The screen's color strips are blue, green, red from the left (Windows
@@ -373,6 +381,15 @@ proc beginNoMirror*(area: Rect) =
 proc endNoMirror*() =
   ## Ends `beginNoMirror`.
   if noMirror.len > 0: noMirror.setLen(noMirror.len - 1)
+
+template unmirrored*(area: Rect; body: untyped) =
+  ## (0.99.49) `body` drawn as it is where `area` is, in a right-to-left interface too: a check mark, a
+  ## clock, a logo -- what a mirror would turn into another sign. Within `beginNoMirror` nothing more.
+  if mirrorW > 0 and noMirror.len == 0:
+    beginNoMirror(area)
+    body
+    endNoMirror()
+  else: body
 
 proc mirrorRect(r: var Rect) {.inline.} =
   if noMirror.len > 0: r.x += noMirror[^1]
@@ -720,6 +737,13 @@ proc timedDue*(): int =
   for p in timedParts: every = min(every, p.every)
   timedAt + every
 
+var
+  timedBase: tuple[draw, text, img, path, bitmaps: int]
+    # (0.99.49: how much the frame itself put in the arenas: what comes after is its timed parts'
+    # last drawing. It was never taken back -- a placeholder left shimmering, a spinner with no other
+    # frame, added its points thirty times a second for as long as it showed)
+  timedCmds: seq[Cmd]            # (a part's new commands on their way to its place: the room kept)
+
 proc redrawTimed*(now: int): bool =
   ## (0.99.36) The frame's timed parts drawn again at `now`, in place of what they drew -- the rest
   ## of the frame's commands as they are; true when done (then `present` shows it). False when
@@ -727,6 +751,14 @@ proc redrawTimed*(now: int): bool =
   if timedParts.len == 0 or timedFrame != drawCount: return false
   for p in timedParts:
     if p.layer notin 0 ..< MaxLayers or p.a > p.b or p.b > layers[p.layer].len: return false
+  if timedBase.draw != drawCount:
+    timedBase = (drawCount, arena.len, imgArena.len, pathArena.len, frameBitmaps.len)
+  else:
+    # (every timed part is drawn anew below: what they put there the last time is nobody's)
+    arena.setLen(timedBase.text)
+    imgArena.setLen(timedBase.img)
+    pathArena.setLen(timedBase.path)
+    frameBitmaps.setLen(timedBase.bitmaps)
   let keepLayer = curLayer
   let keepClip = curClip
   var moved = false
@@ -743,12 +775,17 @@ proc redrawTimed*(now: int): bool =
       layers[l].setLen(mark)
     else:
       # (as many commands as it drew now, where it drew before; those after it on its layer moved)
-      var nl = newSeqOfCap[Cmd](mark - (b - a) + n)
-      if a > 0: nl.add layers[l].toOpenArray(0, a - 1)
-      nl.add layers[l].toOpenArray(mark, mark + n - 1)
-      if mark > b: nl.add layers[l].toOpenArray(b, mark - 1)
-      layers[l] = move nl
+      # (0.99.49: in place -- the whole layer was made anew, 0.4 MB thirty times a second)
+      timedCmds.setLen(0)
+      for j in mark ..< mark + n: timedCmds.add layers[l][j]
       let d = n - (b - a)
+      if d > 0:
+        layers[l].setLen(mark + max(d, n))          # (never shorter than it is now while it is read)
+        for j in countdown(mark - 1, b): layers[l][j + d] = layers[l][j]
+      else:
+        for j in b ..< mark: layers[l][j + d] = layers[l][j]
+      for j in 0 ..< n: layers[l][a + j] = timedCmds[j]
+      layers[l].setLen(mark + d)
       for q in k + 1 ..< timedParts.len:
         if timedParts[q].layer == l and timedParts[q].a >= b:
           timedParts[q].a += d
@@ -904,6 +941,18 @@ proc reserveFill*(): int =
   ## background, drawn before its items).
   result = layers[curLayer].len
   layers[curLayer].add Cmd(kind: ckFill)
+
+const FillPending = 1'u16      ## (a fill's flag: reserved, its color said: `promiseFill`)
+
+proc promiseFill*(i: int; under: Rect; c: Color) =
+  ## (0.99.49) What the fill `i` from `reserveFill` will be: `c` under everything in `under` -- a
+  ## card as wide as that, from its top down (its height not known yet: `under.h` is not looked at)
+  ## --, so that what is drawn on it before it is there knows what it is on (`groundAt`).
+  if i < 0 or i >= layers[curLayer].len: return
+  var q = rect(under.x, under.y, under.w, 1_000_000)
+  if mirrorW > 0: mirrorRect(q)
+  layers[curLayer][i] = Cmd(kind: ckFill, color: pack(c), flags: FillPending, clip: q,
+                            mag: (if c.a == 0: 255'i32 else: int32(c.a)))
 
 proc patchFill*(i: int; r: Rect; c: Color) =
   ## Fills in the fill `i` from `reserveFill`: `r` in `c`.
@@ -1121,12 +1170,20 @@ proc setUiFontFile*(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes
   uiFontSel = ufSans                     # (made to apply again)
   setUiFont(ufFile)
 
+template saysOwnFont() =
+  ## (0.99.49, the web: a font given in the code marks the program as one with its own font -- the
+  ## words `retrokit web` looks for in it --, so its page does not bring FreeSans at the start. Only
+  ## `-d:retroAppFont...` did)
+  when defined(wasm):
+    {.emit: """{ static const char retroOwnFont[] = "retro_own_font"; __asm__ volatile("" : : "r"(retroOwnFont)); }""".}
+
 proc setUiFontFile*(regular: sink string; bold: sink string = ""; italic: sink string = "";
                     boldItalic: sink string = "") =
   ## A font of the user's as the UI's (TrueType bytes, taken over; `bold`, `italic`,
   ## `boldItalic`: its other styles, or "" to make them from the regular): `ufFile`. Raises
   ## `FontError` when it is not a font we read.
   proc held(s: sink string): FontBytes = (if s.len > 0: fontBytes(s) else: nil)
+  saysOwnFont()
   setUiFontFile(fontBytes(regular), held(bold), held(italic), held(boldItalic))
 
 proc setUiFontVariable*(d: FontBytes; regular = 400.0; bold = 700.0; opticalSize = true) =
@@ -1151,6 +1208,7 @@ proc setUiFontVariable*(d: FontBytes; regular = 400.0; bold = 700.0; opticalSize
 proc setUiFontVariable*(data: sink string; regular = 400.0; bold = 700.0; opticalSize = true) =
   ## `setUiFontVariable` of a font file's bytes (taken over). Raises `FontError` when it is not a
   ## font we read.
+  saysOwnFont()
   setUiFontVariable(fontBytes(data), regular, bold, opticalSize)
 
 
@@ -3819,6 +3877,93 @@ proc glyphsMadeText(): string {.nimcall.} =
 
 glyphsMadeHook = glyphsMadeText
 
+# ---- (0.99.49) letters learnt: what the frames of the last run made, made ahead in this one ----------
+#
+# Ramsa TV's player made 92 glyphs in its first frame, in ten sizes; `warmText` makes them ahead for who
+# lists a page's words and styles. The kit can keep the list itself: each glyph a frame had to make is
+# noted (its font, size, place between two pixels: its key in the glyph cache, never the text), kept in
+# the app's folder for caches, and made while nothing moves in the next run -- by the second start
+# every page seen before opens with its letters ready. On on a phone and a tablet (`setLearnLetters`);
+# a desktop makes them in a millisecond or two.
+
+const
+  LettersMost = 1200                       # (glyphs kept: some 0.4 MB of them drawn)
+  LetterBits = (1'u64 shl 50) - 1          # (a key without the fonts' generation)
+
+var
+  learnLetters* = androidApp or defined(ios)
+    ## (0.99.49) The glyphs the frames make noted, for the next run (`setLearnLetters`).
+  letters: seq[uint64]                     # (the last run's, then this one's new ones)
+  lettersAt = 0                            # (the next to make ahead: those before are made)
+  lettersOld = 0                           # (how many are the last run's)
+  lettersMade = 0
+
+proc setLearnLetters*(on: bool) = learnLetters = on
+  ## (0.99.49) The glyphs each page had to make kept for the next run, which makes them while nothing
+  ## moves -- so a page's first frame finds its letters ready without a `warmText` of its words -- or
+  ## not. On on a phone and a tablet. Set before the app starts.
+
+proc learnLetter(key: uint64) =
+  if letters.len >= LettersMost: return
+  for k in letters:
+    if k == key: return
+  letters.add key
+
+proc lettersLearnt*(): tuple[known, made, new: int] =
+  ## (0.99.49) How many glyphs the last run left, how many of them were made ahead in this one, how
+  ## many this one added.
+  (lettersOld, lettersMade, letters.len - lettersOld)
+
+proc lettersWaiting*(): int = max(0, lettersOld - lettersAt)
+  ## (0.99.49) The last run's glyphs still to make ahead.
+
+proc facePrint(id: FaceId): uint32 =
+  ## (what tells a font from another of its place: an update brings one with other glyphs)
+  let f = face(id)
+  result = 2166136261'u32
+  for cp in [int('A'), int('g'), int('0'), int('z'), 0xE9, 0x416, 0x627, 0x64A, 0x660, 0x20AC]:
+    result = (result xor uint32(f.glyphOf(cp) and 0xFFFFFF)) * 16777619'u32
+
+proc lettersText*(): string =
+  ## (0.99.49) The glyphs learnt, to be kept in a file: eight bytes each after the fonts they are of.
+  if letters.len == 0: return ""
+  var used: set[uint8]
+  for k in letters: used.incl uint8((k shr 16) and 0xFF)
+  result = "RNLT1" & char(card(used))
+  for u in used:
+    result.add char(u)
+    let p = if faceMade(FaceId(u)): facePrint(FaceId(u)) else: 0'u32
+    for i in 0 .. 3: result.add char((p shr (8 * i)) and 0xFF)
+  for k in letters:
+    for i in 0 .. 7: result.add char((k shr (8 * i)) and 0xFF)
+
+var letterPrints: array[256, uint32]       # (each font's as the last run had it; 0 not said)
+
+proc lettersFrom*(data: string) =
+  ## (0.99.49) What `lettersText` wrote, read back: made ahead from now on (`prepareLetters`).
+  if data.len < 6 or not data.startsWith("RNLT1"): return
+  let n = ord(data[5])
+  var at = 6
+  if data.len < at + 5 * n: return
+  for f in 0 ..< n:
+    var p = 0'u32
+    for i in 0 .. 3: p = p or (uint32(ord(data[at + 1 + i])) shl (8 * i))
+    letterPrints[ord(data[at])] = p
+    at += 5
+  var old: seq[uint64]
+  while at + 8 <= data.len and old.len < LettersMost:
+    var k = 0'u64
+    for i in 0 .. 7: k = k or (uint64(ord(data[at + i])) shl (8 * i))
+    let f = int((k shr 16) and 0xFF)
+    if f <= ord(high(FaceId)) and (k and LetterBits) == k: old.add k
+    at += 8
+  # (this run's own first frames made some meanwhile: after them)
+  for k in letters:
+    if k notin old and old.len < LettersMost: old.add k
+  swap(letters, old)
+  lettersOld = letters.len
+  lettersAt = 0
+
 proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int; grow = 0): int32 =
   ## The rendered glyph, from a cache where each glyph has two places (two
   ## array look-ups): its slot, or (when glyphs of this frame hold both) a
@@ -3840,6 +3985,7 @@ proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int; grow = 0): int3
   if profOn:
     profCount("CPU glyphs rendered", 1)
     if not warmingAhead: noteGlyphMade(f, sq, gid)
+  if learnLetters and not warmingAhead: learnLetter((key - 1) and LetterBits)
   # (rendered where it is kept -- into the room of the glyph it takes the place of: nothing
   # allocated, 0.99.5)
   template renderTo(m: var Mask) =
@@ -3967,6 +4113,36 @@ proc prepareTextAhead*(budgetMs = 3.0; mostMs = 8.0): int =
   arena.setLen(a0)
   prepGlyphs.setLen(g0)
   prepSpans.setLen(s0)
+
+proc prepareLetters*(budgetMs = 4.0; color = Color(r: 0, g: 0, b: 0, a: 255)): int =
+  ## (0.99.49; the kit calls it while the app waits for input and nothing moves) The glyphs the last run
+  ## had to make made now, `budgetMs` at most, and sent to the GPU's atlas where it has room (`color`:
+  ## the text's most, for the small ones). A font not used yet in this run is unpacked on a thread first.
+  if lettersWaiting() == 0: return 0
+  let t0 = getMonoTime()
+  let lcdNow = subpixelNow()
+  warmingAhead = true
+  while lettersAt < lettersOld and float((getMonoTime() - t0).inMicroseconds) < budgetMs * 1000:
+    let k = letters[lettersAt]
+    let id = FaceId((k shr 16) and 0xFF)
+    if not faceMade(id) and not faceUnpacked(id):
+      unpackSourceSoon(id)                 # (the next look finds it, or the one after)
+      break
+    let lcd = ((k shr 26) and 1) == 1
+    let p = letterPrints[ord(id)]
+    inc lettersAt
+    if (lcd and not lcdNow) or p == 0 or facePrint(id) != p: continue
+    let size = float32((k shr 27) and 0x1FFFF) / 4
+    let grow = int((k shr 44) and 0x3F)
+    if size <= 0 or size > 400: continue
+    let slot = prepMask(id, uint16(k and 0xFFFF), size, int((k shr 24) and 3), grow)
+    if slot >= 0 and maskAt(slot).w > 0: warmExtra.add (slot, size < 20)
+    inc lettersMade
+    inc result
+  if warmExtra.len > 0:
+    gpuGlyphsExtra(pack(color))
+    warmExtra.setLen(0)
+  warmingAhead = false
 
 proc blitVText(c: Cmd) =
   ## Vector text `c`, prepared (`prepVText`), drawn.
@@ -5276,6 +5452,66 @@ var flatMiss*: tuple[what: string; box: Rect; color: uint32]
   ## colour), where it is, its colour -- kept, no text made: the emulator's A2 said "more than one
   ## flat color under the view" and not what.
 
+proc inRound(x, y: int; b: Rect; rad: float): bool {.inline.} =
+  ## (the point in the box `b` whose corners are rounded `rad`)
+  if x < b.x or y < b.y or x > b.x + b.w or y > b.y + b.h: return false
+  let dx = max(0.0, max(float(b.x) + rad - float(x), float(x) - (float(b.x + b.w) - rad)))
+  let dy = max(0.0, max(float(b.y) + rad - float(y), float(y) - (float(b.y + b.h) - rad)))
+  dx * dx + dy * dy <= rad * rad
+
+proc roundHolds(cmd: Cmd; r: Rect; inset = 0.0): bool =
+  ## (all of `r` inside the rounded rectangle `cmd` draws, `inset` in from its edge)
+  if not (cmd.clip.x <= r.x and cmd.clip.y <= r.y and cmd.clip.x + cmd.clip.w >= r.x + r.w and
+          cmd.clip.y + cmd.clip.h >= r.y + r.h): return false
+  let k = int(ceil(inset))
+  let b = rect(cmd.r.x + k, cmd.r.y + k, cmd.r.w - 1 - 2 * k, cmd.r.h - 1 - 2 * k)   # (its box is a pixel more)
+  let rad = max(0.0, float(cmd.size) - inset)
+  inRound(r.x, r.y, b, rad) and inRound(r.x + r.w, r.y, b, rad) and
+    inRound(r.x, r.y + r.h, b, rad) and inRound(r.x + r.w, r.y + r.h, b, rad)
+
+type GroundKind = enum gkMisses, gkCovers, gkVeils, gkPart, gkOther
+
+proc groundOf(cmd: Cmd; r: Rect; col: var uint32; shaded = false): GroundKind =
+  ## (0.99.49) What a command is to `r`: it does not touch it, it covers it with one color (`col`: a
+  ## fill, a card's rounded face -- `shaded`: one shaded from its top to its foot too, its color
+  ## there), it covers it with a see-through one (its alpha in `col`'s high byte), it covers a part
+  ## of it, or it is something else.
+  if cmd.kind == ckFill and cmd.flags == FillPending:
+    let p = cmd.clip
+    if not shaded or r.x < p.x or r.y < p.y or r.x + r.w > p.x + p.w: return gkMisses
+    col = cmd.color
+    if cmd.mag >= 255: return gkCovers
+    col = col or (uint32(cmd.mag) shl 24)
+    return gkVeils
+  let b = cmdBox(cmd)
+  if b.w <= 0 or b.h <= 0 or not intersects(b, r): return gkMisses
+  case cmd.kind
+  of ckFill, ckHole:
+    # (a hole -- under a view under the app's drawing, 0.99.3 -- as flat as a fill, of its own)
+    col = if cmd.kind == ckHole: 0xFE000000'u32 else: cmd.color
+    if cmd.r.x <= r.x and cmd.r.y <= r.y and cmd.r.x + cmd.r.w >= r.x + r.w and
+       cmd.r.y + cmd.r.h >= r.y + r.h: gkCovers
+    else: gkPart
+  of ckPath:
+    let f = cmd.flags
+    if (f and PathRound) == 0: return gkOther
+    if (f and PathFrame) != 0:
+      # (a line round it: nothing to what is inside)
+      return if roundHolds(cmd, r, float(cmd.mag) / 256): gkMisses else: gkOther
+    if (f and uint16(PathSoft or PathFade or PathCircle)) != 0 or not roundHolds(cmd, r): return gkOther
+    col = cmd.color
+    if (col shr 24) != 0: return if shaded and (f and PathShaded) == 0: gkVeils else: gkOther
+    if (f and PathShaded) != 0:
+      if not shaded: return gkOther
+      let t = clamp(float(2 * (r.y - cmd.r.y) + r.h) / float(2 * max(1, cmd.r.h - 1)), 0.0, 1.0)
+      let foot = cast[uint32](cmd.mag)
+      col = 0
+      for k in [16, 8, 0]:
+        let p = float((cmd.color shr k) and 255)
+        col = col or uint32(p + (float((foot shr k) and 255) - p) * t + 0.5) shl k
+    gkCovers
+  else: gkOther
+
 proc flatUnder*(r: Rect; c: var Color; before = -1; holes = false): bool =
   ## Nothing but one flat color is under `r` so far this frame -- its blur would be that color,
   ## so a pane of glass over it needs no blur (0.87: a card on a plain page, the glass of a
@@ -5283,27 +5519,69 @@ proc flatUnder*(r: Rect; c: var Color; before = -1; holes = false): bool =
   ## (no alpha) in a window clear there (`clearGround`). `before`: only the current layer's
   ## commands before that mark (`cmdMark`) count -- what is drawn on the pane came first.
   ## `holes`: a hole cut for a view under the app's drawing counts as a flat ground of its own
-  ## (what a scrolled view's pixels may move over, 0.99.3; not what glass would blur).
+  ## (what a scrolled view's pixels may move over, 0.99.3; not what glass would blur). What a
+  ## fill or a card's face covers is not looked at (0.99.49: from the top down).
   var base = if clearGround: 0xFF000000'u32 else: clearColor   # (0xFF000000: clear)
-  for l in 0 .. curLayer:
-    let n = if l == curLayer and before >= 0: min(before, layers[l].len) else: layers[l].len
-    for ci in 0 ..< n:
-      let cmd = layers[l][ci]
-      let b = cmdBox(cmd)
-      if b.w <= 0 or b.h <= 0 or not intersects(b, r): continue
-      if cmd.kind != ckFill and not (holes and cmd.kind == ckHole):
-        flatMiss = (CmdKindNames[cmd.kind], b, cmd.color)
-        return false
-      # (a hole -- under a view under the app's drawing, 0.99.3 -- as flat as a fill, of its own)
-      let col = if cmd.kind == ckHole: 0xFE000000'u32 else: cmd.color
-      if cmd.r.x <= r.x and cmd.r.y <= r.y and cmd.r.x + cmd.r.w >= r.x + r.w and
-         cmd.r.y + cmd.r.h >= r.y + r.h: base = col             # (it covers it all)
-      elif col != base:
-        flatMiss = ("fill", b, col)
-        return false
+  var part = 0'u32
+  var parts = false
+  block down:
+    for l in countdown(curLayer, 0):
+      let n = if l == curLayer and before >= 0: min(before, layers[l].len) else: layers[l].len
+      for ci in countdown(n - 1, 0):
+        var col = 0'u32
+        let k = groundOf(layers[l][ci], r, col)
+        if k == gkMisses: continue
+        let cmd = layers[l][ci]
+        if k in {gkOther, gkVeils} or (cmd.kind == ckHole and not holes) or (k == gkPart and parts and col != part):
+          flatMiss = (CmdKindNames[cmd.kind], cmdBox(cmd), cmd.color)
+          return false
+        if k == gkCovers:
+          base = col
+          break down
+        part = col
+        parts = true
+  if parts and part != base:
+    flatMiss = ("fill", r, part)
+    return false
   c = if base == 0xFF000000'u32: Color()
       else: color(uint8(base shr 16), uint8(base shr 8), uint8(base))
   true
+
+proc groundAt*(r: Rect; c: var Color; before = -1): bool =
+  ## (0.99.49) The color a small `r` is on so far this frame, where it can be told: the window's, a
+  ## fill's, a card's -- one shaded too, its color there; a see-through one's over what it is on; one
+  ## that is to come (`promiseFill`). False over anything else: a picture, words, glass, an edge.
+  ## What draws round corners on a square asks it.
+  var veils: array[4, uint32]
+  var nv = 0
+  template found(base: uint32) =
+    var b = base
+    for i in countdown(nv - 1, 0):
+      let a = (veils[i] shr 24) and 255
+      var o = 0'u32
+      for k in [16, 8, 0]:
+        o = o or ((((veils[i] shr k) and 255) * a + ((b shr k) and 255) * (255 - a) + 127) div 255) shl k
+      b = o
+    c = color(uint8((b shr 16) and 255), uint8((b shr 8) and 255), uint8(b and 255))
+    return true
+  var r = r
+  if mirrorW > 0: mirrorRect(r)
+  for l in countdown(curLayer, 0):
+    let n = if l == curLayer and before >= 0: min(before, layers[l].len) else: layers[l].len
+    for ci in countdown(n - 1, 0):
+      var col = 0'u32
+      case groundOf(layers[l][ci], r, col, shaded = true)
+      of gkMisses: discard
+      of gkCovers:
+        if layers[l][ci].kind == ckHole: return false
+        found(col)
+      of gkVeils:
+        if nv == veils.len: return false
+        veils[nv] = col
+        inc nv
+      of gkPart, gkOther: return false
+  if clearGround: return false
+  found(clearColor)
 
 proc squircleReach*(dx, dy, rad: float32): float32 {.inline.}
 
@@ -6201,9 +6479,19 @@ proc tileRuns(force: var bool; result: var seq[Rect]) =
   # (kept in the tiles' salt, so the next frame does not draw them again)
   for l in 0 ..< MaxLayers:
     for c in layers[l]:
-      if c.kind != ckBitmap: continue
-      let b = frameBitmaps[c.a]
+      if c.kind notin {ckBitmap, ckTurned, ckMesh}: continue
+      let b = frameBitmaps[if c.kind == ckBitmap: c.a else: c.b]
       if b.dirty.w <= 0 or b.stamp == b.whole: continue
+      if c.kind != ckBitmap:
+        # (0.99.49: turned, a part of it, over a mesh: where its pixels land is the shape's own --
+        # all of it, unless the part drawn is not the part that changed)
+        if c.kind == ckTurned:
+          let a = int(c.a)
+          if intersect(b.dirty, rect(int(imgArena[a + 6]) - 1, int(imgArena[a + 7]) - 1,
+                                     int(imgArena[a + 8]) + 2, int(imgArena[a + 9]) + 2)).w <= 0: continue
+        eachTile(intersect(devBox(c), bandClip), t):
+          mix(tileSalt[t], b.stamp)
+        continue
       let s = pxScale
       let dx = c.r.x * s
       let dy = c.r.y * s
@@ -6966,6 +7254,11 @@ proc drawingMemory*(): seq[tuple[what: string; bytes: int64]] =
   ## keeps for them (on a phone the GPU's memory is the driver's share of the program's).
   result.add ("frame's pixels (CPU)", int64(fb.len) * 4)
   result.add ("glyphs drawn", int64(maskBytes))
+  # (0.99.49: what the frame is made of -- its commands, its words, its shapes' points)
+  var cmds = 0
+  for l in layers: cmds += l.capacity
+  result.add ("frame's commands and shapes", int64(cmds) * sizeof(Cmd) + arena.capacity +
+              int64(imgArena.capacity + pathArena.capacity) * 4)
   var atl = 0'i64
   if maskAtlas.tex != Tex(0): atl += int64(maskAtlas.size) * maskAtlas.size
   if colorAtlas.tex != Tex(0): atl += int64(colorAtlas.size) * colorAtlas.size * 4

@@ -1,9 +1,16 @@
 # Build and package
 
-(Retro Nim UI 0.99.47 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.49 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
+
+## New in 0.99.49
+
+- `retroapk app.nim --pgo`: the app is run once on this computer (12 s; `--pgo:20`) and the APK built
+  fast from what that taught; it takes Clang and a screen, or xvfb. A plain release build has the kit's own
+  profile already: nothing to do (`--no-profile`: without). Not with `--tiny` or `--debuggable`.
+- A tiny program runs threads and jobs as any other: `--tiny` is no reason to drop them.
 
 ## New in 0.99.48
 
@@ -58,7 +65,7 @@ retrokit small app.nim --lean --why                            # ... and what ea
 retrokit web app.nim                                           # a web page (clang + lld, no Emscripten)
 retrokit web app.nim --threads                                 # ... and a build with threads where the browser allows
 retrokit run --web --watch app.nim                             # ... served, rebuilt on every save
-retrokit web site.nim --files:pages --lazy-files --html:intro.html   # a site: pages read as opened, words for search engines
+retrokit web site.nim --files:pages --lazy-files --html:intro.html   # a site: pages read as opened, a headline until the app stands, words for search engines
 retrokit web tool.nim --wasi                                   # a WASI program (Wasmtime, Wasmer, WAMR, Node): no window
 retrokit web app.nim --player && retrokit play build/player/app.wasm   # the Retro Player: the app in its window, sandboxed
 retrokit package new retro_maps                                # a Retro package to start from (docs/packages.md)

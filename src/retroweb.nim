@@ -602,6 +602,7 @@ proc buildWeb*(app: string; o: WebOptions): int =
   writeFile(outDir / "icon-512.png", pngIcon(512, iconPng))
   var kitList = ""
   var kitFiles: seq[string]
+  var firstFont = ""
   for (n, d) in files:
     if n == "retro.js": writeFile(outDir / "retro.js", d)
     elif n.startsWith("kit/"):
@@ -609,9 +610,9 @@ proc buildWeb*(app: string; o: WebOptions): int =
       createDir((outDir / n).parentDir)
       writeFile(outDir / n, d)
       # (", 1": the page asks for it as it starts, beside the program: the font of an app without its own)
+      if n.endsWith("/FreeSans.ttf.z") and "retro_own_font" notin program and not appHasFont: firstFont = n
       kitList.add (if kitList.len > 0: ", " else: "") & "[" & jsonStr(n) & ", " & $d.len &
-                  (if n.endsWith("/FreeSans.ttf.z") and "retro_own_font" notin program and not appHasFont: ", 1]"
-                   else: "]")
+                  (if n == firstFont: ", 1]" else: "]")
       kitFiles.add n
   # (the packages the app imports: their scripts, before the app starts -- `retroGlue(web = ..)`)
   var glueFiles: seq[string]
@@ -659,11 +660,14 @@ proc buildWeb*(app: string; o: WebOptions): int =
 """ % jsonStr(name))
   var cached = @["./", "index.html", "retro.js", "boot.js", "manifest.webmanifest", "icon-192.png",
                  "icon-512.png"]
-  if not o.threadsOnly: cached.add "app.wasm"
-  if o.threads >= 0: cached.add "app-threads.wasm"
-  # (the kit's fonts kept too: a page whose first visit read one before its service worker had it, then
-  # went offline, would find it missing; the worker starts once the app's first frame stands)
-  for f in kitFiles: cached.add f
+  # (0.99.49: the programs as the page asks for them, packed where the browser unpacks them: `PROGRAMS`)
+  var programs = ""
+  if not o.threadsOnly: programs.add jsonStr("app.wasm")
+  if o.threads >= 0: programs.add (if programs.len > 0: ", " else: "") & jsonStr("app-threads.wasm")
+  # (0.99.49: of the kit's fonts the one the start asks for; the others kept once a letter wanted them --
+  # those read before the service worker was there told by the page, `retroKeep`. All twelve were: 1.2 MB)
+  for f in kitFiles:
+    if f == firstFont: cached.add f
   for f in glueFiles: cached.add f
   if not o.lazyFiles:
     for f in appFiles:
@@ -674,10 +678,18 @@ proc buildWeb*(app: string; o: WebOptions): int =
 // of is taken from the cache, a newer build replaces it; the app's bigger
 // files are kept once they were used
 const CACHE = "retro-$1-$2";
-const FILES = [$3];
+// (the program packed, as the page asks for it, where this browser unpacks it: not the plain one too)
+const PACKED = typeof DecompressionStream === "function" && self.crypto && crypto.subtle ? ".gz" : "";
+const FILES = [$3].concat([$5].map((f) => f + PACKED));
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)));
   self.skipWaiting();
+});
+// (the kit's fonts the page read before this was there)
+self.addEventListener("message", (e) => {
+  const l = e.data && e.data.retroKeep;
+  if (Array.isArray(l)) e.waitUntil(caches.open(CACHE).then((c) => Promise.all(l.map((f) =>
+    c.match(f).then((r) => r || c.add(f).catch(() => {}))))));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((keys) =>
@@ -713,7 +725,7 @@ self.addEventListener("fetch", (e) => {
     return res;
   })).then(isolated));
 });
-""" % [name.multiReplace((" ", "-")), stamp, cacheList, (if o.threads >= 0: "true" else: "false")])
+""" % [name.multiReplace((" ", "-")), stamp, cacheList, (if o.threads >= 0: "true" else: "false"), programs])
   # (where a sign-in comes back to, `retroui/oauth`: it hands the address's
   # answer to the app's page and closes)
   writeFile(outDir / "oauth.html", """<!doctype html>
@@ -735,15 +747,18 @@ self.addEventListener("fetch", (e) => {
   # -- is refused, not run)
   proc sri(file: string): string =
     if fileExists(outDir / file): "sha256-" & encode(sha256(readFile(outDir / file))) else: ""
-  var integrity = ""
+  var integrity, packed = ""
   for w in ["app.wasm", "app-threads.wasm"]:
-    if fileExists(outDir / w): integrity.add (if integrity.len > 0: ", " else: "") & jsonStr(w) & ": " & jsonStr(sri(w))
-  writeFile(outDir / "boot.js", "Retro.boot({ wasm: \"app.wasm\", name: $1, files: [$2], kit: [$3]$4$5, integrity: { $6 } })" %
+    if fileExists(outDir / w):
+      integrity.add (if integrity.len > 0: ", " else: "") & jsonStr(w) & ": " & jsonStr(sri(w))
+      packed.add (if packed.len > 0: ", " else: "") & jsonStr(w) & ": " & jsonStr(w & ".gz")
+  # (0.99.49: `packed`: the copies the page asks for and unpacks itself, whatever the server does)
+  writeFile(outDir / "boot.js", "Retro.boot({ wasm: \"app.wasm\", name: $1, files: [$2], kit: [$3]$4$5, integrity: { $6 }, packed: { $7 } })" %
     [jsonStr(app.splitFile.name), fileList, kitList,
      (if o.dev: "" else: ", serviceWorker: \"sw.js\"") & (if o.gpu: ", gpu: true" else: ""),
      (if o.threads < 0: "" else: ", threads: { wasm: \"app-threads.wasm\", workers: " & $o.threads &
         ", memory: [" & $(16777216 div 65536) & ", " & $(o.maxMemory div 65536) & "]" &
-        (if o.threadsOnly: ", only: true" else: "") & " }"), integrity] &
+        (if o.threadsOnly: ", only: true" else: "") & " }"), integrity, packed] &
     ".catch((e) => console.error(e));\n")
   # (what the page may run and reach: its own scripts alone, WebAssembly compiled, no inline
   # script, no plugin; pictures, sounds, videos, pages in frames and fetches from anywhere --
@@ -764,7 +779,7 @@ self.addEventListener("fetch", (e) => {
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<style>html,body{margin:0;height:100%;overflow:hidden;background:#c0c0c0}#retro{position:fixed;inset:0}#retro:empty{pointer-events:none}#retro-text{position:fixed;inset:0;overflow:auto}</style>$3
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#c0c0c0}#retro{position:fixed;inset:0}#retro:empty{pointer-events:none}#retro-text{position:fixed;inset:0;overflow:auto}$9</style>$3
 </head><body>$4
 <div id="retro"></div>
 <noscript>This app needs JavaScript and WebAssembly.</noscript>
@@ -777,10 +792,14 @@ self.addEventListener("fetch", (e) => {
        (if o.head.len > 0 and fileExists(o.head): "\n" & readFile(o.head).strip else: ""),
        (if o.html.len > 0 and fileExists(o.html):
           "\n<div id=\"retro-text\">\n" & readFile(o.html).strip & "\n</div>" else: ""),
-       sri("retro.js"), sri("boot.js"), csp, glueTags])
-  # (beside it, gzipped: for servers that hand out such copies -- nginx's
-  # gzip_static, `retrokit run --web`; GitHub Pages and the like compress
-  # by themselves)
+       sri("retro.js"), sri("boot.js"), csp, glueTags,
+       # (0.99.49: the page's own HTML seen until the app's first frame that stands, then the app in its
+       # place -- a headline drawn at the same place does not move --: `data-retro`, retro.js's `settled`)
+       (if o.html.len > 0 and fileExists(o.html):
+          "html:not([data-retro]) #retro{opacity:0}html[data-retro=ready] #retro-text{visibility:hidden}"
+        else: "")])
+  # (beside it, gzipped: the page asks for it (0.99.49) and unpacks it itself; a browser that cannot
+  # gets the plain one, compressed where the server does)
   for w in ["app.wasm", "app-threads.wasm"]:
     if not fileExists(outDir / w): continue
     let wasm = readFile(outDir / w)

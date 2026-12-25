@@ -659,6 +659,7 @@ proc toggle*(label: string; v: var bool; enabled = true): bool {.discardable.} =
   if enabled:
     spaceKey(id, hit)
     if mnemonicHit(label): hit.clicked = true
+    if swept(id, r, v, hit): state(id + 7).aux = 0        # (dragged on over others: its knob is let go of)
   let track = rect(r.x, r.y + (r.h - sh) div 2, sw, sh)
   result = switchAt(id, track, v, hit, enabled)
   let ty = r.y + (r.h - FontH) div 2
@@ -1043,9 +1044,11 @@ proc beginCard*(title = "") =
     return
   let cell = beginCell(0, fill = true)
   let minH = rowHeight()
-  let titleH = if title.len > 0: FontH + dp(2) else: 0
+  let titleH = if title.len == 0: 0 elif glassLook(): FontH + dp(5) else: FontH + dp(2)   # (0.99.49: `endCard`'s)
   keepCardTitle(title)
-  cardStack.add (cell, reserveFill(), minH)
+  let slot = reserveFill()
+  if glassLook(): promiseFill(slot, cell, if lumenLook(): lumenWords(liCard) else: glassCard())
+  cardStack.add (cell, slot, minH)
   pushFrame(rect(cell.x + Pad + 2, cell.y + Pad + 2 + titleH,
                  cell.w - 2 * Pad - 4, 0), reserve = Pad + 2, inPage = true)
 
@@ -1058,7 +1061,7 @@ proc endCard*() =
   let h = popFrame()
   let (cell, fillAt, minH) = cardStack.pop()
   template title: string = cardTitles[cardStack.len]
-  let titleH = if title.len > 0: FontH + dp(2) else: 0
+  let titleH = if title.len == 0: 0 elif glassLook(): FontH + dp(5) else: FontH + dp(2)   # (0.99.49: `endCard`'s)
   let natural = h + 2 * Pad + 4 + titleH
   let r = rect(cell.x, cell.y, cell.w, max(natural, minH))
   if glassLook():
@@ -1074,8 +1077,8 @@ proc endCard*() =
       patchRoundRect(fillAt, r, rad, glassCard())
       if cardLine(): roundFrame(r, rad, 1, glassHair())
     if title.len > 0:
-      pushClip(rect(r.x + 4, r.y, r.w - 8, FontH + dp(6)))
-      drawLabel(r.x + Pad + 2, r.y + dp(4), title, mixColor(th.text, th.window, 0.3), true)
+      pushClip(rect(r.x + 4, r.y, r.w - 8, FontH + dp(12)))
+      drawLabel(r.x + Pad + 2, r.y + dp(8), title, mixColor(th.text, th.window, 0.3), true)   # (0.99.49: 4 under its edge before)
       popClip()
     endCell(r, r.h, natural)
     return
@@ -2275,14 +2278,16 @@ proc lineView*(count: int; lineInto: proc (i: int; s: var string); sel: var int;
   scrollTick(sxId, sx, maxX)
   off = clamp(off, 0, maxOff)
   sx = clamp(sx, 0, maxX)
+  let face = if glassLook(): beginView(r, th.field) else: ViewFace()   # (under its scroll bars)
   scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h - barH + (if barH > 0: 1 else: 0)),
                true, off, maxOff, max(lh, body.h - lh), lh)
   if barH > 0:
     scrollBarFor(id + 15, sxId, rect(r.x, r.y + r.h - SbW, r.w - SbW + 1, SbW),
                  false, sx, maxX, max(10, body.w div 2), dp(40))
   # draw
-  fill(body, th.field)
-  fieldFrame(r)
+  if not glassLook():
+    fill(body, th.field)
+    fieldFrame(r)
   pushClip(body)
   if gutter > 0:
     fill(rect(body.x, body.y, gutter - dp(4), body.h), th.face)
@@ -2314,6 +2319,7 @@ proc lineView*(count: int; lineInto: proc (i: int; s: var string); sel: var int;
          if selected and hit.focused: th.selectText else: th.fieldText, st0)
     popClip()
   popClip()
+  endView(face)
   if hit.focused: dots(inset(r, 1), th.text)
   if accessOn:
     # (a list of the lines in view)
@@ -2348,11 +2354,11 @@ proc lineView*(count: int; line: proc (i: int): string; sel: var int;
   lineView(count, proc (i: int; s: var string) = s = line(i), sel, height, w, mono, numbers, wrap)
 
 proc emptyState*(glyph, msg: string; h = -1; detail = "") =
-  ## A framed area with a large glyph and a message ("This folder is
-  ## empty", "No results"); `h` -1: the room left.
+  ## A large glyph and a message where a list has nothing ("This folder is
+  ## empty", "No results"); `h` -1: the room left. In 3.1's sunken box in Classic; on the page
+  ## itself, no box, in the newer looks (0.99.49, Jamra: a white box with square corners in all of them).
   let r = canvas(0, if h < 0: fillH() else: h)
-  fill(r, th.field)
-  fieldFrame(r)
+  if not glassLook(): endView(beginView(r, th.field))
   let st = style(size = 3.0)
   let gh = lineHeight(st)
   # (0.99.15: its lines kept while its words and width stay -- four new strings a frame before;
@@ -2368,7 +2374,8 @@ proc emptyState*(glyph, msg: string; h = -1; detail = "") =
   let showGlyph = glyph.len > 0 and r.h > gh + FontH * (lines.len + more.len + 1)
   var y = r.y + (r.h - (if showGlyph: gh else: 0) - FontH * (lines.len + more.len)) div 2
   if showGlyph:
-    text(r.x + (r.w - textWidth(glyph, st)) div 2, y, glyph, th.face, st)
+    text(r.x + (r.w - textWidth(glyph, st)) div 2, y, glyph,
+         (if glassLook(): mixColor(th.window, th.text, 0.32) else: th.face), st)
     y += gh
   for line in lines:
     text(r.x + (r.w - textWidth(line)) div 2, y, line, th.text)
@@ -2378,10 +2385,10 @@ proc emptyState*(glyph, msg: string; h = -1; detail = "") =
     y += FontH
 
 proc busyState*(msg: string; h = -1) =
-  ## A framed area with busy dots and a message ("Loading...").
+  ## Busy dots and a message ("Loading...") where a list will be: in a box in Classic, on the page in the
+  ## newer looks (0.99.49).
   let r = canvas(0, if h < 0: fillH() else: h)
-  fill(r, th.field)
-  fieldFrame(r)
+  if not glassLook(): endView(beginView(r, th.field))
   let d = FontH * 2
   drawSpinner(r.x + r.w div 2, r.y + r.h div 2 - d div 2, d)
   let line = ellipsize(tr(msg), r.w - dp(16))

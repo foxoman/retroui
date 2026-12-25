@@ -1,7 +1,9 @@
 #!/bin/sh
 # The tiny APKs on a running emulator or phone (0.99.48; `retroapk --tiny`, and with --gpu): installed,
 # opened, their words on the screen, turned both ways, put away and brought back -- still there, no
-# crash. (A tiny program has no driver of its controls: `apps.sh`'s tour is not for it.)
+# crash. (A tiny program has no driver of its controls: `apps.sh`'s tour is not for it.) 0.99.49: one
+# whose words come only once its threads and its job are done (tools/tinythreads.nim), and one built
+# from a run of the app (`--pgo`).
 #
 #   sh tests/android/tiny.sh OUT PACKAGE FILE.apk [PACKAGE FILE.apk ...]
 #

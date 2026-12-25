@@ -40,12 +40,12 @@ proc capacity*[K, V](c: LruCache[K, V]): int {.inline.} = c.cap
 
 proc clear*[K, V](c: var LruCache[K, V]) =
   ## Nothing kept.
-  c.keys.setLen(0)
-  c.vals.setLen(0)
-  c.hs.setLen(0)
-  c.prev.setLen(0)
-  c.next.setLen(0)
-  c.slots.setLen(0)
+  c.keys.shrink(0)
+  c.vals.shrink(0)
+  c.hs.shrink(0)
+  c.prev.shrink(0)
+  c.next.shrink(0)
+  c.slots.shrink(0)
   c.head = -1
   c.tail = -1
 
@@ -54,7 +54,7 @@ proc mask[K, V](c: LruCache[K, V]): int {.inline.} = c.slots.len - 1
 proc find[K, V](c: LruCache[K, V]; k: K; h: Hash): int =
   ## (the slot holding `k`, or -1)
   if c.slots.len == 0: return -1
-  var s = h and c.mask
+  var s = int(h) and c.mask
   while true:
     let e = c.slots[s]
     if e < 0: return -1
@@ -84,7 +84,7 @@ proc removeSlot[K, V](c: var LruCache[K, V]; s: int) =
     j = (j + 1) and c.mask
     let e = c.slots[j]
     if e < 0: return
-    let want = c.hs[e] and c.mask
+    let want = int(c.hs[e]) and c.mask
     # (moved back when its wanted slot is not cyclically within (i, j])
     if (if i <= j: (want <= i or want > j) else: (want <= i and want > j)):
       c.slots[i] = e
@@ -138,7 +138,7 @@ proc put*[K, V](c: var LruCache[K, V]; k: K; v: sink V): ptr V =
     c.keys[e] = k
     c.vals[e] = v
     c.hs[e] = h
-  var t = h and c.mask
+  var t = int(h) and c.mask
   while c.slots[t] >= 0: t = (t + 1) and c.mask
   c.slots[t] = e
   c.pushFront(e)
@@ -176,7 +176,7 @@ proc slot*[K, V](c: var LruCache[K, V]; k: K): ptr V =
     c.unlink(e)
     c.keys[e] = k
     c.hs[e] = h
-  var t = h and c.mask
+  var t = int(h) and c.mask
   while c.slots[t] >= 0: t = (t + 1) and c.mask
   c.slots[t] = e
   c.pushFront(e)
@@ -201,11 +201,11 @@ proc del*[K, V](c: var LruCache[K, V]; k: K) =
     if c.prev[e] >= 0: c.next[c.prev[e]] = e else: c.head = e
     if c.next[e] >= 0: c.prev[c.next[e]] = e else: c.tail = e
     c.slots[ls] = e
-  c.keys.setLen(last)
-  c.vals.setLen(last)
-  c.hs.setLen(last)
-  c.prev.setLen(last)
-  c.next.setLen(last)
+  c.keys.shrink(last)
+  c.vals.shrink(last)
+  c.hs.shrink(last)
+  c.prev.shrink(last)
+  c.next.shrink(last)
 
 proc popOldest*[K, V](c: var LruCache[K, V]): tuple[k: K; v: V] =
   ## The one used longest ago, taken out (a cache kept under a budget of its own: bytes).

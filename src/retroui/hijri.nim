@@ -259,6 +259,7 @@ proc arabicDayName*(d: WeekDay): string =
 
 proc arabicDigits*(s: string): string =
   ## `s` with its digits written as Arabic-Indic ones (٠١٢٣٤٥٦٧٨٩).
+  result = ""
   for c in s:
     if c in '0' .. '9':
       result.add char(0xD9)                           # (U+0660 .. U+0669 in UTF-8)

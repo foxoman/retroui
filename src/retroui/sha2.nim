@@ -36,7 +36,7 @@ const k: array[64, uint32] = [
 proc rotr(x: uint32; n: int): uint32 {.inline.} = (x shr n) or (x shl (32 - n))
 
 proc compress(s: var Sha256; p: ptr UncheckedArray[byte]) =
-  var w: array[64, uint32]
+  var w {.noinit.}: array[64, uint32]      # (all 64 written below before one is read)
   for i in 0 ..< 16:
     w[i] = (uint32(p[4*i]) shl 24) or (uint32(p[4*i+1]) shl 16) or
            (uint32(p[4*i+2]) shl 8) or uint32(p[4*i+3])
@@ -75,6 +75,7 @@ proc compress(s: var Sha256; p: ptr UncheckedArray[byte]) =
 
 proc initSha256*(): Sha256 =
   ## A new SHA-256, nothing hashed yet.
+  result = default(Sha256)
   result.h = [0x6a09e667'u32, 0xbb67ae85'u32, 0x3c6ef372'u32, 0xa54ff53a'u32,
               0x510e527f'u32, 0x9b05688c'u32, 0x1f83d9ab'u32, 0x5be0cd19'u32]
 
@@ -106,11 +107,12 @@ proc update*(s: var Sha256; data: openArray[char]) =
 proc finish*(s: var Sha256): Sha256Digest =
   ## The SHA-256 of all that was given (`s` is used up).
   let bits = s.total * 8
-  var pad: array[72, byte]
+  var pad = default(array[72, byte])
   pad[0] = 0x80
   let padLen = (if s.used < 56: 56 - s.used else: 120 - s.used)
   for i in 0 ..< 8: pad[padLen + i] = byte((bits shr (56 - 8 * i)) and 0xFF)
   update(s, pad.toOpenArray(0, padLen + 7))
+  result = default(Sha256Digest)
   for i in 0 ..< 8:
     result[4*i] = byte(s.h[i] shr 24)
     result[4*i+1] = byte((s.h[i] shr 16) and 0xFF)
@@ -148,13 +150,13 @@ proc sha256Hex*(data: openArray[char]): string =
 
 proc hmacSha256*(key, data: openArray[char]): Sha256Digest =
   ## HMAC-SHA-256 of `data` under `key` (RFC 2104).
-  var k0: array[64, byte]
+  var k0 = default(array[64, byte])
   if key.len > 64:
     let d = sha256(key)
     for i in 0 ..< 32: k0[i] = d[i]
   else:
     for i in 0 ..< key.len: k0[i] = byte(key[i])
-  var pad: array[64, byte]
+  var pad = default(array[64, byte])
   for i in 0 ..< 64: pad[i] = k0[i] xor 0x36
   var inner = initSha256()
   inner.update(pad)

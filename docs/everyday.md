@@ -84,6 +84,8 @@ The four things to know:
 | Call | What it is for |
 |---|---|
 | `grid(cols, rows, cell, sel)` | a table: only the rows in view are asked for, a hundred thousand scroll as ten do |
+| `openPieMenu("tools")`, `pieMenu("tools", ["Brush", "Fill"])` | commands round the pointer: a right click, a finger held |
+| `tableView(v, cols, rows, cell, sel)` | ... that the user sorts, groups, filters and searches, your rows left as they are |
 | `gridOf(people, sel)`, `formOf(person)` | a table and a form made from your own type |
 | `tree sel, 12: ...` with `branch`, `leaf` | folders in folders |
 | `chart("Sales", chBar, months, [series("2026", sales)])` | 21 kinds of chart |

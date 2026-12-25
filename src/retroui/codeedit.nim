@@ -623,8 +623,7 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
   st.scrollY = clamp(st.scrollY, 0, maxY)
 
   # draw: the field, the gutter, the lines in their colors
-  fill(r, th.field)
-  fieldFrame(r, true)
+  let face = beginView(r, th.field)
   let gutterBg = mixColor(th.field, th.face, 0.5)
   if lineNumbers: fill(rect(inner.x, inner.y, gutter - dp(4), inner.h), gutterBg)
   let a0 = min(st.caret, st.anchor)
@@ -712,6 +711,7 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
       vline(x0 + textWidth(ln[0 ..< clamp(st.caret - la, 0, ln.len)], mono), y, lh, th.fieldText)
     popClip()
   popClip()
+  endView(face)
   # (it blinks a while after it last moved, then stays: no frames for an editor nobody types in,
   # as a text box's, 0.97)
   if focused and ui.now - caretAt < CaretBlinkFor:

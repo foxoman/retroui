@@ -71,7 +71,8 @@ fi
 tiny=0
 if [ -f build/hellotiny.apk ]; then
   bounded sh tests/android/tiny.sh live/tiny org.retro.hellotiny build/hellotiny.apk \
-    org.retro.hellotinygpu build/hellotinygpu.apk; tiny=$?
+    org.retro.hellotinygpu build/hellotinygpu.apk org.retro.tinythreads build/tinythreads.apk \
+    org.retro.hellopgo build/hellopgo.apk; tiny=$?
 fi
 sh tests/android/apps.sh build/apps/list.txt; apps=$?
 alive || echo "FAIL the emulator stopped answering during the apps"

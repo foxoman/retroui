@@ -828,7 +828,10 @@ do:
       label(site, bold = true)
       if toolButton(nfTimes, "Close"): webOpen = false
     if paneSheetAt() >= 1: discard webView(url)
+
 ```
+(0.99.49) Back and Esc in the page first, then the card: `if backFirst(webCanGoBack()): webGoBack()`
+in the `sheet`.
 
 ```nim
 proc paneSheetAt*(): float
@@ -1127,8 +1130,9 @@ macro feedRow*(args: varargs[untyped]): untyped
 
 (0.99.46) A row of a feed -- a story, a message, a post -- whose content is the body, the row as
 tall as it, in the look's own states: held, under the pointer, `selected` (the page beside the
-list shows it), `read` (its words softer), `unread` (0.99.47: a dot in its margin), the line
-between rows. One call owns the press on it:
+list shows it), `read` (its words softer), `unread` (0.99.47: a dot in its margin, level with the
+first thing laid in it; 0.99.49 `unreadLine = 1` the one after: a headline under its small
+words), the line between rows. One call owns the press on it:
 a tap opens it (`clicked`; Enter and Space too), a swipe does something at once (`trailing`
 toward its start, `leading` toward its end: `done`), a hold -- or a right click -- lifts it with
 its `menu` (`action`, `destructive` in red), and a scroll is the page's; who wins when is in
@@ -1136,7 +1140,7 @@ docs/hig.md, "One press, one owner". A button, a link, selectable text on it tak
 presses. A screen reader offers the swipes and the menu as actions. The first argument, its
 `key`, tells the rows apart: the item's own (a story's id).
 
-All its options, by name: `selected`, `read`, `unread`, `trailing`, `leading`, `menu`, `destructive`,
+All its options, by name: `selected`, `read`, `unread`, `unreadLine`, `trailing`, `leading`, `menu`, `destructive`,
 `enabled`, `label` (what a screen reader says), `plain` (no face and no line: a card of the
 app's own), `trailColor`, `leadColor` -- `beginFeedRow`'s, `endFeedRow` for a body in pieces.
 
@@ -1155,7 +1159,7 @@ for i in feed(stories.len, news):
 ```nim
 proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; leading = "";
                    menu: openArray[string] = []; destructive = -1; enabled = true; label = "";
-                   plain = false; trailColor = Color(); leadColor = Color(); unread = false)
+                   plain = false; trailColor = Color(); leadColor = Color(); unread = false; unreadLine = 0)
 ```
 
 (0.99.46) Starts a `feedRow`.
@@ -1232,6 +1236,193 @@ proc endThreadRow*(): ThreadHit {.discardable.}
 ```
 
 (0.99.47) Ends a `beginThreadRow`: what happened to the row.
+
+## pieMenu, openPieMenu
+
+Two to eight commands round the pointer (0.99.49), the first over it, the others clockwise, each always the same way from it: learned by the hand, not read. `openPieMenu(key)` opens it where the pointer is -- a right click, a finger held, a key --, `pieMenu(key, items)` draws it and gives the one chosen, that frame. Hold the button, move towards one and let go; or let go first and click; or its number, 1 to 8, or an arrow and Enter. Esc, or the middle, takes none. `icons`: a glyph before each, `off`: those that cannot be chosen now.
+
+| Normal |
+|---|
+| ![pieMenu, openPieMenu, normal](../controls/piemenu-normal.png) |
+
+```nim
+var pieShown = false
+var pieTook = 0
+
+let pieNames = ["Copy", "Paste", "Cut", "Delete"]
+let r = place(0, 150, fill = true)
+text(r.x, r.y, "Took: " & pieNames[pieTook], ui.theme.text)
+if not pieShown:
+  pieShown = true
+  openPieMenu("pie", r.x + r.w div 2, r.y + r.h div 2)
+elif ui.rpressed and mouseIn(r):
+  openPieMenu("pie")
+let k = pieMenu("pie", pieNames, [nfCopy, nfPaste, nfCut, nfTrash], off = {2})
+if k >= 0:
+  pieTook = k
+```
+
+**API**
+
+```nim
+proc pieMenu*(key: string; items: openArray[string]; icons: openArray[string] = [];
+              off: set[0 .. 7] = {}): int
+```
+
+(0.99.49) Two to eight commands round the pointer, the first over it, the others clockwise, each
+always the same way from it: learned by the hand, not read. Opened by `openPieMenu(key)`. Hold the
+button (or a finger), move towards one and let go; or let go first and click, or press its number, 1
+to 8, or an arrow and Enter. Esc, or letting go in the middle, takes none. `icons`: a glyph
+before each; `off`: those that cannot be chosen now. The one chosen, that frame; else -1.
+
+```nim
+if ui.rpressed and mouseIn(r): openPieMenu("tools")
+case pieMenu("tools", ["Brush", "Eraser", "Move", "Fill"])
+of 0: tool = tBrush
+else: discard
+```
+
+```nim
+proc openPieMenu*(key: string; x = low(int); y = low(int))
+```
+
+(0.99.49) Opens the pie menu `key` round `x`, `y` -- the pointer, when they are not given (a right
+click, a finger held, a key); draw it with `pieMenu(key, items)`.
+
+## tableView
+
+A table the user arranges (0.99.49): a `grid` over your rows, which stay as you keep them. A click on a header sorts by it, another turns the order round, a third takes it away; with Ctrl or Shift held it comes after the others. The three lines at a header's end open its own menu: the order, a group for each value, the values shown. A right click on a header hides a column or shows one again; a header is dragged to another place, two clicks on its edge make it as wide as its words. A group's head has its count and `total`'s for each column; a click, Enter, Left and Right close and open it, and it stays at the top while its rows go by. `v.find` keeps the rows with some words. Numbers sort by their worth, words with capitals and Arabic's vowels folded, Item 2 before Item 10, what is empty last. An event's `row` and `col` are yours, however it is arranged; `v` is kept with the app's settings (`sorts`, `groups`, `hidden`, `order`). With `cellRange`, Ctrl+C copies the cells chosen, Ctrl+Shift+C with their titles, and what Ctrl+V brings from a spreadsheet is in `v.pasted`. `tableText` is the view as CSV; `refresh(v)` says the rows changed.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![tableView, normal](../controls/tableview-normal.png) | ![tableView, touch screen](../controls/tableview-touch-screen.png) | ![tableView, dark scheme](../controls/tableview-dark-scheme.png) |
+
+```nim
+var purchases = @[["PO-31", "Kitchen", "Rice", "42.50", "1"],
+                  ["PO-32", "Spa", "Oils", "118.00", "0"],
+                  ["PO-33", "Kitchen", "Coffee", "96.20", "0"],
+                  ["PO-34", "Spa", "Towels", "210.75", "1"],
+                  ["PO-35", "Kitchen", "Tea", "18.00", "1"]]
+var purchaseCols = @[column("Order", 66), column("Store", 90),
+                     column("Item", 90, editable = true),
+                     numberColumn("Amount", 90), checkColumn("Paid", 60)]
+var purchase = 2
+var purchaseView = TableView(groups: @[1],
+                             sorts: @[(col: 3, descending: true)])
+
+let ev = tableView(purchaseView, purchaseCols, purchases.len, proc (r, c: int): string =
+  purchases[r][c], purchase, height = 9, total = proc (c: int; rows: seq[int]): string =
+  if c != 3:
+    return ""
+  var sum = 0.0
+  for r in rows:
+    sum += parseFloat(purchases[r][3])
+  formatFloat(sum, ffDecimal, 2))
+if ev.edited:
+  purchases[ev.row][ev.col] = ev.text
+```
+
+**API**
+
+```nim
+proc tableView*(v: var TableView; cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
+                sel: var int; height = 10; w = 0; enabled = true;
+                total: proc (col: int; rows: seq[int]): string = nil;
+                value: proc (row, col: int): float = nil; style: proc (row, col: int): CellStyle = nil;
+                icon: proc (row: int): Icon = nil; editText: proc (row, col: int): string = nil;
+                typeToEdit = true; tapActivates = false; rowHeaders = false; frozen = 0; cellRange = false;
+                menus = true; groups = true; filters = true; moves = true): GridEvent {.discardable.}
+```
+
+A table of your `rows` the user sorts, groups, filters and searches: `cell(row, col)` gives a
+cell's text, `sel` is the row of yours that is chosen, and the event's `row` and `col` are yours
+too (`ev.row` -1 on a group's head), however the view is arranged (`v`). `cells` and `rightClicked`'s
+place are the view's: `v.rowAt(line)`.
+
+Sorted as people read: numbers by their worth -- 1,250.00, 12%, OMR 40, Arabic digits --, words with
+capitals and Arabic's vowels folded, Item 2 before Item 10, empty cells last. `value(row, col)`
+gives what to sort by when the text does not say it (a date written out; `NaN`: the text).
+`total(col, rows)`: a total for some of your rows, under all of them and beside each group's name.
+`menus`: a button at each header's end, with what `groups` and `filters` allow; `moves`: headers are
+dragged to other places. The rest as `grid`'s. (0.99.49)
+
+```nim
+proc sortBy*(v: var TableView; col: int; descending = false; also = false)
+```
+
+The rows in the order of column `col`; `also`: after the columns they are sorted by already.
+
+```nim
+proc unsorted*(v: var TableView; col = -1)
+```
+
+No longer in the order of `col` (-1: of any column: the rows as you keep them).
+
+```nim
+proc leaveOut*(v: var TableView; col: int; value: string; on = true)
+```
+
+Leaves the rows whose column `col` says `value` out of the view (`on` false: back in).
+
+```nim
+proc showAll*(v: var TableView; col = -1)
+```
+
+Every value of `col` shown again (-1: of every column).
+
+```nim
+proc filtered*(v: TableView; col = -1): bool
+```
+
+Some values of `col` are left out (-1: of any column).
+
+```nim
+proc closeGroups*(v: var TableView; closed = true)
+```
+
+Closes every group (or opens them).
+
+```nim
+proc refresh*(v: var TableView)
+```
+
+The rows changed: sorted, grouped and filtered again with the next frame (their number changing is
+seen by itself; a cell edited stays where it is until this).
+
+```nim
+proc rowCount*(t: ReportTable): int
+```
+
+How many rows the table has (header and totals rows too).
+
+```nim
+proc rowAt*(v: TableView; line: int): int
+```
+
+Your row at line `line` of the view (`GridEvent.cells`' lines), -1 for a group's head.
+
+```nim
+proc lineOf*(c: Cmd): tuple[cx, cy, ux, uy, hl, hw: float32]
+```
+
+(0.99.11: a thick line's middle, its way along, its half length and half width, device
+pixels -- from its four corners)
+
+```nim
+proc tableText*(v: TableView; cols: openArray[Column]; cell: proc (row, col: int): string;
+                sep = ','; header = true): string
+```
+
+What the view shows as CSV text (`sep` a tab: for a spreadsheet's clipboard): its columns in their
+places, its rows in their order, those of closed groups left out with the groups' heads.
+
+```nim
+proc pastedCells*(text: string): seq[seq[string]]
+```
+
+(0.99.49) What a spreadsheet put on the clipboard -- a tab between cells, a line for each row, a
+cell with a line end or a tab in quotes -- as rows of cells: for a `grid`'s `pasted`, whose first
+cell is `row`, `col`.
 
 ## hereInk, withInk, beginInk
 

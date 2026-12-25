@@ -1356,8 +1356,8 @@ do:
     field "&Minutes:": spin(minutes, 0, 59, wrap = true, enabled = shotEnabled)
 
 example("slider", "slider, progress",
-        "A track bar for a value between two ends, and a 3.1 progress bar (0.0 to 1.0).",
-        340, 80, ["slider", "progress"], basicNoHover):
+        "A track bar for a value between two ends, and a 3.1 progress bar (0.0 to 1.0). The marks under it are Classic's; `ticks = 5` puts so many under it in every look (`sliderTicks` says how many a slider has).",
+        340, 80, ["slider", "sliderTicks", "progress"], basicNoHover):
   var volume = 40
 do:
   slider(volume, 0, 100, enabled = shotEnabled)
@@ -2730,6 +2730,43 @@ do:
       label(words)
     if h.fold and i == 0: answersFolded = not answersFolded
 
+example("piemenu", "pieMenu, openPieMenu",
+        "Two to eight commands round the pointer (0.99.49), the first over it, the others clockwise, each always the same way from it: learned by the hand, not read. `openPieMenu(key)` opens it where the pointer is -- a right click, a finger held, a key --, `pieMenu(key, items)` draws it and gives the one chosen, that frame. Hold the button, move towards one and let go; or let go first and click; or its number, 1 to 8, or an arrow and Enter. Esc, or the middle, takes none. `icons`: a glyph before each, `off`: those that cannot be chosen now.",
+        360, 170, ["pieMenu", "openPieMenu"], @[ssNormal]):
+  var pieShown = false
+  var pieTook = 0
+do:
+  let pieNames = ["Copy", "Paste", "Cut", "Delete"]
+  let r = place(0, 150, fill = true)
+  text(r.x, r.y, "Took: " & pieNames[pieTook], ui.theme.text)
+  if not pieShown:
+    pieShown = true
+    openPieMenu("pie", r.x + r.w div 2, r.y + r.h div 2)
+  elif ui.rpressed and mouseIn(r): openPieMenu("pie")
+  let k = pieMenu("pie", pieNames, [nfCopy, nfPaste, nfCut, nfTrash], off = {2})
+  if k >= 0: pieTook = k
+opts(reset = proc () = (pieShown = false; pieTook = 0))
+
+example("tableview", "tableView",
+        "A table the user arranges (0.99.49): a `grid` over your rows, which stay as you keep them. A click on a header sorts by it, another turns the order round, a third takes it away; with Ctrl or Shift held it comes after the others. The three lines at a header's end open its own menu: the order, a group for each value, the values shown. A right click on a header hides a column or shows one again; a header is dragged to another place, two clicks on its edge make it as wide as its words. A group's head has its count and `total`'s for each column; a click, Enter, Left and Right close and open it, and it stays at the top while its rows go by. `v.find` keeps the rows with some words. Numbers sort by their worth, words with capitals and Arabic's vowels folded, Item 2 before Item 10, what is empty last. An event's `row` and `col` are yours, however it is arranged; `v` is kept with the app's settings (`sorts`, `groups`, `hidden`, `order`). With `cellRange`, Ctrl+C copies the cells chosen, Ctrl+Shift+C with their titles, and what Ctrl+V brings from a spreadsheet is in `v.pasted`. `tableText` is the view as CSV; `refresh(v)` says the rows changed.",
+        460, 250, ["tableView", "TableView", "sortBy", "unsorted", "leaveOut", "showAll", "filtered", "closeGroups",
+                   "refresh", "rowCount", "rowAt", "lineOf", "tableText", "pastedCells"], std3):
+  var purchases = @[["PO-31", "Kitchen", "Rice", "42.50", "1"], ["PO-32", "Spa", "Oils", "118.00", "0"],
+                    ["PO-33", "Kitchen", "Coffee", "96.20", "0"], ["PO-34", "Spa", "Towels", "210.75", "1"],
+                    ["PO-35", "Kitchen", "Tea", "18.00", "1"]]
+  var purchaseCols = @[column("Order", 66), column("Store", 90), column("Item", 90, editable = true),
+                       numberColumn("Amount", 90), checkColumn("Paid", 60)]
+  var purchase = 2
+  var purchaseView = TableView(groups: @[1], sorts: @[(col: 3, descending: true)])
+do:
+  let ev = tableView(purchaseView, purchaseCols, purchases.len, proc (r, c: int): string = purchases[r][c],
+                     purchase, height = 9, total = proc (c: int; rows: seq[int]): string =
+    if c != 3: return ""
+    var sum = 0.0
+    for r in rows: sum += parseFloat(purchases[r][3])
+    formatFloat(sum, ffDecimal, 2))
+  if ev.edited: purchases[ev.row][ev.col] = ev.text
+
 example("hereink", "hereInk, withInk, beginInk",
         "Each surface has its own ink (0.99.46): the page's, a bar's, a chosen row's, a control's own face. The kit's words and icons take the one of the surface they lie on; for what the app draws, `hereInk()` is the ink that reads here, `hereMuted()` the softer one, `hereFace()` the face under it -- not `ui.theme.text`, which is the page's. A face of your own: `withInk(ink, face)` round what lies on it -- its buttons and text boxes come in the look's scheme that reads there, `schemeOn(face)` --, or `inkOver(face)` for the ink alone. A color of your own -- a state's green, a link's blue -- is kept where it reads and moved toward white or black where it does not by `readsHere(c)` (on what is under it now) and `readsOn(c, face)`; `bareInk(c)` is what `label` makes of the color it is given, `hintInk()` a box's hint, `inkSurface()` which surface this is.",
         360, 120, ["hereInk", "hereMuted", "hereFace", "withInk", "beginInk", "endInk", "inkOver", "readsHere",
@@ -3833,7 +3870,7 @@ example("htmlview", "htmlView, htmlBlock",
 
 example("webview", "webView, webRun, webPost",
         "A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `registerWebEngine` (0.99.18) adds an engine of your own -- a package's CEF, WPE WebKit --, `webView(engineName = \"name\")` picks it. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `inFrame = true` (0.99.19) draws the page in the app's frame: the engine renders it off the screen (WebKitGTK on Linux) or under the app's picture (Android 8 and later), and the kit draws its pictures as its own -- under glass, clipped by a panel that scrolls, moved by an animation --, the presses, the wheel, the typing over it given to it; on macOS and Windows with `webFramesBySnapshot = true` (0.99.20) by the system's snapshots of it, about ten a second; where the engine cannot, the page is shown as without it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. A browser (0.99.32): `webSuspend` lets a page go and keeps its history and place (drawn again, or `webRestore`, it wakes), `webFind` finds in it (`findCurrent` of `findTotal`), `windows` the new windows it asked for, `menu` a long press or a right click in it, `favicon` and `security`; `webRules` allows, blocks or sends elsewhere each request, `webInject` puts scripts and styles in each site's pages, `webUserAgent`, `webDesktopMode`, `webForceDark` and `webProfile` are a page's own settings (`webSetting`); `webCapabilities` says what the engine here has, `webAvailable()` (0.99.38) whether a page can be shown at all (an engine, or Android's system view); `useWebEngine` picks the engine of every page (a package's: `retro_geckoview`'s GeckoView), whose news `webInfoState` reads. The picture is the kit's own engine (the system's view is drawn by the system, not here).",
-        420, 220, ["webView", "webAvailable", "webGoBack", "webGoForward", "webReload", "webStop", "webRun",
+        420, 220, ["webView", "webAvailable", "webGoBack", "webCanGoBack", "webGoForward", "webReload", "webStop", "webRun",
                    "webPost", "webAllow", "webZoom", "webMute", "webAutoplay", "webFocus", "webClose", "webPermit", "webPrint",
                    "webStartScript", "webBlockList", "webScrollBars", "webClearData", "registerWebEngine", "webEngineNames", "webAppFolder", "webAppUrl",
                    "webSnapshot", "webSnapshotNow", "webHandle", "webEmit", "webBroadcast",
@@ -3897,6 +3934,33 @@ do:
 # ======================================================================================================
 
 part("Canvas and reports")
+
+example("viewframe", "beginView, endView, viewBand, viewBar",
+        "(0.99.49) The frame of a control of your own whose content runs to its edges -- rows, a page, a map --, as a table and a tree have it: 3.1's sunken frame in Classic; in the newer looks round corners and a hairline, cut in the color of what it is on, over whatever you drew. `beginView(r, back)` draws the face, `viewBand(v, part, color)` a band of it that touches the edge (a header, a gutter), `endView(v)` the corners. Its scroll bar is within that frame: `scrollBarFor(..., viewBar(r), ..., paint = not glassLook())` moves it, `scrollBarPaint` draws it over the face; the rows are `barRoom()` narrower.",
+        300, 138, ["beginView", "endView", "viewBand", "viewBar", "scrollBarPaint", "gfx.unmirrored"], std3):
+  let rooms = ["101  Sea view", "102  Garden", "103  Suite", "104  Family", "105  Twin", "106  Sea view"]
+  var roomsY = 0
+do:
+  let r = canvas(0, 118)
+  let id = idOf(roomsY, "rooms")
+  let (hdr, rowH, late) = (24, 21, glassLook())
+  let view = r.h - 2 - hdr
+  let maxY = max(0, rooms.len * rowH - view)
+  let lane = viewBar(r, before = (if late: hdr else: 0))
+  scrollBarFor(id + 9, id, lane, true, roomsY, maxY, view - rowH, rowH, paint = not late)
+  scrollWheel(id, roomsY, maxY, r, 3 * rowH)
+  scrollTick(id, roomsY, maxY)
+  let v = beginView(rect(r.x, r.y, r.w - (if late: 0 else: barRoom()), r.h), ui.theme.field)
+  if late: scrollBarPaint(id + 9, lane, true, roomsY, maxY, view - rowH)
+  let head = rect(v.r.x + 1, r.y + 1, v.r.w - 2, hdr)
+  viewBand(v, head, mixColor(ui.theme.field, ui.theme.fieldText, 0.08))
+  text(head.x + 10, head.y + 4, "Rooms", ui.theme.fieldText, true)
+  pushClip(rect(head.x, head.y + hdr, head.w - (if late: barRoom() else: 0), view))
+  for i, name in rooms:
+    text(head.x + 10, head.y + hdr + 3 + i * rowH - roomsY, name, ui.theme.fieldText)
+  popClip()
+  endView(v)
+opts(looks = @[lookOf("Glass", lookGlass), lookOf("Harmony, dark", lookHarmony, true), lookOf("Lumen", lookLumen)], both = true)
 
 example("canvas", "canvas: your own drawing",
         "Room for your own drawing: draw into the rectangle it returns with `fill`, `box`, `line`, `text`, `image`, `drawBitmap`, and the smooth `disc`, `ring`, `roundRect`, `polygon`, `thickLine`, `pieSlice`.",
@@ -5032,7 +5096,7 @@ const apiModules = ["widgets", "extras", "business", "morecontrols", "records", 
   "view3d", "htmlview", "markdown", "richedit", "media", "qrcode", "pdfview", "core", "gfx",
   "platform", "files", "textfile", "mediagif", "imaging", "templates", "native", "canvas2d",
   "report", "tilemap", "gltf", "capture", "mediasession", "motion", "forcegraph", "forcelayout", "assistant", "aichat", "aiimage", "modelstore", "devicemodel", "llm", "meaning", "terminal", "mobile", "textengine", "modern", "barcode", "scanner",
-  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves", "dashboard", "shellparts", "mermaid", "parts", "threadrow", "allow",
+  "device", "persist", "nif", "appstate", "commandhud", "system", "shelves", "dashboard", "shellparts", "mermaid", "parts", "threadrow", "tableview", "allow",
   "systemall", "notify"]
   ## Where the API is read from; a name in several is shown from the first
   ## (or as "module.name").

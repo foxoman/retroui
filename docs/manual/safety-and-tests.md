@@ -68,7 +68,9 @@ On this page: [Safety](#safety) · [Tests](#tests)
   apps, on every push; `tools/addcheck.py` the shape Nim 2.4 (2.4.2, 2.4.4)
   reads freed memory with (`s.add s[^1] + x`), `tools/pragmacheck.py` a
   `{.threadvar.}` written once for several names (the last one's alone: the
-  others are shared by the threads). `tools/scalecheck.py` finds a width scaled twice
+  others are shared by the threads). On every push the compiler looks for anything of more than 48 KB on
+  the stack (`tools/stackcheck.sh`), and `tools/maccheck.py` compiles the C made for a Mac and an iPhone
+  on Linux: a struct that does not fit stops there. `tools/scalecheck.py` finds a width scaled twice
   (`row([dp(80), -1])`), right on a PC and four times too wide on a tablet,
   and one scaled not at all (`button("Clear", w = 60)`).
 - **Threads:** work on worker threads never shares state with the UI
@@ -441,6 +443,10 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_spelldict` | the kit's own spell checker: Hunspell's files read -- prefixes, suffixes, compounds, conditions, encodings, Arabic --, right and wrong words, corrections in their order, a text box's red lines and its menu |
 | `test_indic` | India's scripts, Khmer and Burmese: words of six of them give the glyphs, places and widths HarfBuzz gives; a caret steps over a syllable whole |
 | `test_pagesatonce` | eight PDF pages of strokes, dashes, fills, words and pictures drawn on four threads at once, over and over: each the very pixels it is when drawn alone; clean under ThreadSanitizer |
+| `test_v09949` | a picture changed in part drawn again however it is drawn (12 ways, the CPU and the GPU); nothing lit before the pointer comes; letters underlined while Alt is held; a table's titles over their words and its corners cut in the color it is on, in every look, light and dark; scroll bars in their frames; right to left; low latency's trial on a screen that changes its rate; letters learnt; an ended job's leavings; five minutes of a spinner in the same memory; text with no key before it; a screen reader's tree while a page moves; a bare window's first frame |
+| `test_tableview` | the table the user arranges: sorted as people read, by several columns, grouped with counts and totals, closed by the mouse and the keys, filtered by values and words, its columns moved, hidden and fitted, copied with titles, pasted from a spreadsheet; its events of the app's rows; 100,000 rows timed |
+| `test_pdfoutline` | a PDF's outline: the kit's own files', every form others write a place in, titles in three encodings, a turned page, a file that points back at itself, damaged ones |
+| `test_pgolearn` | the kit's own profile: made for the Clang that is there, its names those of a phone build's functions, for an app beside the kit, elsewhere, or with the kit as a nimble package |
 | `test_everyday` | every call of docs/everyday.md, as the page writes it, in one program -- a desktop's page, a phone's, each dialog -- built and run: it does not build when one of them changes |
 | `test_systemall` | the system in one import: every part of it there, what a system has (`systemHas`), what the user allows (`systemAllowed`, `askSystem`), the count and the progress on the icon |
 | `test_unified` | the app's own bar as the title bar (`wfUnified`, 0.99.47): the room left for the window's buttons on each of the kit's bars and on one of the app's, what moves the window and what does not, the buttons, the edges, the window's menu, Alt+Space, the plain title bar where a page has no bar, a desktop's button order, right to left, full screen; the switch while the app runs and kept; a system that keeps its borders and its buttons (a Mac's) and one that keeps its borders only (Windows') |

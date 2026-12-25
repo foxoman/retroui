@@ -126,7 +126,7 @@ block:
   for i in 0 ..< 8: p.note(9.0 + r, t)
   check not p.due(r), "... and not held again for it"
   discard p.due(1000 / 60)
-  check p.least < 0 and p.holds == 2, "another refresh rate: learnt anew, the holds kept"
+  check abs(p.least - 18) < 0.1 and p.holds == 2, "another refresh rate: its least guessed from this one's, the holds kept"
 
 # Jamra 0.8.15's 1: a selectable block in a feed's row takes the mouse's drag and the finger's long
 # press; the row's tap only when nothing was chosen

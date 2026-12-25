@@ -372,8 +372,7 @@ proc pictureBox*(path: string; w = 0; h = 0; stamp = 0'i64; frame = true) =
   ui.lastId = 0
   ui.lastRect = r
   if frame:
-    fill(r, th.field)
-    fieldFrame(r)
+    endView(beginView(r, th.field))
   let inner = inset(r, if frame: 2 else: 0)
   if drawPicture(inner, path, stamp): return
   if pictures().failed(path, stamp):
@@ -1151,8 +1150,7 @@ proc accessState(m: FolderModel; h: int) =
   ## a button that asks for it.
   let app = m.accessApp
   let r = canvas(0, h)
-  fill(r, th.field)
-  fieldFrame(r)
+  endView(beginView(r, th.field))
   let lines = wrapLines(app & " keeps its files to itself.", r.w - dp(16))
   let more = wrapLines((if m.askedAt != 0:
                           "In the folder picker, choose \"Use this folder\", then \"Allow\"."
@@ -1899,8 +1897,7 @@ proc filePreview*(items: openArray[FileItem]; folder = ""; folderStats =
     pv.job.run(4)
     wakeIn(1)
   let whole = canvas(0, if height < 0: fillH() else: height)
-  fill(whole, th.field)
-  fieldFrame(whole)
+  endView(beginView(whole, th.field))
   # more than fits: it scrolls, with the standard scroll bar
   let sid = makeId(fnv("file-preview"))
   var sst = state(sid)

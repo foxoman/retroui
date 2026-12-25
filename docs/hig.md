@@ -150,7 +150,7 @@ The kit's controls take the mouse and the keyboard as the table says; a control 
 | Arrows, Home, End, Page Up, Page Down | move in the control with the focus |
 | Enter | the default button; Esc: Cancel, closes the dialog, the menu, the drag |
 | Space | presses the button with the focus, ticks the check box |
-| Alt + a letter | the control or menu whose label has it underlined (`&Save`) |
+| Alt + a letter | the control or menu whose label has it underlined (`&Save`; in the newer looks the lines show while Alt is held) |
 | F10, Alt alone | the menu bar |
 | Shift+F10, the Menu key | the context menu of the focus |
 | F1 | Help; on a control with `helpText`, what it is for |

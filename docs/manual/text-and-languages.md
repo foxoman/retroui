@@ -142,7 +142,8 @@ frame, menus, lists, scroll bars and back and forward arrows -- a caption on
 the right of its field, buttons in a row from the right --; `setRtlInterface`
 changes only the direction mixed lines read in; text
 boxes, documents and Markdown keep their own direction, and charts,
-maps, the media controls (play, the time bar) and pictures their sides.
+maps, the media controls (play, the time bar), check marks and pictures their sides
+(`unmirrored(r): ...` for a sign of your own that a mirror would turn into another).
 
 The fonts are subsets of GNU FreeFont 0412 made by `tools/genfreefont.py`
 from the fonts GNU publishes: Latin (with Latin-1, Extended-A and -B,

@@ -2867,6 +2867,84 @@ proc fieldFace*(r: Rect; back: Color; enabled = true; focused = false; hot = fal
   liftedFace(r, face, rad, sunk = true)
   if focused and enabled: focusHalo(r, rad)
 
+proc hairOver(back: Color): Color =
+  ## (the look's hairline as it is over `back`: no alpha, so a corner's arc over its side is no darker)
+  let h = lookHair()
+  mixColor(back, Color(r: h.r, g: h.g, b: h.b), float(h.a) / 255)
+
+type ViewFace* = object
+  ## (0.99.49) A view's frame begun by `beginView`, for `endView`.
+  r*: Rect
+  radius*: float            ## its corners, 0: square
+  cut*: bool                ## what is drawn in it runs to its edges: `endView` rounds it
+  line: Color
+  ground: array[4, Color]
+
+proc beginView*(r: Rect; back: Color; enabled = true): ViewFace =
+  ## (0.99.49) The face of a control whose content runs to its edges -- a table, a tree, a page of
+  ## code -- in every look: 3.1's sunken frame; in the newer ones the corners and the hairline a
+  ## list box has. Draw the content inside `inset(r, 1)`, then `endView`:
+  ##
+  ## .. code-block:: nim
+  ##   let v = beginView(r, ui.theme.field)
+  ##   pushClip(inset(r, 1))
+  ##   ...                       # the rows
+  ##   popClip()
+  ##   endView(v)
+  result.r = r
+  if r.w <= 0 or r.h <= 0: return
+  if not glassLook():
+    fill(r, back)
+    fieldFrame(r, enabled)
+    return
+  let rad = fieldRadius(r)
+  result.radius = rad
+  result.line = if lumenLook(): lumenWords(liStrokeEdge, back)
+                elif glossLook(): mixColor(back, black, if onDark(): 0.5 else: 0.40)
+                else: hairOver(back)
+  # (what is under each corner known: the face stays a plain fill, which scrolls by moving its
+  # pixels, and `endView` draws the corners on it)
+  let k = int(ceil(rad)) + 1
+  result.cut = rad >= 1 and r.w > 2 * k and r.h > 2 * k
+  if result.cut:
+    for i in 0 .. 3:
+      let at = rect(if (i and 1) == 0: r.x else: r.x + r.w - k, if i < 2: r.y else: r.y + r.h - k, k, k)
+      # (a corner scrolled out of what shows needs none)
+      if intersect(at, clipRect()).w > 0 and not groundAt(intersect(at, clipRect()), result.ground[i]):
+        result.cut = false
+        break
+  if result.cut:
+    fill(r, back)
+    hline(r.x + k, r.y, r.w - 2 * k, result.line)
+    hline(r.x + k, r.y + r.h - 1, r.w - 2 * k, result.line)
+    vline(r.x, r.y + k, r.h - 2 * k, result.line)
+    vline(r.x + r.w - 1, r.y + k, r.h - 2 * k, result.line)
+  else:
+    roundRect(r, rad, back, false)
+    roundFrame(r, rad, 1, result.line, false)
+
+proc viewBand*(v: ViewFace; r: Rect; c: Color) =
+  ## A band of `c` over `r`, a part of the view that runs to its edges -- a table's header, a line
+  ## numbers' gutter --, its corners the view's.
+  if v.radius <= 1 or v.cut: fill(r, c)
+  else:
+    pushClip(intersect(r, inset(v.r, 1)))
+    roundRect(inset(v.r, 1), v.radius - 1, c, false)
+    popClip()
+
+proc endView*(v: ViewFace) =
+  ## Ends the frame `beginView` began: its corners rounded over what was drawn in it.
+  if not v.cut: return
+  let k = int(ceil(v.radius)) + 1
+  let r = v.r
+  for i in 0 .. 3:
+    let at = rect(if (i and 1) == 0: r.x else: r.x + r.w - k, if i < 2: r.y else: r.y + r.h - k, k, k)
+    if intersect(at, clipRect()).w <= 0: continue
+    pushClip(at)
+    roundFrame(inset(r, -k), v.radius + float(k), float(k), v.ground[i], false)
+    roundFrame(r, v.radius, 1, v.line, false)
+    popClip()
+
 proc etchedBox*(r: Rect) =
   ## A group box's etched line: gray, with white one pixel down and right. (Glass: a hairline
   ## with rounded corners.)
@@ -3179,6 +3257,13 @@ proc checkSize*(): int =
   ## look; in the phone looks as big as the line's letters (0.93), 13 at the least.
   if lumenLook(): dp(20) elif glassLook(): max(dp(13), FontH * 5 div 6) else: dp(13)
 
+proc checkStroke*(cx, cy, k, w: float; ink: Color; up = 0.8) =
+  ## (0.99.49) A check mark round `cx`, `cy`, `k` to each side, its lines `w` thick, its long one going
+  ## `up` of `k` over the middle: a chosen row's, a menu item's. The same in a right-to-left interface.
+  unmirrored(rect(int(floor(cx - k)), int(cy - k), 2 * (int(cx) - int(floor(cx - k))) + ord(cx != floor(cx)), int(2 * k))):
+    thickLine(cx - k, cy, cx - k / 3, cy + k * 0.7, w, ink)
+    thickLine(cx - k / 3, cy + k * 0.7, cx + k, cy - k * up, w, ink)
+
 proc tickLines(b: Rect; amt: float; ink: Color) =
   ## (a check mark in `b`, drawn as far as `amt`, 0..1: its short stroke, then its long one)
   let (x0, y0) = (float(b.x), float(b.y))
@@ -3214,7 +3299,7 @@ proc styledCheck(b: Rect; on, down, enabled, hot, mixed, round: bool; mark: floa
     elif mixed:
       let y = float(b.y) + float(b.h) / 2
       thickLine(float(b.x) + float(b.w) * 0.26, y, float(b.x) + float(b.w) * 0.74, y, max(1.6, float(b.w) / 7), ink)
-    else: tickLines(b, clamp((amt - 0.3) / 0.7, 0.0, 1.0), ink)
+    else: unmirrored(b): tickLines(b, clamp((amt - 0.3) / 0.7, 0.0, 1.0), ink)
   if not enabled: roundRect(b, rad, withAlpha(th.window, 120))
 
 proc checkInk(enabled: bool): Color {.inline.} =
@@ -3245,7 +3330,7 @@ proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false
         if not glossLook(): roundFrame(b, rad, float(max(1, dp(1))) * 0.75, mixColor(th.field, th.text, 0.42))
       let k = int(float(b.w) * (1 - amt) * 0.3)
       glassAccent(inset(b, k), max(1.0, rad - float(k) / 2))
-      tickLines(b, clamp((amt - 0.3) / 0.7, 0.0, 1.0), accentInk())
+      unmirrored(b): tickLines(b, clamp((amt - 0.3) / 0.7, 0.0, 1.0), accentInk())
       return
     if mixed:
       if enabled: glassAccent(b, rad) else: glassWell(b, rad, th.field)
@@ -3257,7 +3342,7 @@ proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false
     if checked and enabled:
       glassAccent(b, rad)
       if hot and not down: roundRect(b, rad, withAlpha(white, 46))
-      tickLines(b, 1.0, accentInk())
+      unmirrored(b): tickLines(b, 1.0, accentInk())
     elif flatLook():
       # (Harmony: a ring of the text's gray, the highlight's under the pointer or pressed)
       roundFrame(b, rad, flatRingW(), flatRing(enabled, hot or down))
@@ -3273,8 +3358,9 @@ proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false
       let (x0, y0) = (float(b.x), float(b.y))
       let w = float(b.w)
       let t = max(1.4, w / 8)
-      thickLine(x0 + w * 0.24, y0 + w * 0.52, x0 + w * 0.43, y0 + w * 0.72, t, th.gray)
-      thickLine(x0 + w * 0.41, y0 + w * 0.72, x0 + w * 0.78, y0 + w * 0.3, t, th.gray)
+      unmirrored(b):
+        thickLine(x0 + w * 0.24, y0 + w * 0.52, x0 + w * 0.43, y0 + w * 0.72, t, th.gray)
+        thickLine(x0 + w * 0.41, y0 + w * 0.72, x0 + w * 0.78, y0 + w * 0.3, t, th.gray)
     return
   fill(b, th.field)
   box(b, if enabled: th.edge else: th.gray)
@@ -4600,6 +4686,39 @@ proc buttonAt*(key: string; r: Rect; label: string; st = TextStyle(); enabled = 
   text(tx, ty, label, ink, st)
   hit.clicked
 
+var sweep: tuple[id: Id; on, moved: bool; frame, y0, y1: int]
+  ## (0.99.49: a check box the mouse went down on, what those it is dragged over become, and the
+  ## pointer's way since the frame before: a quick one passes several)
+
+proc swept*(id: Id; r: Rect; v: bool; hit: var Hit; enabled = true): bool {.discardable.} =
+  ## (0.99.49) Several boxes with one press: the mouse held on one and dragged over others gives them all
+  ## what the first becomes, as painting (`checkbox`, `toggle`). For a box of your own, right after
+  ## `interact`: `hit.clicked` is made true when `v` is to change. True for the first box once the mouse
+  ## went on to another (its own drag, a switch's knob, is over). A finger scrolls the page instead.
+  if not enabled or (finger() and sweep.id == 0): return
+  if hit.down and ui.pressed: sweep = (id, not v, false, int(ui.frameNo), ui.my, ui.my)
+  if sweep.id == 0: return
+  if not ui.mouseDown and not ui.released:
+    sweep.id = 0
+    return
+  if sweep.frame != int(ui.frameNo):
+    sweep.frame = int(ui.frameNo)
+    sweep.y0 = sweep.y1
+    sweep.y1 = ui.my
+  if sweep.id == id:
+    # (the first one: as the pointer reaches another; let go on it after that, nothing more)
+    if sweep.moved:
+      hit.clicked = v != sweep.on
+      result = true
+  elif ui.mouseDown and v != sweep.on:
+    let q = intersect(r, clipRect())
+    let a = min(sweep.y0, sweep.y1)
+    let b = max(sweep.y0, sweep.y1)
+    if q.w > 0 and q.h > 0 and ui.mx >= q.x and ui.mx < q.x + q.w and b >= q.y and a < q.y + q.h:
+      hit.clicked = true
+      if not sweep.moved: ui.redraw = true
+      sweep.moved = true
+
 proc checkGap(): int {.inline.} = dp(if lumenLook(): 8 else: 6)
   ## (from a check box to its label)
 
@@ -4613,6 +4732,7 @@ proc checkbox*(label: string; v: var bool; enabled = true): bool {.discardable.}
   if enabled:
     spaceKey(id, hit)
     if mnemonicHit(label): hit.clicked = true
+    swept(id, r, v, hit)
   if hit.clicked:
     v = not v
     result = true
@@ -4799,62 +4919,37 @@ proc thinArrow(x, y: float; d: Dir; c: Color) =
   thickLine(x - ax - tx, y - ay - ty, x + tx, y + ty, t, c)
   thickLine(x + tx, y + ty, x + ax - tx, y + ay - ty, t, c)
 
-proc scrollbarAt*(id: Id; r: Rect; vert: bool; v: var int; lo, hi, page: int;
-                  enabled = true; step = 1): bool =
-  ## A scroll bar at `r` (for widgets that scroll their own content): its
-  ## arrows move `v` by `step`, a click on the track by `page`, the thumb
-  ## drags it (see `scrollBarFor` for one that glides).
+var barInside = false    # (`scrollBarPaint` draws: a bar over the face it scrolls, no lane of its own)
+
+template barParts(id: Id; r: Rect; vert: bool; v, lo, hi, page: int; enabled: bool) {.dirty.} =
+  ## (a scroll bar's arrows, thumb and track, where they are: for what moves it and what draws it)
   let a = if vert: r.w else: r.h
   let len = if vert: r.h else: r.w
   let span = max(1, hi - lo)
   let track = len - 2 * a
   let can = enabled and hi > lo and track > 0
   let thumbOn = can and track >= a
-  let pos = if thumbOn: (clamp(v, lo, hi) - lo) * (track - a) div span else: 0
+  # (0.99.49: the newer looks' thumb as long as the part in view, as systems have it today; 3.1's
+  # is a square, whatever it scrolls)
+  let tl = if thumbOn and glassLook() and page > 0:
+             clamp(int(int64(track) * int64(page) div (int64(page) + int64(span))), max(a, dp(20)), max(a, track * 9 div 10))
+           else: a
+  let pos = if thumbOn: (clamp(v, lo, hi) - lo) * (track - tl) div span else: 0
   # (a template, not a nested proc: that would be a closure made anew
   # every frame)
   template part(o, n: int): Rect =
     (if vert: rect(r.x, r.y + o, r.w, n) else: rect(r.x + o, r.y, n, r.h))
   let a1 = part(0, a)
   let a2 = part(len - a, a)
-  let thumb = part(a + pos, a)
+  let thumb = part(a + pos, tl)
   let before = part(a, pos)
-  let after = part(a + pos + a, max(0, track - pos - a))
+  let after = part(a + pos + tl, max(0, track - pos - tl))
   let ids = [id + 1, id + 2, id + 3, id + 4, id + 5]
   let rects = [a1, a2, before, after, thumb]
-  let steps = [-max(1, step), max(1, step), -max(1, page), max(1, page), 0]
-  var nv = v
-  if can and canInput():
-    for i in 0 .. 4:
-      # (0.99.17: no thumb, no place of it -- a bar as long as its two arrows had a thumb's place
-      # over the second arrow, which took its presses: the gallery's Windows page said so)
-      if i == 4 and not thumbOn: continue
-      if takePressIn(rects[i]):
-        ui.active = ids[i]
-        ui.dragsActive = true
-        if i == 4:
-          grab = (if vert: ui.my - thumb.y else: ui.mx - thumb.x)
-          grabFrom = v
-        else:
-          nv += steps[i]
-          repeatAt = ui.now + 400
-    for i in 0 .. 3:
-      if ui.active == ids[i] and ui.mouseDown and not ui.pressed:
-        if ui.now >= repeatAt:
-          if mouseIn(rects[i]): nv += steps[i]
-          repeatAt = ui.now + 50
-        wakeIn(repeatAt - ui.now)
-    if ui.active == ids[4] and ui.mouseDown and track > a:
-      let m = (if vert: ui.my - r.y else: ui.mx - r.x) - grab - a
-      nv = lo + (m * span + (track - a) div 2) div (track - a)
-      # (the mouse taken far off to the side of the bar: back where the drag began, as Windows
-      # does -- a drag gone wrong let go of; back near the bar, it follows again)
-      let off = if vert: max(r.x - ui.mx, ui.mx - (r.x + r.w)) else: max(r.y - ui.my, ui.my - (r.y + r.h))
-      if not ui.touch and off > max(dp(100), 6 * (if vert: r.w else: r.h)): nv = grabFrom
-  nv = clamp(nv, lo, max(lo, hi))
-  if nv != v:
-    v = nv
-    result = true
+
+proc scrollbarFace*(id: Id; r: Rect; vert: bool; v, lo, hi, page: int; enabled = true) =
+  ## (0.99.49) `scrollbarAt`'s drawing alone, for a view that draws its face after its bar was moved.
+  barParts(id, r, vert, v, lo, hi, page, enabled)
   # draw: the track dithered white and gray, its arrow buttons and the
   # thumb as raised faces in black borders (Glass: a plain track, the arrows
   # alone, a slim rounded thumb; `scrollStyle`: the app's)
@@ -4891,11 +4986,15 @@ proc scrollbarAt*(id: Id; r: Rect; vert: bool; v: var int; lo, hi, page: int;
       roundRect(tr, float(slim) / 2, lumenColor(liStrong))
     return
   if glassLook():
-    fill(r, mixColor(th.window, th.scroll, 0.6))
+    let quiet = flatLook() or liquidLook()
+    # (0.99.49: the thumb alone at rest, as today's systems have it -- its lane, the window's gray,
+    # stood as a strip on a white card --, a faint lane under the pointer)
+    if not quiet and not barInside: fill(r, mixColor(th.window, th.scroll, 0.6))
+    elif can and (hovered(r) or ui.active in ids):
+      roundRect(r, float(min(r.w, r.h)) / 2, withAlpha(th.text, 14))
     let ac = if can: mixColor(th.window, th.text, 0.5) else: mixColor(th.window, th.text, 0.22)
     # (0.99.47, Jamra: 3.1's small triangles were left at its ends in the flat looks -- there none
     # at rest, a thin chevron at each while the pointer is on the bar)
-    let quiet = flatLook() or liquidLook()
     for i, d in [(if vert: dUp else: dLeft), (if vert: dDown else: dRight)]:
       if quiet and not (can and (hovered(r) or ui.active in ids)): break
       let pr = ui.active == ids[i] and ui.mouseDown and mouseIn(rects[i])
@@ -4928,6 +5027,49 @@ proc scrollbarAt*(id: Id; r: Rect; vert: bool; v: var int; lo, hi, page: int;
   if thumbOn:
     buttonFace(thumb, false, bevel = 1,
                hot = hovered(thumb) or ui.active == ids[4])
+
+proc scrollbarAt*(id: Id; r: Rect; vert: bool; v: var int; lo, hi, page: int;
+                  enabled = true; step = 1; paint = true): bool =
+  ## A scroll bar at `r` (for widgets that scroll their own content): its
+  ## arrows move `v` by `step`, a click on the track by `page`, the thumb
+  ## drags it (see `scrollBarFor` for one that glides). (0.99.49) `paint` false: not drawn here,
+  ## `scrollbarFace` does it later, over the face of what it scrolls.
+  let was = v
+  barParts(id, r, vert, v, lo, hi, page, enabled)
+  let steps = [-max(1, step), max(1, step), -max(1, page), max(1, page), 0]
+  var nv = v
+  if can and canInput():
+    for i in 0 .. 4:
+      # (0.99.17: no thumb, no place of it -- a bar as long as its two arrows had a thumb's place
+      # over the second arrow, which took its presses: the gallery's Windows page said so)
+      if i == 4 and not thumbOn: continue
+      if takePressIn(rects[i]):
+        ui.active = ids[i]
+        ui.dragsActive = true
+        if i == 4:
+          grab = (if vert: ui.my - thumb.y else: ui.mx - thumb.x)
+          grabFrom = v
+        else:
+          nv += steps[i]
+          repeatAt = ui.now + 400
+    for i in 0 .. 3:
+      if ui.active == ids[i] and ui.mouseDown and not ui.pressed:
+        if ui.now >= repeatAt:
+          if mouseIn(rects[i]): nv += steps[i]
+          repeatAt = ui.now + 50
+        wakeIn(repeatAt - ui.now)
+    if ui.active == ids[4] and ui.mouseDown and track > tl:
+      let m = (if vert: ui.my - r.y else: ui.mx - r.x) - grab - a
+      nv = lo + (m * span + (track - tl) div 2) div (track - tl)
+      # (the mouse taken far off to the side of the bar: back where the drag began, as Windows
+      # does -- a drag gone wrong let go of; back near the bar, it follows again)
+      let off = if vert: max(r.x - ui.mx, ui.mx - (r.x + r.w)) else: max(r.y - ui.my, ui.my - (r.y + r.h))
+      if not ui.touch and off > max(dp(100), 6 * (if vert: r.w else: r.h)): nv = grabFrom
+  nv = clamp(nv, lo, max(lo, hi))
+  if nv != v:
+    v = nv
+    result = true
+  if paint: scrollbarFace(id, r, vert, was, lo, hi, page, enabled)
 
 proc scrollLine*(r: Rect; y, maxY: int; alpha = 1.0; vert = true) =
   ## The thin scroll bar of `overlayBars`: a rounded line along the right of `r` (`vert` false:
@@ -5003,23 +5145,42 @@ proc scrollHint*(id: Id; r: Rect; y, maxY: int; line = true; edge = true; vert =
     if a > 0: wakeIn(if age < 1000: 1000 - age + 16 else: 33)
 
 proc scrollBarFor*(barId, id: Id; r: Rect; vert: bool; v: var int; hi, page, step: int;
-                   enabled = true; overlay = true): bool {.discardable.} =
+                   enabled = true; overlay = true; paint = true): bool {.discardable.} =
   ## The standard scroll bar at `r` of the scroller `id` (see `scrollTo`),
   ## for a position `v` in pixels (0 .. `hi`): the thumb drags it pixel by
   ## pixel, the arrows (`step`) and a click on the track (`page`) glide. On a touch
   ## screen in the newer looks (`overlayBars`) a thin line in its place, shown while it moves --
   ## the finger moves the content (`overlay` false: the bar, for a view a finger doesn't move).
+  ## (0.99.49) `paint` false: only what moves it, `scrollBarPaint` draws it (`viewBar`).
   if overlay and overlayBars():
-    scrollHint(barId + 6, r, v, hi, edge = false, vert = vert)
+    if paint: scrollHint(barId + 6, r, v, hi, edge = false, vert = vert)
     return false
   var nv = v
-  if scrollbarAt(barId, r, vert, nv, 0, max(0, hi), page, enabled, step):
+  if scrollbarAt(barId, r, vert, nv, 0, max(0, hi), page, enabled, step, paint):
     if ui.active == barId + 5 or not smoothScrolling:   # the thumb
       scrollStop(id)
       v = nv
     else:
       scrollBy(id, v, nv - v, hi)
     result = true
+
+proc scrollBarPaint*(barId: Id; r: Rect; vert: bool; v, hi, page: int; enabled = true; overlay = true) =
+  ## (0.99.49) Draws the bar of `scrollBarFor(..., paint = false)`, `v` where the view is now: over
+  ## the view's own face, so the bar is inside its frame.
+  if overlay and overlayBars():
+    scrollHint(barId + 6, r, v, hi, edge = false, vert = vert)
+    return
+  barInside = true
+  scrollbarFace(barId, r, vert, clamp(v, 0, max(0, hi)), 0, max(0, hi), page, enabled)
+  barInside = false
+
+proc viewBar*(r: Rect; vert = true; before = 0; after = 0): Rect =
+  ## (0.99.49) Where the scroll bar of the framed view `r` is: at its right end (`vert` false: along
+  ## its foot), `before` and `after` left free at its two ends (a header, the other bar). In the newer
+  ## looks it is within the frame, and drawn after the face; in 3.1's its own line is the frame.
+  let k = if glassLook(): 1 else: 0
+  if vert: rect(r.x + r.w - SbW, r.y + before + k, max(1, SbW - k), max(0, r.h - before - after - 2 * k))
+  else: rect(r.x + before + k, r.y + r.h - SbW, max(0, r.w - before - after - 2 * k), max(1, SbW - k))
 
 pageBar = proc (view: Rect; v: var int; hi: int): bool {.nimcall.} =
   if fadingEdges() and hi > 0:
@@ -5684,7 +5845,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   if multi and frameless and s.len < 8192:
     shownLines(editLines, id, s, if wrap and not pass: max(FontH, r.w - 8) else: 0, multi)
     if editLines.len * FontH <= r.h - 4: barW = 0
-  let area = rect(r.x, r.y, r.w - barW, r.h)
+  let area = rect(r.x, r.y, r.w - (if barW > 0 and overlayBars(): 0 else: barW), r.h)
   # (a line in a phone look's capsule: its text as far in from the ends as from the top, 0.93)
   let cp = if frameless or (multi and not glassLook()): 0 else: textInset(area) - 3
   let inner = if cp > 0: rect(area.x + 1 + cp, area.y + 1, area.w - 2 - 2 * cp, area.h - 2)
@@ -5708,8 +5869,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   if multi:
     var sy = clamp(st.scrollY, 0, maxOff)
     if barW > 0:
-      scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true, sy,
-                   maxOff, max(FontH, viewH - FontH), FontH, enabled)
+      scrollBarFor(id + 9, id, viewBar(r), true, sy, maxOff, max(FontH, viewH - FontH), FontH, enabled,
+                   paint = not glassLook())
     if enabled:
       scrollWheel(id, sy, maxOff, r, 3 * FontH)
       scrollPan(id, sy, maxOff, r)
@@ -6018,17 +6179,24 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     tx = inner.x + 2 + max(0, inner.w - 6 - textWidth(shown(s, 0, s.len, pass)))
     if tx > inner.x + 2: st.scrollX = 0
   let back = if invalid and enabled: mixColor(th.field, InvalidRed, 0.3) else: th.field
+  let whole = if glassLook() and barW > 0: r else: area     # (0.99.49: its scroll bar within the frame)
+  # (the frame and the bar are the interface's: mirrored with it, where the text keeps its sides)
+  if whole.w != area.w: endKeepSides()
   if frameless:
     # (the face the widget round it drew shows through, in every look -- 0.99.9, Glass filled the
     # field's white: a box the app drew could not show; an invalid text's tint is still laid)
     if back != th.field: fill(area, back)
-  elif not styledField(area, enabled, hit.focused, hot = enabled and hovered(area)):
-    fieldFace(area, back, enabled, hit.focused, hot = enabled and hovered(area))
+  elif not styledField(whole, enabled, hit.focused, hot = enabled and hovered(whole)):
+    fieldFace(whole, back, enabled, hit.focused, hot = enabled and hovered(whole))
+  if multi and barW > 0 and glassLook():
+    scrollBarPaint(id + 9, viewBar(r), true, st.scrollY, max(0, vl.len * FontH - viewH),
+                   max(FontH, viewH - FontH), enabled)
   if invalid and enabled:
     if glassLook():
-      let (rr, sm) = smoothShape(area, fieldRadius(area))
-      roundFrame(area, rr, float(max(1, dp(1))) * (if phoneLook(): 1.5 else: 1.0), InvalidRed, sm)
+      let (rr, sm) = smoothShape(whole, fieldRadius(whole))
+      roundFrame(whole, rr, float(max(1, dp(1))) * (if phoneLook(): 1.5 else: 1.0), InvalidRed, sm)
     else: box(area, InvalidRed)
+  if whole.w != area.w: beginKeepSides(area)
   pushClip(inset(inner, 1))
   let ink = fieldInkAt(area)
   let fg = if enabled: ink else: th.gray
@@ -6231,6 +6399,9 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       accessText(k, c, a, b)
   st.held = if ui.focus == id: heldOf(s) else: 0
   swap(state(id), st)
+  if barW > 0:
+    ui.lastId = id
+    ui.lastRect = r                    # (0.99.49: all of it, its scroll bar too)
   changed
 
 proc focusEdit*(id: Id; caretAtEnd = true) =
@@ -6339,7 +6510,7 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
   let n = items.len
   let maxOff = max(0, n * ItemH - viewH)        # (scrolled by the pixel)
   let bar = maxOff > 0
-  let area = if bar: rect(r.x, r.y, r.w - SbW + 1, r.h) else: r
+  let area = if bar: rect(r.x, r.y, r.w - barRoom(), r.h) else: r
   var off = clamp(st.scrollY, 0, maxOff)
   # (the selection set by the app since the last frame: shown at once, as
   #  `tree` does)
@@ -6347,8 +6518,8 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
     scrollStop(id)
     off = clamp(clamp(off, (sel + 1) * ItemH - viewH, sel * ItemH), 0, maxOff)
   if bar:
-    scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true,
-                 off, maxOff, max(ItemH, viewH - ItemH), ItemH, enabled)
+    scrollBarFor(id + 9, id, viewBar(r), true, off, maxOff, max(ItemH, viewH - ItemH), ItemH, enabled,
+                 paint = not glassLook())
   let hit = interact(id, area, enabled = enabled)
   if hit.focused: focusFrame(r)
   var nsel = sel
@@ -6425,7 +6596,10 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
   st.scrollY = off
   state(id) = st
   # draw
-  if not styledField(area, enabled, hit.focused): fieldFace(area, th.field, enabled, hit.focused)
+  # (0.99.49: its frame round its scroll bar too in the newer looks -- the bar stood beside the list)
+  let whole = if glassLook(): r else: area
+  if not styledField(whole, enabled, hit.focused): fieldFace(whole, th.field, enabled, hit.focused)
+  if bar and glassLook(): scrollBarPaint(id + 9, viewBar(r), true, off, maxOff, max(ItemH, viewH - ItemH), enabled)
   pushClip(inset(area, 1))
   let top = off div ItemH
   let glass = glassLook()
@@ -6470,6 +6644,8 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
       accessItem(k, i + 1, n)
       if i == sel and hit.focused: accessFocus(k)
     accessEnd()
+  ui.lastId = id
+  ui.lastRect = r                      # (0.99.49: all of it, its scroll bar too)
 
 type ItemPreview* = proc (i: int; r: Rect; selected: bool) {.closure.}
   ## Draws item `i` of a drop-down list in `r` (its background is drawn
@@ -6602,10 +6778,10 @@ proc popupList(id: Id; r: Rect; items: openArray[string]; sel: var int;
     roundRect(r, float(max(3, dp(5))), th.field)
     glossPopoverFrame(r, arrowX, arrowUp)
   let bar = maxOff > 0
-  let area = if bar: rect(r.x, r.y, r.w - SbW + 1, r.h) else: r
+  let area = if bar: rect(r.x, r.y, r.w - barRoom(), r.h) else: r
   if bar:
-    scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true,
-                 off, maxOff, max(rowH, viewH - rowH), rowH)
+    scrollBarFor(id + 9, id, viewBar(r), true, off, maxOff, max(rowH, viewH - rowH), rowH,
+                 paint = not glassLook())
   if canInput():
     scrollWheel(id, off, maxOff, r, 3 * rowH)
     if ui.pressed: st.anchor = 0                 # (a new touch: not scrolled yet)
@@ -6666,7 +6842,8 @@ proc popupList(id: Id; r: Rect; items: openArray[string]; sel: var int;
       off = clamp(off, 0, maxOff)
   scrollTick(id, off, maxOff)
   if gloss: discard          # (drawn above, under its scroll bar)
-  else: dropFace(if lumen: r else: area)
+  else: dropFace(if glassLook(): r else: area)
+  if bar and glassLook(): scrollBarPaint(id + 9, viewBar(r), true, off, maxOff, max(rowH, viewH - rowH))
   pushClip(inset(area, 1))
   let top = off div rowH
   for i in top ..< min(items.len, top + vis + 1):
@@ -6678,7 +6855,7 @@ proc popupList(id: Id; r: Rect; items: openArray[string]; sel: var int;
         roundRect(v, dpf(3), lumenColor(if i == ui.popupHi and ui.mouseDown: liSubtleDown else: liSubtleHot))
       if i == sel:
         let bh = dp(16)
-        roundRect(rect(if ui.rtl: v.x + v.w - dp(3) else: v.x, v.y + (v.h - bh) div 2, dp(3), bh), dpf(1.5), lumenAccent())
+        roundRect(rect(v.x, v.y + (v.h - bh) div 2, dp(3), bh), dpf(1.5), lumenAccent())
       if preview != nil:
         pushClip(ir)
         preview(i, ir, false)
@@ -6703,8 +6880,7 @@ proc popupList(id: Id; r: Rect; items: openArray[string]; sel: var int;
         let cy = float(ir.y + ir.h div 2)
         let w = max(1.8, float(dp(2)))
         let ck = if i == ui.popupHi: ink else: glossDetail()
-        thickLine(cx - k, cy, cx - k / 3, cy + k * 0.7, w, ck)
-        thickLine(cx - k / 3, cy + k * 0.7, cx + k, cy - k * 0.8, w, ck)
+        checkStroke(cx, cy, k, w, ck)
     elif i == ui.popupHi:
       text(ir.x + 2, ir.y + (rowH - FontH) div 2, tr(items[i]), th.selectText)
     else:
@@ -6896,10 +7072,17 @@ proc combo*(items: openArray[string]; sel: var int; w = 0;
 
 # ---- values -------------------------------------------------------------------
 
-proc slider*(v: var int; lo, hi: int; w = 0; ticks = 10;
+proc sliderTicks*(ticks: int): int {.inline.} =
+  ## (0.99.49) The marks under a slider: `ticks` as given, else (-1) 3.1's ten in Classic and none in
+  ## the newer looks, whose sliders have none.
+  if ticks >= 0: ticks elif glassLook(): 0 else: 10
+
+proc slider*(v: var int; lo, hi: int; w = 0; ticks = -1;
              enabled = true): bool {.discardable.} =
   ## A track bar bound to `v` in `lo..hi`; arrows, PgUp/PgDn, Home/End.
-  ## On touch screens the thumb is large enough for a finger.
+  ## On touch screens the thumb is large enough for a finger. `ticks`: so many marks under it; 0
+  ## none; not given, ten in Classic, none in the newer looks.
+  let ticks = sliderTicks(ticks)
   let liquid = liquidLook() and not sliderStyle.styleOn
   let tw = if liquid: dp(if fingers(): 38 else: 24) elif fingers() or lumenLook(): dp(20) else: dp(11)   # the thumb
   let tht = if liquid: dp(if fingers(): 24 else: 16) elif fingers(): dp(26) elif lumenLook(): dp(24) else: dp(18)
@@ -6907,7 +7090,7 @@ proc slider*(v: var int; lo, hi: int; w = 0; ticks = 10;
   var r = place(if w > 0: w else: 0, max(tht + tick + dp(2), FontH + 8), fill = w <= 0)
   let id = idOf(v, "slider")
   let hit = interact(id, r, enabled = enabled)
-  if tick == 0 and glassLook() and not glossLook():
+  if tick == 0 and glassLook():
     # (0.99.46: no marks under it: its bar in the middle of its line, level with the words beside it)
     let top = max(0, r.h - tht) div 2
     r = rect(r.x, r.y + top, r.w, r.h - top)
@@ -7019,10 +7202,10 @@ proc slider*(v: var int; lo, hi: int; w = 0; ticks = 10;
     hline(chan.x + 1, chan.y + 1, chan.w - 2, th.frame)
     buttonFace(thumb, hit.down, rounded = false, bevel = 1,
                hot = enabled and hovered(thumb))
-  if ticks > 0 and not webLook() and not liquidLook() and not lumenLook():   # (0.99.44: the Web look's and Liquid Glass's have none)
+  if ticks > 0:
     for i in 0 .. ticks:
       vline(chan.x + i * travel div ticks, r.y + tht + dp(2), dp(3),
-            if enabled: th.text else: th.gray)
+            if not enabled: th.gray elif glassLook(): hereMuted() else: th.text)
   if hit.focused: focusDots(rect(r.x, r.y - 1, r.w, r.h + 2))
 
 proc progress*(value: float; w = 0; showText = true) =
@@ -7067,9 +7250,9 @@ proc progress*(value: float; w = 0; showText = true) =
     lumenProgress(rect(r.x, r.y, max(dp(8), r.w - tw), r.h), f)
     if showText: text(r.x + r.w - tw + dp(12), r.y + (r.h - FontH) div 2, numBuf, hereMuted())
     return
-  if liquidLook():
+  if liquidLook() or flatLook():
     # (0.99.44, Liquid Glass: a slim track of the quiet gray, what is done in the highlight, the
-    # percentage after it)
+    # percentage after it; 0.99.49: Harmony's too, which was as thick as a button)
     var tw = 0
     if showText:
       numBuf.setLen(0)
@@ -7620,7 +7803,8 @@ proc flatCard*(nested = false): Color =
 
 proc flatNested(): bool =
   ## (Harmony: a card drawn now is on another -- a tab's page, a group round it, a dialog)
-  tabStack.len + glassGroups.len + captionGroups.len > 0 or ui.curDialog != 0
+  # (0.99.49: the Web look's tab page is no card)
+  (if webLook(): 0 else: tabStack.len) + glassGroups.len + captionGroups.len > 0 or ui.curDialog != 0
 
 proc glassCard*(): Color =
   ## Glass: the colour of a card on the window (a group, a tab's page) -- white, a little of it
@@ -7629,13 +7813,21 @@ proc glassCard*(): Color =
   # (0.99.46: iOS's grouped background's: white, #1C1C1E -- glass is what floats over the content,
   # never the content)
   if modernGlass() and materialDepth == 0:
-    return if ui.curDialog != 0: liquidFill(th.window) else: th.field
+    if ui.curDialog != 0: return liquidFill(th.window)
+    # (0.99.49: on another card the page's gray, a lighter one in the dark, as iOS's own second
+    # level -- white on white, a group on a tab's page had no edge at all)
+    return if not flatNested(): th.field elif onDark(): mixColor(th.field, th.text, 0.07) else: th.window
   withAlpha(color(255, 255, 255), if onDark(): 11 else: 150)
 
 proc cardLine*(): bool {.inline.} =
   ## (0.99.46) Whether a card wants a hairline round it: not in Glass, as iOS's -- its white (or its
   ## near-black) stands off the page by itself -- but where the scheme has the two alike.
-  not modernGlass() or nearColor(glassCard(), th.window) or moreContrast
+  not modernGlass() or (nearColor(glassCard(), th.window) and not flatNested()) or moreContrast
+
+proc groupCard(): Color =
+  ## (a group's card, a tab page's in the newer looks -- the Web look's group shadcn's, 0.99.49:
+  ## white, the page's color, in a hairline)
+  if webLook(): th.field elif flatLook(): flatCard(flatNested()) else: glassCard()
 
 proc beginGroup*(title: string; look: GroupLook) =
   ## Starts a group in the `look` way (see `group`); `endGroup` ends it.
@@ -7643,13 +7835,16 @@ proc beginGroup*(title: string; look: GroupLook) =
     # (Glass: a card under it -- its place kept, drawn as tall as it is at the end)
     let slot = if glassLook(): reserveFill() else: -1
     beginGroup(title)
-    if slot >= 0: glassGroups.add (slot, layoutDepth())
+    if slot >= 0:
+      promiseFill(slot, groupCell(), groupCard())
+      glassGroups.add (slot, layoutDepth())
     return
   let cell = beginCell(0, fill = true)
   if accessOn: accessBegin(arGroup, title, rect(cell.x, cell.y, cell.w, FontH))
   let minH = rowHeight()
   let head = if title.len > 0: captionStripH() + dp(4) else: 0
   let fillAt = reserveFill()
+  if glassLook(): promiseFill(fillAt, cell, if flatLook(): flatCard(flatNested()) else: glassCard())
   pushFrame(rect(cell.x + Pad + 3, cell.y + Pad + 3 + head, cell.w - 2 * Pad - 6, 0),
             reserve = Pad + 3, inPage = true)
   captionGroups.add (cell, fillAt, title, minH, layoutDepth())
@@ -7724,15 +7919,13 @@ proc endGroup*() =
     # Harmony: a card of one color)
     let rad = float(if lumenLook(): dp(8) elif flatLook(): dp(16) elif modernGlass() and fingers(): dp(26) else: dp(10))
     let card = if title.len > 0: cell else: rect(cell.x, cell.y + FontH div 2 - 1, cell.w, cell.h - FontH div 2 + 1)
-    if flatLook():
-      patchRoundRect(slot, card, rad, flatCard(flatNested()))
-      if lumenLook(): roundFrame(card, rad, 1, lumenColor(liCardLine))
-    else:
-      patchRoundRect(slot, card, rad, glassCard())
-      if cardLine(): roundFrame(card, rad, 1, glassHair())
+    patchRoundRect(slot, card, rad, groupCard())
+    if webLook(): roundFrame(card, rad, 1, glassHair())
+    elif lumenLook(): roundFrame(card, rad, 1, lumenColor(liCardLine))
+    elif not flatLook() and cardLine(): roundFrame(card, rad, 1, glassHair())
     if title.len > 0:
-      pushClip(rect(cell.x + 4, cell.y, cell.w - 8, FontH + 4))
-      drawLabel(cell.x + 10, cell.y + 3, title, mixColor(th.text, th.window, 0.3), true)
+      pushClip(rect(cell.x + 4, cell.y, cell.w - 8, FontH + groupHead()))
+      drawLabel(cell.x + 10, cell.y + dp(7), title, mixColor(th.text, th.window, 0.3), true)
       popClip()
     return
   let top = FontH div 2 - 1
@@ -8058,10 +8251,12 @@ proc beginTabs*(sel: var int; labels: openArray[string]; sameHeight = false) =
   # (Glass: the page a card under what is put on it -- its place kept, drawn as tall as it is
   # at the end)
   let card = if glassLook(): reserveFill() else: -1
+  if card >= 0 and not webLook(): promiseFill(card, rect(cell.x, cell.y + tabH, cell.w, 0), groupCard())
   tabStack.add (cell.x, cell.y, cell.w, selX, selW, tabH, id, sameHeight, card)
   let gap = if card >= 0: dp(4) else: 0          # (Glass: the card a little under the tabs)
-  pushFrame(rect(cell.x + Pad + 2, cell.y + tabH + gap + Pad + 2,
-                 cell.w - 2*Pad - 4, 0), reserve = Pad + 2, inPage = true)
+  let side = if card >= 0 and webLook(): 0 else: Pad + 2     # (no card: the page in line with the tabs)
+  pushFrame(rect(cell.x + side, cell.y + tabH + gap + Pad + 2,
+                 cell.w - 2 * side, 0), reserve = Pad + 2, inPage = true)
 
 proc endTabs*() =
   ## Ends a `beginTabs`: draws the page's frame.
@@ -8086,8 +8281,9 @@ proc endTabs*() =
     # (Glass: a rounded card, a little lighter than the window, a hairline round it; Harmony: a
     # card of one color)
     let rad = float(if lumenLook(): dp(8) elif flatLook(): dp(16) elif modernGlass() and fingers(): dp(26) else: dp(10))
-    if flatLook():
-      patchRoundRect(t.card, page, rad, flatCard(flatNested()))
+    if webLook(): discard                    # (0.99.49: the page itself, no slab behind it)
+    elif flatLook():
+      patchRoundRect(t.card, page, rad, groupCard())
       if lumenLook(): roundFrame(page, rad, 1, lumenColor(liCardLine))
     else:
       patchRoundRect(t.card, page, rad, glassCard())
@@ -8504,8 +8700,9 @@ proc beginScroll*(height: int; key = ""; framed = true) =
   let r = place(0, (if height <= 0: fillH() else: height), fill = true)
   let id = makeId(fnv(key, static(fnv("scroll-panel"))))
   let st = state(id)
-  if framed and not styledField(r): fieldFrame(r)   # (0.99.43: in `fieldStyle`, as a list box)
-  let inner = rect(r.x + 1, r.y + 1, r.w - SbW, r.h - 2)
+  if framed and not styledField(r):   # (0.99.43: in `fieldStyle`, as a list box)
+    if glassLook(): endView(beginView(r, th.window)) else: fieldFrame(r)
+  let inner = rect(r.x + 1, r.y + 1, r.w - 1 - barRoom(), r.h - 2)
   pushClip(inner)
   scrollStack.add (id, r, framed)
   ui.focusRect = rect(0, 0, 0, 0)
@@ -8535,8 +8732,11 @@ proc endScroll*() =
     elif f.y + f.h > r.y + r.h - 1:
       y = clamp(y + (f.y + f.h + Pad - (r.y + r.h - 1)), 0, maxY)
   if framed or maxY > 0:
-    scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true, y,
-                 maxY, max(ItemH, r.h - 2 - ItemH), ItemH)
+    # (0.99.49: within its frame in the newer looks)
+    let inside = framed and glassLook()
+    let lane = if inside: viewBar(r) else: rect(r.x + r.w - SbW, r.y, SbW, r.h)
+    scrollBarFor(id + 9, id, lane, true, y, maxY, max(ItemH, r.h - 2 - ItemH), ItemH, paint = not inside)
+    if inside: scrollBarPaint(id + 9, lane, true, y, maxY, max(ItemH, r.h - 2 - ItemH))
   if y != st.scrollY:
     st.scrollY = y
     ui.redraw = true
@@ -8772,8 +8972,7 @@ proc beginPanel*(height = -1; key = ""; plain = false; scrollBy = 0) =
     state(id) = st
     scrollShift(id, scrollBy)
   if not plain and not styledField(r):    # (0.99.43: in `fieldStyle`, as a list box)
-    fill(r, th.window)
-    fieldFrame(r)
+    endView(beginView(r, th.window))
   let inner = if plain: rect(r.x - Pad + 1, r.y - Pad + 1, r.w + 2 * Pad - 2, r.h + 2 * Pad - 2)
               else: rect(r.x + 2, r.y + 2, r.w - 3, r.h - 3)
   let over = st.aux != 0                     # (it was taller last frame)
@@ -9809,8 +10008,7 @@ proc itemRow(label, shortcut: string; checked, enabled, arrowRight: bool;
     let cy = float(r.y) + float(r.h) / 2
     if checked:
       let (cx, k, w) = (float(lx) + dpf(6), dpf(4.5), max(1.0, dpf(1.2)))
-      thickLine(cx - k, cy, cx - k / 3, cy + k * 0.7, w, c)
-      thickLine(cx - k / 3, cy + k * 0.7, cx + k, cy - k * 0.7, w, c)
+      checkStroke(cx, cy, k, w, c, 0.7)
     if marks: lx += dp(28)
     drawLabel(lx, r.y + (r.h - FontH) div 2, label, c, isDefault)
     if shortcut.len > 0:
@@ -9844,8 +10042,7 @@ proc itemRow(label, shortcut: string; checked, enabled, arrowRight: bool;
       let cy = float(r.y) + float(r.h) / 2
       if checked:
         let (cx, k, w) = (float(lx) + dpf(9), dpf(6), max(1.6, dpf(2)))
-        thickLine(cx - k, cy, cx - k / 3, cy + k * 0.7, w, c)
-        thickLine(cx - k / 3, cy + k * 0.7, cx + k, cy - k * 0.8, w, c)
+        checkStroke(cx, cy, k, w, c)
       elif g.len > 0:
         let k = dp(20)
         image(lx, r.y + (r.h - k) div 2, glyphIcon(g, c, k))
@@ -9866,8 +10063,7 @@ proc itemRow(label, shortcut: string; checked, enabled, arrowRight: bool;
       let cx = float(lx + dp(4))
       let cy = float(r.y + r.h div 2)
       let w = max(1.8, float(dp(2)))
-      thickLine(cx - k, cy, cx - k / 3, cy + k * 0.7, w, accentColor())
-      thickLine(cx - k / 3, cy + k * 0.7, cx + k, cy - k * 0.8, w, accentColor())
+      checkStroke(cx, cy, k, w, accentColor())
       lx += dp(20)
     drawLabel(lx, ty, label, c, isDefault)
     if g.len > 0:
@@ -9889,9 +10085,10 @@ proc itemRow(label, shortcut: string; checked, enabled, arrowRight: bool;
     let cy = float(r.y + r.h div 2)
     let w = max(1.8, float(dp(2)))
     let ck = if hi: c else: glossDetail()
-    thickLine(cx - k, cy, cx - k / 3, cy + k * 0.7, w, ck)
-    thickLine(cx - k / 3, cy + k * 0.7, cx + k, cy - k * 0.8, w, ck)
-  elif checked: pattern(r.x + dp(7), r.y + (r.h - 7) div 2, checkMark, "k", [c])
+    checkStroke(cx, cy, k, w, ck)
+  elif checked:
+    let m = rect(r.x + dp(7), r.y + (r.h - 7) div 2, checkMark[0].len, 7)
+    unmirrored(m): pattern(m.x, m.y, checkMark, "k", [c])
   elif glassFx() and not arrowRight:
     let g = stdMenuGlyph(label)
     if g.len > 0:
@@ -10202,6 +10399,171 @@ template popupMenu*(key: string; body: untyped) =
   if beginPopupMenuFor(key):
     body
     endMenu()
+
+# ---- a menu round the pointer (0.99.49) -------------------------------------------------------------
+
+proc openPieMenu*(key: string; x = low(int); y = low(int)) =
+  ## (0.99.49) Opens the pie menu `key` round `x`, `y` -- the pointer, when they are not given (a right
+  ## click, a finger held, a key); draw it with `pieMenu(key, items)`.
+  let id = popupId(key)
+  ui.popup = id
+  ui.menuOpen = false
+  ui.popupHi = -1
+  var st = state(id)
+  st.scrollX = globalX(if x == low(int): ui.mx else: x)
+  st.scrollY = if y == low(int): ui.my else: y
+  st.aux = ord(ui.mouseDown or ui.rmouseDown)      # (opened with the button down: let go on one takes it)
+  st.aux2 = ui.now
+  state(id) = st
+  ui.redraw = true
+
+proc pieMenu*(key: string; items: openArray[string]; icons: openArray[string] = [];
+              off: set[0 .. 7] = {}): int =
+  ## (0.99.49) Two to eight commands round the pointer, the first over it, the others clockwise, each
+  ## always the same way from it: learned by the hand, not read. Opened by `openPieMenu(key)`. Hold the
+  ## button (or a finger), move towards one and let go; or let go first and click, or press its number, 1
+  ## to 8, or an arrow and Enter. Esc, or letting go in the middle, takes none. `icons`: a glyph
+  ## before each; `off`: those that cannot be chosen now. The one chosen, that frame; else -1.
+  ##
+  ## .. code-block:: nim
+  ##   if ui.rpressed and mouseIn(r): openPieMenu("tools")
+  ##   case pieMenu("tools", ["Brush", "Eraser", "Move", "Fill"])
+  ##   of 0: tool = tBrush
+  ##   else: discard
+  result = -1
+  let id = popupId(key)
+  if ui.popup != id: return
+  var st = state(id)
+  let n = min(items.len, 8)
+  if n == 0:
+    ui.popup = 0
+    return
+  let ph = max(ItemH, FontH + dp(6)) + dp(if fingers(): 6 else: 2)
+  var ws: array[8, int]
+  var most = 0
+  for i in 0 ..< n:
+    let t = if translating(): textWidth(tr(items[i])) else: textWidth(items[i])
+    ws[i] = t + (if i < icons.len and icons[i].len > 0: FontH + dp(8) else: 0) + dp(22)
+    most = max(most, ws[i])
+  # (round enough that no two touch: a side has at most three, one under the other)
+  let rad = float(max(dp(52), (if n > 4: ph * 7 div 4 else: ph + dp(20))))
+  let mx = most + int(rad) + dp(8)
+  let my = int(rad * 1.3) + ph
+  # (kept in the window; the way is taken from where it was opened)
+  let cx = if ui.w > 2 * mx: clamp(st.scrollX, mx, ui.w - mx) else: ui.w div 2
+  let cy = if ui.h > 2 * my: clamp(st.scrollY, my, ui.h - my) else: ui.h div 2
+  let grow = if glassLook() and motionMs() > 0: animatedAt(id + 0x91E, 1.0, motionFor(mkState), start = 0.0) else: 1.0
+  template way(i: int): (float, float) =
+    (sin(float(i) * 2 * PI / float(n)), -cos(float(i) * 2 * PI / float(n)))
+  proc placeOf(i, n, w, ph, cx, cy: int; rad, grow: float; way: (float, float)): Rect =
+    # (the ones above and below are over the middle, those at the sides begin beside it)
+    let (dx, dy) = way
+    let side = if abs(dx) < 0.01: 0.0 elif dx > 0: 0.5 else: -0.5
+    let up = if abs(dx) < 0.01 and n > 4: 1.3 else: 1.0
+    let x = float(cx) + dx * rad * grow + side * float(w)
+    let y = float(cy) + dy * rad * up * grow
+    rect(int(x) - w div 2, int(y) - ph div 2, w, ph)
+  pushLayer(LayerPopup)
+  ui.popupRectNow = rect(0, 0, ui.w, ui.h)          # (every press is its own while it is open)
+  var hi = ui.popupHi
+  let dx = float(ui.mx - st.scrollX)
+  let dy = float(ui.my - st.scrollY)
+  let far = dx * dx + dy * dy >= float(dp(18)) * float(dp(18))
+  if ui.mouseMoved or ui.pressed or ui.released:
+    hi = -1
+    for i in 0 ..< n:
+      if placeOf(i, n, ws[i], ph, cx, cy, rad, 1.0, way(i)).contains(point(ui.mx, ui.my)): hi = i
+    if hi < 0 and far:
+      var a = arctan2(dx, -dy)
+      if a < 0: a += 2 * PI
+      hi = int(round(a / (2 * PI / float(n)))) mod n
+  template take(i: int) =
+    if i >= 0 and i < n and i notin off:
+      result = i
+      ui.popup = 0
+  if canInput():
+    let letGo = ui.released or (st.aux == 1 and not ui.mouseDown and not ui.rmouseDown)
+    if letGo:
+      if hi >= 0 and (st.aux == 0 or far): take(hi)
+      elif st.aux == 0: ui.popup = 0                 # (a click in its middle: none)
+      st.aux = 0
+    if not ui.keyUsed:
+      case ui.key
+      of Key1 .. Key8:
+        take(ord(ui.key) - ord(Key1))
+        ui.keyUsed = true
+      of KeyEsc, KeyTab:
+        ui.popup = 0
+        ui.keyUsed = true
+      of KeyEnter:
+        take(hi)
+        ui.keyUsed = true
+      of KeyUp, KeyRight, KeyDown, KeyLeft:
+        # (the one nearest that way; the next one round from it)
+        let a = float(case ui.key
+                      of KeyUp: 0
+                      of KeyRight: 1
+                      of KeyDown: 2
+                      else: 3) / 4
+        var best = 2.0
+        for i in 0 ..< n:
+          var d = abs(float(i) / float(n) - a)
+          d = min(d, 1 - d)
+          if d < best - 1e-9:
+            best = d
+            hi = i
+        ui.keyUsed = true
+      else: discard
+  if accessPress != 0:
+    for i in 0 ..< n:
+      if accessPress == accessSubId(id, i):
+        accessPress = 0
+        take(i)
+  if hi in 0 .. 7 and hi in off: hi = -1
+  ui.popupHi = hi
+  # (its middle: a ring, open towards the one lit)
+  let ringR = float(dp(13))
+  let ink = if glassLook(): accentColor() else: th.select
+  if glassLook():
+    disc(float(cx), float(cy), ringR + float(dp(3)), mixColor(th.window, th.field, 0.5))
+    ring(float(cx), float(cy), ringR + float(dp(3)), 1.0, glassHair())
+    ring(float(cx), float(cy), ringR, float(dp(3)), mixColor(th.field, th.fieldText, 0.18))
+  else:
+    disc(float(cx), float(cy), ringR + float(dp(3)), th.frame)
+    disc(float(cx), float(cy), ringR + float(dp(3)) - 1, th.face)
+    ring(float(cx), float(cy), ringR, float(dp(3)), th.shadow)
+  if hi >= 0:
+    let a = float(hi) * 2 * PI / float(n) - PI / 2
+    arc(float(cx), float(cy), ringR, a - 0.5, a + 0.5, float(dp(3)), ink)
+  if accessOn: accessBegin(arMenu, "", rect(cx - mx, cy - my, 2 * mx, 2 * my), id, {})
+  for i in 0 ..< n:
+    let q = placeOf(i, n, ws[i], ph, cx, cy, rad, 0.55 + 0.45 * grow, way(i))
+    let lit = i == hi
+    var c: Color
+    if glassLook():
+      let round = if lumenLook(): float(dp(6)) else: float(q.h) / 2
+      softShadow(q, round)
+      roundRect(q, round, if lit: ink else: th.field)
+      if not lit: roundFrame(q, round, 1.0, glassHair())
+      c = if lit: inkOver(ink, th.selectText) elif i in off: mixColor(th.fieldText, th.field, 0.6) else: th.fieldText
+    else:
+      buttonFace(q, lit, 1)
+      c = if i in off: th.gray else: th.text
+    var x = q.x + dp(11)
+    if i < icons.len and icons[i].len > 0:
+      image(x, q.y + (q.h - FontH) div 2, glyphIcon(icons[i], c, FontH))
+      x += FontH + dp(8)
+    let ty = q.y + (q.h - FontH) div 2
+    if translating(): text(x, ty, tr(items[i]), c, bold = lit) else: text(x, ty, items[i], c, bold = lit)
+    if accessOn:
+      let k = accessNode(arMenuItem, items[i], id = accessSubId(id, i), r = q,
+                         states = (if i in off: {asDisabled} else: {}))
+      accessItem(k, i + 1, n)
+      if lit: accessFocus(k)
+  if accessOn: accessEnd()
+  popLayer()
+  state(id) = st
+
 
 # ---- tool bar, status bar ---------------------------------------------------
 
@@ -10567,6 +10929,11 @@ proc toolOnFace(r: Rect; held, hot: bool): Color =
     return th.text
   readsOn(acc, mixColor(toolFaceColor(), acc, 0.2))
 
+proc glyphCaption(caption: string): bool =
+  ## (a tool button's caption an icon font's glyph or a sign, not a word)
+  let r = int(caption.runeAt(0))
+  r in 0xE000 .. 0xF8FF or r >= 0xF0000 or r < 0x30 or r in 0x2190 .. 0x2BFF
+
 proc toolWordRoom(caption: string): int =
   ## (0.99.47: the room beside a tool button's caption, both sides together: a word's in the newer
   ## looks 8 from each end of its rounded face, a glyph's as it was)
@@ -10633,8 +11000,12 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
   if lit: runKeys(id, hit)
   runClicked(hit)
   if accessOn:
-    runNode(accessNode(if down or checked: arToggleButton else: arButton, (if tip.len > 0: tip else: caption),
-                       states = offWhen(enabled) + (if down or checked: {asPressed} else: {})), lit)
+    # (0.99.49, Jamra: a word is its name, the tip what it does; a glyph, or one letter -- a tool
+    # bar's B --, is named by its tip)
+    let word = caption.len > 0 and (tip.len == 0 or not (glyphCaption(caption) or caption.runeLen == 1))
+    runNode(accessNode(if down or checked: arToggleButton else: arButton, (if word: caption else: tip),
+                       states = offWhen(enabled) + (if down or checked: {asPressed} else: {}),
+                       help = (if word and tip != caption: tip else: "")), lit)
   let isOn = checked and not down
   let pr = hit.down or down or (isOn and not glassLook())
   var onInk = Color()

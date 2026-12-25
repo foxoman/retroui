@@ -8,6 +8,15 @@ On this page: [The looks](#the-looks) · [The window's frame](#the-windows-frame
 
 ## The looks
 
+Six, and an app changes from one to another without a line of its own: Classic, Glass, Gloss, Harmony,
+Web and Lumen. What the five newer ones share: a list, a table, a tree, a chart, a page of code stand
+in the same rounded frame, cut in the color of what they are on; a table's titles start where its
+columns' words do; the letter Alt presses is underlined while Alt is held, or while a menu opened by the
+keys is open (Classic underlines it always, as 3.1 did; `accessLetters = alAlways` or `alNever` for an
+app that wants it so in every look, and a person who asks Windows for them always gets them); a slider has no marks
+unless you ask for them (`slider(v, 0, 100, ticks = 5)`); a scroll bar is within the frame of what it scrolls, its thumb alone, as
+long as the part in view.
+
 **The Glass look.** `uiLook = lookGlass` (or **Look: Glass** in
 `appearanceSettings`, kept with the look) draws the controls as frosted
 glass instead of 3.1's raised gray: capsule buttons with the light on

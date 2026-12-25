@@ -1,9 +1,21 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.47 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.49 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.49
+
+- `setLowLatency(true)` is safe to leave in: both its halves are off until the second drag proves them, a
+  verdict for each rate the screen has. "frames begun late" says why when it is off ("no room": the frame's
+  work and its margin do not fit in the refresh -- make the frame cheaper, not the setting stronger).
+- `warmText` for a page opened in the first run; after that a phone knows its letters ("letters learnt" in
+  the report).
+- Ask `volume()` as the page with the slider opens, not as the finger comes down on it: the first time waits
+  for the system, the others do not.
+- A job's big value nobody holds is freed while nothing moves. "jobs: what NAME held, let go" in the report is
+  that, between frames.
 
 ## New in 0.99.47
 

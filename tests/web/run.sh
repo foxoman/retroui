@@ -14,9 +14,11 @@
 # WebSocket (tests/web/xmppws.py, Python's websockets); the kit's site (tools/site.sh,
 # tests/web/site.js): a page's link, the browser's Back, a phone's tab bar; tests/web/touchcheck.nim
 # (tests/web/touch.js, 0.99.43): a finger on a page whose browser says it has no touch screen;
-# tests/web/pagecheck.nim (tests/web/page.js, 0.99.48): the page as pages are.
+# tests/web/pagecheck.nim (tests/web/page.js, 0.99.48): the page as pages are;
+# tests/web/startcheck.nim (tests/web/start.js, 0.99.49): how a page starts.
 #
-#   sh tests/web/run.sh
+#   sh tests/web/run.sh            (all of them)
+#   sh tests/web/run.sh start      (how a page starts, alone)
 #
 # Exit code: 0 when every check passed.
 
@@ -35,12 +37,25 @@ mkdir -p "$OUT/files"
 cp tests/web/files/* "$OUT/files/"
 cp tests/data/media/live.mp4 "$OUT/files/"
 nim c -d:release --hints:off --warnings:off -o:"$OUT/retroweb" src/retroweb.nim || exit 1
-"$OUT/retroweb" tests/web/webcheck.nim --no-threads --out:"$OUT/page" --files:"$OUT/files" --path:src || exit 1
 PORT=${RETRO_WEB_PORT:-8766}
+failed=0
+# (0.99.49) how a page starts: its packed program, fonts when a letter wants them, a headline of its own
+# until the first frame that stands, words an input method puts in (tests/web/startcheck)
+startcheck() {
+  "$OUT/retroweb" tests/web/startcheck.nim --no-threads --out:"$OUT/startcheck" --html:tests/web/start.html --path:src \
+    > "$OUT/startcheck.log" 2>&1 || { echo "FAIL startcheck's build"; tail "$OUT/startcheck.log"; exit 1; }
+  ( cd "$OUT/startcheck" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
+  server=$!
+  sleep 1
+  echo "== how a page starts"
+  drive tests/web/start.js "http://127.0.0.1:$PORT/" "$OUT/startcheck" || failed=$((failed + 1))
+  kill $server 2> /dev/null
+}
+if [ "${1:-}" = start ]; then startcheck; exit $failed; fi
+"$OUT/retroweb" tests/web/webcheck.nim --no-threads --out:"$OUT/page" --files:"$OUT/files" --path:src || exit 1
 ( cd "$OUT/page" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
 server=$!
 sleep 1
-failed=0
 for scale in 1 2; do
   echo "== $scale x"
   drive tests/web/run.js "http://127.0.0.1:$PORT/" "$scale" || failed=$((failed + 1))
@@ -58,6 +73,7 @@ sleep 1
 echo "== the page as pages are"
 drive tests/web/page.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
 kill $server 2> /dev/null
+startcheck
 # with threads: through a server that says nothing of isolation (the
 # service worker does)
 "$OUT/retroweb" tests/web/webcheck.nim --threads --out:"$OUT/page-threads" --files:"$OUT/files" \

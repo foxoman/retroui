@@ -491,6 +491,11 @@ when not defined(wasm):
     if result < 0 and name.len > 0 and translating():
       let said = plainName(tr(name))
       if said != name: return findCtl(said, roles, nth)
+    # (0.99.49: by what it says it does -- a tool button's tip, its name before it had its word's)
+    if result < 0 and name.len > 0 and nth == 0:
+      let want = name.toLowerAscii
+      for i, n in accessLast:
+        if n.help.toLowerAscii == want and not markOf(i).hidden: return i
 
   proc lookup(req: Req): int =
     ## (the control a command is for, in the last frame's tree; -1 none)

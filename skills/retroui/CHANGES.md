@@ -3,6 +3,33 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.49 (looks drawn with more care, faster APKs, PDF outlines)
+
+- Nothing to change for the looks: tables, trees, charts and pages have the rounded frame, `&` letters
+  are underlined while Alt is held, sliders have no marks in the newer looks (`ticks = 5` asks for them).
+  A group with a title is 5 pixels taller there: a dialog of a fixed height may want them.
+- A control of your own that filled its box and called `fieldFrame`: `let v = beginView(r, back)` ...
+  `endView(v)`, and it has every look's frame.
+- `changed(bitmap, rect)` is enough for a picture drawn turned, in part, or over a mesh: drop the
+  `changed(bitmap)` that stood in for it.
+- `openPdf(data).outline`: a PDF's table of contents.
+- APKs: a release build is faster by itself. `retroapk app.nim --pgo` for more, learned from your app.
+- `setLowLatency(true)`: off until proven, a verdict for each rate of the screen; leave it in.
+- `backFirst(webCanGoBack()): webGoBack()` in a `paneSheet`'s sheet: Back in the page, then the card. Drop a
+  web card of your own kept for that.
+- `feedRow(..., unread = true, unreadLine = 1)`: the dot beside the second thing in the row.
+- `toolButton("Word", "tip")` is found by its word; `emptyState` has no box in the newer looks.
+- **A table the user sorts, groups, filters**: `import retroui/tableview`, `tableView(v, cols, rows, cell,
+  sel, total = ...)` -- not a `grid` with a sort and filters of your own above it. `ev.row`, `ev.col` are the
+  app's; `refresh(v)` when the rows changed.
+- `pieMenu("tools", [...])` with `openPieMenu("tools")` on a right click or a key: commands by direction, for a
+  drawing, a map, a reader's selection. Check boxes in a column are painted with one press by themselves.
+- `grid(..., cellRange = true)`: `if ev.pasted: for cells in pastedCells(ev.text)` from `ev.row`, `ev.col` on.
+- Web: nothing to do for the packed program and the fonts. `--html:intro.html` for a headline before the
+  program (`retroready`, `data-retro="ready"`). An own font may be set in code; drop an exported
+  `retro_own_font`. Text drawn once into a kept picture in a page: `typeset.pageFontsNow()` first.
+- `--tiny` runs threads and jobs: build Waraq-like apps with it if their size matters.
+
 ## 0.99.48 (`height = -1` leaves room, `retrokit check`, tiny with a GPU, pages that are pages)
 
 - **Run `retrokit check app.nim`** before you call an app done: it reads the source (widths in screen

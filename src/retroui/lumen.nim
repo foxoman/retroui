@@ -207,8 +207,9 @@ proc lumenRow*(r: Rect; chosen = false; hot = false; down = false; bar = true) =
     let bh = min(max(dp(16), r.h - dp(24)), r.h - dp(8))
     let h = if down: bh - dp(6) else: bh
     let w = dp(3)
-    let x = if ui.rtl: r.x + r.w - dp(4) - w else: r.x + dp(4)
-    roundRect(rect(x, r.y + (r.h - h) div 2, w, h), float(w) / 2, lumenAccent())
+    # (0.99.49: at the row's start, the right in Arabic: the window's mirroring moves it there, and
+    # it was moved here as well -- back to the end)
+    roundRect(rect(r.x + dp(4), r.y + (r.h - h) div 2, w, h), float(w) / 2, lumenAccent())
 
 proc lumenUnderline*(r: Rect; w = 0) =
   ## The short bar of the accent under a chosen tab or segment, `w` wide (0: 16 design pixels).
@@ -252,7 +253,7 @@ proc lumenCheck*(b: Rect; on, mixed: bool; hot = false; down = false; enabled = 
   if mixed:
     let y = float(b.y) + float(b.h) / 2
     thickLine(float(b.x) + float(b.w) * 0.29, y, float(b.x) + float(b.w) * 0.71, y, max(1.2, float(b.w) / 15), ink)
-  else: tick(b, if mark < 0 or not enabled: 1.0 else: clamp(mark, 0.0, 1.0), ink)
+  else: unmirrored(b): tick(b, if mark < 0 or not enabled: 1.0 else: clamp(mark, 0.0, 1.0), ink)
 
 proc lumenRadio*(x, y, d: int; on: bool; hot = false; down = false; enabled = true) =
   ## A radio button's circle: off, a strong line round a faint gray; on, the accent with a white

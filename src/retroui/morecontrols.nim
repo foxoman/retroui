@@ -18,13 +18,14 @@ template th: untyped = ui.theme
 
 # ---- a range: two thumbs ---------------------------------------------------------------------------
 
-proc rangeSlider*(lo, hi: var int; minV, maxV: int; w = 0; ticks = 10;
+proc rangeSlider*(lo, hi: var int; minV, maxV: int; w = 0; ticks = -1;
                   enabled = true): bool {.discardable.} =
   ## A track bar with two thumbs, `lo` and `hi` (`minV <= lo <= hi <=
   ## maxV`): drag either (the nearer is taken), or the band between them
   ## to move both. Keys: Tab stops at each end, the left first; the arrows
   ## move the focused one (Shift+arrows the other). True when either
-  ## changed.
+  ## changed. `ticks`: the marks under it, as `slider`'s.
+  let ticks = sliderTicks(ticks)
   let tw = if fingers(): dp(28) else: dp(11)      # (a finger's width)
   let tht = if fingers(): dp(30) else: dp(18)
   let tick = if ticks > 0: dp(5) else: 0
@@ -115,9 +116,10 @@ proc rangeSlider*(lo, hi: var int; minV, maxV: int; w = 0; ticks = 10;
     let thumb = rect(cx - tw div 2, r.y, tw, tht)
     buttonFace(thumb, ui.active == id and st.aux == k and ui.mouseDown, rounded = false, bevel = 1,
                hot = enabled and hovered(thumb))
-  if ticks > 0 and not webLook() and not liquidLook() and not lumenLook():     # (0.99.46: as `slider`)
+  if ticks > 0:                                   # (as `slider`)
     for i in 0 .. ticks:
-      vline(chan.x + i * travel div ticks, r.y + tht + dp(2), dp(3), if enabled: th.text else: th.gray)
+      vline(chan.x + i * travel div ticks, r.y + tht + dp(2), dp(3),
+            if not enabled: th.gray elif glassLook(): hereMuted() else: th.text)
   if hit.focused or hit2.focused:
     focusDots(rect(r.x, r.y - 1, r.w, r.h + 2))
     let v = if hit2.focused: hi else: lo

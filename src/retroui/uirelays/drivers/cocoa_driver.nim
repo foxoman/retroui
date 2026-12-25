@@ -7,25 +7,6 @@
 {.compile("cocoa_backend.m", "-fobjc-arc").}
 {.passL: "-framework Cocoa -framework CoreText -framework CoreGraphics -framework QuartzCore -framework Carbon -framework CoreVideo -framework OpenGL -framework IOSurface".}
 
-{.emit: """
-typedef struct {
-  int kind;
-  int key;
-  int mods;
-  char text[4];
-  int x, y;
-  int xrel, yrel;
-  int button;
-  int buttons;
-  int clicks;
-  int pen;
-  float pressure;
-  float tiltX, tiltY;
-  float rotation;
-  int window;
-} NEEvent;
-""".}
-
 import ../coords, ../input, ../screen, ../services, ../access, ../waitinterrupt
 import penaxes
 
@@ -48,7 +29,8 @@ proc cWaitVblank(): cint {.importc: "cocoa_waitVblank", cdecl.}
 # identifier normalisation colliding with the Nim wrapper procs.
 
 type
-  NEEvent {.importc, nodecl.} = object
+  NEEvent {.bycopy.} = object
+    ## cocoa_backend.m's struct of the same name, field by field (its size is checked on both sides)
     kind: cint
     key: cint
     mods: cint
@@ -64,6 +46,8 @@ type
     rotation: cfloat
     window: cint              ## 0 the app's window, else cocoa_openWindow's
     wheelX, wheelY: cfloat    ## a touch pad's points (0: a wheel)
+
+static: doAssert sizeof(NEEvent) == 76
 
 # Event kinds (must match cocoa_backend.m)
 const

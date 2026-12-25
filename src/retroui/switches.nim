@@ -77,6 +77,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_GPU_EARLY", "setGpuEarly", "the app starts"),
   ("RETRO_CPU_FIRST", "setCpuFirst", "the app starts"),
   ("RETRO_LOW_LATENCY", "setLowLatency", "the app and the GPU start"),
+  ("RETRO_LEARN_LETTERS", "setLearnLetters", "the app starts"),
   ("RETRO_LATE_START", "setLateStart", "the app starts"),
   ("RETRO_GLASS_PACE", "setGlassPace", "the app starts"),
   ("RETRO_UNBUFFERED_TOUCH", "setUnbufferedTouch", "the app starts"),
@@ -241,13 +242,16 @@ proc setLowLatency*(on: bool) = onOff("RETRO_LOW_LATENCY", on, "", "1")
   ## `setGlassPace` --; X11's compositor asked to step aside. Set before the app starts. (0.99.47)
   ## The late start and the glass's pace each prove themselves: tried and measured by when frames
   ## are on the glass, kept where a finger's are sooner, given up where not -- the report's "frames
-  ## begun late" and "frames paced by the glass" say which, and the times both ways.
+  ## begun late" and "frames paced by the glass" say which, and the times both ways. (0.99.49) Off
+  ## until then: safe to ask for in every app.
 proc setLateStart*(on: bool) = onOff("RETRO_LATE_START", on, "0", "1")
   ## (0.99.28, Android) While a finger is on the screen, frames begun just before the next refresh,
   ## their lead what the app's frames take lately and a margin that grows as they miss: their input
   ## the newest. On with `setLowLatency` too; off here even then (each part alone:
-  ## `setLateStart(true)` without the other; from a menu, `lateStartNow`). (0.99.47) Every other
-  ## finger's until 48 inputs each way are timed to the glass, then on or off for good.
+  ## `setLateStart(true)` without the other; from a menu, `lateStartNow`). (0.99.49) The
+  ## first finger's as usual, the next one's late, 24 inputs each way timed to the glass, then on or
+  ## off -- a verdict for each rate the screen has. Asked for by this name it is used where the system
+  ## does not tell the glass's times, too.
 proc setGlassPace*(on: bool) = onOff("RETRO_GLASS_PACE", on, "0", "1")
   ## (0.99.45) Where the system says when each frame was on the glass and the window's images queue
   ## (no FIFO_LATEST_READY): a frame held a refresh when more than one waits, so one waits at most --

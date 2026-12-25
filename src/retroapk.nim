@@ -32,7 +32,7 @@
 import std/[os, osproc, strutils, parseopt, algorithm, sequtils, tables, streams]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import std/[xmltree, xmlparser, strtabs]
-import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks, symbolize, apkinfo, tinybuild]
+import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks, symbolize, apkinfo, tinybuild, pgolearn]
 from retroui/apkinfo import xmlElements
 from retroui/sign import jarSign, SignError
 
@@ -161,6 +161,15 @@ Options:
                      what Google Play asks of new apps and updates; Back
                      comes to the app as Android 16 says it, the gesture's
                      and the button's alike)
+  --pgo              (0.99.49) made fast from how the app runs: it is built and run once on
+                     this computer, 12 seconds, clicked and typed at in a phone's window with
+                     a home of its own (--pgo:N: N seconds; it takes Clang and a screen, or
+                     xvfb), then built for the phone from what that taught -- what runs often
+                     fast and side by side, what hardly runs small
+  --pgo:FILE         ... from a profile made before (.profdata)
+  --no-profile       a release build made without the kit's own profile (0.99.49: which of
+                     its functions run often, learned from its examples; every release
+                     build with Clang has it: 3 to 10 % less of the processor a frame)
   --no-lto           not optimized as one program (release builds are, thin: 0.97) -- quicker
                      (release builds also leave out what nothing reaches -- each function
                      and its data in a section of its own: 0.99.25)
@@ -2398,6 +2407,8 @@ proc main() =
     tiny = false            ## (--tiny, its --gpu and --looks: 0.99.48)
     tinyGpu = tgNone
     looks = ""
+    kitTaught = true        ## (--no-profile, 0.99.49)
+    pgo = ""                ## (--pgo, 0.99.49: the seconds, or a profile's file)
     placeholders: seq[(string, string)]   ## (--placeholder:key=value: a library manifest's ${key})
     shrink = false          ## (--shrink: the libraries' classes through R8)
     keepRules: seq[string]  ## (--keep-rules:FILE)
@@ -2485,6 +2496,8 @@ proc main() =
         of "all": tinyGpu = tgAll
         else: die "--gpu (Vulkan), or --gpu:all (OpenGL ES too)"
       of "looks", "look": looks = val
+      of "noprofile": kitTaught = false
+      of "pgo": pgo = if val.len > 0: val else: "12"
       of "sizereport": sizeReport = true
       of "shrink": shrink = true
       of "keeprules": keepRules.add val
@@ -2544,6 +2557,8 @@ proc main() =
     id = "org.retro." & (if clean.len > 0 and clean[0] in {'a'..'z'}: clean
                            else: "app" & clean)
   applyVariant(variant, javaDirs, version, nimFlags)
+  let askedFlags = nimFlags       # (the app's own: `--pgo` builds it here with the same)
+  if pgo.len > 0 and (tiny or debuggable): die "--pgo is for a release build, not --tiny or --debuggable"
   if not tiny and (tinyGpu != tgNone or looks.len > 0): die "--gpu and --looks go with --tiny"
   if tiny:
     # (0.99.48: the least of the kit, one program, and nothing of it seen from outside but what
@@ -2578,6 +2593,17 @@ proc main() =
   if tiny:
     writeFile(work / "tiny.map", "{ global: Java_*; JNI_On*; ANativeActivity_*; local: *; };\n")
     nimFlags.add "--passL:-Wl,--version-script=" & (work / "tiny.map").quoteShell
+
+  # (0.99.49: how it runs, learned here)
+  var profile = ""
+  if pgo.len > 0:
+    if allCharsInSet(pgo, Digits):
+      echo "Built once to learn how it runs (--pgo), then run ", pgo, " seconds ..."
+      let learned = learnProfile(nim, src, askedFlags, parseInt(pgo), work / "pgo")
+      if learned.file.len == 0: die "--pgo: " & learned.why
+      profile = learned.file
+    elif fileExists(pgo): profile = pgo.absolutePath
+    else: die "--pgo:" & pgo & ": seconds, or a .profdata that is there"
 
   # 1. compile libmain.so for every ABI
   var libs: seq[(string, string)]
@@ -2641,6 +2667,15 @@ proc main() =
     for d in walkDirs(currentSourcePath().parentDir.parentDir / "packages" / "*" / "src"):
       args.add "--path:" & d
     args.add nimFlags
+    if profile.len > 0:
+      if readsProfile(tc.cc, profile): args.add profileFlags(profile)
+      else: die "--pgo: " & tc.what & " does not read the profile this computer's Clang made (an older one)"
+    elif kitTaught and not (tiny or small or debuggable):
+      # (0.99.49: the kit's functions that run often, made fast; without it where the compiler
+      # has no llvm-profdata beside it -- zig's -- or does not read one)
+      let kit = kitProfile(tc.cc, src, work)
+      if kit.file.len > 0: args.add profileFlags(kit.file)
+      else: echo "  (built without the kit's profile: ", kit.why, ")"
     args.add src
     let cache = work / "nimcache-" & abi.name & "-" & tc.kind
     caches.add cache

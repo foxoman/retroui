@@ -1,10 +1,29 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.47 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.49 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.49
+
+- A control of your own whose rows or page run to its edges: `let v = beginView(r, ui.theme.field)`,
+  `pushClip(inset(r, 1))`, draw, `popClip()`, `endView(v)`: every look's frame, its corners rounded over
+  what you drew. A header or a gutter in it: `viewBand(v, part, color)`. Drop `fill` + `fieldFrame`.
+- Its scroll bar within that frame: `scrollBarFor(id + 9, id, viewBar(r), true, y, maxY, page, step,
+  paint = not glassLook())`, the face, then `if glassLook(): scrollBarPaint(id + 9, viewBar(r), true, y,
+  maxY, page)`; the rows `barRoom()` narrower. `panel` and `scrollPanel` do it by themselves.
+- Right to left: a tick, a clock or a logo you draw goes in `unmirrored(r): ...`; no `if ui.rtl` round a
+  place (the window mirrors it).
+- `slider(v, 0, 100)`: no marks in the newer looks; `ticks = 5` for marks in every look.
+- `&` letters are underlined while Alt is held in the newer looks (Classic: always): leave them in the
+  labels. `accessLetters = alAlways` only when the user asks.
+- A chart's first series is the accent's color in the newer looks; `ChartOpts(palette: ...)` for a brand's.
+- A PDF's table of contents: `openPdf(data).outline` (`retroui/pdfread`), `openPdfView(path).outline`:
+  `title`, `level`, `page` from 0, `x`, `y`; `goToPage(v, e.page)`.
+- `changed(bitmap, rect)` works for a picture drawn turned, in part or over a mesh too: drop a whole
+  `changed(bitmap)` that stood in for it.
 
 ## New in 0.99.48
 
@@ -751,6 +770,29 @@ if ev.sorted:
 if ev.activated: editPerson(order[sel])        # double click or Enter
 if ev.edited: discard                          # ev.row, ev.col, ev.text: the new cell text
 ```
+
+**Commands round the pointer** (0.99.49): `if ui.rpressed and mouseIn(r): openPieMenu("tools")`, then every
+frame `let k = pieMenu("tools", ["Brush", "Eraser", "Move", "Fill"], [nfPaintBrush, ...], off = {2})`: the one
+taken, else -1. Two to eight; keep each in its place from release to release, people learn the way.
+
+A table the **user** arranges needs none of that (0.99.49): `tableView` sorts (several columns, with Ctrl),
+groups, filters, searches, moves and hides columns over rows you leave as they are, and says everything in
+your rows and columns:
+
+```nim
+import retroui/tableview
+
+var v: TableView                                          # keep it (v.sorts, v.groups, v.hidden, v.order)
+let ev = tableView(v, cols, people.len, proc (r, c: int): string = cellText(people[r], c), sel, height = -1,
+                   total = proc (c: int; rows: seq[int]): string = (if c == 1: money(sum(rows)) else: ""),
+                   value = proc (r, c: int): float = (if c == 2: float(dayNumber(people[r].born)) else: NaN))
+if ev.edited: setField(people[ev.row], ev.col, ev.text)
+if ev.activated: editPerson(people[ev.row])
+if changedElsewhere: v.refresh()                          # sorted, filtered again (a new row is seen by itself)
+```
+
+`searchBox(v.find)` above it; `v.sortBy(1, descending = true)`, `v.leaveOut(col, "Cancelled")`, `v.closeGroups()`;
+`tableText(v, cols, cell)`: what is shown as CSV. `cellRange = true`: `v.pasted` after Ctrl+V.
 
 The `GridEvent` fields: `selChanged`, `activated`, `sorted` (`sortColumn`,
 `sortDescending`), `edited` (`row`, `col`, `text`), `toggled`, `clicked`,

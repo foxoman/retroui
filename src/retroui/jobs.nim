@@ -98,7 +98,7 @@ type
                                 # (their closures were made there: ORC frees
                                 # them where it counted them)
     # UI thread only: the jobs not seen to end yet
-    pending: seq[proc (): bool {.closure.}]
+    pending: seq[tuple[look: proc (): bool {.closure.}; what: string]]
 
 var
   lock: Lock
@@ -229,6 +229,40 @@ proc cancel*[T](j: Job[T]) =
   ## starts.
   if j != nil: j.head.cancel.store(true)
 
+# (0.99.49) What an ended job leaves behind -- what its work held, and its value where the app has let
+# go of it already -- is freed while nothing moves, not in the frame that sees it end: a channel list
+# of a few thousand strings took 34.6 ms of a frame of Ramsa TV's, under "their onDone" (it had none).
+
+type Leaving = object
+  what: string
+  ran: Runner                        # (a job's work, with all it captured)
+  look: proc (): bool {.closure.}    # (its end's, which holds the job and its value)
+
+var leaving: seq[Leaving]            # (UI thread)
+const LeavingMost = 64               # (more than these: the oldest at once)
+
+proc letGoOne() =
+  let what = leaving[0].what
+  let t0 = getMonoTime()
+  leaving.delete(0)
+  let ms = float((getMonoTime() - t0).inNanoseconds) / 1e6
+  if ms >= 1 and profOn: profAddSpan("jobs: what " & what & " held, let go", ms, 3)
+
+proc letGoPoll(): bool {.nimcall.} =
+  # (between two frames, a few ms at a time)
+  if leaving.len == 0 or pageMoving(): return false
+  let t0 = getMonoTime()
+  while leaving.len > 0 and (getMonoTime() - t0).inMilliseconds < 4: letGoOne()
+  if leaving.len == 0:
+    let i = idlePollers.find(letGoPoll)
+    if i >= 0: idlePollers.delete(i)
+  false
+
+proc leave(l: sink Leaving) =
+  leaving.add l
+  if leaving.len > LeavingMost: letGoOne()
+  if letGoPoll notin idlePollers: idlePollers.add letGoPoll
+
 proc checkJobs() {.nimcall.} =
   ## (each frame: the jobs that ended let go, their `onDone` run; more
   ## frames while some run)
@@ -241,17 +275,11 @@ proc checkJobs() {.nimcall.} =
     if started:
       var gone: seq[Work]
       withLock lock: swap(gone, pool.ran)
-      # (let go here, each timed: what an ended job's work held -- a list it read, the text it was
-      # made from -- freed on this thread, named in the frame report when it takes a millisecond or
-      # more. Ramsa TV's 5: "jobs ended, their onDone 28.3" said nothing of whose)
-      for g in gone.mitems:
-        let t0 = getMonoTime()
-        g.r = nil
-        let ms = float((getMonoTime() - t0).inNanoseconds) / 1e6
-        if ms >= 1 and profOn: profAddSpan("frame: set up: jobs: what " & g.what & " held, let go", ms, 3)
+      for g in gone.mitems: leave(Leaving(what: g.what, ran: move g.r))
   var i = 0
   while i < pool.pending.len:
-    if pool.pending[i]():
+    if pool.pending[i].look():
+      leave(Leaving(what: pool.pending[i].what, look: move pool.pending[i].look))
       pool.pending.delete(i)
     else: inc i
   # (more frames while some run: their progress drawn a few times a second;
@@ -347,7 +375,7 @@ proc job*[T](work: proc (c: JobCtl): T {.closure, gcsafe.};
     head.error = why
     head.state.store(ord(ended)), what)
   let j = result
-  pool.pending.add (proc (): bool =
+  pool.pending.add (proc (): bool {.closure.} =
     result = j.state in {jsDone, jsFailed, jsCancelled}
     if result and not j.seen:
       j.seen = true
@@ -360,7 +388,7 @@ proc job*[T](work: proc (c: JobCtl): T {.closure, gcsafe.};
         let t0 = getMonoTime()
         j.onDone()
         let ms = float((getMonoTime() - t0).inNanoseconds) / 1e6
-        if ms >= 1 and profOn: profAddSpan("frame: set up: jobs: the onDone of " & what, ms, 3))
+        if ms >= 1 and profOn: profAddSpan("frame: set up: jobs: the onDone of " & what, ms, 3), what)
   ui.redraw = true
 
 proc job*[T](work: proc (): T {.closure, gcsafe.};

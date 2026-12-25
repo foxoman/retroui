@@ -15,7 +15,6 @@
 ## baseline, x-height, cap height and ascender land on whole pixels, which
 ## keeps text crisp on 1x screens; 2x and 4K screens need none.
 
-from std/algorithm import reverse
 from rawsort import sort
 import std/[tables, math, bitops]
 from std/os import fileExists, createDir, moveFile, `/`, getCurrentProcessId

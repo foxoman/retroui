@@ -29,6 +29,7 @@
 ## `shellparts`      a sidebar, rows dragged into order in sections and folders, a command
 ##                   palette, a peek window: a browser's parts (0.99.32)
 ## `threadrow`       a thread's replies, set in and tied by lines, folded (0.99.47)
+## `tableview`       a table the user sorts, groups, filters and arranges (0.99.49)
 ## `report`, `pdf`   reports from Nim or HTML templates; PDF; printing; preview
 ## `templates`       Mustache-style text templates
 ## `mapview`         a world map with values, markers and routes
@@ -122,7 +123,7 @@ macro umbrella(names: varargs[untyped]): untyped =
 
 umbrella(markdown, mermaid, docfs, zip, filewidgets, charts, records, planning, view3d, mapview, htmlview,
          media, report, pdf, templates, canvas2d, dock, undo, pages, typeforms, codeedit, lorem,
-         dashboard, shellparts, designmd, threadrow)
+         dashboard, shellparts, designmd, threadrow, tableview)
 when not defined(retroLean):
   # (0.99.45: the inspector and the script driver are the maker's and the tests' -- a build for the
   # store, `retrokit small --lean`, leaves them out; an app that drives itself imports

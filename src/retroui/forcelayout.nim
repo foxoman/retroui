@@ -19,7 +19,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[math, tables, hashes]
+import std/[math, tables]
 
 type
   NodeLook* = enum
@@ -41,6 +41,10 @@ type
     length*: float    ## (0: the graph's `linkLength`)
     strength*: float  ## (0: by how many links its ends have, as d3-force does)
 
+  NearNode = object
+    x, y, halfW, halfH: float
+    cx, cy, i: int32
+
   ForceGraph* = object
     ## The nodes and links, and where each node is now.
     nodes*: seq[GraphNode]
@@ -58,6 +62,10 @@ type
     alphaTarget*: float         ## what alpha goes to (0: it settles; more: it keeps moving)
     steps*: int                 ## steps taken (for tests)
     index: Table[string, int]
+    degree: seq[int]            # (how many links each node has, this step)
+    cellX, cellY: seq[int32]    # (the cell each node is in, this step)
+    cellAt: seq[int32]          # (where each slot's nodes begin in `near`)
+    near: seq[NearNode]         # (the nodes slot by slot, all a push needs of each beside each other)
 
 const
   AlphaDecay = 0.0228           # (1 - 0.001 ^ (1 / 300): settled in some 300 steps, as d3-force)
@@ -156,6 +164,35 @@ proc moveNode*(g: var ForceGraph; i: int; x, y: float) =
 proc settled*(g: ForceGraph): bool = g.alpha < g.alphaMin and g.alphaTarget < g.alphaMin
   ## Nothing moves any more.
 
+proc cellSlot(x, y, mask: int): int {.inline.} =
+  # (where a cell's nodes are looked for: `mask` one less than a power of two)
+  int((uint64(cast[uint32](int32(x))) * 0x9E3779B1'u64 xor uint64(cast[uint32](int32(y))) * 0x85EBCA77'u64) shr 7) and mask
+
+proc sortCells(g: var ForceGraph; cell: float) =
+  ## (each node's cell, and the nodes sorted by it -- counted, then placed --, in their own order
+  ## within one)
+  let n = g.nodes.len
+  var slots = 16
+  while slots < 2 * n: slots *= 2
+  g.cellX.setLen(n)
+  g.cellY.setLen(n)
+  g.near.setLen(n)
+  g.cellAt.setLen(slots + 1)
+  for s in 0 .. slots: g.cellAt[s] = 0
+  for i in 0 ..< n:
+    g.cellX[i] = int32(clamp(floor(g.x[i] / cell), -1e9, 1e9))
+    g.cellY[i] = int32(clamp(floor(g.y[i] / cell), -1e9, 1e9))
+    inc g.cellAt[cellSlot(int(g.cellX[i]), int(g.cellY[i]), slots - 1)]
+  var sum = 0'i32
+  for s in 0 .. slots:
+    sum += g.cellAt[s]
+    g.cellAt[s] = sum
+  for i in countdown(n - 1, 0):
+    let s = cellSlot(int(g.cellX[i]), int(g.cellY[i]), slots - 1)
+    dec g.cellAt[s]
+    g.near[g.cellAt[s]] = NearNode(x: g.x[i], y: g.y[i], halfW: g.halfW[i], halfH: g.halfH[i],
+                                   cx: g.cellX[i], cy: g.cellY[i], i: int32(i))
+
 proc step*(g: var ForceGraph) =
   ## One step of the layout: links pull, nodes push their neighbours, the middle pulls; each
   ## node moves by its speed, which slows.
@@ -165,10 +202,11 @@ proc step*(g: var ForceGraph) =
   g.alpha += (g.alphaTarget - g.alpha) * AlphaDecay
   let alpha = g.alpha
   # links: each end pulled toward the length, the end with fewer links more (d3-force)
-  var degree = newSeq[int](n)
+  g.degree.setLen(n)
+  for i in 0 ..< n: g.degree[i] = 0
   for l in g.links:
-    inc degree[l.a]
-    inc degree[l.b]
+    inc g.degree[l.a]
+    inc g.degree[l.b]
   for l in g.links:
     let (a, b) = (l.a, l.b)
     var dx = g.x[b] + g.vx[b] - g.x[a] - g.vx[a]
@@ -178,51 +216,57 @@ proc step*(g: var ForceGraph) =
       dy = 1e-3
     let d = sqrt(dx * dx + dy * dy)
     let length = if l.length > 0: l.length else: g.linkLength
-    let strength = if l.strength > 0: l.strength else: 1 / float(min(degree[a], degree[b]))
+    let strength = if l.strength > 0: l.strength else: 1 / float(min(g.degree[a], g.degree[b]))
     let f = (d - length) / d * alpha * strength
-    let bias = degree[a] / (degree[a] + degree[b])
+    let bias = float(g.degree[a]) / float(g.degree[a] + g.degree[b])
     g.vx[b] -= dx * f * bias
     g.vy[b] -= dy * f * bias
     g.vx[a] += dx * f * (1 - bias)
     g.vy[a] += dy * f * (1 - bias)
   # the push of nodes on their neighbours: a grid of cells as wide as it reaches
+  # (0.99.49: the nodes sorted by their cell into three arrays kept from step to step, where it was
+  # a table of seqs made anew each step; a slot can hold more than one cell's nodes, each asked its own)
   let cell = max(1.0, g.reach)
-  var cells: Table[(int, int), seq[int32]]
-  for i in 0 ..< n:
-    cells.mgetOrPut((int(floor(g.x[i] / cell)), int(floor(g.y[i] / cell))), @[]).add int32(i)
+  g.sortCells(cell)
+  let mask = g.cellAt.len - 2
   let reach2 = g.reach * g.reach
   for i in 0 ..< n:
-    let cx = int(floor(g.x[i] / cell))
-    let cy = int(floor(g.y[i] / cell))
+    let cx = int(g.cellX[i])
+    let cy = int(g.cellY[i])
+    let (x, y, hw, hh, push) = (g.x[i], g.y[i], g.halfW[i], g.halfH[i], g.push * alpha)
     var fx, fy = 0.0
-    var sepX, sepY = 0.0
     for gx in cx - 1 .. cx + 1:
       for gy in cy - 1 .. cy + 1:
-        cells.withValue((gx, gy), list):
-          for j32 in list[]:
-            let j = int(j32)
-            if j == i: continue
-            var dx = g.x[i] - g.x[j]
-            var dy = g.y[i] - g.y[j]
-            var d2 = dx * dx + dy * dy
-            if d2 >= reach2: continue
-            if d2 < 1e-6:
-              dx = if i < j: 0.01 else: -0.01        # (on the same spot: apart, by their order)
-              dy = 0
-              d2 = 1e-4
-            d2 = max(d2, 1.0)                        # (very near: not an endless push)
-            fx += dx * g.push / d2
-            fy += dy * g.push / d2
-            # (in each other's room: apart along the way that is shorter, not weakened as it cools)
-            let ox = g.halfW[i] + g.halfW[j] + 4 - abs(dx)
-            let oy = g.halfH[i] + g.halfH[j] + 4 - abs(dy)
-            if ox > 0 and oy > 0:
-              if ox / max(1.0, g.halfW[i] + g.halfW[j]) < oy / max(1.0, g.halfH[i] + g.halfH[j]):
-                sepX += (if dx >= 0: 1.0 else: -1.0) * ox * 0.35
-              else:
-                sepY += (if dy >= 0: 1.0 else: -1.0) * oy * 0.35
-    g.vx[i] += fx * alpha + sepX
-    g.vy[i] += fy * alpha + sepY
+        let slot = cellSlot(gx, gy, mask)
+        for at in g.cellAt[slot] ..< g.cellAt[slot + 1]:
+          template o: untyped = g.near[at]
+          # (each pair once: what pushes one pushes the other back)
+          if o.i <= int32(i) or o.cx != int32(gx) or o.cy != int32(gy): continue
+          var dx = x - o.x
+          var dy = y - o.y
+          var d2 = dx * dx + dy * dy
+          if d2 >= reach2: continue
+          if d2 < 1e-6:
+            dx = 0.01                              # (on the same spot: apart, by their order)
+            dy = 0
+            d2 = 1e-4
+          let k = push / max(d2, 1.0)              # (very near: not an endless push)
+          var px = dx * k
+          var py = dy * k
+          # (in each other's room: apart along the way that is shorter, not weakened as it cools)
+          let ox = hw + o.halfW + 4 - abs(dx)
+          let oy = hh + o.halfH + 4 - abs(dy)
+          if ox > 0 and oy > 0:
+            if ox * max(1.0, hh + o.halfH) < oy * max(1.0, hw + o.halfW):
+              px += (if dx >= 0: 0.35 else: -0.35) * ox
+            else:
+              py += (if dy >= 0: 0.35 else: -0.35) * oy
+          fx += px
+          fy += py
+          g.vx[o.i] -= px
+          g.vy[o.i] -= py
+    g.vx[i] += fx
+    g.vy[i] += fy
   # the middle: each node pulled toward the centre
   for i in 0 ..< n:
     g.vx[i] -= g.x[i] * g.pull * alpha

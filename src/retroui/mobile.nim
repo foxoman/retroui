@@ -2192,7 +2192,7 @@ proc paneSheetUnder*(open: bool; key: string): bool =
   ## (0.99.47, `paneSheet`'s) The pane's place noted for its card: true while the card shows, the
   ## page under it then drawn without input.
   let id = Id(fnv(key, static(fnv("panesheet:"))))      # (the same for both calls: `makeId` numbers a label asked twice)
-  let t = animated(if open: 1.0 else: 0.0, 260, "panesheet:" & key)
+  let t = animatedAt(id, if open: 1.0 else: 0.0, 260)      # (0.99.49: by its number, no string made a frame)
   if t <= 0.001 and not open:
     if paneSheets.len > 0: paneSheets.del(id)
     return false
@@ -2299,6 +2299,9 @@ template paneSheet*(open: var bool; key: string; page, sheet: untyped) =
   ##         label(site, bold = true)
   ##         if toolButton(nfTimes, "Close"): webOpen = false
   ##       if paneSheetAt() >= 1: discard webView(url)
+  ##
+  ## (0.99.49) Back and Esc in the page first, then the card: `if backFirst(webCanGoBack()): webGoBack()`
+  ## in the `sheet`.
   if paneSheetUnder(open, key):
     inert: page
     if beginPaneSheet(open, key):
@@ -3126,8 +3129,7 @@ proc rowChevron(cx, cy: int; c: Color) =
 proc rowCheck(cx, cy: int; c: Color) =
   let k = float(max(dp(5), FontH div 3))
   let w = max(1.8, float(dp(2)) + 0.4)
-  thickLine(float(cx) - k, float(cy), float(cx) - k / 3, float(cy) + k * 0.7, w, c)
-  thickLine(float(cx) - k / 3, float(cy) + k * 0.7, float(cx) + k, float(cy) - k * 0.8, w, c)
+  checkStroke(float(cx), float(cy), k, w, c)
 
 proc rowGlyph(r: Rect; x: var int; glyph: string; tint: Color; pressed: bool; ink: Color) =
   ## (a row's icon: Gloss's on a glossy rounded tile -- gray, or `tint` --, white; Glass's on a
@@ -3277,7 +3279,8 @@ converter pressed*(h: FeedRowHit): bool = h.clicked
 
 var feedRows: seq[tuple[id: Id; key: string; r: Rect; y0, x, w, mark, vpad: int; hit: Hit;
                         swipe: SwipeCommit; slid: int; selected, enabled, plain, unread: bool;
-                        trailing, leading, label: string; menu: seq[string]; destructive: int]]
+                        trailing, leading, label: string; menu: seq[string]; destructive: int;
+                        dotX, dotR, dotLine: int; dotInk: Color]]
 var feedRowsN = 0          # (how many are open: their strings' room kept)
 
 proc feedFace(r: Rect; selected, down, hot: bool) =
@@ -3301,7 +3304,7 @@ proc feedFace(r: Rect; selected, down, hot: bool) =
 
 proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; leading = "";
                    menu: openArray[string] = []; destructive = -1; enabled = true; label = "";
-                   plain = false; trailColor = Color(); leadColor = Color(); unread = false) =
+                   plain = false; trailColor = Color(); leadColor = Color(); unread = false; unreadLine = 0) =
   ## (0.99.46) Starts a `feedRow`.
   let id = makeId(fnv(key, static(fnv("feedrow:"))))
   var st = state(id)                       # (aux: how far it is slid; aux2: its height last frame)
@@ -3350,15 +3353,16 @@ proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; l
   let ink = if not enabled: th.gray elif read and not lit: mixColor(ink0, sub, 0.7) else: ink0
   beginInk(isRow, ink, ground, muted = sub)
   let vpad = if fingers(): dp(10) else: dp(8)
-  if unread:
-    # (0.99.47: its dot in the margin before its first line, in the accent -- white on a face of it)
-    let d = if fingers(): dp(8) else: dp(7)
-    let dx = inX + slid - max(d div 2 + dp(4), (inX - face.x - faceIn) div 2)
-    let dy = y0 + vpad + FontH div 2
-    if glassLook(): disc(float(dx), float(dy), float(d) / 2, if lit: ink0 else: readsOn(accentColor(), ground))
-    else: fill(rect(dx - d div 2, dy - d div 2, d - 1, d - 1), if lit: ink0 else: th.select)
   if feedRowsN == feedRows.len: feedRows.setLen(feedRowsN + 1)
   template f: untyped = feedRows[feedRowsN]
+  if unread:
+    # (0.99.47: its dot in the margin before its first line, in the accent -- white on a face of it.
+    # 0.99.49: drawn at the row's end, once that line's place is known)
+    let d = if fingers(): dp(8) else: dp(7)
+    f.dotX = inX + slid - max(d div 2 + dp(4), (inX - face.x - faceIn) div 2)
+    f.dotInk = if lit: ink0 elif glassLook(): readsOn(accentColor(), ground) else: th.select
+    f.dotLine = max(0, unreadLine)
+    f.dotR = d
   f.id = id
   f.key.setLen(0); f.key.add key
   f.r = face
@@ -3376,6 +3380,7 @@ proc beginFeedRow*(key: string; selected = false; read = false; trailing = ""; l
     if f.menu[i] != m: f.menu[i] = m
   inc feedRowsN
   pushFrame(rect(inX + slid, y0 + vpad, inW, 0), filled = true)
+  if unread and feedRowsN == 1: watchLines()
 
 proc endFeedRow*(): FeedRowHit {.discardable.} =
   ## (0.99.46) Ends a `beginFeedRow`: what happened to the row.
@@ -3385,6 +3390,18 @@ proc endFeedRow*(): FeedRowHit {.discardable.} =
   template f: untyped = feedRows[feedRowsN]
   let used = popFrame()
   endInk()
+  if f.unread:
+    # (0.99.49, Jamra: the middle of its line as laid out -- a row of small words, a headline of two
+    # lines beside its first)
+    var mid = f.y0 + f.vpad + FontH div 2
+    if feedRowsN == 0 and lineWatch.n > 0:
+      let l = lineWatch.at[min(f.dotLine, lineWatch.n - 1)]
+      let lines = if l.leaf: max(1, (l.h + FontH div 2) div (FontH * 5 div 4)) else: 1
+      mid = l.y + l.h div (2 * lines)
+    watchLines(false)
+    let d = f.dotR
+    if glassLook(): disc(float(f.dotX), float(mid), float(d) / 2, f.dotInk)
+    else: fill(rect(f.dotX - d div 2, mid - d div 2, d - 1, d - 1), f.dotInk)
   let h = max(dp(if fingers(): TouchTarget else: 28), used + 2 * f.vpad)
   let id = f.id
   var st = state(id)
@@ -3436,8 +3453,9 @@ proc endFeedRow*(): FeedRowHit {.discardable.} =
 macro feedRow*(args: varargs[untyped]): untyped =
   ## (0.99.46) A row of a feed -- a story, a message, a post -- whose content is the body, the row as
   ## tall as it, in the look's own states: held, under the pointer, `selected` (the page beside the
-  ## list shows it), `read` (its words softer), `unread` (0.99.47: a dot in its margin), the line
-  ## between rows. One call owns the press on it:
+  ## list shows it), `read` (its words softer), `unread` (0.99.47: a dot in its margin, level with the
+  ## first thing laid in it; 0.99.49 `unreadLine = 1` the one after: a headline under its small
+  ## words), the line between rows. One call owns the press on it:
   ## a tap opens it (`clicked`; Enter and Space too), a swipe does something at once (`trailing`
   ## toward its start, `leading` toward its end: `done`), a hold -- or a right click -- lifts it with
   ## its `menu` (`action`, `destructive` in red), and a scroll is the page's; who wins when is in
@@ -3445,7 +3463,7 @@ macro feedRow*(args: varargs[untyped]): untyped =
   ## presses. A screen reader offers the swipes and the menu as actions. The first argument, its
   ## `key`, tells the rows apart: the item's own (a story's id).
   ##
-  ## All its options, by name: `selected`, `read`, `unread`, `trailing`, `leading`, `menu`, `destructive`,
+  ## All its options, by name: `selected`, `read`, `unread`, `unreadLine`, `trailing`, `leading`, `menu`, `destructive`,
   ## `enabled`, `label` (what a screen reader says), `plain` (no face and no line: a card of the
   ## app's own), `trailColor`, `leadColor` -- `beginFeedRow`'s, `endFeedRow` for a body in pieces.
   ##
@@ -3741,8 +3759,9 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
     let k = float(d) * 0.22
     let w = max(1.8, float(dp(2)) + 0.2)
     let c = if gloss or glassLook(): white else: th.fieldText
-    thickLine(cx - k * 1.1, cy, cx - k * 0.25, cy + k * 0.9, w, c)
-    thickLine(cx - k * 0.25, cy + k * 0.9, cx + k * 1.2, cy - k * 0.9, w, c)
+    unmirrored(rect(int(cx - rad), int(cy - rad), d, d)):
+      thickLine(cx - k * 1.1, cy, cx - k * 0.25, cy + k * 0.9, w, c)
+      thickLine(cx - k * 0.25, cy + k * 0.9, cx + k * 1.2, cy - k * 0.9, w, c)
   else:
     let ring0 = if gloss: color(170, 170, 170) elif glassLook(): mixColor(th.field, th.fieldText, 0.35)
                 else: th.edge                    # (0.99.47: `frame` is black in a dark scheme too)

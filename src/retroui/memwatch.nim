@@ -50,7 +50,7 @@ import core
 from typeset import userFontBytes, fontMemory, fontsHeld, FaceId, systemLettersDrawn, systemFontsUsed
 from gfx import drawingMemory
 from gpubackend import gpuBackendFacts, gpuMemoryAsked
-from frameprof import profilerFacts, memoryReportHook
+from frameprof import profilerFacts, memoryReportHook, profiled, profBegin, profEnd, profOn
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when androidApp: from native import javaKept, javaAvailable, javaNew, javaStatic, javaCall, javaRelease, isNil, toJArg
 import offframe                   # (0.99.26: memory's parts sampled on the kit's own thread)
@@ -243,13 +243,16 @@ proc programBudget*(): int64 =
   let d = memoryNumbers().device
   if d <= 0: 1024 * MB else: clamp(d div 10, 384 * MB, 1536 * MB)
 
-proc trimHeap*() =
-  ## Gives the memory the program let go of back to the system (glibc's
-  ## malloc_trim, Android's M_PURGE); a few milliseconds.
+proc purgeHeap() =
   when defined(useMalloc) and defined(android):
     discard c_mallopt(-101, 0)                   # M_PURGE (Android 9+; ignored before)
   elif defined(useMalloc) and defined(linux):
     discard c_malloc_trim(0)
+
+proc trimHeap*() =
+  ## Gives the memory the program let go of back to the system (glibc's
+  ## malloc_trim, Android's M_PURGE); a few milliseconds.
+  purgeHeap()
   measured = false
 
 proc pressureOf(n: MemoryNumbers): MemoryPressure =
@@ -671,16 +674,30 @@ var
   lastInput = MonoTime()
   overToldAt = 0'i64                # (the program's size when told it was over its budget)
 
+proc trimSoon(now: MonoTime) =
+  ## (0.99.49: given back on the kit's thread, not in the frame that found it due: M_PURGE is a few
+  ## milliseconds on a phone -- 11.4 of a frame of Ramsa TV's player)
+  trimmedAt = now
+  trimmedSize = memoryNumbers().program
+  offFrame(proc () {.gcsafe.} =
+    {.cast(gcsafe).}: purgeHeap()
+  , "memory: what was let go of given back to the system")
+
 proc tell(level: MemoryPressure) =
   told = level
   toldAt = getMonoTime()
-  for w in watchers: w(level)
-  # (short of memory, or in the background: the drawing's own caches too --
-  # glyphs, icons, buffers -- made again when they are needed)
-  if level == mpCritical or ui.paused or ui.hidden: dropDrawingCaches()
-  trimHeap()                                # (what they let go of: back to the system)
-  trimmedAt = getMonoTime()
-  trimmedSize = memoryNumbers().program
+  # (0.99.49: named in the report, by the level: "memory watched 11.4 ms" said nothing of which part)
+  profiled(if level == mpCritical: "frame: set up: memory watched: the device short of it, caches let go"
+           else: "frame: set up: memory watched: the device low on it, caches told to keep less"):
+    for w in watchers: w(level)
+    # (short of memory, or in the background: the drawing's own caches too --
+    # glyphs, icons, buffers -- made again when they are needed)
+    if level == mpCritical or ui.paused or ui.hidden: dropDrawingCaches()
+  if ui.paused or ui.hidden:
+    trimHeap()                              # (what they let go of: back to the system, before it sleeps)
+    trimmedAt = getMonoTime()
+    trimmedSize = memoryNumbers().program
+  else: trimSoon(getMonoTime())
 
 var heldAccounted*: proc (): int64 {.closure.}
   ## What the program holds on purpose and knows the size of -- its open documents, their
@@ -734,25 +751,21 @@ proc watchTick() {.nimcall.} =
     let prog = memoryNumbers().program
     if testLevel < 0 and prog > programBudget() and prog > overToldAt + overToldAt div 4:
       overToldAt = prog
-      for w in watchers: w(mpLow)
-      trimHeap()
-      trimmedAt = now
-      trimmedSize = memoryNumbers().program
+      profiled("frame: set up: memory watched: the caches told to keep less"):
+        for w in watchers: w(mpLow)
+      trimSoon(now)
       return
     if prog < programBudget() * 3 div 4: overToldAt = 0
     # (resting: what was let go of given back, when the program grew since; worked without
     # a rest -- a long session, a soak's clicks -- when it grew much, every half minute at most)
+    trimmedSize = min(trimmedSize, memoryNumbers().program)     # (what the last one gave back)
     let grown = memoryNumbers().program - trimmedSize
     if grown > 128 * MB and (now - trimmedAt).inSeconds >= 30:
-      trimHeap()
-      trimmedAt = now
-      trimmedSize = memoryNumbers().program
+      trimSoon(now)
       return
     if grown > 32 * MB:
       if (now - lastInput).inMilliseconds >= 1500 and (now - trimmedAt).inSeconds >= 15:
-        trimHeap()
-        trimmedAt = now
-        trimmedSize = memoryNumbers().program
+        trimSoon(now)
       else:
         wakeIn(1600)                        # (a frame when it rests, to give it back then)
     return

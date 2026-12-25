@@ -1479,14 +1479,17 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
   if maxX > 0:
     scrollTick(id + 3, x, maxX)
     x = clamp(x, 0, maxX)
+  let pageBack = colorOf(page.bg, th.field, forBg)
+  let face = if glassLook(): beginView(r, pageBack) else: ViewFace()   # (under its scroll bars)
   scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h - (if maxX > 0: SbW else: 0)), true,
                y, maxY, max(FontH, inner.h - FontH), FontH)
   if maxX > 0:
     scrollBarFor(id + 10, id + 3, rect(r.x, r.y + r.h - SbW, r.w - SbW, SbW), false, x,
                  maxX, max(FontH, inner.w - FontH), FontH)
     fill(rect(r.x + r.w - SbW, r.y + r.h - SbW, SbW, SbW), th.face)
-  fill(inner, colorOf(page.bg, th.field, forBg))
-  fieldFrame(r)
+  if not glassLook():
+    fill(inner, pageBack)
+    fieldFrame(r)
   pushClip(inner)
   var hoverLink = -1
   var overText = false
@@ -1494,6 +1497,7 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
   drawPage(page, ox, oyOf(y), inner, addr v, overContent, hoverLink, overText)
   endKeepSides()
   popClip()
+  endView(face)
   beginKeepSides(inner)
   touchSelectDraw(page, v, inner, ox, oyOf(y))
   endKeepSides()
@@ -2305,6 +2309,15 @@ proc pageText(w: WebState; path: string): string =
     t = ""
   w.file = (path, t, stamp)
   t
+
+proc webCanGoBack*(key = ""): bool =
+  ## (0.99.49) Whether the `webView` with `key` has a page before the one it shows (`webGoBack`): what a
+  ## Back button beside it is enabled by, and `backFirst` in a card it is in.
+  let w = webs.getOrDefault(key, nil)
+  if w == nil: false
+  elif w.mode == wmNative: w.shown and w.canBack
+  elif w.mode != wmKit: w.shown
+  else: w.history.len > 0
 
 proc webGoBack*(key = ""): bool {.discardable.} =
   ## The page before in the `webView` with `key`; false when there is none.

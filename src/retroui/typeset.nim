@@ -253,6 +253,48 @@ proc lastResort(id: FaceId): FaceId =
   ## (a face with no font of its own, none of its family either: drawn as)
   styled(fSans, isBold(id), isItalic(id))
 
+when defined(wasm):
+  # (0.99.49, the website's 2) A font file beside the page is fetched when a letter is first drawn in it,
+  # the page not held for it: the letter in a face that is here until it comes -- the family's regular
+  # made bold or slanted, the app's own font, FreeSans --, or, a letter no face here has, not at all;
+  # then the window is drawn again (`pageFontsTake`). Before, all twelve came after the start: 1.2 MB.
+  proc rwFontWant(path: cstring; n: cint): cint {.importc: "rw_font_want", cdecl.}
+    ## (1: on its way; 0: here, or never to come: read as a file is)
+
+  var
+    pageLater = true                   # (false: a face's file read as it is first used, the page held)
+    pageStood: set[FaceId]             # the faces drawn in another until their file is here
+
+  proc pageFileOf(id: FaceId): string =
+    ## (the file `packedFont` reads for `id`)
+    for f in [id, FaceId(ord(id) mod 4), fSans]:
+      if f in builtin: return pageFiles[f]
+
+  proc pageComing(id: FaceId): bool =
+    let file = pageFileOf(id)
+    file.len > 0 and rwFontWant(cstring(file), cint(file.len)) == 1
+
+  proc pageStandIn(id: FaceId) =
+    ## (face `id`'s file not here: asked for, and which face it is drawn in meanwhile)
+    if not pageLater or id == fIcons or not builtinFace(id) or fontFiles[id].size > 0: return
+    let bold = isBold(id)
+    let italic = isItalic(id)
+    let reg = regularOf(id)
+    var s = id
+    var made = (bold: false, italic: false)
+    if reg != id and fontFiles[reg].size > 0:
+      s = reg
+      made = (bold, italic)
+    elif given[fUser].size > 0: s = styled(fUser, bold, italic)
+    elif fontFiles[styled(fSans, bold, italic)].size > 0: s = styled(fSans, bold, italic)
+    elif fontFiles[fSans].size > 0:
+      s = fSans
+      made = (bold, italic)
+    if s == id or not pageComing(id): return       # (no face here yet: the page waits for this one)
+    standIn[id] = s
+    faux[id] = made
+    pageStood.incl id
+
 proc resolve(id: FaceId) =
   ## Where face `id`'s font comes from: its own bytes (built in, handed
   ## over) or another face's (`standIn`, made bold or slanted from it when
@@ -266,6 +308,7 @@ proc resolve(id: FaceId) =
     # its style; none given yet: a font of no letters, nothing drawn and nothing raised)
     if id != fIcons and builtinFace(id) and not carried(id) and given[fUser].size > 0:
       standIn[id] = styled(fUser, isBold(id), isItalic(id))
+    when defined(wasm): pageStandIn(id)
     return
   let bold = isBold(id)
   let italic = isItalic(id)
@@ -544,6 +587,35 @@ proc forgetFaces(ids: openArray[FaceId]) =
 for id in FaceId:
   joinsArabic[id] = -1
   ownArabic[id] = -1
+
+proc pageFontsTake*(): bool =
+  ## (0.99.49, a web page's, between frames) The fonts asked for that came put in their places: true when
+  ## the window should be drawn again. False elsewhere.
+  when defined(wasm):
+    if pageStood == {}: return false
+    var here: seq[FaceId]
+    for id in pageStood:
+      if not pageComing(id): here.add id
+    if here.len == 0: return false
+    for id in here: pageStood.excl id
+    forgetFaces(here)
+    if facesChanged != nil: facesChanged()
+    true
+  else: false
+
+proc pageFontsNow*() =
+  ## (0.99.49) On a web page: from here on a font of the kit's is read as it is first used, the page
+  ## held while it comes, and those on their way are waited for -- for what is made once and not drawn
+  ## again: a PDF (`newPdf` calls it), text drawn into a picture that is kept. Elsewhere the fonts are
+  ## in the program: nothing to do.
+  when defined(wasm):
+    pageLater = false
+    if pageStood == {}: return
+    var ids: seq[FaceId]
+    for id in pageStood: ids.add id
+    pageStood = {}
+    forgetFaces(ids)
+    if facesChanged != nil: facesChanged()
 
 proc setUserFont*(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes = nil;
                   boldItalic: FontBytes = nil) =
@@ -1742,6 +1814,10 @@ proc pick(base: FaceId; cp: int): (FaceId, int) =
           sysAsked[int32(cp)] = int8(slot + 1)
           inc sysLetters
       return (id, g)
+    when defined(wasm):
+      # (0.99.49: this face's file is on its way: whether it has the letter is known then, and the next
+      # one is asked for only if not -- a letter one font lacks brought all twelve)
+      if id in pageStood: return (base, 0)
     inc k
   (base, 0)
 
@@ -2145,4 +2221,11 @@ proc fontData*(id: FaceId): lent string =
   ## own) -- for code that embeds the glyphs elsewhere (`retroui/pdf`
   ## puts their outlines into PDF files). The same bytes the screen uses:
   ## nothing is copied.
+  when defined(wasm):
+    # (0.99.49: the font itself, not the one its letters are drawn in until it comes)
+    let was = pageLater
+    if id in pageStood: pageFontsNow()
+    pageLater = false
+    discard dataOf(id)
+    pageLater = was
   fontFiles[dataOf(id)].bytes

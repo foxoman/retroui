@@ -2,6 +2,123 @@
 
 [The guide](../controls.md) · Before: [HTML, Markdown and rich text](html-markdown-and-rich-text.md) · Next: [Feeds, games and animation](feeds-games-and-animation.md)
 
+## beginView, endView, viewBand, viewBar
+
+(0.99.49) The frame of a control of your own whose content runs to its edges -- rows, a page, a map --, as a table and a tree have it: 3.1's sunken frame in Classic; in the newer looks round corners and a hairline, cut in the color of what it is on, over whatever you drew. `beginView(r, back)` draws the face, `viewBand(v, part, color)` a band of it that touches the edge (a header, a gutter), `endView(v)` the corners. Its scroll bar is within that frame: `scrollBarFor(..., viewBar(r), ..., paint = not glassLook())` moves it, `scrollBarPaint` draws it over the face; the rows are `barRoom()` narrower.
+
+| Normal | Touch screen | Dark scheme |
+|---|---|---|
+| ![beginView, endView, viewBand, viewBar, normal](../controls/viewframe-normal.png) | ![beginView, endView, viewBand, viewBar, touch screen](../controls/viewframe-touch-screen.png) | ![beginView, endView, viewBand, viewBar, dark scheme](../controls/viewframe-dark-scheme.png) |
+
+In the newer looks:
+
+| Glass | Harmony, dark |
+|---|---|
+| ![beginView, endView, viewBand, viewBar: Glass](../controls/viewframe-glass.png) | ![beginView, endView, viewBand, viewBar: Harmony, dark](../controls/viewframe-harmony-dark.png) |
+
+| Lumen |
+|---|
+| ![beginView, endView, viewBand, viewBar: Lumen](../controls/viewframe-lumen.png) |
+
+```nim
+let rooms = ["101  Sea view", "102  Garden", "103  Suite", "104  Family",
+             "105  Twin", "106  Sea view"]
+var roomsY = 0
+
+let r = canvas(0, 118)
+let id = idOf(roomsY, "rooms")
+let (hdr, rowH, late) = (24, 21, glassLook())
+let view = r.h - 2 - hdr
+let maxY = max(0, rooms.len * rowH - view)
+let lane = viewBar(r, before = (
+  if late:
+    hdr
+  else:
+    0
+  ))
+scrollBarFor(id + 9, id, lane, true, roomsY, maxY, view - rowH, rowH,
+             paint = not late)
+scrollWheel(id, roomsY, maxY, r, 3 * rowH)
+scrollTick(id, roomsY, maxY)
+let v = beginView(rect(r.x, r.y, r.w -
+    (
+  if late:
+    0
+  else:
+    barRoom()
+  ), r.h), ui.theme.field)
+if late:
+  scrollBarPaint(id + 9, lane, true, roomsY, maxY, view - rowH)
+let head = rect(v.r.x + 1, r.y + 1, v.r.w - 2, hdr)
+viewBand(v, head, mixColor(ui.theme.field, ui.theme.fieldText, 0.08))
+text(head.x + 10, head.y + 4, "Rooms", ui.theme.fieldText, true)
+pushClip(rect(head.x, head.y + hdr, head.w -
+    (
+  if late:
+    barRoom()
+  else:
+    0
+  ), view))
+for i, name in rooms:
+  text(head.x + 10, head.y + hdr + 3 + i * rowH - roomsY, name,
+       ui.theme.fieldText)
+popClip()
+endView(v)
+```
+
+**API**
+
+```nim
+proc beginView*(r: Rect; back: Color; enabled = true): ViewFace
+```
+
+(0.99.49) The face of a control whose content runs to its edges -- a table, a tree, a page of
+code -- in every look: 3.1's sunken frame; in the newer ones the corners and the hairline a
+list box has. Draw the content inside `inset(r, 1)`, then `endView`:
+
+```nim
+let v = beginView(r, ui.theme.field)
+pushClip(inset(r, 1))
+...                       # the rows
+popClip()
+endView(v)
+```
+
+```nim
+proc endView*(v: ViewFace)
+```
+
+Ends the frame `beginView` began: its corners rounded over what was drawn in it.
+
+```nim
+proc viewBand*(v: ViewFace; r: Rect; c: Color)
+```
+
+A band of `c` over `r`, a part of the view that runs to its edges -- a table's header, a line
+numbers' gutter --, its corners the view's.
+
+```nim
+proc viewBar*(r: Rect; vert = true; before = 0; after = 0): Rect
+```
+
+(0.99.49) Where the scroll bar of the framed view `r` is: at its right end (`vert` false: along
+its foot), `before` and `after` left free at its two ends (a header, the other bar). In the newer
+looks it is within the frame, and drawn after the face; in 3.1's its own line is the frame.
+
+```nim
+proc scrollBarPaint*(barId: Id; r: Rect; vert: bool; v, hi, page: int; enabled = true; overlay = true)
+```
+
+(0.99.49) Draws the bar of `scrollBarFor(..., paint = false)`, `v` where the view is now: over
+the view's own face, so the bar is inside its frame.
+
+```nim
+template unmirrored*(area: Rect; body: untyped)
+```
+
+(0.99.49) `body` drawn as it is where `area` is, in a right-to-left interface too: a check mark, a
+clock, a logo -- what a mirror would turn into another sign. Within `beginNoMirror` nothing more.
+
 ## canvas: your own drawing
 
 Room for your own drawing: draw into the rectangle it returns with `fill`, `box`, `line`, `text`, `image`, `drawBitmap`, and the smooth `disc`, `ring`, `roundRect`, `polygon`, `thickLine`, `pieSlice`.

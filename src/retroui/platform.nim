@@ -162,7 +162,10 @@ const
   appFontBoldItalic = (when appFontBoldItalicFile.len > 0: staticRead(appFontBoldItalicFile) else: "")
   appFontVariablePath {.strdefine: "retroAppFontVariable".} = ""
     ## (0.99.40) a variable font built into the app as its own (`-d:retroAppFontVariable=path`):
-    ## its regular and bold its weights 400 and 700 (`setUiFontVariable`) -- one file
+    ## its regular and bold its weights 400 and 700 (`setUiFontVariable`) -- one file. 0.99.49:
+    ## other weights with `-d:retroAppFontWeight=380 -d:retroAppFontBoldWeight=640`
+  appFontWeight {.intdefine: "retroAppFontWeight".} = 400
+  appFontBoldWeight {.intdefine: "retroAppFontBoldWeight".} = 700
   appFontVariable = (when appFontVariablePath.len > 0: staticRead(appFontVariablePath) else: "")
   appFontKey* = "builtin:" & (when appFontPath.len > 0: appFontPath.splitFile.name
                               elif appFontVariablePath.len > 0: appFontVariablePath.splitFile.name
@@ -190,8 +193,10 @@ proc loadUiFontFile*(path: string) =
   ## (`ufFile`); `appFontKey`: the app's own font, built in. Raises
   ## `IOError` or `FontError`.
   if path == appFontKey and hasAppFont():
-    when appFontVariable.len > 0: setUiFontVariable(appFontVariable, 400.0, 700.0)
-    elif defined(retroAppFontDastkhat): setUiFontVariable(unpackBytes(dastkhatPacked), 400.0, 700.0)
+    when appFontVariable.len > 0:
+      setUiFontVariable(appFontVariable, float(appFontWeight), float(appFontBoldWeight))
+    elif defined(retroAppFontDastkhat):
+      setUiFontVariable(unpackBytes(dastkhatPacked), float(appFontWeight), float(appFontBoldWeight))
     else: setUiFontFile(appFontRegular, appFontBold, appFontItalic, appFontBoldItalic)
   else:
     proc styleFile(bold, italic: bool): FontBytes =

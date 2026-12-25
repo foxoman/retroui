@@ -43,12 +43,12 @@ proc fingers(s: Screen; late, pace: bool; presses = 120; hiccup = 0): tuple[toGl
   var ins, outs: seq[float]
   for p in 0 ..< presses:
     t = s.beat * float(int(t / s.beat) + 30)          # (between two fingers the queue empties)
-    if late: ls.pressed(true)
+    if late: ls.pressed(true, s.beat)
     var v = t                                          # (the refresh this frame begins at)
     var lastBegin = v - s.beat
     for f in 0 ..< 60:
       if pace and gp.due(s.beat):
-        v += s.beat
+        v += s.beat * float(gp.toHold)
         gp.held(at(v))
       let isLate = late and ls.now and float(ls.leadUs) / 1000 < s.beat * 0.75
       let begin = if isLate: v + s.beat - float(ls.leadUs) / 1000 else: v + 0.3
@@ -105,16 +105,18 @@ block:
   discard p.due(beat)
   for i in 0 ..< 16: p.note(9.0, at(float(i)))
   for i in 0 ..< 16: p.note(9.0 + 2 * beat, at(100 + float(i)))
-  check p.due(beat), "sixteen that waited: the next held"
-  p.held(at(200))
-  for i in 0 ..< 16: p.note(9.0 + 2 * beat, at(300 + float(i)))
+  check p.due(beat) and p.toHold == 2, "sixteen that waited for two: the next held two refreshes"
+  p.held(at(120))
+  for i in 0 ..< 8: p.note(9.0 + 2 * beat, at(130 + float(i)))
   check not p.due(beat) and p.verdict == pvGivenUp, "the median no lower after the hold than before it: given up at once"
   for i in 0 ..< 200:
     p.note(9.0 + 3 * beat, at(500 + float(i)))
     if p.due(beat): check false, "held again after it was given up"
   check p.holds == 1, "... one hold in all"
   discard p.due(1000 / 60)
-  check p.verdict == pvTrying, "another refresh rate: tried anew"
+  check p.verdict == pvTrying, "another refresh rate: tried there too"
+  discard p.due(beat)
+  check p.verdict == pvGivenUp, "the first rate again: its verdict kept (0.99.49)"
 
 block:
   # (a queue that grows back at once, every time)

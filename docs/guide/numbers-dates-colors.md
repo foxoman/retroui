@@ -112,7 +112,7 @@ proc dragNumber*(v: var float; speed = 0.1; lo = NegInf; hi = Inf; decimals = 2;
 ```
 
 (0.99.34) A number dragged across: right more, left less, `speed` a pixel (Shift ten times
-as fast, Alt a tenth) -- a position's, a size's, a strength's, as an editor's inspector has
+as fast, Alt a tenth, Ctrl from one round number to the next: 0.99.49) -- a position's, a size's, a strength's, as an editor's inspector has
 them. A click without a drag (or Enter) types in it (`numberEdit`'s field: Enter or a click
 away takes it, Esc leaves it); with the keyboard the arrows step it. `label`: a tab at its
 left ("X": red, "Y": green, "Z": blue -- `axisColor`). Kept from `lo` to `hi`, shown and kept
@@ -192,7 +192,7 @@ month's days, degrees); typed, it stops at the end.
 
 ## slider, progress
 
-A track bar for a value between two ends, and a 3.1 progress bar (0.0 to 1.0).
+A track bar for a value between two ends, and a 3.1 progress bar (0.0 to 1.0). The marks under it are Classic's; `ticks = 5` puts so many under it in every look (`sliderTicks` says how many a slider has).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -224,12 +224,20 @@ progress(0.62)
 **API**
 
 ```nim
-proc slider*(v: var int; lo, hi: int; w = 0; ticks = 10;
+proc slider*(v: var int; lo, hi: int; w = 0; ticks = -1;
              enabled = true): bool {.discardable.}
 ```
 
 A track bar bound to `v` in `lo..hi`; arrows, PgUp/PgDn, Home/End.
-On touch screens the thumb is large enough for a finger.
+On touch screens the thumb is large enough for a finger. `ticks`: so many marks under it; 0
+none; not given, ten in Classic, none in the newer looks.
+
+```nim
+proc sliderTicks*(ticks: int): int {.inline.}
+```
+
+(0.99.49) The marks under a slider: `ticks` as given, else (-1) 3.1's ten in Classic and none in
+the newer looks, whose sliders have none.
 
 ```nim
 proc progress*(value: float; w = 0; showText = true)
@@ -261,7 +269,7 @@ rangeSlider(priceLo, priceHi, 0, 500)
 **API**
 
 ```nim
-proc rangeSlider*(lo, hi: var int; minV, maxV: int; w = 0; ticks = 10;
+proc rangeSlider*(lo, hi: var int; minV, maxV: int; w = 0; ticks = -1;
                   enabled = true): bool {.discardable.}
 ```
 
@@ -269,7 +277,7 @@ A track bar with two thumbs, `lo` and `hi` (`minV <= lo <= hi <=
 maxV`): drag either (the nearer is taken), or the band between them
 to move both. Keys: Tab stops at each end, the left first; the arrows
 move the focused one (Shift+arrows the other). True when either
-changed.
+changed. `ticks`: the marks under it, as `slider`'s.
 
 ## popupSlider
 

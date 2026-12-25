@@ -29,7 +29,7 @@ const { chromium } = require("playwright");
     for (const l of lines) if (l.startsWith("AT ")) { const f = l.split(" "); at[f[1]] = f.slice(2).map(Number); }
     // what the start waited for: the program and the one font it is drawn in, not the kit's twelve
     const asked = await page.evaluate(() => performance.getEntriesByType("resource").map((e) => [e.name.split("/").pop(), e.startTime, e.responseEnd]));
-    const program = asked.find((x) => x[0] === "app.wasm");
+    const program = asked.find((x) => x[0] === "app.wasm.gz");   // (0.99.49: the packed one)
     const fonts = asked.filter((x) => x[0].endsWith(".ttf.z")).sort((a, b) => a[1] - b[1]);
     const before = fonts.filter((x) => x[1] < program[2]).map((x) => x[0]);
     say(fonts.length > 0 && fonts[0][0] === "FreeSans.ttf.z" && before.every((x) => x === "FreeSans.ttf.z"),

@@ -672,6 +672,7 @@ proc statusDot*(s: string; tone = stGood) =
 proc statusPill*(s: string; tone = stInfo; glyph = "") =
   ## (0.99.44) A state in a small pill -- "Step 2/5", "Failed", "Released" --: its color's pale one
   ## behind it, a line of it round it, a dot (or `glyph`: `nfCheck`, `nfTimes`) and the words in it.
+  ## In Classic a square label, white in a black line.
   let st = style(bold = true, size = smallText(0.78))
   let c = toneColor(tone)
   let g = if glyph.len > 0: glyph else: "\u25CF"
@@ -680,9 +681,14 @@ proc statusPill*(s: string; tone = stInfo; glyph = "") =
   let tw = textWidth(s, st)
   var r = place(gw + tw + dp(20), dp(22))
   r.w = min(r.w, gw + tw + dp(20))         # (in a form's field, a row's wide cell: its own width)
-  let back = mixColor(th.window, c, if darkNow(): 0.22 else: 0.1)
-  roundRect(r, float(r.h) / 2, back)
-  roundFrame(r, float(r.h) / 2, 1, mixColor(th.window, c, if darkNow(): 0.5 else: 0.3))
+  let back = if glassLook(): mixColor(th.window, c, if darkNow(): 0.22 else: 0.1) else: th.field
+  if glassLook():
+    roundRect(r, float(r.h) / 2, back)
+    roundFrame(r, float(r.h) / 2, 1, mixColor(th.window, c, if darkNow(): 0.5 else: 0.3))
+  else:
+    # (0.99.49: Classic's has 3.1's corners: a white label in a line)
+    fill(r, back)
+    box(r, th.edge)
   let ink = readsOn(c, back)
   text(r.x + dp(8), r.y + (r.h - lineHeight(gst)) div 2, g, ink, gst)
   text(r.x + dp(8) + gw + dp(4), r.y + (r.h - lineHeight(st)) div 2, s, ink, st)
@@ -852,8 +858,7 @@ proc stepTrack*(steps: openArray[string]; states: openArray[StepState]; notes: o
       ring(fx, fy, rad - 0.5, 1.2, mixColor(th.field, good, 0.45))
       let k = rad * 0.32
       let w = max(1.6, float(dp(2)))
-      thickLine(fx - k, fy, fx - k / 3, fy + k * 0.75, w, good)
-      thickLine(fx - k / 3, fy + k * 0.75, fx + k, fy - k * 0.8, w, good)
+      checkStroke(fx, fy, k, w, good)
     of ssFailed:
       disc(fx, fy, rad, mixColor(th.field, bad, 0.14))
       ring(fx, fy, rad - 0.5, 1.2, mixColor(th.field, bad, 0.45))

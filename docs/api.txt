@@ -520,6 +520,7 @@ module retroui/business
   proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string); sel: var int; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; frozen = 0; cellRange = false): GridEvent
   proc grid(cols: var seq[Column]; rows: int; cell: proc (row, col: int; into: var string); sel: var int; marked: var seq[bool]; height = 10; w = 0; sortColumn = -1; sortDescending = false; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; checkboxes = false; dragRows = false; dropOk: proc (row: int): bool = nil; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; badges: proc (row: int): seq[Color] = nil; frozen = 0; cellRange = false): GridEvent
   proc gridEdit(row: int; col: int; selectTo = -1)
+  proc gridWith(extra: var GridExtra; cols: var seq[Column]; rows: int; cell: proc (row, col: int): string; sel: var int; height = 10; w = 0; enabled = true; icon: proc (row: int): Icon = nil; typeToEdit = true; tapActivates = false; style: proc (row, col: int): CellStyle = nil; rowHeaders = false; footer: proc (col: int): string = nil; editText: proc (row, col: int): string = nil; frozen = 0; cellRange = false): GridEvent
   proc iconColumn(title: string; width = 28): Column
   proc iconView(count: int; label: proc (i: int): string; picture: proc (i: int; r: Rect); sel: var int; marked: var seq[bool]; tile = 0; height = -1; tapActivates = false; checkboxes = false; enabled = true; picSize = 0; detail: proc (i: int): string = nil; dragItems = false; dropOk: proc (i: int): bool = nil; oneLine = false; columnWise = false): GridEvent
   proc imageView(b: Bitmap; zoom: var float; height = -1; w = 0)
@@ -536,6 +537,7 @@ module retroui/business
   proc paneBeside(paneW: int; minMain = 320): bool
   proc parseDate(s: string; d: var Date): bool
   proc parseNumber(s: string; v: var float): bool
+  proc pastedCells(text: string): seq[seq[string]]
   proc progressBox(open: var bool; title: string; message: string; value: float; detail = ""; canCancel = true): bool
   proc progressColumn(title: string; width = 100): Column
   proc saveChangesBox(open: var bool; name: string): SaveChoice
@@ -564,7 +566,9 @@ module retroui/business
   type Date fields: year month day
   type DateStyle enum: dsDMY dsMDY dsISO
   type FileMode enum: fmOpen fmSave fmFolder
-  type GridEvent fields: selChanged activated sorted sortColumn sortDescending edited rightClicked row col text curCol hot dragStarted dropOver dropped toggled clicked cells copied
+  type GridBand fields: title level count closed totals
+  type GridEvent fields: selChanged activated sorted sortColumn sortDescending edited rightClicked row col text curCol hot dragStarted dropOver dropped toggled clicked cells copied pasted
+  type GridExtra fields: bandOf headOf sortOf markOf menus bandHit bandSet menu headMenu headRect also movedFrom movedTo
   type SaveChoice enum: scNone scSave scDiscard scCancel
   type SplitLook enum: slRaised slQuiet slAuto
   var dateStyle
@@ -1032,8 +1036,10 @@ module retroui/core
   proc appearedAt(id: Id; r: Rect): bool
   proc askScrollTop()
   proc available(): int
+  proc backFirst(want = true): bool
   proc backGesture(): tuple[on: bool, progress: float, fromRight: bool]
   proc backPressed(): bool
+  proc barRoom(): int
   proc barSpring(tail: int)
   proc barTail(): int
   proc barToTop(gap: int; inPanes = false)
@@ -1142,7 +1148,9 @@ module retroui/core
   proc glassPaceNow(on: bool)
   proc globalX(x: int): int
   proc glossLook(): bool
+  proc groupCell(): Rect
   proc groupEnd(): tuple[cell: Rect, title: string]
+  proc groupHead(): int
   proc hasKeys(): bool
   proc heldFor(): int
   proc helpMode(): bool
@@ -1195,6 +1203,7 @@ module retroui/core
   proc layoutX(): int
   proc layoutY(): int
   proc leftOut(part: string): bool
+  proc lettersShown(): bool
   proc lifted(): bool
   proc linkIsSafe(url: string): bool
   proc literalLabel(s: string): string
@@ -1385,6 +1394,7 @@ module retroui/core
   proc viewsLaid(): int
   proc wakeInFrom(ms: int; file: string; line: int): bool
   proc wantSeen(): Rect
+  proc watchLines(on = true)
   proc webAccent(accent: Color; dark = false): WebTokens
   proc webLook(): bool
   proc webScheme(t: WebTokens): Theme
@@ -1441,6 +1451,7 @@ module retroui/core
   template wheeled(): bool
   template windowBox(r: Rect; body: untyped)
   template withId(key: typed; body: untyped)
+  type AccessLetters enum: alAuto alAlways alNever
   type AgentMark fields: confirm secret hidden
   type CaptionAlign enum: caCenter caLeft
   type CaptionButtons enum: cbWin95 cbWin31
@@ -1462,6 +1473,7 @@ module retroui/core
   type KeyboardEnter enum: keReturn keNext keDone keSearch keGo keSend
   type KeyboardKind enum: kbText kbNumber kbDecimal kbPhone kbEmail kbUrl kbPassword
   type LayoutMark
+  type LinesLaid fields: depth n at
   type MemoSlot
   type Metrics fields: pad gap ctrlH editH itemH menuH sbW
   type NodeKind enum: nkControl nkPanel nkRow nkGroup nkBar nkSheet nkDialog nkView nkWindow
@@ -1481,9 +1493,11 @@ module retroui/core
   var accessHiddenLast
   var accessKeep
   var accessLast
+  var accessLetters
   var accessOn
   var accessPress
   var accessPressed
+  var accessSends
   var accessSet
   var accessTree
   var agentActing
@@ -1534,6 +1548,7 @@ module retroui/core
   var lastPress
   var lateStart
   var lateStartOn
+  var lineWatch
   var lumenSchemes
   var macTextKeys
   var mainScroll
@@ -2775,6 +2790,7 @@ module retroui/gfx
   proc gpuWarpMesh(px: openArray[uint32]; w: int; h: int; dx: openArray[float32]; dy: openArray[float32]; meshW: int; meshH: int; step: float; ox = 0.0; oy = 0.0; scale = 1.0; extend = true): seq[uint32]
   proc gradientFill(r: Rect; top: Color; bottom: Color; radius = 0.0; smooth = smoothCorners)
   proc grainAt(x: int; y: int): uint32
+  proc groundAt(r: Rect; c: var Color; before = -1): bool
   proc guardAway()
   proc guardCheck()
   proc hashF(x: float): Hash
@@ -2791,6 +2807,11 @@ module retroui/gfx
   proc isPixelIcon(glyph: string): bool
   proc layer(): int
   proc layerDepth(): int
+  proc lettersAlways(): bool
+  proc lettersFrom(data: string)
+  proc lettersLearnt(): tuple[known, made, new: int]
+  proc lettersText(): string
+  proc lettersWaiting(): int
   proc line(x1: int; y1: int; x2: int; y2: int; c: Color)
   proc lineHeight(st = TextStyle()): int
   proc lineIcons(): bool
@@ -2824,9 +2845,11 @@ module retroui/gfx
   proc popClip()
   proc popLayer()
   proc prepareFontsAhead(budgetMs = 3.0)
+  proc prepareLetters(budgetMs = 4.0; color = Color(r: 0, g: 0, b: 0, a: 255)): int
   proc prepareTextAhead(budgetMs = 3.0; mostMs = 8.0): int
   proc present(devW: int; devH: int; force: bool): bool
   proc presentWait()
+  proc promiseFill(i: int; under: Rect; c: Color)
   proc pushClip(r: Rect)
   proc pushLayer(n: int)
   proc readFramePicture()
@@ -2851,6 +2874,7 @@ module retroui/gfx
   proc setGround(clear: Color)
   proc setHdText(on: bool)
   proc setLayer(n: int)
+  proc setLearnLetters(on: bool)
   proc setLineIcons(on: bool; ink = Color(r: 0, g: 0, b: 0, a: 255))
   proc setPixelIcon(i: int; small: sink Icon; big: sink Icon = Icon())
   proc setPixelIconSource(count: int; load: proc (i: int): tuple[small, big: Icon] {.nimcall.})
@@ -2909,6 +2933,7 @@ module retroui/gfx
   template masked(r: Rect; corner: float; body: untyped)
   template offscreen(r: Rect; body: untyped): Bitmap
   template roundedOnce(r: Rect; corner: float; key: string; version: int; body: untyped)
+  template unmirrored(area: Rect; body: untyped)
   template withTextStyle(st: TextStyle; body: untyped)
   type Align enum: alLeft alCenter alRight
   type Bitmap fields: w h px opaque format packed ink
@@ -2961,6 +2986,7 @@ module retroui/gfx
   var gpuUploadBudget
   var headlessFrames
   var layerPopped
+  var learnLetters
   var loadSystemFont
   var masksByShader
   var mirrorW
@@ -3476,6 +3502,7 @@ module retroui/htmlview
   proc webAvailable(): bool
   proc webBlockList(hosts: openArray[string]; patterns: openArray[string] = []; spared: openArray[string] = [])
   proc webBroadcast(event: string; value: JsonNode = newJNull())
+  proc webCanGoBack(key = ""): bool
   proc webCapabilities(engineName = ""): set[WebCapability]
   proc webClearData()
   proc webClose(key = "")
@@ -4495,7 +4522,7 @@ module retroui/mobile
   proc beginAppBar(key = ""; tools = false)
   proc beginBottomSheet(open: var bool; title: string; width = 560): bool
   proc beginDrawer(open: var bool; edge = deRight; size = 320; title = ""): bool
-  proc beginFeedRow(key: string; selected = false; read = false; trailing = ""; leading = ""; menu: openArray[string] = []; destructive = -1; enabled = true; label = ""; plain = false; trailColor = Color(); leadColor = Color(); unread = false)
+  proc beginFeedRow(key: string; selected = false; read = false; trailing = ""; leading = ""; menu: openArray[string] = []; destructive = -1; enabled = true; label = ""; plain = false; trailColor = Color(); leadColor = Color(); unread = false; unreadLine = 0)
   proc beginModalSheet(open: var bool; title: string; cancel = "Cancel"; done = "Done"; doneEnabled = true; width = 540): bool
   proc beginPaneSheet(open: var bool; key: string; gap = 28; solid = false): bool
   proc beginPopover(open: var bool; anchor: Rect; width = 280): bool
@@ -4654,7 +4681,7 @@ module retroui/morecontrols
   proc led(on: bool; label = ""; c = Color())
   proc menuButton(label: string; items: openArray[string]; w = 0; enabled = true): int
   proc pill(text: string; c = Color(); glyph = "")
-  proc rangeSlider(lo: var int; hi: var int; minV: int; maxV: int; w = 0; ticks = 10; enabled = true): bool
+  proc rangeSlider(lo: var int; hi: var int; minV: int; maxV: int; w = 0; ticks = -1; enabled = true): bool
   proc showSnackbar(msg: string; action = "Undo"; ms = 8000)
   proc snackbar(): bool
   proc snackbarLeft(): int
@@ -5362,15 +5389,19 @@ module retroui/pacing
   proc due(p: var GlassPace; refreshMs: float): bool
   proc framesWaiting(q: float; least: float; refreshMs: float): int
   proc held(p: var GlassPace; at: MonoTime)
+  proc lateWhy(s: LateStart): LateWhy
   proc leadUs(s: LateStart): int
   proc note(p: var GlassPace; q: float; given: MonoTime)
   proc now(s: LateStart): bool
   proc onGlass(s: var LateStart; inputMs: float; spanMs: float; refreshMs: float; late: bool)
-  proc pressed(s: var LateStart; glassTold: bool)
+  proc pressed(s: var LateStart; glassTold: bool; refreshMs = 0.0)
+  proc roomUs(s: LateStart): int
   proc times(s: LateStart): tuple[withIt, without: float]
+  proc verdict(s: LateStart): Proven
   proc workEnded(s: var LateStart; afterDueNs: int64; glassTold: bool)
-  type GlassPace fields: least before after holds verdict
-  type LateStart fields: held missed verdict
+  type GlassPace fields: least before after holds toHold verdict
+  type LateStart fields: asked held missed
+  type LateWhy enum: lwNoGlass lwNoRoom lwMeasuring lwTrying lwSooner lwNoSooner
   type Proven enum: pvTrying pvKept pvGivenUp
 
 module retroui/pages
@@ -5559,6 +5590,7 @@ module retroui/pdfencodings
 module retroui/pdfread
   proc info(f: PdfFile): tuple[title, author, creator: string]
   proc openPdf(data: string): PdfFile
+  proc outline(f: PdfFile): seq[PdfOutlineItem]
   proc pageCount(f: PdfFile): int
   proc pageSize(f: PdfFile; i: int): tuple[w, h: float]
   proc pageText(f: PdfFile; i: int): string
@@ -5566,6 +5598,7 @@ module retroui/pdfread
   proc renderPage(f: PdfFile; i: int; dpi = 96.0; background = 0xFFFFFFFF'u32; maxPixels = 40000000; paths = true): Bitmap
   type PdfError
   type PdfFile
+  type PdfOutlineItem fields: title level page x y open url
   type PdfVector fields: subs fill stroke evenOdd width
 
 module retroui/pdfview
@@ -5582,7 +5615,7 @@ module retroui/pdfview
   proc zoomIn(v: PdfView)
   proc zoomOut(v: PdfView)
   proc zoomPercent(v: PdfView): int
-  type PdfView fields: path count title author page zoom
+  type PdfView fields: path count title author outline page zoom
   type PdfViewEvent fields: pageChanged zoomChanged
 
 module retroui/peres
@@ -5711,6 +5744,12 @@ module retroui/perspectivegrid
   type PerspectiveGrid fields: kind horizon leftX rightX nearX nearW ground top depth vertY cells shown locked active noActive opacity
   type PerspectiveKind enum: pkOnePoint pkTwoPoint pkThreePoint pkIsometric
   type PerspectivePlane enum: ppLeft ppRight ppFloor ppFacing
+
+module retroui/pgolearn
+  proc kitProfile(cc: string; app: string; work: string): tuple[file, why: string]
+  proc learnProfile(nim: string; app: string; flags: openArray[string]; secs = 12; work: string; phone = true): tuple[file, why: string]
+  proc profileFlags(file: string): seq[string]
+  proc readsProfile(cc: string; file: string): bool
 
 module retroui/photo
   const AreaAdjustKinds
@@ -8595,6 +8634,22 @@ module retroui/systemimage
   proc systemEncodeExts(): seq[string]
   proc systemImageNote(): string
 
+module retroui/tableview
+  proc closeGroups(v: var TableView; closed = true)
+  proc filtered(v: TableView; col = -1): bool
+  proc leaveOut(v: var TableView; col: int; value: string; on = true)
+  proc lineOf(v: TableView; row: int): int
+  proc refresh(v: var TableView)
+  proc rowAt(v: TableView; line: int): int
+  proc rowCount(v: TableView): int
+  proc showAll(v: var TableView; col = -1)
+  proc sortBy(v: var TableView; col: int; descending = false; also = false)
+  proc tableText(v: TableView; cols: openArray[Column]; cell: proc (row, col: int): string; sep = ','; header = true): string
+  proc tableView(v: var TableView; cols: var seq[Column]; rows: int; cell: proc (row, col: int): string; sel: var int; height = 10; w = 0; enabled = true; total: proc (col: int; rows: seq[int]): string = nil; value: proc (row, col: int): float = nil; style: proc (row, col: int): CellStyle = nil; icon: proc (row: int): Icon = nil; editText: proc (row, col: int): string = nil; typeToEdit = true; tapActivates = false; rowHeaders = false; frozen = 0; cellRange = false; menus = true; groups = true; filters = true; moves = true): GridEvent
+  proc unsorted(v: var TableView; col = -1)
+  type TableSort
+  type TableView fields: sorts groups hidden order find startClosed pasted
+
 module retroui/tar
   const MaxTarBytes
   proc byteSize(t: Tar): int
@@ -9158,6 +9213,8 @@ module retroui/typeset
   proc lineFactor(id: FaceId; withGap = false): float32
   proc mirrored(cp: int): int
   proc packedFontFile(file: string): string
+  proc pageFontsNow()
+  proc pageFontsTake(): bool
   proc plainAscii(s: openArray[char]): bool
   proc plainLetters(s: string): string
   proc regularOf(id: FaceId): FaceId
@@ -10040,6 +10097,7 @@ module retroui/widgets
   proc beginSubmenu(label: string; enabled = true): bool
   proc beginTabs(sel: var int; labels: openArray[string]; sameHeight = false)
   proc beginToolbar()
+  proc beginView(r: Rect; back: Color; enabled = true): ViewFace
   proc boxChevron(r: Rect; hot: bool; down: bool; enabled: bool; up = false; color = Color())
   proc button(label: string; glyph: string; look = blTextBeside; isDefault = false; enabled = true; w = 0; h = 0; accent = false; style = TextStyle()): bool
   proc button(label: string; isDefault = false; enabled = true; w = 0; accent = false; style = TextStyle(); h = 0): bool
@@ -10062,6 +10120,7 @@ module retroui/widgets
   proc captionStrip(r: Rect; title: string)
   proc cardLine(): bool
   proc checkSize(): int
+  proc checkStroke(cx: float; cy: float; k: float; w: float; ink: Color; up = 0.8)
   proc checkbox(b: Rect; checked: bool; down: bool; enabled: bool; hot = false; mixed = false; mark = -1.0)
   proc checkbox(label: string; v: var CheckState; enabled = true): bool
   proc checkbox(label: string; v: var bool; enabled = true): bool
@@ -10108,6 +10167,7 @@ module retroui/widgets
   proc endStatusBar()
   proc endTabs()
   proc endToolbar()
+  proc endView(v: ViewFace)
   proc entered(): bool
   proc etchedBox(r: Rect)
   proc etchedLine(x: int; y: int; w: int)
@@ -10235,6 +10295,7 @@ module retroui/widgets
   proc noteEdgeDrag()
   proc numberSpin(v: var float; lo: float; hi: float; step = 1.0; decimals = 1; w = 90; sizes: openArray[float] = []; enabled = true; wrap = false): bool
   proc onMaterialNow(): bool
+  proc openPieMenu(key: string; x = low(int); y = low(int))
   proc openPopupMenu(key: string; x: int; y: int)
   proc openPopupMenuBeside(key: string; r: Rect; rows = 3)
   proc outline(r: Rect; t = 1; rounded = true)
@@ -10249,6 +10310,7 @@ module retroui/widgets
   proc paragraph(s: string; w = 0; color = Color())
   proc pattern(x: int; y: int; rows: openArray[string]; keys: string; cols: openArray[Color])
   proc pictureEdge(r: Rect; radius = 0.0)
+  proc pieMenu(key: string; items: openArray[string]; icons: openArray[string] = []; off: set[0 .. 7] = {}): int
   proc pillRadius(inMenu = false): float
   proc popupMenuOpen(key: string): bool
   proc popupSlider(v: var int; lo: int; hi: int; w = 0; unit = "%"; enabled = true): bool
@@ -10268,13 +10330,15 @@ module retroui/widgets
   proc rimLight(r: Rect; radius: float)
   proc schemeOn(face: Color): Theme
   proc scrollArea(key: string; area: Rect; contentLen: int; v: var int; sideways = false; hint = true): bool
-  proc scrollBarFor(barId: Id; id: Id; r: Rect; vert: bool; v: var int; hi: int; page: int; step: int; enabled = true; overlay = true): bool
+  proc scrollBarFor(barId: Id; id: Id; r: Rect; vert: bool; v: var int; hi: int; page: int; step: int; enabled = true; overlay = true; paint = true): bool
+  proc scrollBarPaint(barId: Id; r: Rect; vert: bool; v: int; hi: int; page: int; enabled = true; overlay = true)
   proc scrollEdge(r: Rect; top: bool)
   proc scrollFade(r: Rect; y: int; maxY: int; under: Color; top = true; bottom = true; depth = -1)
   proc scrollHint(id: Id; r: Rect; y: int; maxY: int; line = true; edge = true; vert = true)
   proc scrollLine(r: Rect; y: int; maxY: int; alpha = 1.0; vert = true)
   proc scrollToRow(row: int; key = ""; glide = false)
-  proc scrollbarAt(id: Id; r: Rect; vert: bool; v: var int; lo: int; hi: int; page: int; enabled = true; step = 1): bool
+  proc scrollbarAt(id: Id; r: Rect; vert: bool; v: var int; lo: int; hi: int; page: int; enabled = true; step = 1; paint = true): bool
+  proc scrollbarFace(id: Id; r: Rect; vert: bool; v: int; lo: int; hi: int; page: int; enabled = true)
   proc scrubLabel(s: string; v: var int; lo: int; hi: int; step = 1): bool
   proc secondaryText(): Color
   proc selectFill(r: Rect; glow = false)
@@ -10289,7 +10353,8 @@ module retroui/widgets
   proc sizeGripMark(r: Rect)
   proc sizingBorder(r: Rect; border: int; corner: int)
   proc slideBar(r: Rect; at: float; key: Id; hot: bool; down: bool; enabled: bool; from0 = 0.0; knob = true)
-  proc slider(v: var int; lo: int; hi: int; w = 0; ticks = 10; enabled = true): bool
+  proc slider(v: var int; lo: int; hi: int; w = 0; ticks = -1; enabled = true): bool
+  proc sliderTicks(ticks: int): int
   proc smoothShape(r: Rect; rad: float): tuple[rad: float, smooth: bool]
   proc softLight(): Color
   proc softShadow(r: Rect; radius: float; depth = 4)
@@ -10311,6 +10376,7 @@ module retroui/widgets
   proc styledInk(s: ControlStyle; chosen = false; enabled = true): Color
   proc styledKnob(s: ControlStyle; cx: float; cy: float; rad: float; down = false)
   proc sunken(r: Rect)
+  proc swept(id: Id; r: Rect; v: bool; hit: var Hit; enabled = true): bool
   proc systemPart(p: FramePart): WindowPart
   proc tabStrip(labels: openArray[string]; sel: var int; glyphs: openArray[string] = []; closable = true; addButton = true; dropKind = ""; enabled = true; look = tabLook): TabStripEvent
   proc tabularWidth(s: string; st = TextStyle()): int
@@ -10329,6 +10395,8 @@ module retroui/widgets
   proc toolSpace(w = 0)
   proc tooltip(text: string)
   proc unfoldButton(label: string; open: var bool; enabled = true): bool
+  proc viewBand(v: ViewFace; r: Rect; c: Color)
+  proc viewBar(r: Rect; vert = true; before = 0; after = 0): Rect
   proc vscroll(v: var int; lo: int; hi: int; page = 1; h = 0; enabled = true): bool
   proc warnBack(): Color
   proc warnColor(): Color
@@ -10389,6 +10457,7 @@ module retroui/widgets
   type Paint fields: color to
   type TabLook enum: tlDocument tlPalette
   type TabStripEvent fields: selected closed added dropOn menu tornOff moved
+  type ViewFace fields: r radius cut
   type VisibleCell fields: i r hit
   var barFoot
   var boldMenus

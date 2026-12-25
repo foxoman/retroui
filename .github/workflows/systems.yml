@@ -585,7 +585,14 @@ jobs:
             --id:org.retro.hellotiny --name:Hellotiny --nim:--path:src -o:build/hellotiny.apk
           build/retroapk examples/hello.nim --tiny --gpu --abi:x86_64 \
             --id:org.retro.hellotinygpu --name:Hellotinygpu --nim:--path:src -o:build/hellotinygpu.apk
-          ls -la build/hellotiny.apk build/hellotinygpu.apk
+          # (0.99.49: a tiny one with threads and a job of its own)
+          build/retroapk tools/tinythreads.nim --tiny --abi:x86_64 \
+            --id:org.retro.tinythreads --name:Tinythreads --nim:--path:src -o:build/tinythreads.apk
+          # (0.99.49: a release build taught by a run of the app here)
+          sh tools/apt.sh xvfb clang llvm
+          build/retroapk examples/hello.nim --pgo:5 --abi:x86_64 \
+            --id:org.retro.hellopgo --name:Hellopgo --nim:--path:src -o:build/hellopgo.apk
+          ls -la build/hellotiny.apk build/hellotinygpu.apk build/tinythreads.apk build/hellopgo.apk
           nim c -d:release --hints:off --path:src -o:build/colorcount tests/android/colorcount.nim
       - name: The stream check's APK -- retro_exoplayer with FFmpeg's sound decoders (x86_64; 0.99.7)
         # (FFmpeg 6.0 and Media3's JNI built with the runner's NDK, the emulator's ABI alone; ffmpeg

@@ -30,7 +30,7 @@ import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import core, widgets, pixelicons, nerdicons
 when not defined(wasm): import systemfiles   # (a web page has the browser's chooser)
 import uirelays/services
-from uirelays/input import putClipboardText   # (0.99.35: a grid's cells copied)
+from uirelays/input import putClipboardText, getClipboardText   # (0.99.35: a grid's cells copied; 0.99.49: pasted)
 
 template th: untyped = ui.theme
 
@@ -664,6 +664,34 @@ type
     cells*: tuple[top, left, bottom, right: int]
       ## (0.99.35, `cellRange`) the cells chosen: from the anchor to the current cell, every frame
     copied*: bool          ## (0.99.35, `cellRange`) Ctrl+C put the cells chosen on the clipboard (TSV)
+    pasted*: bool          ## (0.99.49, `cellRange`) Ctrl+V: `text` what the clipboard has, for the cells
+                           ## from `row`, `col` on (`pastedCells` cuts it into them)
+
+  GridBand* = object
+    ## (0.99.49, `retroui/tableview`'s) A row of a `grid` that is a group's head, over all the columns.
+    title*: string         ## what its rows have in common
+    level*: int            ## how deep it is in other groups
+    count*: int            ## its rows
+    closed*: bool          ## its rows are not shown
+    totals*: seq[string]   ## its totals, one for each column ("": none)
+
+  GridExtra* = object
+    ## (0.99.49, `retroui/tableview`'s) What a `grid` that shows a view of the rows needs besides, and
+    ## what it says back.
+    bandOf*: proc (row: int): ptr GridBand {.nimcall.}   ## the group's head row `row` is, nil: a row
+    headOf*: proc (row: int): int {.nimcall.}            ## the group's head over row `row`, -1: none
+    sortOf*: proc (col: int): int {.nimcall.}
+      ## the column's place in the order the rows are in: 1 the first, -1 the first and largest first,
+      ## 0 none
+    markOf*: proc (col: int): bool {.nimcall.}           ## some of its values are left out
+    menus*: bool           ## each header has a button of its own: `menu`
+    bandHit*: int          ## (back) this group's head was clicked, or a key pressed on it: -1 none
+    bandSet*: int          ## (back) by a key: 1 to be opened, 2 to be closed, 0 the other way
+    menu*: int             ## (back) this header's button was pressed, -1 none
+    headMenu*: int         ## (back) a right click or a held finger on this header, -1 none
+    headRect*: Rect        ## (back) ... where it is
+    also*: bool            ## (back) `sorted` with Ctrl or Shift held: this column after the others
+    movedFrom*, movedTo*: int   ## (back) a header dragged to another place, -1 none
 
 proc column*(title: string; width = 100; align = alLeft;
              editable = false; kind = ckText; choices: openArray[string] = []): Column =
@@ -757,6 +785,9 @@ proc namedColor*(s: string): Color =
 
 var
   resizing: tuple[id: Id; col, grab: int]
+  headDrag: tuple[id: Id; col, x: int; on: bool]   # (0.99.49: a header on its way to another place)
+  headInto: int                                    # (... before this column)
+  stuck: tuple[id: Id; row: int; r: Rect]          # (0.99.49: a group's head kept at the top)
   comboPanned: bool          ## a finger scrolled a comboEdit's list: no pick on release
 
 proc alignedText(r: Rect; s: string; a: Align; c: Color; bold = false) =
@@ -778,6 +809,8 @@ proc alignedText(r: Rect; s: string; a: Align; c: Color; bold = false) =
 var pendingEdit: tuple[on: bool; row, col, selectTo: int]
 
 var press: tuple[id: Id; row, x, y, top: int; band: bool]
+var listSweep: tuple[id: Id; on: bool; row: int]   ## (0.99.49: a check list's, a grid's check column dragged down)
+var sweepCol: int                                  ## (... the grid's column)
 var bandBase: seq[bool]     ## the selection when a Ctrl + selection rectangle began
   ## Where the mouse went down in a list: a drag from an item starts a drag
   ## and drop, from the empty part a selection rectangle.
@@ -877,7 +910,16 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
               editText: proc (row, col: int): string = nil;
               badges: proc (row: int): seq[Color] = nil;
               cellTo: proc (row, col: int; into: var string) = nil;
-              frozen = 0; cellRange = false): GridEvent =
+              frozen = 0; cellRange = false; extra: ptr GridExtra = nil): GridEvent =
+  if extra != nil:
+    extra.bandHit = -1
+    extra.bandSet = 0
+    extra.menu = -1
+    extra.headMenu = -1
+    extra.also = false
+    extra.movedFrom = -1
+    extra.movedTo = -1
+  template bandAt(ri: int): ptr GridBand = (if extra != nil and extra.bandOf != nil: extra.bandOf(ri) else: nil)
   # column widths are design pixels: scaled to the screen here, and a
   # column resized by dragging is stored back unscaled
   var cols = move(gridCols)
@@ -915,12 +957,12 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   for c in cols: totalW += c.width
   var vBar, hBar = false
   for _ in 0 .. 1:
-    let aw = r.w - 2 - (if vBar: SbW - 1 else: 0)
-    let ah = r.h - 2 - (if hBar: SbW - 1 else: 0)
+    let aw = r.w - 2 - (if vBar: barRoom() else: 0)
+    let ah = r.h - 2 - (if hBar: barRoom() else: 0)
     hBar = totalW > aw
     vBar = rows * rowH > max(1, ah - hdrH - footH)
-  let area = rect(r.x + 1, r.y + 1, r.w - 2 - (if vBar: SbW - 1 else: 0),
-                  r.h - 2 - (if hBar: SbW - 1 else: 0))
+  let area = rect(r.x + 1, r.y + 1, r.w - 2 - (if vBar: barRoom() else: 0),
+                  r.h - 2 - (if hBar: barRoom() else: 0))
   let viewH = max(1, area.h - hdrH - footH)
   let vis = max(1, viewH div rowH)
   # the rows scroll by the pixel (`oy`), smoothly (see `scrollTo`)
@@ -929,14 +971,15 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   let sxId = id + 26                         # (the sideways scroller)
   var oy = clamp(st.scrollY, 0, maxOy)
   var sx = clamp(st.scrollX, 0, maxX)
+  # (0.99.49: in the newer looks the bars are within the table's frame, the one down under its header)
+  let vLane = viewBar(r, before = (if glassLook(): hdrH else: 0), after = (if hBar: SbW - 1 else: 0))
+  let hLane = viewBar(r, vert = false, after = (if vBar: SbW - 1 else: 0))
   if vBar:
-    scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW,
-                 r.h - (if hBar: SbW - 1 else: 0)), true, oy,
-                 maxOy, max(rowH, viewH - rowH), rowH, enabled)
+    scrollBarFor(id + 9, id, vLane, true, oy, maxOy, max(rowH, viewH - rowH), rowH, enabled,
+                 paint = not glassLook())
   if hBar:
-    scrollBarFor(id + 15, sxId, rect(r.x, r.y + r.h - SbW,
-                 r.w - (if vBar: SbW - 1 else: 0), SbW), false, sx,
-                 maxX, max(10, area.w - 20), dp(20), enabled)
+    scrollBarFor(id + 15, sxId, hLane, false, sx, maxX, max(10, area.w - 20), dp(20), enabled,
+                 paint = not glassLook())
   var top = oy div rowH                      # the first row (partly) in view
   let body = rect(area.x, area.y + hdrH, area.w, area.h - hdrH - footH)
   if sortColumn >= 0:
@@ -1021,6 +1064,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     if cols[curCol].kind in {ckText, ckNumber}:
       startEdit(editOf(sel, curCol), true, pendingEdit.selectTo)
   # headers: click sorts, edge drag resizes
+  let headBtnW = dp(if fingers(): 26 else: 15)     # (a header's own button, `tableview`)
   var hdrHit = -1
   if enabled and canInput():
     var x = x0
@@ -1037,10 +1081,62 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       let edge = intersect(rect(x + pin(i) + cols[i].width - dp(3), area.y, dp(6), hdrH), clipOf(i))
       if mouseIn(edge) and resizing.id == 0: ui.cursor = curSizeWE
       if takePressIn(edge):
-        resizing = (id, i, ui.mx - (x + cols[i].width))
+        if ui.clicks >= 2:
+          # (0.99.49: two clicks on it: the column as wide as its title and the words of the rows in view)
+          var wide = textWidth((if translating(): tr(cols[i].title) else: cols[i].title)) + dp(12) +
+                     (if extra != nil and extra.menus: dp(16) else: 0)
+          if cols[i].kind in {ckText, ckNumber, ckChoice, ckLink}:
+            for ri in top ..< min(rows, top + vis + 2):
+              if bandAt(ri) != nil: continue
+              let bold = styleOf != nil and styleOf(ri, i).bold
+              wide = max(wide, textWidth(cellOf(ri, i), bold) + dp(12) + (if i == 0: iconW else: 0))
+          cols[i].width = clamp(wide, dp(24), max(dp(24), area.w))
+          resizing.id = 0
+        else:
+          resizing = (id, i, ui.mx - (x + cols[i].width))
         ui.active = id + 30
         ui.dragsActive = true
       x += cols[i].width
+    if extra != nil:
+      # (0.99.49, `tableview`: the header's own button, its menu, the header dragged to another place)
+      x = x0
+      for i in 0 ..< cols.len:
+        let hr = intersect(rect(x + pin(i), area.y, cols[i].width, hdrH), clipOf(i))
+        if extra.menus and cols[i].width >= dp(48):
+          let b = intersect(rect(hr.x + hr.w - headBtnW - dp(3), area.y, headBtnW, hdrH), clipOf(i))
+          if takePressIn(b):
+            ui.active = id + 31
+            extra.menu = i
+            extra.headRect = hr
+        if ui.rpressed and mouseIn(hr):
+          extra.headMenu = i
+          extra.headRect = hr
+        x += cols[i].width
+      if ui.active == id + 31: hdrHit = -1
+      for i in 0 ..< cols.len:
+        if ui.active == id + 40 + i.uint32:
+          if ui.pressed: headDrag = (id, i, ui.mx, false)
+          if headDrag.id == id and headDrag.col == i and not headDrag.on and abs(ui.mx - headDrag.x) > dp(8):
+            headDrag.on = true
+            ui.dragsActive = true
+      if headDrag.id == id and headDrag.on:
+        hdrHit = -1
+        # (between which columns it is; a frozen one stays among the frozen)
+        let from0 = headDrag.col
+        var to = 0
+        x = x0
+        for i in 0 ..< cols.len:
+          if ui.mx > x + pin(i) + cols[i].width div 2: to = i + 1
+          x += cols[i].width
+        to = if from0 < nFrozen: clamp(to, 0, nFrozen) else: clamp(to, nFrozen, cols.len)
+        headInto = to
+        if ui.mouseDown: ui.cursor = curMove
+        elif ui.released:
+          let into = if to > from0: to - 1 else: to
+          if into != from0:
+            extra.movedFrom = from0
+            extra.movedTo = into
+      if not ui.mouseDown: headDrag.id = 0
   if resizing.id == id:
     if ui.mouseDown:
       ui.cursor = curSizeWE
@@ -1057,6 +1153,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     result.sorted = true
     result.sortColumn = hdrHit
     result.sortDescending = st.aux2 == 1
+    if extra != nil: extra.also = ui.mods * {ShiftPressed, CtrlPressed} != {}
   # body
   template colAt(px: int): int =
     var at = max(0, cols.high)
@@ -1075,7 +1172,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     scrollPanXY(id, oy, maxOy, sxId, sx, maxX, r)
     top = oy div rowH
     if tapped(id, hit):
-      let ri = rowAt(ui.my)
+      let ri = if extra != nil and stuck.id == id and mouseIn(stuck.r): stuck.row else: rowAt(ui.my)
       let ci = colAt(ui.mx)
       let onBox = checkboxes and ui.mx < boxX + boxW
       if not finger():
@@ -1085,11 +1182,16 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           result.selChanged = true
       # cells that act: a check box flips, a button or a link is clicked,
       # a drop-down cell of the current row opens its list
-      let onCell = ri < rows and not onBox and ui.mx >= x0 + pin(0) and cols.len > 0
+      let onBand = ri < rows and bandAt(ri) != nil
+      if onBand and extra != nil: extra.bandHit = ri
+      let onCell = ri < rows and not onBox and not onBand and ui.mx >= x0 + pin(0) and cols.len > 0
       let actsCell = onCell and cols[ci].kind in {ckCheck, ckButton, ckLink}
       if onCell and cols[ci].kind == ckCheck and cols[ci].editable and
          not (ui.clicks >= 2 and not finger()):
         toggle(ri, ci)
+        if not finger():
+          listSweep = (id, result.text == "1", ri)
+          sweepCol = ci
       elif onCell and cols[ci].kind in {ckButton, ckLink}:
         result.clicked = true
         result.row = ri
@@ -1117,7 +1219,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           rng.anchor = ci
           rng.aux = 1
         curCol = ci
-        if not selecting and not actsCell:
+        if not selecting and not actsCell and not onBand:
           if ui.clicks >= 2 or (finger() and tapActivates):
             if ui.clicks >= 2 and typeToEdit and cols.len > 0 and
                textEditable(curCol):
@@ -1134,6 +1236,21 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
               # a tap that opens leaves nothing selected (else the next tap
               # would only add to a selection, as in touch selection mode)
               if finger() and tapActivates and marked != nil: clearMarks(marked[])
+    if listSweep.id == id:
+      # (0.99.49: a check box pressed and the mouse dragged on down its column: each row it comes to
+      # takes what the first did, one `toggled` a frame)
+      if not ui.mouseDown and listSweep.row == clamp(rowAt(ui.my), 0, max(0, rows - 1)) or rows == 0: listSweep.id = 0
+      elif not result.edited:
+        press.id = 0
+        let to = clamp(rowAt(ui.my), 0, rows - 1)
+        while listSweep.row != to:
+          listSweep.row += (if to > listSweep.row: 1 else: -1)
+          if bandAt(listSweep.row) == nil and isChecked(cellOf(listSweep.row, sweepCol)) != listSweep.on:
+            toggle(listSweep.row, sweepCol)
+            nsel = listSweep.row
+            break
+        if listSweep.row != to: ui.redraw = true
+        if not ui.mouseDown and listSweep.row == to: listSweep.id = 0
     # a click on a selected row that did not become a drag: just that row
     if press.id == id and press.row >= rows: press.id = 0   # the rows changed meanwhile
     if press.id == id and ui.released and not press.band and press.row >= 0 and
@@ -1261,6 +1378,14 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       (if rng.aux == 1: (min(rng.caret, sel), min(rng.anchor, curCol), max(rng.caret, sel),
                          max(rng.anchor, curCol))
        else: (sel, curCol, sel, curCol))
+    if sel in 0 ..< rows and ui.key in {KeyLeft, KeyRight, KeyEnter, KeySpace, KeyF2, KeyF4} and
+       ui.mods * {CtrlPressed, AltPressed, ShiftPressed} == {} and bandAt(sel) != nil:
+      # (0.99.49: on a group's head: Left closes it, Right opens it, Enter and Space the other way)
+      let towards = if ui.rtl: KeyRight else: KeyLeft
+      if ui.key in {KeyLeft, KeyRight}: extra.bandSet = (if ui.key == towards: 2 else: 1)
+      if ui.key notin {KeyF2, KeyF4}: extra.bandHit = sel
+      ui.key = KeyNone
+      ui.typed.setLen(0)
     case ui.key
     of KeyUp: moved = max(0, sel - 1)
     of KeyDown:
@@ -1324,13 +1449,29 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       if cellRange and ctrl and cols.len > 0:
         let (t0, l0, b0, r0) = cellsNow()
         var tsv = ""
+        if shift:
+          # (0.99.49: Ctrl+Shift+C: the columns' titles over them)
+          for ci in max(0, l0) .. min(cols.high, r0):
+            if ci > l0: tsv.add '\t'
+            tsv.add(if translating(): tr(cols[ci].title) else: cols[ci].title)
+          tsv.add '\n'
         for ri in max(0, t0) .. min(rows - 1, b0):
+          if bandAt(ri) != nil: continue
           for ci in max(0, l0) .. min(cols.high, r0):
             if ci > l0: tsv.add '\t'
             for ch in cellOf(ri, ci): tsv.add(if ch in {'\t', '\n', '\r'}: ' ' else: ch)
           tsv.add '\n'
         putClipboardText(tsv)
         result.copied = true
+        ui.keyUsed = true
+    of KeyV:
+      if cellRange and ctrl and not shift and cols.len > 0 and sel in 0 ..< rows:
+        # (0.99.49: cells from a spreadsheet, for those from the first one chosen on)
+        let (t0, l0, _, _) = cellsNow()
+        result.text = getClipboardText()
+        result.pasted = result.text.len > 0
+        result.row = t0
+        result.col = l0
         ui.keyUsed = true
     else: discard
     if cellRange and navKey and ui.keyUsed:
@@ -1376,6 +1517,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           if accessPress == gridCellId(id, ri, ci): at = ci
       if at >= 0:
         accessPress = 0
+        if bandAt(ri) != nil: extra.bandHit = ri
         nsel = ri
         curCol = at
         ui.focus = id
@@ -1384,6 +1526,19 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
           ex.caret = ri
           result.selChanged = true
         break
+    if accessPress != 0 and extra != nil:
+      # (... a header: sorted by it; its button)
+      for i in 0 ..< cols.len:
+        if accessPress == accessSubId(id, 0x3F000000 + i):
+          accessPress = 0
+          result.sorted = true
+          result.sortColumn = i
+        elif extra.menus and accessPress == accessSubId(id, 0x3E000000 + i):
+          accessPress = 0
+          extra.menu = i
+          var left = x0
+          for k in 0 ..< i: left += cols[k].width
+          extra.headRect = rect(left + pin(i), area.y, cols[i].width, hdrH)
   if nsel != sel and nsel >= 0 and nsel < rows:
     sel = nsel
     result.selChanged = true
@@ -1421,10 +1576,12 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   let manyCells = cellRange and (result.cells.top != result.cells.bottom or
                                  result.cells.left != result.cells.right)
   # draw
-  let fr = rect(r.x, r.y, area.w + 2, area.h + 2)   # without the scroll bars
-  fill(fr, th.field)
-  fieldFrame(fr, enabled)
-  if vBar and hBar:
+  let fr = if glassLook(): r else: rect(r.x, r.y, area.w + 2, area.h + 2)   # (3.1's: without the scroll bars)
+  let face = beginView(fr, th.field, enabled)
+  if glassLook():
+    if vBar: scrollBarPaint(id + 9, vLane, true, oy, maxOy, max(rowH, viewH - rowH), enabled)
+    if hBar: scrollBarPaint(id + 15, hLane, false, sx, maxX, max(10, area.w - 20), enabled)
+  elif vBar and hBar:
     fill(r.x + r.w - SbW, r.y + r.h - SbW, SbW, SbW, th.face)
   pushClip(area)
   if boxW > 0:
@@ -1437,12 +1594,79 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   # lines down the rows, the chosen row a pill)
   let glass = glassLook()
   let hdrBack = mixColor(th.field, th.fieldText, if themeIsDark(th): 0.08 else: 0.035)
+  var manySorts = false
+  if extra != nil and extra.sortOf != nil:
+    for i in 0 ..< cols.len:
+      if abs(extra.sortOf(i)) > 1: manySorts = true
+  proc paintBand(g: ptr GridBand; y, x0, rowH, frozenTo, sx0: int; area, clip: Rect; cols: seq[Column];
+                 selected, focused, glass, enabled: bool; hdrBack: Color) =
+    ## (0.99.49: a group's head: its sign, what its rows have in common, how many, its totals under
+    ## their columns)
+    let q = rect(area.x, y, area.w, rowH)
+    let ink = if selected: (if glass or listStyle.styleOn: selectInk() else: th.selectText) else: th.fieldText
+    if glass:
+      fill(q, mixColor(th.field, th.fieldText, if themeIsDark(th): 0.05 else: 0.02))
+      if selected and enabled: selectFill(q)
+      hline(q.x, q.y + q.h - 1, q.w, glassHair())
+    else:
+      fill(q, if selected: th.select else: th.face)
+      if not selected: hline(q.x, q.y, q.w, th.light)
+      hline(q.x, q.y + q.h - 1, q.w, th.shadow)
+    var x = area.x + dp(6) + g.level * dp(16)
+    let cy = y + rowH div 2
+    if glass: arrow(x + dp(4), cy, (if g.closed: dRight else: dDown), ink, dp(3))
+    else:
+      let b = rect(x, cy - dp(4), dp(9), dp(9))
+      fill(b, th.field)
+      box(b, th.shadow)
+      hline(b.x + dp(2), b.y + b.h div 2, b.w - 2 * dp(2), th.fieldText)
+      if g.closed: vline(b.x + b.w div 2, b.y + dp(2), b.h - 2 * dp(2), th.fieldText)
+    x += dp(15)
+    # (its totals first: the title goes as far as the first of them)
+    var room = area.x + area.w - dp(8)
+    var cx = x0
+    for ci in 0 ..< cols.len:
+      if ci < g.totals.len and g.totals[ci].len > 0:
+        let cr = rect(cx + (if ci < frozenTo: sx0 else: 0), y, cols[ci].width, rowH)
+        if cr.x > x + dp(60) and cr.x < area.x + area.w:
+          pushClip(intersect(cr, clip))
+          alignedText(cr, g.totals[ci], cols[ci].align, ink, true)
+          popClip()
+          room = min(room, cr.x - dp(4))
+      cx += cols[ci].width
+    pushClip(intersect(rect(x, y, max(0, room - x), rowH), clip))
+    let title = if g.title.len > 0: g.title else: tr("(empty)")
+    let n = joinText(g.count, ' ')
+    let nw = textWidth(n) + dp(8)
+    let shown = ellipsizeKept(title, max(dp(20), room - x - nw), TextStyle(bold: true))
+    text(x, y + (rowH - FontH) div 2, shown[], ink, true)
+    text(x + textWidth(shown[], true) + dp(8), y + (rowH - FontH) div 2, n, mixColor(ink, th.field, 0.4))
+    popClip()
+    if focused: dots(rect(q.x + dp(2), q.y + dp(2), q.w - dp(4), q.h - dp(4)), ink)
+  # (0.99.49: a header's title and its column's words start and end at the same place -- the title
+  # stood 4 to the right --, the first and the last column's in from the chosen row's ends)
+  let padL = if glass and boxW == 0: (if lumenLook(): dp(10) else: dp(7)) else: 0
+  let lastEnd = x0 + (block: (var w = 0; for c in cols: w += c.width; w)) - (if nFrozen == 0: sx else: 0)
+  let padR = if glass and lastEnd > area.x + area.w - dp(10): dp(6) else: 0
+  template words(i: int; q: Rect; wide: int): Rect =
+    # (`wide`: the words' own width -- a cell they only just fit is not cut for it)
+    let spare = max(0, q.w - dp(9) - wide)
+    let l = if i == 0: min(padL, spare) else: 0
+    rect(q.x + l, q.y, q.w - l - (if i == cols.high: min(padR, spare - l) else: 0), q.h)
+  if glass:
+    let band = rect(area.x, area.y, fr.w - 2, hdrH)
+    if vBar:
+      popClip()
+      viewBand(face, band, hdrBack)
+      hline(area.x + area.w, area.y + hdrH - 1, fr.w - 2 - area.w, glassHair())
+      pushClip(area)
+    else: viewBand(face, band, hdrBack)
   for i in 0 ..< cols.len:
     let hr = rect(x + pin(i), area.y, cols[i].width, hdrH)
     pushClip(clipOf(i))
     let down = ui.active == id + 40 + i.uint32 and ui.mouseDown and mouseIn(hr)
     if glass:
-      fill(hr, if down: mixColor(hdrBack, th.fieldText, 0.06) else: hdrBack)
+      if down: viewBand(face, intersect(hr, area), mixColor(hdrBack, th.fieldText, 0.06))
       hline(hr.x, hr.y + hr.h - 1, hr.w, glassHair())
       vline(hr.x + hr.w - 1, hr.y + hr.h div 4, hr.h div 2, glassHair())
     else:
@@ -1455,32 +1679,68 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
         vline(hr.x, hr.y, hr.h - 1, th.light)
       hline(hr.x, hr.y + hr.h - 1, hr.w, th.shadow)
       vline(hr.x + hr.w - 1, hr.y, hr.h, th.shadow)
-    let arrowW = if st.aux == i + 1: dp(10) else: 0
+    let place = if extra != nil and extra.sortOf != nil: extra.sortOf(i) else: 0
+    # (a finger's place for it goes over the title's end: only its lines keep the title away)
+    let toolW = if extra != nil and extra.menus and cols[i].width >= dp(48): dp(17) else: 0
+    let arrowW = (if extra != nil: (if place != 0: dp(12) else: 0) elif st.aux == i + 1: dp(10) else: 0) + toolW
     pushClip(intersect(rect(hr.x + 1, hr.y, hr.w - 2 - arrowW, hr.h), area))
     # (0.99.17: a column's title drawn as it is unless translated -- `tr` copied it each frame)
     template head(t: string) =
       if glass:
-        alignedText(rect(hr.x + dp(4), hr.y, hr.w - arrowW - dp(6), hr.h), t,
-                    cols[i].align, mixColor(th.fieldText, th.field, 0.3))
+        alignedText(words(i, rect(hr.x, hr.y, hr.w - arrowW, hr.h), textWidth(t)), t, cols[i].align, mixColor(th.fieldText, th.field, 0.3))
       else:
         alignedText(rect(hr.x + (if down: 1 else: 0), hr.y + (if down: 1 else: 0),
                          hr.w - arrowW, hr.h), t, cols[i].align, th.text)
     if translating(): head(tr(cols[i].title)) else: head(cols[i].title)
     popClip()
-    if st.aux == i + 1:
+    if extra != nil:
+      if place != 0:
+        # (0.99.49: sorted by several: which is first, second ... under its arrow)
+        arrow(hr.x + hr.w - toolW - dp(7), hr.y + hr.h div 2 - (if abs(place) > 1 or manySorts: dp(3) else: 0),
+              if place < 0: dDown else: dUp, th.text, dp(3))
+        if abs(place) > 1 or manySorts:
+          let tiny = style(size = 0.6)
+          let n = joinText(abs(place), ' ')
+          text(hr.x + hr.w - toolW - dp(7) - textWidth(n, tiny) div 4, hr.y + hr.h div 2 + dp(1), n, th.text, tiny)
+      if toolW > 0:
+        # (its button: three lines, each shorter -- filled and in the accent's color with values left out)
+        let on = extra.markOf != nil and extra.markOf(i)
+        let bx = hr.x + hr.w - toolW + (toolW - dp(9)) div 2
+        let by = hr.y + hr.h div 2
+        let q = rect(hr.x + hr.w - toolW, hr.y + dp(2), toolW - dp(3), hr.h - dp(5))
+        let ink = if on: (if glass: readsOn(accentColor(), th.field, 3.0) else: th.select)
+                  elif mouseIn(q) and canHover(): th.text else: mixColor(th.text, (if glass: th.field else: th.face), 0.45)
+        if enabled and hovered(q):
+          if glass: roundRect(q, float(dp(3)), hoverColor()) else: box(q, th.shadow)
+        for k in 0 .. 2:
+          let half = dp(5) - k * dp(2)
+          hline(bx + dp(5) - half, by - dp(3) + k * dp(3), 2 * half, ink)
+          if on: hline(bx + dp(5) - half, by - dp(3) + k * dp(3) + 1, 2 * half, ink)
+    elif st.aux == i + 1:
       arrow(hr.x + hr.w - dp(8), hr.y + hr.h div 2,
             if st.aux2 == 1: dDown else: dUp, th.text, dp(3))
     popClip()
     x += cols[i].width
   if x < area.x + area.w:
-    fill(x, area.y, area.x + area.w - x, hdrH, if glass: hdrBack else: th.face)
+    if not glass: fill(x, area.y, area.x + area.w - x, hdrH, th.face)
     hline(x, area.y + hdrH - 1, area.x + area.w - x, if glass: glassHair() else: th.shadow)
   if nFrozen > 0: vline(scrolledArea.x - 1, area.y, hdrH, th.shadow)
+  if headDrag.id == id and headDrag.on:
+    # (where the header dragged would go)
+    var lx = x0
+    for i in 0 ..< headInto: lx += cols[i].width
+    lx += (if headInto <= nFrozen and nFrozen > 0: sx0 else: 0)
+    fill(rect(clamp(lx - 1, area.x, area.x + area.w - 2), area.y, dp(2), hdrH), if glass: accentColor() else: th.select)
   pushClip(body)
   let bodyMark = cmdMark()     # (0.99.4: its rows' commands -- scrolled, their pixels moved)
   let rowW = min(area.w, x - area.x)
   for ri in top ..< min(rows, top + vis + 2):
     let y = rowY(ri)
+    let band = bandAt(ri)
+    if band != nil:
+      paintBand(band, y, x0, rowH, nFrozen, sx0, area, body, cols, ri == sel, ri == sel and hit.focused, glass,
+                enabled, hdrBack)
+      continue
     # (`cellRange`: the cells chosen shown, not the row)
     let selected = if marked != nil: marked[][ri] else: ri == sel and not cellRange
     if selected:
@@ -1522,7 +1782,8 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
         pushClip(intersect(rect(cr.x, cr.y, cr.w - 1, cr.h), intersect(body, ca)))
         if ci == 0 and icon != nil:
           let ic = icon(ri)
-          if ic.w > 0: image(cr.x + 2, y + (rowH - ic.h) div 2, ic)
+          let ix = min(padL, max(0, cr.w - iconW))
+          if ic.w > 0: image(cr.x + ix + 2, y + (rowH - ic.h) div 2, ic)
           cr.x += iconW
           cr.w -= iconW
         if cellTo != nil:
@@ -1535,7 +1796,8 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
         if dots.len > 0: cr.w -= badgeDotsW(dots.len) + dp(4)
         case cols[ci].kind
         of ckText, ckNumber, ckChoice:
-          alignedText(cr, v, cols[ci].align, cfg, cs.bold)
+          alignedText((if padL + padR == 0: cr else: words(ci, cr, textWidth(v, cs.bold))), v,
+                      cols[ci].align, cfg, cs.bold)
           if cols[ci].kind == ckChoice and cols[ci].editable and ri == sel and
              ci == curCol and hit.focused:
             # the drop-down button of the current cell
@@ -1563,6 +1825,22 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
             f = if t.endsWith("%"): parseFloat(t[0 ..< ^1]) / 100 else: parseFloat(t)
           except ValueError: f = 0.0
           f = clamp(f, 0.0, 1.0)
+          if glass and dots.len == 0:
+            # (0.99.49: a slim bar and its figure after it, as `progress`'s in the newer looks)
+            let pc = int(f * 100 + 0.5)
+            let small = style(size = 0.9)
+            let tw = textWidth("100%", small)
+            let bh = max(4, dp(5))
+            let bar = rect(cr.x + dp(6), cr.y + (cr.h - bh) div 2, max(0, cr.w - tw - dp(18)), bh)
+            if bar.w > bh:
+              roundRect(bar, float(bh) / 2, withAlpha(fg, 34))
+              let dw = int(float(bar.w) * f + 0.5)
+              if dw > 0: roundRect(rect(bar.x, bar.y, max(bh, dw), bh), float(bh) / 2,
+                                   if cs.fg.a != 0: cs.fg elif selected: fg else: accentColor())
+            text(cr.x + cr.w - tw - dp(6), cr.y + (cr.h - lineHeight(small)) div 2, joinText(pc, '%'), cfg, small)
+            popClip()
+            cx += cols[ci].width
+            continue
           let b = rect(cr.x + 3, cr.y + 3, cr.w - 7, cr.h - 7)
           fill(b, th.field)
           box(b, th.edge)
@@ -1590,7 +1868,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
                b.y + (b.h - lineHeight(small)) div 2 + ord(down), v,
                if selected and flatLook() and not down: fg else: th.text, small)   # (its face a veil there)
         of ckLink:
-          let lc = if selected: th.selectText else: color(0, 0, 238)
+          let lc = if selected: fg elif glass: readsOn(accentColor(), th.field, 4.5) else: color(0, 0, 238)
           alignedText(cr, v, cols[ci].align, lc, cs.bold)
           let tw = textWidth(v, cs.bold)
           let lx = case cols[ci].align
@@ -1618,7 +1896,11 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       var fx = x0 + pin(curCol)
       for i in 0 ..< curCol: fx += cols[i].width
       pushClip(clipOf(curCol))
-      dots(rect(fx, y, cols[curCol].width - 1, rowH - 1),
+      # (0.99.49: in the newer looks inside the chosen row, not over its edge)
+      let q = if not glass: rect(fx, y, cols[curCol].width - 1, rowH - 1)
+              else: rect(fx + (if curCol == 0: dp(5) else: dp(1)), y + dp(3),
+                         cols[curCol].width - (if curCol == 0: dp(6) else: dp(2)), rowH - 2 * dp(3))
+      dots(q,
            if selected and not cellRange: th.selectText else: th.fieldText)
       popClip()
     if result.dropOver == ri: dropHighlight(rect(area.x, y, area.w, rowH))
@@ -1628,9 +1910,24 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   # that came into view drawn -- GPUI Fast's data table's scroll, the kit's way)
   block:
     # (its first column of pixels left out: the frame's shadow runs down it, under the rows)
-    let moved = rect(body.x + 1, body.y, body.w - 1, body.h)
+    # (0.99.49: under a group's head that stays at the top)
+    let over = if extra != nil and extra.headOf != nil: rowH else: 0
+    let moved = rect(body.x + 1, body.y + over, body.w - 1, max(0, body.h - over))
     var flatC: Color
     noteScrolled(moved, oy, bodyMark, flatUnder(moved, flatC, bodyMark, holes = true), clipRect())
+  if stuck.id == id: stuck.id = Id(0)
+  if extra != nil and extra.headOf != nil and rows > 0 and oy > 0:
+    # (0.99.49: the head of the group whose rows are at the top stays there, pushed up by the next one)
+    let first = min(rows - 1, top)
+    let at = extra.headOf(first)
+    if at >= 0 and (at < first or rowY(at) < body.y):
+      var y = body.y
+      for ri in first + 1 .. min(rows - 1, first + 1):
+        if bandAt(ri) != nil: y = min(y, rowY(ri) - rowH)
+      let g = extra.bandOf(at)
+      if g != nil:
+        paintBand(g, y, x0, rowH, nFrozen, sx0, area, body, cols, at == sel, false, glass, enabled, hdrBack)
+        stuck = (id, at, rect(area.x, y, area.w, rowH))
   # the selection rectangle
   if press.id == id and press.band:
     let by = press.y + press.top - oy
@@ -1641,18 +1938,24 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   # the totals row
   if footH > 0:
     let fy = area.y + area.h - footH
-    fill(rect(area.x, fy, area.w, footH), th.face)
-    hline(area.x, fy, area.w, th.edge)
+    if glass:
+      viewBand(face, rect(area.x, fy, area.w, footH), hdrBack)
+      hline(area.x, fy, area.w, glassHair())
+    else:
+      fill(rect(area.x, fy, area.w, footH), th.face)
+      hline(area.x, fy, area.w, th.edge)
     var fx = x0
     for ci in 0 ..< cols.len:
       let fr = rect(fx + pin(ci), fy + 1, cols[ci].width, rowH)
       if fr.x + fr.w > clipOf(ci).x and fr.x < area.x + area.w:
         pushClip(intersect(rect(fr.x, fr.y, fr.w - 1, fr.h), clipOf(ci)))
-        alignedText(fr, footer(ci), cols[ci].align, th.text, true)
+        let total = footer(ci)
+        alignedText(words(ci, fr, textWidth(total, true)), total, cols[ci].align, th.text, true)
         popClip()
-      if fr.x + fr.w - 1 >= clipOf(ci).x: vline(fr.x + fr.w - 1, fy + 1, rowH, th.shadow)
+      if not glass and fr.x + fr.w - 1 >= clipOf(ci).x: vline(fr.x + fr.w - 1, fy + 1, rowH, th.shadow)
       fx += cols[ci].width
   popClip()
+  endView(face)
   if accessOn:
     # (a table: its headers, the rows in view and their cells; the current
     # cell has the focus)
@@ -1661,10 +1964,24 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     for i in 0 ..< cols.len:
       accessNode(arColumnHeader, tr(cols[i].title), id = accessSubId(id, 0x3F000000 + i),
                  r = rect(hx + pin(i), area.y, cols[i].width, hdrH))
+      if extra != nil and extra.menus and cols[i].width >= dp(48):
+        accessNode(arButton, tr("Menu of ") & tr(cols[i].title), id = accessSubId(id, 0x3E000000 + i),
+                   r = rect(hx + pin(i) + cols[i].width - headBtnW - dp(3), area.y, headBtnW, hdrH))
       hx += cols[i].width
     for ri in top ..< min(rows, top + vis + 2):
       let y = rowY(ri)
       let selected = if marked != nil: marked[][ri] else: ri == sel
+      let g = bandAt(ri)
+      if g != nil:
+        # (0.99.49: a group's head)
+        var states = {asExpandable}
+        if not g.closed: states.incl asExpanded
+        if selected: states.incl asSelected
+        let c = accessNode(arRow, (if g.title.len > 0: g.title else: tr("(empty)")) & ", " & $g.count,
+                           id = accessSubId(id, ri), r = rect(area.x, y, area.w, rowH), states = states)
+        accessItem(c, ri + 1, rows)
+        if ri == sel and hit.focused: accessFocus(c)
+        continue
       let k = accessBegin(arRow, "", rect(area.x, y, rowW, rowH), accessSubId(id, ri),
                           (if selected: {asSelected} else: {}))
       accessItem(k, ri + 1, rows)
@@ -1856,6 +2173,58 @@ proc grid*(cols: var seq[Column]; data: seq[seq[string]]; sel: var int;
        style = style, rowHeaders = rowHeaders, footer = footer, frozen = frozen,
        cellRange = cellRange)
 
+proc gridWith*(extra: var GridExtra; cols: var seq[Column]; rows: int; cell: proc (row, col: int): string;
+               sel: var int; height = 10; w = 0; enabled = true; icon: proc (row: int): Icon = nil;
+               typeToEdit = true; tapActivates = false; style: proc (row, col: int): CellStyle = nil;
+               rowHeaders = false; footer: proc (col: int): string = nil;
+               editText: proc (row, col: int): string = nil; frozen = 0; cellRange = false): GridEvent =
+  ## (0.99.49) A `grid` with groups' heads among its rows, sorted by several columns, its headers with a
+  ## button each and dragged to other places: what `retroui/tableview` is made of (use that one).
+  gridImpl(cols, rows, cell, sel, nil, height, w, -1, false, enabled, icon, typeToEdit, tapActivates,
+           false, styleOf = style, rowHeaders = rowHeaders, footer = footer, editText = editText,
+           frozen = frozen, cellRange = cellRange, extra = addr extra)
+
+proc pastedCells*(text: string): seq[seq[string]] =
+  ## (0.99.49) What a spreadsheet put on the clipboard -- a tab between cells, a line for each row, a
+  ## cell with a line end or a tab in quotes -- as rows of cells: for a `grid`'s `pasted`, whose first
+  ## cell is `row`, `col`.
+  var line: seq[string]
+  var cur = ""
+  var i = 0
+  while i < text.len:
+    let c = text[i]
+    if c == '"' and cur.len == 0:
+      # (quoted, `""` a quote in it -- if it ends before a tab or a line end; else as it is)
+      var j = i + 1
+      var s = ""
+      while j < text.len:
+        if text[j] == '"':
+          if j + 1 < text.len and text[j + 1] == '"':
+            s.add '"'
+            inc j
+          else: break
+        else: s.add text[j]
+        inc j
+      if j < text.len and (j + 1 >= text.len or text[j + 1] in {'\t', '\n', '\r'}):
+        cur = s
+        i = j + 1
+        continue
+    case c
+    of '\t':
+      line.add cur
+      cur = ""
+    of '\r': discard
+    of '\n':
+      line.add cur
+      result.add line
+      line = @[]
+      cur = ""
+    else: cur.add c
+    inc i
+  if cur.len > 0 or line.len > 0:
+    line.add cur
+    result.add line
+
 proc sortRows*(data: var seq[seq[string]]; col: int; descending = false) =
   ## Sort table rows by column `col`: as numbers when every cell is one
   ## (thousands separators allowed), else alphabetically ignoring case.
@@ -1879,8 +2248,10 @@ proc sortRows*(data: var seq[seq[string]]; col: int; descending = false) =
 # ---- tree -----------------------------------------------------------------------
 
 type TreeCtx = object
+  face: ViewFace
   id: Id
   area: Rect
+  whole: Rect             # (its scroll bar too)
   top, vis, n, rowH: int
   off, viewH: int              ## scrolled by this many pixels; the view's height
   pad: int                     ## room inside its frame, round the rows
@@ -1908,9 +2279,9 @@ proc beginTree*(sel: var string; rows = 10; w = 0; enabled = true; padding = 0) 
   var off = clamp(st.scrollY, 0, maxOff)
   let bar = maxOff > 0
   if bar:
-    scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true,
-                 off, maxOff, max(rowH, viewH - rowH), rowH, enabled)
-  let area = if bar: rect(r.x, r.y, r.w - SbW + 1, r.h) else: r
+    scrollBarFor(id + 9, id, viewBar(r), true, off, maxOff, max(rowH, viewH - rowH), rowH, enabled,
+                 paint = not glassLook())
+  let area = if bar: rect(r.x, r.y, r.w - barRoom(), r.h) else: r
   let hit = interact(id, area, enabled = enabled)
   if hit.focused: focusFrame(r)
   if hit.focused and enabled and not ui.touch: ui.takesText = true   # type-ahead
@@ -1929,8 +2300,9 @@ proc beginTree*(sel: var string; rows = 10; w = 0; enabled = true; padding = 0) 
         wakeIn(16)
   scrollTick(id, off, maxOff)
   st.scrollY = off
-  fill(area, th.field)
-  fieldFrame(area, enabled)
+  tc.whole = r
+  tc.face = beginView((if glassLook(): r else: area), th.field, enabled)   # (0.99.49: round its bar too)
+  if bar and glassLook(): scrollBarPaint(id + 9, viewBar(r), true, off, maxOff, max(rowH, viewH - rowH), enabled)
   pushClip(inset(area, 1))
   # (0.99.17: the context's strings kept from frame to frame, written again in their room -- each
   # node's path was made anew, each frame)
@@ -2130,6 +2502,7 @@ proc endTree*() =
     # nothing selected: the focus shows on the tree itself
     dots(inset(tc.area, 2), th.fieldText)
   popClip()
+  endView(tc.face)
   template st: untyped = state(tc.id)
   st.aux = tc.n
   let last = tc.orderN - 1
@@ -2175,7 +2548,7 @@ proc endTree*() =
       st.scrollY = y
   if accessOn: accessEnd()
   ui.lastId = tc.id
-  ui.lastRect = tc.area
+  ui.lastRect = tc.whole
 
 template tree*(sel: var string; rows: int; body: untyped) =
   ## A tree view; `sel` is the path ("Parent/Child") of the selected node.
@@ -2253,19 +2626,19 @@ proc iconView*(count: int; label: proc (i: int): string;
   let lines = (count + perRow0 - 1) div perRow0
   let bar = if cw: lines * tw > area0.w else: lines * th2 > area0.h
   let area = if not bar: area0
-             elif cw: rect(area0.x, area0.y, area0.w, area0.h - SbW + 1)
-             else: rect(area0.x, area0.y, area0.w - SbW + 1, area0.h)
+             elif cw: rect(area0.x, area0.y, area0.w, area0.h - barRoom())
+             else: rect(area0.x, area0.y, area0.w - barRoom(), area0.h)
   let perRow = if cw: max(1, area.h div th2) else: max(1, area.w div tw)
   let rowsN = (count + perRow - 1) div perRow
   let maxTop = if cw: max(0, rowsN * tw - area.w) else: max(0, rowsN * th2 - area.h)
   var top = clamp(st.scrollY, 0, maxTop)      # (pixels)
   if bar:
     if cw:
-      scrollBarFor(id + 9, id, rect(r.x, r.y + r.h - SbW, r.w, SbW), false,
-                   top, maxTop, max(1, area.w - tw), max(1, tw div 4), enabled)
+      scrollBarFor(id + 9, id, viewBar(r, vert = false), false, top, maxTop, max(1, area.w - tw),
+                   max(1, tw div 4), enabled, paint = not glassLook())
     else:
-      scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true,
-                   top, maxTop, max(1, area.h - th2), max(1, th2 div 2), enabled)
+      scrollBarFor(id + 9, id, viewBar(r), true, top, maxTop, max(1, area.h - th2),
+                   max(1, th2 div 2), enabled, paint = not glassLook())
   let hit = interact(id, area, enabled = enabled)
   if hit.focused: focusFrame(r)
   var nsel = sel
@@ -2503,20 +2876,37 @@ proc iconView*(count: int; label: proc (i: int): string;
   state(id) = st
   state(id + 23) = ex
   # draw
-  fill(rect(r.x, r.y, area.w + 2, r.h), th.field)
-  box(rect(r.x, r.y, area.w + 2, r.h), if enabled: th.edge else: th.gray)
+  var face: ViewFace
+  if glassLook():                                     # (0.99.49: the frame a list box has, round its bar too)
+    face = beginView(r, th.field, enabled)
+    if bar: scrollBarPaint(id + 9, viewBar(r, vert = not cw), not cw, top, maxTop,
+                           (if cw: max(1, area.w - tw) else: max(1, area.h - th2)), enabled)
+  else:
+    fill(rect(r.x, r.y, area.w + 2, r.h), th.field)
+    box(rect(r.x, r.y, area.w + 2, r.h), if enabled: th.edge else: th.gray)
   pushClip(area)
   let first = if cw: max(0, (top div tww) * perRow) else: max(0, (top div th2) * perRow)
   let last = if cw: min(count, ((top + area.w) div tww + 1) * perRow)
              else: min(count, ((top + area.h) div th2 + 1) * perRow)
   let small = style(size = 0.85)
+  let glass = glassLook()
   for i in first ..< last:
     let tr = tileRect(i)
-    let fg = if marked[i]: th.selectText elif enabled: th.fieldText else: th.gray
+    let fg = if marked[i] and not glass: th.selectText elif enabled: th.fieldText else: th.gray
+    if glass:
+      # (0.99.49: the newer looks: the whole item on a round veil -- the accent's when chosen, a
+      # line round the one the keys are on --, its words as they were)
+      let hot = enabled and (result.hot == i or hovered(tr))
+      if marked[i] or hot:
+        let t = inset(tr, 2)
+        let rad = float(min(dp(8), t.h div 3))
+        roundRect(t, rad, if marked[i] and enabled: withAlpha(accentColor(), if hot: 62 else: 46)
+                          else: withAlpha(th.fieldText, 16))
+        if i == sel and hit.focused: roundFrame(t, rad, float(max(1, dp(1))), withAlpha(accentColor(), 150))
     if tiles:
       # the text highlighted when selected (as Program Manager did), the
       # picture left as it is
-      if enabled and not marked[i] and (result.hot == i or hovered(tr)):
+      if not glass and enabled and not marked[i] and (result.hot == i or hovered(tr)):
         fill(inset(tr, 2), hoverColor())
       let pr = rect(tr.x + dp(if oneLine: 3 else: 6), tr.y + (th2 - picS) div 2, picS, picS)
       picture(i, pr)
@@ -2535,17 +2925,17 @@ proc iconView*(count: int; label: proc (i: int): string;
         bw = max(bw, textWidth(l, small))
         bh += lineHeight(small) + 1
       let br = rect(tx - 2, y - 1, bw + 4, bh + 2)
-      if marked[i]: fill(br, if enabled: th.select else: th.gray)
+      if marked[i] and not glass: fill(br, if enabled: th.select else: th.gray)
       text(tx, y, name, fg)
       y += FontH
       for line in lines:
         if y + FontH > tr.y + tr.h: break
-        text(tx, y, line, if marked[i]: th.selectText else: secondaryText(), small)
+        text(tx, y, line, if marked[i] and not glass: th.selectText else: secondaryText(), small)
         y += lineHeight(small) + 1
-      if i == sel and hit.focused: dots(br, if marked[i]: th.selectText else: th.text)
+      if i == sel and hit.focused and not glass: dots(br, if marked[i]: th.selectText else: th.text)
     else:
       let pr = rect(tr.x + (tw - picS) div 2, tr.y + 6, picS, picS)
-      if enabled and not marked[i] and (result.hot == i or hovered(tr)):
+      if not glass and enabled and not marked[i] and (result.hot == i or hovered(tr)):
         fill(inset(tr, 2), hoverColor())
       picture(i, pr)
       let lines = wrapLines(label(i), tw - 6)
@@ -2557,11 +2947,11 @@ proc iconView*(count: int; label: proc (i: int): string;
       for l in shown: lw = max(lw, textWidth(l))
       let lr = rect(tr.x + (tw - lw) div 2 - 2, pr.y + picS + 4, lw + 4,
                     shown.len * FontH + 2)
-      if marked[i]:
+      if marked[i] and not glass:
         fill(lr, if enabled: th.select else: th.gray)
       for k, l in shown:
         text(tr.x + (tw - textWidth(l)) div 2, lr.y + 1 + k * FontH, l, fg)
-      if i == sel and hit.focused: dots(lr, fg)
+      if i == sel and hit.focused and not glass: dots(lr, fg)
     if checkboxes:
       let bs = dp(13)
       checkbox(rect(tr.x + 3, tr.y + 3, bs, bs), marked[i], false, true)
@@ -2573,6 +2963,7 @@ proc iconView*(count: int; label: proc (i: int): string;
              abs(ui.my - by) + 1), th.select)
   if result.dropOver == -2: dropHighlight(area)
   popClip()
+  endView(face)
   if accessOn:
     # (a list of the items in view)
     accessBegin(arList, "", area, id, (if enabled: {} else: {asDisabled}), takesLabel = true)
@@ -3087,9 +3478,9 @@ proc checkList*(items: openArray[string]; checked: var seq[bool]; rows = 6;
   var off = clamp(st.scrollY, 0, maxOff)
   let bar = maxOff > 0
   if bar:
-    scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true,
-                 off, maxOff, max(rowH, viewH - rowH), rowH, enabled)
-  let area = if bar: rect(r.x, r.y, r.w - SbW + 1, r.h) else: r
+    scrollBarFor(id + 9, id, viewBar(r), true, off, maxOff, max(rowH, viewH - rowH), rowH, enabled,
+                 paint = not glassLook())
+  let area = if bar: rect(r.x, r.y, r.w - barRoom(), r.h) else: r
   let hit = interact(id, area, enabled = enabled)
   if hit.focused: focusFrame(r)
   var cur = clamp(st.caret, 0, max(0, n - 1))
@@ -3112,6 +3503,18 @@ proc checkList*(items: openArray[string]; checked: var seq[bool]; rows = 6;
         cur = i
         checked[i] = not checked[i]
         result = true
+        if not finger(): listSweep = (id, checked[i], i)
+    if listSweep.id == id:
+      # (0.99.49: the mouse dragged on over the others: they become what the first did)
+      if not ui.mouseDown: listSweep.id = 0
+      else:
+        let to = clamp((ui.my - r.y - 1 + off) div rowH, 0, n - 1)
+        for i in min(listSweep.row, to) .. max(listSweep.row, to):
+          if i < n and checked[i] != listSweep.on:
+            checked[i] = listSweep.on
+            result = true
+        listSweep.row = to
+        cur = to
     if hit.focused and n > 0:
       case ui.key
       of KeyUp: cur = max(0, cur - 1); ui.keyUsed = true
@@ -3130,20 +3533,21 @@ proc checkList*(items: openArray[string]; checked: var seq[bool]; rows = 6;
   st.caret = cur
   st.scrollY = off
   state(id) = st
-  fill(area, th.field)
-  fieldFrame(area, enabled)
+  let face = beginView((if glassLook(): r else: area), th.field, enabled)   # (0.99.49: round its bar too)
+  if bar and glassLook(): scrollBarPaint(id + 9, viewBar(r), true, off, maxOff, max(rowH, viewH - rowH), enabled)
   pushClip(inset(area, 1))
   let top = off div rowH
   for i in top ..< min(n, top + vis + 2):
     let y = r.y + 1 + i * rowH - off
     let bs = dp(13)
-    let b = rect(area.x + 4, y + (rowH - bs) div 2, bs, bs)
+    let b = rect(area.x + (if glassLook(): dp(9) else: 4), y + (rowH - bs) div 2, bs, bs)   # (0.99.49)
     checkbox(b, checked[i], false, enabled)
     text(b.x + bs + dp(6), y + (rowH - FontH) div 2, items[i],
          if enabled: th.fieldText else: th.gray)
     if hit.focused and i == cur:
       dots(rect(b.x + bs + dp(4), y + 1, textWidth(items[i]) + 4, rowH - 2), th.fieldText)
   popClip()
+  endView(face)
   if accessOn:
     # (a list of check boxes)
     accessBegin(arList, "", area, id, (if enabled: {} else: {asDisabled}), takesLabel = true)
@@ -3155,6 +3559,8 @@ proc checkList*(items: openArray[string]; checked: var seq[bool]; rows = 6;
       accessItem(k, i + 1, n)
       if hit.focused and i == cur: accessFocus(k)
     accessEnd()
+  ui.lastId = id
+  ui.lastRect = r                      # (0.99.49: all of it, its scroll bar too)
 
 # ---- number fields -----------------------------------------------------------------
 
@@ -3317,7 +3723,7 @@ proc dragNumberOf(v: var float; id: Id; speed: float; lo, hi: float; decimals, w
 proc dragNumber*(v: var float; speed = 0.1; lo = NegInf; hi = Inf; decimals = 2; w = 80;
                  label = ""; enabled = true): bool {.discardable.} =
   ## (0.99.34) A number dragged across: right more, left less, `speed` a pixel (Shift ten times
-  ## as fast, Alt a tenth) -- a position's, a size's, a strength's, as an editor's inspector has
+  ## as fast, Alt a tenth, Ctrl from one round number to the next: 0.99.49) -- a position's, a size's, a strength's, as an editor's inspector has
   ## them. A click without a drag (or Enter) types in it (`numberEdit`'s field: Enter or a click
   ## away takes it, Esc leaves it); with the keyboard the arrows step it. `label`: a tab at its
   ## left ("X": red, "Y": green, "Z": blue -- `axisColor`). Kept from `lo` to `hi`, shown and kept
@@ -3363,7 +3769,12 @@ proc dragNumberOf(v: var float; id: Id; speed: float; lo, hi: float; decimals, w
     if abs(dx) > dp(2): dragFrom.moved = true
     if dragFrom.moved:
       let k = if ShiftPressed in ui.mods: 10.0 elif AltPressed in ui.mods: 0.1 else: 1.0
-      nv = kept(dragFrom.v + float(dx) * speed * k)
+      nv = dragFrom.v + float(dx) * speed * k
+      if CtrlPressed in ui.mods and speed > 0:
+        # (0.99.49: Ctrl: from one round number to the next, ten steps apart)
+        let q = speed * 10
+        nv = round(nv / q) * q
+      nv = kept(nv)
   if hit.focused: ui.takesEnter = true      # (Enter types in it: a default button leaves it, #9)
   if hit.clicked and dragFrom.id == id and not dragFrom.moved or
      (hit.focused and not ui.keyUsed and ui.key == KeyEnter):

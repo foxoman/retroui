@@ -131,7 +131,9 @@ proc endThreadRow*(): ThreadHit {.discardable.} =
     if t.folded: count.addInt t.replies
     let mw = if t.folded: md + textWidth(count, st) + dp(8) else: md
     let mr = rect(cx - md div 2, cy - md div 2, mw, md)
-    let hit = interact(t.id, mr)
+    # (0.99.49, Jamra: a finger's press within 44 points round it -- under its card, over the next)
+    let grown = if fingers(): max(0, (dp(TouchTarget) - md) div 2) else: 0
+    let hit = interact(t.id, inset(mr, -grown))
     var h = hit
     spaceKey(t.id, h)
     if h.focused:

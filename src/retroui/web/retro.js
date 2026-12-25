@@ -1156,8 +1156,17 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     t.addEventListener("keyup", (e) => {
       this.push({ kind: EV.keyUp, key: e.code || e.key, mods: this.mods(e) });
     });
+    // (0.99.49: a phone's keyboard takes back a letter with no key told of -- the hidden box is empty: the
+    // letter is the program's --, the browser saying only what it would do)
+    t.addEventListener("beforeinput", (e) => {
+      if (e.isComposing || this.fieldOpen || t.value || !/^delete(Content|Word)Backward$/.test(e.inputType || "")) return;
+      const mods = e.inputType === "deleteWordBackward" ? 2 : 0;
+      this.push({ kind: EV.keyDown, key: "Backspace", mods });
+      this.push({ kind: EV.keyUp, key: "Backspace", mods: 0 });
+    });
     t.addEventListener("input", (e) => {
-      if (e.isComposing) return;
+      // (what is composed comes with `compositionend`, Safari's `insertFromComposition` too)
+      if (e.isComposing || /Composition/.test(e.inputType || "")) return;
       const v = t.value;
       t.value = "";
       if (v) this.push({ kind: EV.text, text: v });
@@ -1307,9 +1316,13 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     // ends a little early, the picture after it in time)
     if (wait >= 0 && (wait <= 20 || this.events.length)) this.schedule();
     else if (wait > 0) this.timer = setTimeout(() => { this.timer = 0; this.schedule(); }, Math.max(1, wait - 8));
+    if (!this.ready) this.settled(wait);
     if (this.surface && this.surface !== this.canvas) {
       this.wordsDue = true;
       const now = performance.now();
+      // (0.99.49, the website's 4: not the first frame's words, on a page that took two seconds to load:
+      // where they are is known once the app's first frames are done)
+      if (!this.wordsAt) this.wordsAt = now;
       // (what is chosen moves with its words; a program that never rests -- a clock's hand, a picture
       // loading -- has them laid every other second while nobody scrolls or types)
       if (this.sel || now - Math.max(this.wordsAt, this.askedAt || 0) > 2000) this.layWords();
@@ -1318,6 +1331,28 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
         this.wordsTimer = setTimeout(() => this.layWords(), 150);
       }
     }
+  }
+  // (0.99.49, the website's 6) The first frame that stands -- the program asks for no other at once, no
+  // font on its way; a program that never rests, half a second after its first --: said to the page, which
+  // may have shown a headline of its own until now. `<html data-retro="ready">` for its style sheet, an
+  // event `retroready` of the document for its scripts, `Retro.boot({ onReady })`.
+  settled(wait) {
+    const now = performance.now();
+    if (!this.firstAt) this.firstAt = now;
+    const moves = wait >= 0 && wait <= 20 || this.events.length;
+    const waits = (this.rt.opts.kit || []).some(([url]) => { const f = this.rt.fs.nodes.get("/" + url); return f && f.told && !f.came; });
+    if ((moves || waits) && now - this.firstAt < 500) {
+      if (!moves && !this.readyTimer) this.readyTimer = setTimeout(() => { this.readyTimer = 0; if (!this.ready) this.settled(-1); }, 500);
+      return;
+    }
+    this.ready = true;
+    // (after the browser has put that frame on the screen)
+    requestAnimationFrame(() => setTimeout(() => {
+      if (typeof document === "undefined") return;
+      document.documentElement.dataset.retro = "ready";
+      this.root.dispatchEvent(new CustomEvent("retroready", { bubbles: true }));
+      if (this.rt.opts.onReady) this.rt.opts.onReady(this.rt);
+    }, 0));
   }
   // (0.99.48) The program's words as the page's own: laid over the canvas where they are drawn, in the
   // program's fonts and as wide, seen by nobody -- the canvas shows them -- but the browser: chosen
@@ -1673,6 +1708,8 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
                       "background:#fff;color:#a00;border:2px solid #a00;font:12px monospace;white-space:pre-wrap";
     d.textContent = "The program stopped: " + (e && e.stack || e);
     this.root.appendChild(d);
+    this.ready = true;                 // (0.99.49: seen, whatever the page showed until now)
+    document.documentElement.dataset.retro = "failed";
   }
   run(rt) {
     this.rt = rt;
@@ -2857,6 +2894,14 @@ registerProcessor("retro-sound", RetroSound);`;
         return b.length;
       },
       rw_want_text: (code) => self.keysFor(code, false),
+      rw_font_want: (p, n) => {
+        // (0.99.49: a font file beside the page a letter wants: 1 on its way -- drawn in another until it
+        // comes, a frame then --, 0 here, or not to be had: read as any file)
+        const url = text(p, n).slice(1), f = rt.fs.nodes.get("/" + url);
+        if (!f || !f.later || f.came) return 0;
+        if (!f.told) { f.told = true; kitFile(rt, url).then(() => self.schedule()); }
+        return 1;
+      },
       rw_clip_put: (p, n) => {
         self.clip = text(p, n);
         self.clipFresh = true;
@@ -3918,24 +3963,60 @@ function webgpuStart() {
   })();
 }
 
-// (0.99.48) The kit's fonts fetched after the start, one at a time, behind everything else: through the
-// page's service worker -- offline, from its copies (a read later, from a thread, may not go through
-// it). Not where the browser is asked to save data: read when a PDF or a canvas asks for one.
-async function kitFiles(rt, list) {
-  if (navigator.connection && navigator.connection.saveData) return;
-  for (const [url] of list) await kitFile(rt, url, "low");
+// (0.99.49, the website's 1) The program from its packed copy -- many hosts send a .wasm as it is, 2.9 MB
+// for 1.1 --: unpacked and compiled as it comes, and started only once the hash of what was unpacked is
+// the build's. null: the plain one is asked for -- no DecompressionStream, no crypto.subtle (a page not
+// from https), no such file, another hash.
+async function packedProgram(url, sum) {
+  if (typeof DecompressionStream !== "function" || typeof WebAssembly.compileStreaming !== "function" ||
+      typeof ReadableStream !== "function" || !sum || !(self.crypto && crypto.subtle)) return null;
+  try {
+    const r = await fetch(url);
+    if (!r.ok || !r.body) return null;
+    const from = r.body.getReader();
+    let head = new Uint8Array(0);
+    while (head.length < 2) {
+      const { done, value } = await from.read();
+      if (done) return null;
+      const b = new Uint8Array(head.length + value.length);
+      b.set(head);
+      b.set(value, head.length);
+      head = b;
+    }
+    const all = new ReadableStream({
+      start(c) { c.enqueue(head); },
+      async pull(c) { const { done, value } = await from.read(); if (done) c.close(); else c.enqueue(value); },
+      cancel(why) { return from.cancel(why); },
+    });
+    // (a server that said "Content-Encoding: gzip": unpacked by the browser already)
+    const packed = head[0] === 0x1F && head[1] === 0x8B;
+    const [a, b] = (packed ? all.pipeThrough(new DecompressionStream("gzip")) : all).tee();
+    const [module, same] = await Promise.all([
+      WebAssembly.compileStreaming(new Response(a, { headers: { "content-type": "application/wasm" } })),
+      new Response(b).arrayBuffer().then((d) => crypto.subtle.digest("SHA-256", d)).then((h) =>
+        "sha256-" + btoa(String.fromCharCode(...new Uint8Array(h))) === sum),
+    ]);
+    if (same) return module;
+    console.warn("retro: " + url + " is not the build's: the plain program is asked for");
+  } catch (e) { console.warn("retro: " + url + " was not used", e); }
+  return null;
 }
-// (one of them, asked for once)
-function kitFile(rt, url, priority) {
+
+// (one of the kit's fonts, asked for once. 0.99.49, the website's 2: when a letter needs it -- the
+// other fonts were all fetched in the quiet after the start, 1.2 MB, one after another)
+function kitFile(rt, url) {
   const n = rt.fs.nodes.get("/" + url);
   if (!n || !n.later) return null;
   if (!n.coming) n.coming = (async () => {
     try {
-      const r = await fetch(url, priority ? { priority } : undefined);
-      if (!r.ok) return;
-      const d = new Uint8Array(await r.arrayBuffer());
-      if (n.later) { n.data = d; n.size = d.length; n.later = false; }
-    } catch (e) { /* (fetched when first read) */ }
+      const r = await fetch(url);
+      if (r.ok) {
+        const d = new Uint8Array(await r.arrayBuffer());
+        if (n.later) { n.data = d; n.size = d.length; n.later = false; }
+        if (rt.keep) rt.keep(url);
+      }
+    } catch (e) { /* (read, or not to be had, when the program reads it) */ }
+    n.came = true;
   })();
   return n.coming;
 }
@@ -3967,6 +4048,8 @@ async function boot(opts) {
   const program = (url) => {
     const sum = opts.integrity && opts.integrity[url];
     const got = (async () => {
+      const m = opts.packed && opts.packed[url] ? await packedProgram(opts.packed[url], sum) : null;
+      if (m) return m;
       const r = await fetch(url, sum ? { integrity: sum } : undefined);
       return r.headers.get("content-type") === "application/wasm" ? WebAssembly.compileStreaming(r)
            : WebAssembly.compile(await r.arrayBuffer());
@@ -3994,8 +4077,11 @@ async function boot(opts) {
   }));
   // the kit's own files (its fonts): the start does not wait for them (0.99.48: it did, for all
   // twelve) but for the one its first frame draws in -- FreeSans, asked for now beside the program;
-  // none for an app with its own font (`kitFaces`). The others once that frame stands, in the quiet
-  // (`kitFiles`), or when one is first read
+  // none for an app with its own font (`kitFaces`). (0.99.49) The others when a letter is first drawn in
+  // one (`rw_font_want`), or a PDF reads it
+  // (each one that came kept by the service worker for a page opened with no network -- one read before
+  // it was there, or before it had the page, did not come through it)
+  if (sw) rt.keep = (url) => navigator.serviceWorker.ready.then((w) => { if (w.active) w.active.postMessage({ retroKeep: [url] }); }).catch(() => {});
   for (const [url, size, first] of opts.kit || []) {
     rt.fs.addLater("/" + url, url, size);
     if (first) kitFile(rt, url);
@@ -4062,12 +4148,9 @@ async function boot(opts) {
     rt.driver.fail(e);
     throw e;
   }
-  // (the first frame stands: now what the next visit, and a PDF, will want)
+  // (the first frame stands: now what the next visit will want)
   const later = typeof requestIdleCallback === "function" ? (f) => requestIdleCallback(f, { timeout: 4000 }) : (f) => setTimeout(f, 1000);
-  later(() => {
-    if (sw && !threads) navigator.serviceWorker.register(opts.serviceWorker).catch(() => {});
-    kitFiles(rt, opts.kit || []);
-  });
+  later(() => { if (sw && !threads) navigator.serviceWorker.register(opts.serviceWorker).catch(() => {}); });
   return rt;
 }
 

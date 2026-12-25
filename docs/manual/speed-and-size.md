@@ -107,7 +107,7 @@ The same Hello on Windows: 965 KB, 1.4 MB with `--gpu` (Direct3D 12 and 11). As 
 3.1 MB with `--small`, 0.7 MB with `--tiny`, 0.9 MB with `--tiny --gpu`.
 
 A tiny program keeps what a person needs of it: every control, Arabic, the
-keyboard, screen readers, input methods. It has no crash screen, no inspector and no script driver, no
+keyboard, screen readers, input methods; its own threads and jobs run as in any other. It has no crash screen, no inspector and no script driver, no
 icon font unless the app names an icon, India's scripts only when the app's own text has them
 (`-d:retroIndic` for text that comes later), and only the looks you list (none listed: all
 six, 0.1 MB more). It draws as quickly as a full one: what is left out is what it does not
@@ -178,7 +178,17 @@ that is cheaper on the machine; a big picture drawn small twice running is drawn
 that size; pictures with soft edges are mixed eight pixels at a time (AVX2); the caches of text
 keep the most recently used; frames come with the display on Android, Windows and Wayland; fonts
 with PostScript outlines are made TrueType once and kept. `retrokit fast app.nim` builds with
-link-time optimization (`--pgo`: taught by a run of the app); `RETRO_STRICT=1` says which frames
+link-time optimization (`--pgo`: taught by a run of the app).
+
+**Taught by how it runs.** Every release build of `retroapk` is given the kit's own profile: which of
+its functions run often, learned from the examples in every look (`tools/kitprofile.py`). Clang makes
+those fast: 3 to 10 % less of the processor's time a frame and 0.6 MB less memory, measured on a
+computer with a profile learned from another program; `--no-profile` leaves it out. `retrokit fast` has it
+on a Mac and with `--cc:clang`. `retroapk app.nim --pgo` learns your app's: it is run once on
+your computer, 12 seconds (`--pgo:20`: 20), clicked and typed at in a phone's window with a home of its
+own, then built for the phone. What the run never reached is built as always.
+
+**Looking for a slow frame.** `RETRO_STRICT=1` says which frames
 took over 8 ms and which read a file. The **Performance** workflow measures every push against the
 one before on Linux, Windows, macOS, Android and in Chromium, and fails one that makes a scene
 slower or bigger; `tools/benchnative.py` puts the same list in GTK 4, Qt 6, Win32, SwiftUI and
@@ -220,11 +230,16 @@ app where it matters -- drawing, a game, a long feed under a finger -- `setLowLa
 | front-buffer ink (Android) | a pen's line put straight on the glass, not a frame later | `frontBufferInk` |
 | tearing | for games: no wait for the refresh at all | `setTearing` |
 
-The late start and the glass's pace **prove themselves**: each is tried on some of the finger's
-frames and left on the others, and the screen's own times say which reached the glass sooner. One
-that does not help on this device turns itself off and says so in the frame report ("tried", "on",
-"off", with both times). `lateStartNow` and `glassPaceNow` turn one on or off while the app runs,
-from a menu say; turned on, it is tried anew.
+The late start and the glass's pace are off until they **prove themselves**: the first finger's
+frames are timed as they are, the next one's with it, and the screen's own times say which reached the
+glass sooner -- a verdict with the second drag, kept for each rate the screen has. One that does not
+help on this device stays off, and the frame report says which it is and why: no room for it in a
+refresh, a system that does not tell its times, no sooner here. `lateStartNow` and `glassPaceNow`
+turn one on or off while the app runs, from a menu say; turned on, it is tried anew.
+
+**A page's first frame** draws letters nobody drew before. `warmText(words, style)` makes a page's
+letters while nothing moves, before it is opened. On a phone and a tablet the kit also learns by itself:
+the glyphs each page had to make are noted, and the next run makes them ahead (`setLearnLetters`).
 
 **Where a frame's time goes.** `retroui/frameprof` is a frame profiler:
 `RETRO_TRACE=trace.json` (or `startTrace`) and every frame is written as a

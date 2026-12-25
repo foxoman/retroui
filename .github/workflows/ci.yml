@@ -212,6 +212,33 @@ jobs:
         # (Android's headers from the sysroot retroapk carries: no NDK)
         run: sh tests/android_mock/run.sh
 
+  mac-c:
+    # (0.99.49: what Nim makes for a Mac and an iPhone, compiled on Linux by zig, which carries
+    # macOS's C headers: 0.99.48's event had two fields too few in one place, and no app built on
+    # a Mac. With what takes over 48 KB on the stack, which Nim 2.4 counts)
+    name: the Mac's C, on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jiro4989/setup-nim-action@v2
+        id: setupnim
+        continue-on-error: true
+        with:
+          nim-version: "2.4.4"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: jiro4989/setup-nim-action@v2
+        if: steps.setupnim.outcome == 'failure'
+        with:
+          nim-version: "2.4.4"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: zig 0.15 (its clang, macOS's headers)
+        run: pip install ziglang==0.15.2
+      - name: The C made for macOS and iOS compiles
+        run: python3 tools/maccheck.py
+      - name: Nothing of over 48 KB on the stack
+        run: sh tools/stackcheck.sh
+
   wasm:
     # the headless tests that need nothing of the system, as WebAssembly
     # (clang and wasm-ld, the kit's C library for the web) under Node

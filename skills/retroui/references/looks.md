@@ -1,6 +1,6 @@
 # Looks, text and the window
 
-(Retro Nim UI 0.99.46 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.49 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How the app looks: the schemes and the looks (Classic, Glass, Gloss, Harmony, Web, Lumen), fonts and
 text size, the window's frame, the glass material, pictures drawn as nine-patches.
@@ -293,6 +293,7 @@ themselves; an app's own important control: `glassButton(label, prominent = true
   `GlassDark` are made for it; the high-contrast ones stay Classic). `glassLook()`
   tells a control of the app's own which to draw; `glassFace`, `glassWell`,
   `glassAccent`, `fieldFace` (a field, rounded, the ring while it has the keys),
+  `beginView` / `endView` (0.99.49: the frame of a table, a list, a page, in every look),
   `glassTrack` (a segmented choice's), `glassCard` (a card's color), `softShadow`,
   `selectFill`, `roundFrame` and `roundRectShaded` draw its parts (`smooth = true`, or
   `smoothCorners = true` for all: a squircle's corners, not a circle's). Its menus, dialogs

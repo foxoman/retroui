@@ -1176,7 +1176,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    push to `main` (the only branch: no `next` to try it first).
 4. Before a release, run the tests under the sanitizers too (the command
    is at the top of `tests/lsan.supp`); a leak found goes into
-   `test_hardening`. Also `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/pragmacheck.py`, `python3 tools/arabiccheck.py`
+   `test_hardening`. Also `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/pragmacheck.py`, `python3 tools/maccheck.py`, `sh tools/stackcheck.sh`, `python3 tools/arabiccheck.py`
    and `python3 tools/namescheck.py` (every module the docs name, imported together: no type,
    constant or variable under one name in two of them -- a new one takes a name of its own,
    `PBox` beside Board's `Box`), `python3 tools/exportdocs.py` (0.99.20: every exported routine
@@ -1989,6 +1989,52 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.49 taught** (keep to it):
+  - A struct shared with C is written once a side and its size asserted on both (`static: doAssert
+    sizeof(NEEvent) == 76`, `_Static_assert`). No third copy in an `emit`. Before a release that touches a
+    driver: `python3 tools/maccheck.py` (zig, 6 minutes): nothing else here compiles a Mac's C.
+  - What a command draws is hashed by what it is, a picture's part that changed by the tiles it lands on
+    (`present`): a new kind of command that draws a `Bitmap` is added there too, and to
+    `tests/test_v09949.nim`'s list of ways.
+  - A view that fills its box draws with `beginView` / `endView`; no `fill` and `fieldFrame` of its own.
+    The corners are drawn over the content in the color the view is on (`groundAt`); a card drawn at its end
+    says its color as it begins (`promiseFill` after `reserveFill`), or the corners take the page's.
+  - A view's scroll bar is within its frame in the newer looks: `scrollBarFor(..., viewBar(r), ...,
+    paint = not glassLook())` moves it, `beginView` draws the face over the whole of `r`, `scrollBarPaint`
+    the bar over that. The content takes `barRoom()` less: nothing on a touch screen, the line is over it.
+  - The window's mirroring moves what is drawn: `if ui.rtl: r.x + r.w - ...` round a drawing moves it
+    back. What must not be turned round -- a tick, a clock -- is drawn `unmirrored(r)`; the frame of what
+    keeps its sides (a text) is drawn outside `beginKeepSides`. Every sheet of controls is looked at in
+    Arabic too: a bar was at the wrong end, and every check mark turned round, for many releases.
+  - A trial that begins anew when the screen's rate changes never ends on a tablet: it changes under every
+    finger. What is measured is kept for each rate (`pacing.nim`), what is tried is off until it is proven,
+    and a part that does nothing says why in the report ("none yet" cost a release).
+  - What is freed counts as a frame's work: a job's value, what its work held (`leaving` in `jobs.nim`).
+    Free big things while nothing moves, and give a span to whatever may take a millisecond.
+  - What draws again without a new frame (`redrawTimed`) puts back the arenas to where the frame left them.
+    A soak clicks, and a click makes a frame: the leak only showed when nobody touched the app. Measure
+    an app left alone too (five minutes of a spinner), not only one in use.
+  - A state that says "no" until something happens is wrong where that something never comes: text was
+    refused until a first key told it was no shortcut's (`textOk`), and a phone's keyboard, an input method,
+    an emoji panel press none. It says what it refuses now (`textOff`). Try each text box with
+    `Input.insertText` and `Input.imeSetComposition`, not with keys only.
+  - A page may be served by a host that packs nothing: the page unpacks what it needs itself and checks the
+    hash of what came out. What replaces a file that is not there is tried in a test (tests/web/start.js: a
+    404, a page in its place, one changed, one cut).
+  - In a page a face of the kit's may be on its way (`pageStood` in typeset.nim): its letters are drawn in
+    another until it is there, and `pick` stops at it -- the next font in the chain is asked for only when
+    this one came and lacks the letter. What is made once (a PDF, a kept picture) calls `pageFontsNow`.
+  - A view over an app's rows (`tableview`) never changes them, and says everything in their numbers: an
+    order of ours in the app's `seq` was a bug in every app that kept an index.
+  - A poller goes out as its work ends (`pollersNow` in `pump`), not at the next frame: at rest there is none.
+  - A look is judged by one app drawn whole in all six, light and dark, side by side -- not control by
+    control: a square table beside a round list box, raw blue bars, a lit menu stood there for months.
+    A picture kept as right (`tests/golden`) can hold a bug: look at it when it is made again.
+  - A profile given to Clang leaves out what never ran (`merge -sparse`): with it, a function the run did
+    not reach is built for size, and a PDF or a photo would be slow. Before a release: `python3
+    tools/kitprofile.py` (a quarter of an hour) makes `src/retroui/kit.profile.z` again.
+  - A program in `tests/` or `tools/` never reads the system's font (their `config.nims`): one that must
+    has a `.nims` of its own beside it (`tools/tinythreads.nims`).
 - **What 0.99.48 taught** (keep to it):
   - A control that takes the height left asks `fillH()`, once, right before its `place`, never
     `remainingH()`: it leaves room for what the app writes under it, measured the frame before

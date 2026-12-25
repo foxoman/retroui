@@ -24,7 +24,7 @@ MODULES = [
     "mapview", "view3d", "htmlview", "markdown", "richedit", "media",
     "qrcode", "canvas2d", "report", "pdfview", "board", "tilemap",
     "capture", "mediasession", "mobile", "modern", "barcode", "scanner",
-    "shelves", "dashboard", "shellparts", "mermaid", "parts", "threadrow",
+    "shelves", "dashboard", "shellparts", "mermaid", "parts", "threadrow", "tableview",
 ]
 # Not in the list: calendar (there is no calendar.nim: `calendar` is in
 # business), photowidgets (Retro Atelier's own panels, not for other apps),
@@ -43,7 +43,7 @@ NOT_CONTROLS = {
         "lumaOfColor", "contrastInk", "softLight", "raisedFace", "buttonFace",
         "fieldFrame", "etchedBox", "etchedLine", "titleColors", "windowFrame",
         "captionButton", "controlMenuMark", "ditherFill", "hdDetail", "arrow",
-        "captionArrow", "captionRestore", "captionMark", "pattern", "focusDots", "itemTextY",
+        "captionArrow", "captionRestore", "captionMark", "swept", "pattern", "focusDots", "checkStroke", "scrollbarFace", "itemTextY",
         "boxH", "radioDisc", "drawLabeled", "labeledSize",
         "paletteTabH", "paletteTabFace",
         # the Glass look's drawing helpers (docs/customizing.md, `uiLook`)
@@ -107,7 +107,7 @@ NOT_CONTROLS = {
         "date", "daysInMonth", "valid", "today", "dayNumber", "fromDayNumber",
         "addDays", "addMonths", "weekday", "<", "<=", "$", "parseDate", "addDate",
         # begin/end halves of tree and split
-        "beginTree", "endTree", "beginNode", "endNode", "nodeRect",
+        "gridWith", "beginTree", "endTree", "beginNode", "endNode", "nodeRect",
         "beginSplit", "splitNext", "endSplit",
         # numbers as text, a folder
         "formatNumber", "parseNumber", "addNumber", "downloadsDir",

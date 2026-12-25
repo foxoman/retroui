@@ -211,6 +211,13 @@ proc webGoBack*(key = ""): bool {.discardable.}
 The page before in the `webView` with `key`; false when there is none.
 
 ```nim
+proc webCanGoBack*(key = ""): bool
+```
+
+(0.99.49) Whether the `webView` with `key` has a page before the one it shows (`webGoBack`): what a
+Back button beside it is enabled by, and `backFirst` in a card it is in.
+
+```nim
 proc webGoForward*(key = ""): bool {.discardable.}
 ```
 

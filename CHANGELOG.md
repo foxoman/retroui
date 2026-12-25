@@ -1,5 +1,165 @@
 # Changes
 
+## 0.99.49
+
+It builds on a Mac again, a picture changed in part shows everywhere, every look drawn with more care,
+Android apps made faster by what the kit knows of itself, low latency that is off until it proves
+itself, a table the user arranges, and web pages that start with a third of the download.
+
+**Fixed**
+
+- **Memory grew while something shimmered or span with nothing else moving** (since 0.99.36): a page of
+  placeholders, a spinner. What it drew the last time was never let go of: five minutes took a small
+  app from 15 to 245 MB. It stays at 14.5. Found looking for Jamra's 1.5 MB.
+- **What an input method, a phone's keyboard or an emoji panel typed was lost** until a first key was
+  pressed, and after a shortcut (Ctrl+C) until the next: text that comes with no key was taken for the
+  shortcut's letter. It is typed, on every system.
+- **macOS**: nothing built in 0.99.48. The touch pads' new fields were missing in one of the driver's
+  three copies of the event; there are two now, and each checks the other's size.
+  `python3 tools/maccheck.py` compiles the C that Nim makes for a Mac and an iPhone on any
+  computer, on every push: this cannot reach a release again.
+- A picture changed in part (`changed(bitmap, rect)`) is drawn again where it is drawn over a mesh
+  (`drawBitmapMesh`, found by Waraq), turned (`drawBitmapTurned`) or a part of it is (`drawBitmapPart`):
+  the old picture stayed. A change in a part that is not shown sends nothing to the screen.
+- The first menu was lit in a window no mouse had been in yet, in every look: the pointer started at
+  its corner. It is nowhere until the system says where.
+- The tasks of a new project (`tiny`, `small`, `apk`, `web`) on Windows: the tool was not found.
+- Right to left: a check mark was drawn turned round (in a box, a menu, a list, a button of a step), and
+  Lumen's bar of the chosen row was at the row's end. A mark of your own: `unmirrored(r): ...`, or
+  `checkStroke`.
+- `propertyGrid`'s scroll bar was under its own face, in every look: it worked, and could not be seen.
+- `ui.lastRect` after a list, a check list, a tree, a text area is all of it, its scroll bar too.
+- In the newer looks a table's titles stood 4 pixels right of their columns' words, and in Lumen the
+  chosen row's blue bar lay on its first letter.
+
+**Every look, drawn with more care**
+
+- Tables, trees, check lists, tree grids, charts, code, rich text, pages and panels have the rounded frame a
+  list box has, in all five newer looks; they were square beside it. For a control of your own:
+  `let v = beginView(r, back)`, draw, `endView(v)`. It scrolls as fast as before.
+- The letter Alt presses is underlined only while Alt is held (or a menu opened by the keys is open),
+  as Windows and Linux do today; Classic shows it always, as 3.1 did. Who asks Windows for them always
+  gets them; `accessLetters = alAlways` or `alNever` is yours to set.
+- Charts: the accent's color first, then quiet ones that go with it, bars with round ends, a soft line
+  for zero. Classic keeps the VGA colors, and `ChartOpts.palette` wins as before.
+- A group's title has room over it. In Glass a card on a card is the page's gray, as iOS has it: white
+  on white, it had no edge. The Web look's tabs have no gray slab behind their page, its groups are white in
+  a hairline.
+- Sliders have no marks under them in the newer looks unless you ask (`ticks = 5`); Harmony's progress bar
+  is slim, and so are the bars in a table's cells; links in a table are the accent's.
+- The scroll bar of a list, a table, a tree, a text, icons and properties is within the frame of what it
+  scrolls, not beside it, under a table's header, and is its thumb alone: no gray strip on a white
+  card. The thumb is as long as the part in view, as systems have it today; 3.1's stays a square. For a
+  view of your own: `scrollBarFor(..., viewBar(r), ..., paint = false)`, the face, `scrollBarPaint(...)`.
+- Chosen icons (`iconView`) are on a round veil of the accent, a property grid has a table's frame, light
+  bands and chevrons.
+- On a phone or a tablet a list, a table, a text has the whole width: the scroll bar there is a thin line
+  over it, and the bar's room was still left free.
+- Classic: `statusPill` is a square label in a line.
+
+**A table the user arranges**
+
+- `tableView(v, cols, rows, cell, sel)` (`retroui/tableview`): a `grid` over your rows, which stay as you
+  keep them. Click a header to sort, Ctrl+click for a second column; the header's own button has the
+  order, a group for each value, the values shown with how many rows have each; `v.find` keeps the rows
+  with some words. Groups have their count and your totals, fold with the mouse and the keys, and their
+  name stays at the top while their rows go by. Columns are dragged to other places, hidden and shown
+  again. Numbers sort by their worth (1,250.00, OMR 40, Arabic digits), words with capitals and Arabic's
+  vowels folded, Item 2 before Item 10. What an event says is of your rows and columns. A hundred
+  thousand rows are sorted in 54 ms, two columns of words and all.
+- Every `grid`: two clicks on a header's edge make the column as wide as its words. With `cellRange`,
+  Ctrl+Shift+C copies the titles too, and Ctrl+V brings a spreadsheet's cells: `ev.pasted`,
+  `pastedCells(ev.text)`.
+
+**By the hand**
+
+- `pieMenu(key, items)`, `openPieMenu(key)`: two to eight commands round the pointer, each always the same
+  way from it. Hold, move, let go; or click; or its number, or an arrow and Enter.
+- Check boxes and switches are painted: press one, drag over the others, and they become what it does. In
+  a check list and in a table's check column too. (With a mouse; a finger scrolls.) Your own box:
+  `swept(id, r, v, hit)` after `interact`.
+- `dragNumber` with Ctrl held goes from one round number to the next.
+
+**Web pages start sooner** (the kit's website asked)
+
+- The page asks for the packed program, `app.wasm.gz`, unpacks it as it comes, compiles it meanwhile
+  and starts it once its hash is the build's: 0.9 MB on every host, also on those that sent 2.6.
+  Where that cannot be -- an old browser, no such file, another hash -- the plain one, as before.
+- A font of the kit's is fetched when a letter is first drawn in it, the letter in another font for that
+  moment. All twelve came after the start, 1.2 MB, also for an app with a font of its own; the service
+  worker keeps those that were used.
+- A font given in code (`setUiFontVariable(data, 400, 640)`, `setUiFontFile(data)`) counts as the app's own:
+  FreeSans is not fetched at the start. Weights for a font built in: `-d:retroAppFontWeight=400
+  -d:retroAppFontBoldWeight=640`.
+- **A headline before the program**: with `--html:FILE` your own HTML is seen until the app's first frame
+  that stands, then the app is in its place. `document` says so: an event `retroready`,
+  `<html data-retro="ready">`; `Retro.boot({ onReady })`.
+- `setBareWindow()` first in the app's block: the first frame is laid so. The words over the canvas
+  stood 7 points off for up to a second on a slow line.
+- A screen reader's tree is not sent for every frame of a moving page, on any system: once it is
+  still, or once a second. The focus, the focused control's own words and a page that changes in
+  place are said at once.
+- A letter taken back by a phone's keyboard with no key told of is taken back in the text box.
+
+**Faster Android apps, with nothing to do**
+
+- `retroapk` gives every release build the kit's own profile: which of its functions run often, learned
+  from its examples. Clang makes those fast: 3 to 10 % less of the processor's time a frame, 0.6 MB less
+  memory (measured on a computer, with a profile learned from another program). `--no-profile` leaves
+  it out. `retrokit fast` has it on a Mac and with Clang. An APK is 3 to 4 % bigger for it.
+- `retroapk app.nim --pgo` learns your app's: it runs once on your computer, clicked and typed at in a
+  phone's window, then is built from what that taught. `--pgo:20`: 20 seconds. What the run never
+  reached is built as always, not taken for something that does not matter.
+
+**Ramsa TV on a 120 Hz tablet**
+
+- `setLowLatency(true)` never came to a verdict there: the screen goes to 60 Hz at rest and back to 120
+  under a finger, and each change began the trial anew. What is learnt is kept for each rate now.
+- It is off until it proved itself, in both its halves: the first finger is timed without it, the next one
+  with it, and that is the verdict. A late start that has no room in a refresh is not begun, and the
+  report says why ("no room: a finger's frame needs 9.1 ms, and 6.2 of a refresh can be had").
+- A queue at the window is let go in one hold, however many frames wait in it, not a frame at a time.
+- The report says how many images the window has, and how many of them can wait.
+- What an ended job holds, and a value nobody asked for, is freed while nothing moves, by the job's name:
+  34.6 ms of a frame was that, under "their onDone".
+- `volume()` is asked off the frame after the first time, and `setVolume` told so (6.4 ms as a finger came
+  down). Memory is given back to the system off the frame too, and the report says what the watch did.
+- **Letters learnt**: on a phone or a tablet the kit notes which glyphs each page had to make, and makes
+  them ahead in the next run while nothing moves. No list to write; `warmText` stays for the first run.
+  `setLearnLetters(false)` turns it off.
+- An app at rest was woken every 50 ms after `warmText`, `runWhenStill` or the GPU's warming had ended,
+  until something moved. It sleeps.
+
+**Jamra's list**
+
+- `emptyState` (and a feed's `empty`), `busyState`: words on the page in the newer looks, no box.
+- `feedRow`'s unread dot is level with the first line as it is laid; `unreadLine = 1` puts it beside the
+  headline under a row of small words.
+- `toolButton("Downloaded", "The discussions kept on this device")` is named by its word, and the tip is its
+  description. A script that used the tip still finds it.
+- `backFirst(want)`: something in a card, a sheet or a dialog takes Back and Esc before it closes --
+  `if backFirst(webCanGoBack()): webGoBack()`. `webCanGoBack(key)` is new.
+- `paneSheet` makes no string a frame. `threadRow`'s fold mark takes a finger within 44 points.
+
+**PDF**
+
+- `openPdf(data).outline`: a PDF's table of contents, each entry with its title, its level, its page and the
+  place on it, in every form files write it (Waraq asked). `openPdfView(path).outline` too. Titles in PDF's
+  own encoding (curly quotes, the euro) read right, in `info` as well.
+
+**Faster**
+
+- `forcelayout` (and `graphView`): a step of the layout is 1.5 times as fast with 3,000 nodes, and makes
+  nothing new in memory. Each pair of nodes is pushed apart once, not once from each side.
+
+**For the kit itself**
+
+- CI stops at anything of more than 48 KB on the stack (Nim 2.4's `--reportLargeStackObjects`). It found
+  one: Retro Atelier put 252 KB there when its language was set to Arabic. Gone.
+- 7 of the kit's 12 pure modules build with Nimony, the compiler that is to be Nim 3 (3 before):
+  docs/nim3.md.
+- A tiny APK that works on two threads and a job is opened in Android's emulator on every push.
+
 ## 0.99.48
 
 The last round before the freeze: it builds on a Mac again, a tiny program under a megabyte with the
@@ -9,8 +169,8 @@ and a first app that is right from its first minute. From here to 1.0: fixes onl
 **Under a megabyte, on every system**
 
 - `retrokit tiny app.nim --looks:classic`: Hello is 973 KB on Linux, 965 KB on Windows, 432 KB
-  compressed (1.25 MB before), 7.4 MB of memory with the shared libraries, one thread, and no
-  slower. It starts from the system's own font.
+  compressed (1.25 MB before), 7.4 MB of memory with the shared libraries, and no slower (it runs on
+  one thread; your own threads and jobs work in a tiny program as in any other). It starts from the system's own font.
 - `--gpu`: drawn by the graphics card too -- Vulkan on Linux and Android, Direct3D 12 and 11 on
   Windows, Metal on a Mac --, 0.4 MB more; `--gpu:all` with OpenGL behind it. The processor
   draws where there is none.

@@ -19,7 +19,7 @@ import std/[tables, math, os, times]
 import gfx, core, widgets, background, pdfread
 import uirelays/input
 
-export pdfread.PdfError
+export pdfread.PdfError, pdfread.PdfOutlineItem
 
 template th: untyped = ui.theme
 
@@ -80,6 +80,7 @@ type
     path*: string                  ## the file
     count*: int                    ## how many pages
     title*, author*: string        ## from the document's information
+    outline*: seq[PdfOutlineItem]  ## (0.99.49) its table of contents (`goToPage` an entry's `page`)
     page*: int                     ## the page in view (from 0)
     zoom*: float                   ## 0: the pages as wide as the view; else
                                    ## screen pixels per point x 72/96 (1.0:
@@ -115,6 +116,7 @@ proc openPdfView*(path: string): PdfView =
   let inf = f.info
   result.title = inf.title
   result.author = inf.author
+  result.outline = f.outline
 
 proc closePdfView*(v: PdfView) =
   ## Stops drawing its pages and lets them go.

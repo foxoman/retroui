@@ -67,6 +67,7 @@ const
 proc paragraphOf(sentences: openArray[string]; i: int; opening: bool): string =
   ## (the `i`th paragraph: three to five sentences on from where the one before began; the first
   ## one's first sentence the text's opening one)
+  result = ""
   let n = 3 + (i * 2) mod 3
   let start = if i == 0 and opening: 0 else: (i * 5 + 1) mod sentences.len
   for k in 0 ..< n:
@@ -86,6 +87,7 @@ proc loremParagraph*(i: int; language = loremLatin): string =
 proc lorem*(paragraphs = 1; language = loremLatin): string =
   ## `paragraphs` paragraphs of placeholder text (at least one), joined by "\n": Lorem Ipsum's Latin,
   ## Arabic, or the two in turn (`loremBoth`, Arabic first). The same text each time.
+  result = ""
   for i in 0 ..< max(1, paragraphs):
     if i > 0: result.add '\n'
     result.add loremParagraph(i, language)
@@ -93,6 +95,7 @@ proc lorem*(paragraphs = 1; language = loremLatin): string =
 proc loremWords*(count: int; language = loremLatin): string =
   ## `count` words of placeholder text (a title, a label, a name), no full stop: the start of
   ## `lorem`'s text in `language` (`loremBoth`: Arabic).
+  result = ""
   let text = if language == loremLatin: lorem(4, loremLatin) else: lorem(4, loremArabic)
   var words = 0
   for w in text.splitWhitespace:

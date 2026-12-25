@@ -35,7 +35,15 @@ retrokit small app.nim --lean                # ... and no Vulkan, no fonts carri
 retrokit tiny app.nim --looks:classic        # the smallest there is (0.99.47): one look, the processor draws
 retrokit tiny app.nim --looks:classic --gpu  # ... and the graphics card, 0.4 MB more (0.99.48)
 retroapk app.nim --tiny                      # ... as an APK
+retroapk app.nim --pgo                       # an APK made fast from how the app runs (0.99.49)
 ```
+
+**Taught by how it runs** (0.99.49, `retroui/pgolearn`): a release APK is built with the kit's own
+profile, `src/retroui/kit.profile.z` (`--no-profile`: without), where the compiler has its llvm-profdata
+beside it -- the NDK's, Termux's, Debian's; zig's has none, and the build says so and goes on.
+`--pgo` builds the app here with Clang's counters, runs it 12 seconds (`--pgo:N`) in a phone's window --
+a screen, or `xvfb-run`; Clang and llvm-profdata no newer than the NDK's --, and builds the APK from
+what that said; `--pgo:FILE.profdata`: from one made before. Not with `--tiny` or `--debuggable`.
 
 **The least program**: `retrokit tiny app.nim --looks:classic` (0.99.47): under a megabyte for a first
 app (0.99.48; 1.25 before), 0.43 MB compressed, on Linux and Windows. `-d:retroTiny` -- the processor
@@ -357,8 +365,8 @@ Termux), `--lto:full|thin|none` chooses how the program is optimized as a
 whole (below); anything else goes to the compiler. For a site -- many
 pages, pictures --: `--lazy-files` keeps the app's files for offline use only
 once they are read (else those under 1 MB at once), `--html:FILE` puts your
-own HTML under the app (what the page shows while it starts, and what search
-engines and browsers without JavaScript read), `--head:FILE` HTML in its head
+own HTML under the app (what the page shows until the app's first frame that stands, 0.99.49, and what
+search engines and browsers without JavaScript read), `--head:FILE` HTML in its head
 (a description, a card for links shared). The app reads and sets the place
 after the address's "#" (`pageLink`, `setPageLink`): a link to a page of it can
 be shared, and the browser's Back and Forward go through its pages
@@ -374,10 +382,10 @@ worker); the page is `index.html`. The C library is compiled once into
 the cache (`RETROWEB_CACHE` another folder), once with threads and once
 without.
 
-What is beside the page: `app.wasm` and its gzipped copy `app.wasm.gz`
-(for servers that hand such copies out: nginx's `gzip_static`; GitHub
-Pages and the like compress by themselves), `retro.js`, `kit/fonts/` (the
-kit's fonts, fetched when a face is first used), `app/` (`--files`),
+What is beside the page: `app.wasm` and its packed copy `app.wasm.gz` (0.99.49: the one the page asks
+for and unpacks itself, on any server, started once the hash of what came out is the build's; a browser
+that cannot, or a server without it, gets the plain one), `retro.js`, `kit/fonts/` (the
+kit's fonts, each fetched when a letter is first drawn in it), `app/` (`--files`),
 `oauth.html` (where a sign-in comes back to, `retroui/oauth`), the
 manifest, the icons and `sw.js` (the service worker: the page's own files
 alone -- another app's page in a folder below it has its own).
@@ -413,7 +421,8 @@ its bold, 0.42 MB) or `none`: the faces left out are read from
 `$RETRO_FONTS`, else drawn with FreeSans in the same style. (0.99.40) With
 `none` and no files beside it, the program starts on no face, draws in the
 font the app gives (`setUiFontVariable`, `-d:retroAppFont`,
-`-d:retroAppFontVariable=path`, `-d:retroAppFontDastkhat`) or the system's,
+`-d:retroAppFontVariable=path` -- its weights 400 and 700, or `-d:retroAppFontWeight=380
+-d:retroAppFontBoldWeight=640` (0.99.49) --, `-d:retroAppFontDastkhat`) or the system's,
 and what that font has not from the system's fonts, found by the letter
 (`setFontFallback([ffSystem])`; the default, `[ffBuiltin, ffSystem]`, draws
 what FreeFont has not -- Chinese, Japanese, Korean, the scripts of India --
@@ -458,7 +467,7 @@ second -- tests/runall.sh takes it too: the nightly's sanitizers in four parts, 
 three, its flaky rounds in two; 0.99.42: CI's tests in three at once, and the systems workflow's
 32-bit run), `sh tests/pshost/run.sh` (the .8bf plug-in host:
 a plug-in of the kit's own built with MinGW and run under Wine --
-`apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium; 0.99.43: a finger on a page whose browser says it has no touch screen, tests/web/touch.js; 0.99.48: the page as pages are -- text chosen and copied, a right click, links, one font at the start, a page in it under a list --, tests/web/page.js), `sh tests/first/run.sh` (0.99.48: a newcomer's first five minutes on this system -- nimble's install, `retrokit new`, each kind of app built, used, checked, the first made tiny; `FIRST_HOME=1`: in a home of its own), tests/live/scriptweb.nim (0.99.43: a page read in a scripted run with no window and no X server -- `env -u DISPLAY RETRO_SNAPSHOT=s.png RETRO_SCRIPT="wait:40;quit"`),
+`apt install gcc-mingw-w64-x86-64 wine64`), `sh tests/web/run.sh` (Playwright's Chromium; `sh tests/web/run.sh start`, 0.99.49: how a page starts, alone -- the packed program and what replaces it, fonts as letters want them, the page's own headline, an input method's words, no network; 0.99.43: a finger on a page whose browser says it has no touch screen, tests/web/touch.js; 0.99.48: the page as pages are -- text chosen and copied, a right click, links, one font at the start, a page in it under a list --, tests/web/page.js), `sh tests/first/run.sh` (0.99.48: a newcomer's first five minutes on this system -- nimble's install, `retrokit new`, each kind of app built, used, checked, the first made tiny; `FIRST_HOME=1`: in a home of its own), tests/live/scriptweb.nim (0.99.43: a page read in a scripted run with no window and no X server -- `env -u DISPLAY RETRO_SNAPSHOT=s.png RETRO_SCRIPT="wait:40;quit"`),
 `sh tests/wayland/run.sh` (sway), `sh tests/term/kittycheck.sh` (the terminal driver in a real kitty on Xvfb, 0.99.35: `apt install kitty imagemagick python3-pil`), `sh tests/kiosk/run.sh`, `sh tests/gtk4/run.sh` (GTK 4 on
 Xvfb, the CPU and the GPU),
 `sh tests/store/linux.sh`, `sh tests/web/node.sh` (the headless tests as
@@ -469,6 +478,8 @@ then another: Nim 2.4.4 still leaks the first; `docs/nim-bugs.md` 5) and
 `s[^1]`: Nim 2.4 -- 2.4.2, 2.4.4 -- reads it after `add` has moved the seq), `python3
 tools/pragmacheck.py` (0.99.48: no `{.threadvar.}` or `{.global.}` after a list of names: it is the
 last name's alone), `python3
+tools/maccheck.py` (0.99.49: the C made for macOS and iOS compiled here by zig, `pip install
+ziglang==0.15.2`), `sh tools/stackcheck.sh` (0.99.49: nothing of over 48 KB on the stack), `python3
 tools/scalecheck.py` (no row's column, dialog or form given `dp(...)`: design pixels already, scaled
 twice on a tablet) and `python3
 tools/arabiccheck.py` (every text Retro Atelier shows has its Arabic in
@@ -1847,6 +1858,7 @@ starts.
 | `RETRO_CPU_FIRST=0` | the first frame of an app drawn by the GPU drawn by the GPU too, not shown by the processor while the GPU starts (`setCpuFirst(false)`, 0.99.27, Linux's X11) |
 | `RETRO_LOW_LATENCY=1` | the lowest lag without tearing: Android's finger frames begun just before the refresh, one frame queued for the screen at most -- Vulkan's FIFO_LATEST_READY, Direct3D 12's and (0.99.29) 11's waitable swapchain of one, two Metal drawables --, X11's compositor asked to step aside, (0.99.30) a web page's canvas `desynchronized` (`setLowLatency(true)`, 0.99.28) |
 | `RETRO_GLASS_PACE=1` | where the system says when each frame was on the glass and the window's images queue (no FIFO_LATEST_READY: a Maleoon's three): a frame held a refresh when eight in a row each had another waiting, so one waits at most -- the report's "frames paced by the glass" (`setGlassPace(true)`; `0`: off even with `RETRO_LOW_LATENCY=1`; 0.99.45) |
+| `RETRO_LEARN_LETTERS=0` | a phone, a tablet: the glyphs the pages had to make not kept for the next run, nor those of the last one made ahead (`setLearnLetters(false)`, 0.99.49) |
 | `RETRO_LATE_START=1` | Android: while a finger is on the screen, frames begun just before the next refresh, the newest input in them (`setLateStart(true)`; `0`: off even with `RETRO_LOW_LATENCY=1`; 0.99.28) |
 | `RETRO_UNBUFFERED_TOUCH=0` | Android: touches handed over once a refresh, batched, as before -- not each as it comes (`setUnbufferedTouch(false)`, 0.99.28) |
 | `RETRO_PERF_HINTS=0` | Android: no performance hints, the app's thread at the priority Android gave it (`setPerfHints(false)`, 0.99.28) |

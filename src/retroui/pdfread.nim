@@ -48,8 +48,19 @@ type
     cache: Table[int, PObj]
     trailer: PObj
     pages: seq[PObj]
+    pageOf: Table[int, int]                ## a page's object -> its index
     fonts: Table[int, FontInfo]            ## (by the font dictionary's address)
     loading: int                           ## (nesting: a broken file referring to itself)
+
+  PdfOutlineItem* = object
+    ## (0.99.49) An entry of a PDF's outline (`outline`), what readers list beside its pages.
+    title*: string
+    level*: int            ## how deep: 0 a chapter, 1 a section of the one before it...
+    page*: int             ## the page it goes to, from 0 (-1: none -- a heading, a web address)
+    x*, y*: float          ## the place on that page, in points from its top left as it is shown
+                           ## (0, 0: its top)
+    open*: bool            ## the entries under it are shown when the file is opened
+    url*: string           ## a web address instead of a page
 
   FontKind = enum fkTrueType, fkCff, fkType1, fkType3, fkBuiltin
   FontInfo = ref object
@@ -654,7 +665,7 @@ proc readXref(f: PdfFile): bool =
     at = trailer.get("Prev").int0(-1)
   f.trailer != nil
 
-proc collectPages(f: PdfFile; node: PObj; inherit: OrderedTable[string, PObj]; depth: int) =
+proc collectPages(f: PdfFile; node: PObj; inherit: OrderedTable[string, PObj]; depth: int; num = -1) =
   if depth > 64 or not node.isDict or f.pages.len > 100_000: return
   var inh = inherit
   for k in ["Resources", "MediaBox", "CropBox", "Rotate"]:
@@ -664,9 +675,11 @@ proc collectPages(f: PdfFile; node: PObj; inherit: OrderedTable[string, PObj]; d
     let pg = PObj(kind: pkDict, d: node.d)
     for k, v in inh:
       if not pg.d.hasKey(k): pg.d[k] = v
+    if num >= 0 and not f.pageOf.hasKey(num): f.pageOf[num] = f.pages.len
     f.pages.add pg
     return
-  for kid in f.g(node, "Kids").arr: f.collectPages(f.resolve(kid), inh, depth + 1)
+  for kid in f.g(node, "Kids").arr:
+    f.collectPages(f.resolve(kid), inh, depth + 1, if kid.kind == pkRef: kid.rnum else: -1)
 
 proc openPdf*(data: string): PdfFile =
   ## A PDF (or a PDF-compatible .ai) from its bytes. Raises `PdfError` when
@@ -726,19 +739,144 @@ proc pageSize*(f: PdfFile; i: int): tuple[w, h: float] =
   let (x0, y0, x1, y1) = f.box(f.pages[i])
   if f.rotation(f.pages[i]) in [90, 270]: (y1 - y0, x1 - x0) else: (x1 - x0, y1 - y0)
 
+const
+  PdfDocLow = [0x02D8'u16, 0x02C7, 0x02C6, 0x02D9, 0x02DD, 0x02DB, 0x02DA, 0x02DC]      ## (0x18 .. 0x1F)
+  PdfDocHigh = [0x2022'u16, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x0192, 0x2044, 0x2039, 0x203A,
+                0x2212, 0x2030, 0x201E, 0x201C, 0x201D, 0x2018, 0x2019, 0x201A, 0x2122, 0xFB01, 0xFB02,
+                0x0141, 0x0152, 0x0160, 0x0178, 0x017D, 0x0131, 0x0142, 0x0153, 0x0161, 0x017E,
+                0xFFFD, 0x20AC]                                                          ## (0x80 .. 0xA0)
+
+proc textOf(s: string): string =
+  ## A PDF's text string -- a title, a bookmark -- as UTF-8: UTF-16 or UTF-8 by its mark, else the
+  ## encoding of its own (PDFDocEncoding), or UTF-8 without a mark, as some programs write it.
+  if s.len >= 2 and ((s[0] == '\xFE' and s[1] == '\xFF') or (s[0] == '\xFF' and s[1] == '\xFE')):
+    let big = s[0] == '\xFE'
+    template unit(i: int): int =
+      (if big: (ord(s[i]) shl 8) or ord(s[i + 1]) else: (ord(s[i + 1]) shl 8) or ord(s[i]))
+    var i = 2
+    while i + 1 < s.len:
+      var u = unit(i)
+      i += 2
+      if u in 0xD800 .. 0xDBFF and i + 1 < s.len and unit(i) in 0xDC00 .. 0xDFFF:
+        u = 0x10000 + ((u - 0xD800) shl 10) + (unit(i) - 0xDC00)
+        i += 2
+      elif u in 0xD800 .. 0xDFFF: u = 0xFFFD
+      if u == 0x1B:                              # (a language's mark, up to the next one: not text)
+        while i + 1 < s.len and unit(i) != 0x1B: i += 2
+        i += 2
+      else: result.add Rune(u).toUTF8
+  elif s.startsWith("\xEF\xBB\xBF"): result = s[3 .. ^1]
+  elif validateUtf8(s) < 0: result = s
+  else:
+    for c in s:
+      case c
+      of '\x18' .. '\x1F': result.add Rune(PdfDocLow[ord(c) - 0x18]).toUTF8
+      of '\x80' .. '\xA0': result.add Rune(PdfDocHigh[ord(c) - 0x80]).toUTF8
+      else: result.add Rune(ord(c)).toUTF8
+
 proc info*(f: PdfFile): tuple[title, author, creator: string] =
   ## The file's title, author and the program that made it.
   let inf = f.g(f.trailer, "Info")
-  proc text(o: PObj): string =
-    let s = f.resolve(o).str
-    if s.len >= 2 and s[0] == '\xFE' and s[1] == '\xFF':
-      var i = 2
-      while i + 1 < s.len:
-        let u = (ord(s[i]) shl 8) or ord(s[i + 1])
-        result.add Rune(u).toUTF8
-        i += 2
-    else: result = s
+  proc text(o: PObj): string = textOf(f.resolve(o).str)
   (text(inf.get("Title")), text(inf.get("Author")), text(inf.get("Creator")))
+
+proc namedPlaces(f: PdfFile; node: PObj; into: var Table[string, PObj]; depth: int) =
+  ## (the places a file gives names to: a tree of them, or in old files a dictionary)
+  if depth > 32 or not node.isDict or into.len > 200_000: return
+  let names = f.g(node, "Names").arr
+  for k in countup(0, names.len - 2, 2):
+    let name = f.resolve(names[k]).str
+    if name.len > 0 and not into.hasKey(name): into[name] = names[k + 1]
+  for kid in f.g(node, "Kids").arr: f.namedPlaces(f.resolve(kid), into, depth + 1)
+
+proc outline*(f: PdfFile): seq[PdfOutlineItem] =
+  ## (0.99.49) The PDF's outline -- its table of contents, as readers list it beside the pages --, in
+  ## order, each entry with its level, its page and the place on it. Empty when the file has none.
+  ##
+  ## .. code-block:: nim
+  ##   for e in openPdf(readFile("book.pdf")).outline:
+  ##     echo repeat("  ", e.level), e.title, " ... ", e.page + 1
+  const Most = 100_000
+  let root = f.g(f.trailer, "Root")
+  let top = f.g(root, "Outlines")
+  if not top.isDict: return
+  var named: Table[string, PObj]
+  var namedRead = false
+  var items: seq[PdfOutlineItem]
+  proc place(e: var PdfOutlineItem; o: PObj; depth = 0) =
+    ## (a destination: an array -- a page, how it is fitted, where --, a name of one, or an action's)
+    let d = f.resolve(o)
+    if depth > 8: return
+    case d.kind
+    of pkDict, pkStream: place(e, d.get("D"), depth + 1)
+    of pkStr, pkName:
+      if not namedRead:
+        namedRead = true
+        f.namedPlaces(f.g(f.g(root, "Names"), "Dests"), named, 0)
+        let old = f.g(root, "Dests")
+        if old.isDict:
+          for k, v in old.d:
+            if not named.hasKey(k): named[k] = v
+      if d.s.len > 0 and named.hasKey(d.s): place(e, named[d.s], depth + 1)
+    of pkArr:
+      if d.a.len == 0: return
+      let p = d.a[0]
+      e.page = if p.kind == pkRef: f.pageOf.getOrDefault(p.rnum, -1)
+               elif p.kind == pkNum and p.int0(-1) in 0 ..< f.pages.len: p.int0
+               else: -1
+      if e.page < 0: return
+      let pg = f.pages[e.page]
+      let (x0, y0, x1, y1) = f.box(pg)
+      let turn = f.rotation(pg)
+      # (no number there: where the page starts, as it is shown)
+      var x = if turn in [180, 270]: x1 else: x0
+      var y = if turn in [90, 180]: y0 else: y1
+      proc at(i: int; v: var float) =
+        if i < d.a.len:
+          let n = f.resolve(d.a[i])
+          if n.kind == pkNum and n.n.classify in {fcNormal, fcZero, fcNegZero}: v = n.n
+      case (if d.a.len > 1: f.resolve(d.a[1]).name else: "")
+      of "XYZ":
+        at(2, x)
+        at(3, y)
+      of "FitH", "FitBH": at(2, y)
+      of "FitV", "FitBV": at(2, x)
+      of "FitR":
+        at(2, x)
+        at(5, y)
+      else: discard
+      let (px, py, w, h) = case turn
+                           of 90: (y - y0, x - x0, y1 - y0, x1 - x0)
+                           of 180: (x1 - x, y - y0, x1 - x0, y1 - y0)
+                           of 270: (y1 - y, x1 - x, y1 - y0, x1 - x0)
+                           else: (x - x0, y1 - y, x1 - x0, y1 - y0)
+      e.x = clamp(px, 0.0, max(0.0, w))
+      e.y = clamp(py, 0.0, max(0.0, h))
+    else: discard
+  # (a file that points back at itself is read once: each entry's object seen)
+  var seen: Table[int, bool]
+  proc walk(first: PObj; level: int) =
+    var at = first
+    while level <= 32 and items.len < Most:
+      if at.kind == pkRef:
+        if seen.hasKeyOrPut(at.rnum, true): return
+      let o = f.resolve(at)
+      if not o.isDict: return
+      var e = PdfOutlineItem(title: textOf(f.g(o, "Title").str), level: level, page: -1,
+                             open: f.g(o, "Count").int0 > 0)
+      if o.d.hasKey("Dest"): place(e, o.get("Dest"))
+      else:
+        let act = f.g(o, "A")
+        case f.g(act, "S").name
+        of "GoTo": place(e, act.get("D"))
+        of "URI": e.url = textOf(f.g(act, "URI").str)
+        else: discard
+      items.add e
+      if o.get("First").kind == pkRef: walk(o.get("First"), level + 1)
+      at = o.get("Next")
+      if at.kind != pkRef: return
+  if top.get("First").kind == pkRef: walk(top.get("First"), 0)
+  items
 
 include pdfreadfonts
 include pdfreadpaint

@@ -34,7 +34,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.48"
+const RetroVersion* = "0.99.49"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -894,7 +894,9 @@ type Ctx* = object
   keyUsed*: bool                 ## a widget handled `key` already
   typed*: string                 ## the text typed this frame (UTF-8)
   mnemonic*: char                ## Alt + this letter was pressed ('\0': none)
-  textOk: bool
+  textOff: bool                  # (a shortcut's key is down: the letter that comes with it is not text.
+                                 # 0.99.49: text taken unless one is -- before, none was until a first
+                                 # key: a phone's keyboard, an input method, an emoji panel type with none)
   composing*: string             ## what the system's input method composes now (a
                                  ## text box with the focus shows it at its caret)
   composeCaret*: int             ## ... and the caret in it (bytes)
@@ -1087,8 +1089,24 @@ proc setBareWindow*(on = true) =
   ## floating window, a picture or a canvas that fills the window. The system's own title bar,
   ## where it draws one, stays (`setClassicFrame`). `bareWindow` says which.
   if ui.bare == on: return
+  let was = ui.m.pad
   ui.bare = on
   fitMetrics()
+  if ui.frames.len == 1:
+    # (0.99.49: first in the app's block, nothing drawn in this frame yet: laid with the new edges, not
+    # drawn once with the old ones -- the website's words stood 7 points off for a moment)
+    let f = addr ui.frames[0]
+    let x = ui.safe.left - ui.pageX
+    let y = ui.safe.top + ui.captionH - ui.pageY
+    if f.cx == x + was and f.cy == y + was and f.bottom == y + was and f.x == x + was:
+      let pad = ui.m.pad
+      f.x = x + pad
+      f.cx = f.x
+      f.y = y + pad
+      f.cy = f.y
+      f.bottom = f.y
+      f.w = max(10, f.w + 2 * was - 2 * pad)
+      ui.contentTop += pad - was
   ui.redraw = true
 
 proc bareWindow*(): bool = ui.bare
@@ -2625,6 +2643,11 @@ proc overlayBars*(): bool {.inline.} =
   ## finger moves the page). The window's own page, panels and lists in the kit do it.
   glassLook() and ui.touch
 
+proc barRoom*(): int {.inline.} =
+  ## (0.99.49) What the scroll bar of a framed view (`viewBar`) takes of its room: a bar's width, its
+  ## line on the frame's; none with a phone's thin line, which is over the content.
+  if overlayBars(): 0 else: SbW - 1
+
 proc pageBarW(): int {.inline.} =
   ## (the room the window's page bar takes beside the content)
   if ui.pageOn and not overlayBars(): SbW else: 0
@@ -3653,6 +3676,12 @@ var
   accessFocusAt: int = -1          # the focused node's index
   accessSentHash: uint64           # the tree the screen reader has
   accessSentFocus: int = -1
+  accessSentId: uint32             # (... and the focused control: its id, and what it says)
+  accessSentOwn: uint64
+  accessSentAt: int                # (when, ms)
+  accessSeen: uint64               # the last frame's tree
+  accessSeenAt: int                # (when it last changed, ms)
+  accessSends*: int                ## (0.99.49: how many trees went to the screen reader: tests)
   accessOpen: seq[int32]           # the containers open (groups, menus, dialogs)
   accessLabelText: string          # a label's text: the name of the control after it
   accessLabelUsed = true
@@ -4253,8 +4282,16 @@ proc accessFrameStart() =
   root.h = ui.h * zoom
   accessTree.add root
 
+const
+  AccessStillMs = 120              # a page that moves: its tree sent once it is still this long
+  AccessMostMs = 1000              # ... and this often while it goes on moving
+
 proc accessFrameEnd() =
-  ## (endFrame: the tree to the screen reader when it changed)
+  ## (endFrame: the tree to the screen reader when it changed. 0.99.49: a page that moves -- a list
+  ## scrolled, a drag -- changes it every frame, and a reader of a moving page reads nothing: its
+  ## first change at once, the others once it is still, or once a second. What the reader waits for
+  ## is not held back: the focus moved, the focused control's own words or value, a page that
+  ## changes and does not move)
   if not accessOn: return
   accessOpen.setLen(0)
   # the controls Tab stops at take the focus (a tool button, a chip row of
@@ -4265,23 +4302,47 @@ proc accessFrameEnd() =
     for n in accessTree.mitems:
       if Id(n.id) in accessStops: n.states.incl asFocusable
   var h = 0xcbf29ce484222325'u64
-  template mix(v: uint64) = h = (h xor v) * 0x100000001B3'u64
+  var own = 0xcbf29ce484222325'u64       # (the focused control's: what it is and says, not where)
+  template mixTo(h: var uint64; v: uint64) = h = (h xor v) * 0x100000001B3'u64
+  template mix(v: uint64) = mixTo(h, v)
+  template says(h: var uint64; n: AccessNode) =
+    mixTo(h, cast[uint16](n.states).uint64)
+    mixTo(h, cast[uint64](n.now)); mixTo(h, n.caret.uint64)
+    mixTo(h, n.selA.uint64); mixTo(h, n.selB.uint64)
+    for c in n.name: mixTo(h, ord(c).uint64)
+    for c in n.value: mixTo(h, ord(c).uint64)
   for n in accessTree:
     mix(n.id.uint64); mix(n.parent.uint64); mix(ord(n.role).uint64)
-    mix(cast[uint16](n.states).uint64)
     mix(n.x.uint64); mix(n.y.uint64); mix(n.w.uint64); mix(n.h.uint64)
-    mix(cast[uint64](n.now)); mix(n.caret.uint64); mix(n.selA.uint64); mix(n.selB.uint64)
-    for c in n.name: mix(ord(c).uint64)
-    for c in n.value: mix(ord(c).uint64)
+    says(h, n)
   if accessKeep:
     accessLast = accessTree
     agentMarksLast = agentMarks
     accessHiddenLast = accessHidden
   if not (accessListening or accessForced): return
-  if h != accessSentHash or accessFocusAt != accessSentFocus:
+  var focusId = 0'u32
+  if accessFocusAt >= 0 and accessFocusAt < accessTree.len:
+    focusId = accessTree[accessFocusAt].id
+    says(own, accessTree[accessFocusAt])
+  let t = getTicks()
+  # (it moves: a page scrolled or flung, a finger or a button of the mouse held -- and the tree was
+  # another one less than 120 ms ago)
+  let moves = (scrollAnims.len > 0 or ui.mouseDown) and t - accessSeenAt < AccessStillMs
+  if h != accessSeen:
+    accessSeen = h
+    accessSeenAt = t
+  if h == accessSentHash and accessFocusAt == accessSentFocus: return
+  if not moves or accessSends == 0 or focusId != accessSentId or own != accessSentOwn or
+     t - accessSentAt >= AccessMostMs:
     accessSentHash = h
     accessSentFocus = accessFocusAt
+    accessSentId = focusId
+    accessSentOwn = own
+    accessSentAt = t
+    inc accessSends
     accessUpdate(accessTree, accessFocusAt)
+  else:
+    wakeIn(AccessStillMs - (t - accessSeenAt))
 
 proc focusFrame*(r: Rect) =
   ## The focus ring goes round `r`: the whole of a control whose part that
@@ -4967,6 +5028,20 @@ proc notePlaced*(r: Rect) =
     ui.placed = rect(x0, y0, max(ui.placed.x + ui.placed.w, r.x + r.w) - x0,
                      max(ui.placed.y + ui.placed.h, r.y + r.h) - y0)
 
+type LinesLaid* = object
+  ## (0.99.49) The first lines a column laid out, noted while `lineWatch` is its depth: a feed row's, for
+  ## the dot beside one of them.
+  depth*: int                         ## `ui.frames.len` of the column (0: none watched)
+  n*: int
+  at*: array[8, tuple[y, h: int; leaf: bool]]   ## (`leaf`: one control, not a row of them)
+
+var lineWatch*: LinesLaid
+
+proc watchLines*(on = true) =
+  ## (0.99.49) The first lines of the column open now noted in `lineWatch` as they are laid, or no more.
+  lineWatch.depth = if on: ui.frames.len else: 0
+  if on: lineWatch.n = 0
+
 proc endCell*(r: Rect; h: int; natural = -1) =
   ## Finish a cell `h` pixels high; `natural` is the height its content
   ## needs when that is less (groups grow to the height of their row).
@@ -4974,6 +5049,9 @@ proc endCell*(r: Rect; h: int; natural = -1) =
   let f = top()
   case f.kind
   of lkCol, lkGroup:
+    if lineWatch.depth == ui.frames.len and lineWatch.n < lineWatch.at.len and h > 0:
+      lineWatch.at[lineWatch.n] = (r.y, h, r.h > 0)
+      inc lineWatch.n
     f.cy = r.y + h + Gap
     f.bottom = max(f.bottom, r.y + h)
     if f.restOn and f.restY < 0: f.restY = r.y + h
@@ -5372,6 +5450,12 @@ proc rowHeight*(): int =
   let f = top()
   if f.lineNo < f.prevN: int(f.prevLines[f.lineNo]) else: f.prevH
 
+proc groupHead*(): int {.inline.} =
+  ## The room a group box keeps round its title, over what is in it: 3.1's 6 pixels -- its title
+  ## stands in the frame's line --, in the newer looks, where the title is in the card, as much
+  ## over it as beside it (0.99.49).
+  if glassLook(): dp(7) + dp(4) else: 6
+
 proc beginGroup*(title: string) =
   ## Starts a group box (see `group`).
   let cell = beginCell(0, fill = true)
@@ -5379,11 +5463,17 @@ proc beginGroup*(title: string) =
   let minH = rowHeight()
   ui.frames.add LFrame(kind: lkGroup, x: cell.x + 10, y: cell.y, dy: top().dy,
                        w: max(10, cell.w - 20), cx: cell.x + 10,
-                       cy: cell.y + FontH + 6, bottom: cell.y + FontH + 2,
+                       cy: cell.y + FontH + (if title.len > 0: groupHead() else: 6),
+                       bottom: cell.y + FontH + (if title.len > 0: groupHead() - 4 else: 2),
                        title: title, prevH: minH, reserve: 9,
                        widths: [cell.x, cell.w, 0, 0, 0, 0,
                        0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
   nodeBegin(nkGroup, 0, rect(cell.x, cell.y, cell.w, minH), title)
+
+proc groupCell*(): Rect =
+  ## Where the group begun last (`beginGroup`) is: its height not known yet.
+  let f = top()
+  rect(f.widths[0], f.y, f.widths[1], 0)
 
 proc pushRow*(r: Rect; rowH = CtrlH) =
   ## A row at an explicit rectangle (tool bars).
@@ -5989,8 +6079,30 @@ proc drawLabel*(x, y: int; label: string; c: Color; st: TextStyle) =
   ## your own with a large or a serif label.
   withTextStyle(st): drawLabel(x, y, label, c)
 
+type AccessLetters* = enum
+  ## (0.99.49) When the letter Alt presses a control or a menu by is underlined (`accessLetters`).
+  alAuto      ## as the look has it: always in Classic, as 3.1 did; in the newer looks while Alt is
+              ## held and while a menu opened by the keys is open, as today's systems do
+  alAlways    ## always, in every look
+  alNever     ## never (the letters work all the same)
+
+var accessLetters* = alAuto
+  ## (0.99.49) When the underlined letters show. On Windows a user who asks for them always
+  ## ("Underline access keys") has them so.
+var
+  lettersHeld: bool               # (Alt is down, or was as a menu was opened by the keys)
+  lettersAsked: bool              # (the system's user wants them always: Windows' setting)
+
+proc lettersShown*(): bool =
+  ## (0.99.49) The letters are underlined now (see `accessLetters`).
+  case accessLetters
+  of alAlways: true
+  of alNever: false
+  of alAuto: not glassLook() or lettersHeld or lettersAsked
+
 proc drawLabel*(x, y: int; label: string; c: Color; bold = false) =
-  ## Text with its mnemonic letter underlined, the 3.1 way.
+  ## Text with its mnemonic letter underlined, the 3.1 way -- in the newer looks while Alt is held
+  ## (`accessLetters`).
   if uiStrings.len == 0 and not uiPseudo and '&' notin label:
     text(x, y, label, c, bold)           # (nothing to take out or underline: no copy)
     return
@@ -6003,7 +6115,7 @@ proc drawLabel*(x, y: int; label: string; c: Color; bold = false) =
     mnText.add s
     at = a
   text(x, y, mnText, c, bold)
-  if at >= 0:
+  if at >= 0 and lettersShown():
     mnPart.setLen(0)
     for k in 0 ..< at: mnPart.add mnText[k]
     let ux = x + textWidth(mnPart, bold)
@@ -6311,12 +6423,41 @@ proc glassPaceFact() =
   template p: untyped = glassPace
   setReportFact("frames paced by the glass",
     (case p.verdict
-     of pvTrying: "being tried: "
+     of pvTrying: (if p.holds == 0: "no frame waited at the window yet, none held: " else: "being tried: ")
      of pvKept: "on, sooner here: "
-     of pvGivenUp: "off, no sooner here: ") & $p.holds & " held a refresh" &
+     of pvGivenUp: "off, no sooner here: ") & $p.holds & " held" &
     (if p.after >= 0: "; a frame to the glass " & ms1(p.before) & " ms before the last, " & ms1(p.after) &
                       " after (medians)" else: "") &
-    "; none waiting takes " & ms1(p.least) & " ms")
+    (if p.least >= 0: "; none waiting takes " & ms1(p.least) & " ms" else: ""))
+
+var lateWhyTold = lwNoGlass
+
+proc lateStartFact() =
+  # (0.99.47: what it brought, by the glass. 0.99.49: and why it is as it is -- "none yet" said nothing)
+  when defined(retroTiny): return
+  let (w, o) = lateStart.times
+  let measured = if w >= 0 and o >= 0: "; an input " & ms1(w) & " ms to the glass with it, " & ms1(o) &
+                                       " without (medians)" else: ""
+  let lead = ms1(float(lateStart.leadUs) / 1000)
+  lateWhyTold = lateStart.lateWhy
+  setReportFact("frames begun late",
+    (case lateWhyTold
+     of lwNoGlass: (if lateStart.asked: "on, not measured" else: "off") &
+                   ": the system does not say when a frame is on the glass, so nothing can prove it"
+     of lwNoRoom: "off: no room: a finger's frame needs " & lead & " ms (its work and a margin), and " &
+                  ms1(float(lateStart.roomUs) / 1000) & " of a refresh can be had"
+     of lwMeasuring: "off: a finger measured without it first"
+     of lwTrying: "being tried, on this finger's frames"
+     of lwSooner: "on, sooner here"
+     of lwNoSooner: "off, no sooner here") &
+    (if lateStart.held > 0: "; " & $lateStart.held & " begun just before the refresh, " & $lateStart.missed &
+                            " a refresh late, the lead " & lead & " ms" else: "") & measured)
+
+proc screenRefreshHz*(): int
+proc paceHz(): int =
+  ## (the screen's rate as the frames are paced by it: Android's own word, else the frames')
+  when androidApp: result = int(uirelaysVsyncHz())
+  if result <= 0: result = screenRefreshHz()
 
 proc glassNoted(id: int64; input, given: MonoTime; driver: bool) =
   ## (0.99.26: a frame given to the system: its light asked after at the next frames)
@@ -6362,7 +6503,10 @@ proc glassPoll() =
         if lateStartOn and w.finger and w.vsync > 0:
           when androidApp:             # (the only one that begins a frame late)
             let hz = int(uirelaysVsyncHz())
-            if hz > 0: lateStart.onGlass(g, float(ns - w.vsync) / 1e6, 1000 / hz, w.late)
+            if hz > 0:
+              let was = lateStart.verdict
+              lateStart.onGlass(g, float(ns - w.vsync) / 1e6, 1000 / hz, w.late)
+              if lateStart.verdict != was: lateStartFact()
         inc glassLagN
         if profOn: profCount("input to the glass (ms)", g)
         if glassLagN mod 16 == 0:
@@ -6579,7 +6723,9 @@ proc applyEvent(e: Event): bool =
     if not ui.mouseDown and (e.fromMouse or not ui.touch) and not e.fromFinger: ui.hovering = true
   of WindowFocusGainedEvent, WindowFocusLostEvent:
     ui.active31 = e.kind == WindowFocusGainedEvent
+    lettersHeld = false              # (Alt+Tab: Alt is let go of in another window)
     ui.keysHeld = {}                 # (let go of elsewhere: no word of it comes here)
+    ui.textOff = false
     if e.kind == WindowFocusGainedEvent:
       for hook in backHooks: hook()
   of MouseWheelEvent:
@@ -6608,7 +6754,7 @@ proc applyEvent(e: Event): bool =
     ui.gesturing = e.phase != gsEnd
   of TextInputEvent:
     if dropKeyText: dropKeyText = false
-    elif ui.textOk:
+    elif not ui.textOff:
       for c in e.text:
         if c == '\0': break
         ui.typed.add c
@@ -6652,6 +6798,7 @@ proc applyEvent(e: Event): bool =
     return true
   of MouseDownEvent:
     ui.altArmed = false
+    lettersHeld = false
     ui.focusCues = false           # (back to the mouse: the focus ring goes)
     if e.hasMods: ui.mods = e.mods
     ui.mx = mirroredX(e.x div zoom)
@@ -6667,7 +6814,9 @@ proc applyEvent(e: Event): bool =
     pointerIsFinger = e.fromFinger
     if e.fromFinger: fingersSeen = true
     fingerTrail.clear()                # (0.99.26: a new way)
-    if lateStartOn and ui.fingerDown: lateStart.pressed(glassLagN > 0)
+    if lateStartOn and ui.fingerDown:
+      lateStart.pressed(glassLagN > 0, (let hz = paceHz(); if hz > 0: 1000 / hz else: 0.0))
+      if lateStart.lateWhy != lateWhyTold: lateStartFact()
     fingerTimed = false
     if e.fromMouse and not e.fromFinger: ui.hovering = true
     elif e.fromFinger: ui.hovering = false
@@ -6745,24 +6894,32 @@ proc applyEvent(e: Event): bool =
       ui.focusCues = true                  # (not the arrows in an open menu)
     let ctrl = CtrlPressed in e.mods
     let alt = AltPressed in e.mods
+    lettersHeld = (alt and not ctrl) or (lettersHeld and ui.popup != 0) or
+                  (e.key == KeyF10 and ShiftPressed notin e.mods)
     if defined(macosx) and not optionLetters:
       # (a Mac types with Option -- @, {, [, |, € on many layouts -- and makes
       # no menu's letters with it: what Cmd, the Ctrl here, leaves is text)
-      ui.textOk = not ctrl and GuiPressed notin e.mods
+      ui.textOff = ctrl or GuiPressed in e.mods
     else:
       # (Ctrl and Alt together are AltGr where a driver cannot tell them apart)
-      ui.textOk = ctrl == alt and GuiPressed notin e.mods
+      ui.textOff = ctrl != alt or GuiPressed in e.mods
       if alt and not ctrl: ui.mnemonic = letterOf(e.key)
       # (Alt down alone -- the key itself, no other one -- arms the menu bar)
       ui.altArmed = e.key == KeyNone and e.mods == {AltPressed}
     return true
   of KeyUpEvent:
     dropKeyText = false
-    if e.hasMods: ui.mods = e.mods
+    if e.hasMods:
+      ui.mods = e.mods
+      # (0.99.49: the shortcut's keys let go: what comes now is text -- an emoji panel opened with
+      # one, an input method after a Ctrl+C)
+      if e.mods * {CtrlPressed, AltPressed, GuiPressed} == {}: ui.textOff = false
     ui.keyUp = e.key
     ui.keysHeld.excl e.key
     if ui.altArmed and e.key == KeyNone and AltPressed notin e.mods:
       ui.altTapped = true            # (let go with nothing between: the menu bar)
+    # (a menu opened by the keys keeps its letters; so does the menu bar Alt alone is about to open)
+    if AltPressed notin e.mods and ui.popup == 0 and not ui.altTapped and e.key != KeyF10: lettersHeld = false
     ui.altArmed = false
     return true
   else: discard
@@ -6849,6 +7006,8 @@ proc warmPoll(): bool {.nimcall.} =
   if not pageMoving(): discard gpuWarmStep()
   gpuPassesArrived()        # (0.99.37: a pass made apart came: a frame drawn with it)
 
+proc lettersFact()
+
 proc aheadPoll(): bool {.nimcall.} =
   # (0.99.7: while nothing moves, the glyphs of lines just out of view made, 3 ms at a time.
   # 0.99.18: a frame due soon -- an animation's next, Dial's Focus page of dots -- leaves them only
@@ -6859,6 +7018,43 @@ proc aheadPoll(): bool {.nimcall.} =
   if most >= 0.5:
     if fontsAheadWaiting() > 0: prepareFontsAhead(min(3.0, most))      # (0.99.46: `warmFont`)
     if fontsAheadWaiting() == 0: discard prepareTextAhead(3.0, most)
+    if fontsAheadWaiting() + textAheadWaiting() == 0 and lettersWaiting() > 0:
+      discard prepareLetters(min(4.0, most), ui.theme.text)     # (0.99.49: what the last run made)
+      if lettersWaiting() == 0: lettersFact()
+  false
+
+var
+  lettersFile = ""                # (0.99.49: the glyphs learnt, kept there; "" not)
+  lettersKept = 0                 # (... how many are)
+  lettersAskedAt = 0
+
+proc lettersFact() =
+  when defined(retroTiny): return
+  let l = lettersLearnt()
+  setReportFact("letters learnt", $l.made & " made while nothing moved, of " & $l.known &
+                " the last run left; " & $l.new & " new")
+
+proc lettersSave() =
+  ## (kept a while after the last new one, while nothing moves -- and as the app goes to the background)
+  if lettersFile.len == 0: return
+  let l = lettersLearnt()
+  if l.known + l.new <= lettersKept: return
+  lettersKept = l.known + l.new
+  let t0 = profBegin("letters: those learnt written")
+  try:
+    createDir(lettersFile.parentDir)
+    writeFile(lettersFile, lettersText())
+  except CatchableError: lettersFile = ""       # (no room, no folder: not tried again)
+  profEnd("letters: those learnt written", t0)
+  lettersFact()
+
+proc lettersPoll(): bool {.nimcall.} =
+  # (0.99.49: two seconds after a glyph was learnt, once nothing moves)
+  if pageMoving() or lettersLearnt().new + lettersLearnt().known <= lettersKept: return false
+  if lettersAskedAt == 0: lettersAskedAt = getTicks()
+  elif getTicks() - lettersAskedAt > 2000:
+    lettersAskedAt = 0
+    lettersSave()
   false
 
 proc pollerOn(p: proc (): bool {.nimcall.}; on: bool) =
@@ -6888,6 +7084,13 @@ proc takeEvent(e: Event): bool =
   if eventTap != nil and eventTap(e): return true
   applyEvent(e)
 
+proc pollersNow() =
+  ## (the kit's own pollers in while they have work, out once they have none)
+  pollerOn(stillPoll, stillWork.len > 0)
+  pollerOn(warmPoll, gpuWarmWanted())
+  pollerOn(aheadPoll, textAheadWaiting() > 0 or fontsAheadWaiting() > 0 or lettersWaiting() > 0)
+  if learnLetters: pollerOn(lettersPoll, lettersFile.len > 0 and lettersLearnt().known + lettersLearnt().new > lettersKept)
+
 proc pump(waitMs: int) =
   var e: Event
   var t = waitMs
@@ -6904,8 +7107,20 @@ proc pump(waitMs: int) =
       if nextEvent(e, slice):
         if takeEvent(e): return
         break
-      for p in idlePollers:
+      # (one may take itself out: by its place, not an iterator)
+      var i = 0
+      while i < idlePollers.len:
+        let p = idlePollers[i]
         if p(): polledAwake = true
+        if i < idlePollers.len and idlePollers[i] == p: inc i
+      # (0.99.49: one whose work is done goes out now -- it stayed in until the next frame, and an
+      # app at rest was woken every 50 ms until something moved)
+      pollersNow()
+      if idlePollers.len == 0 and not polledAwake:
+        let left = if until < 0: -1 else: max(0, until - getTicks())
+        if left != 0 and nextEvent(e, left):
+          if takeEvent(e): return
+        break
       if polledAwake or slice < 4 or (getMonoTime() - t0).inMilliseconds < slice div 2: break
     t = 0
   while nextEvent(e, t):
@@ -6938,20 +7153,6 @@ proc frameCostUs*(pct: int): int = lateStart.costUs(pct)
 
 proc lateLeadNs*(): int64 = int64(lateStart.leadUs) * 1000
   ## (0.99.28) How long before a refresh a frame begun late begins: its work lately and the margin.
-
-proc lateStartFact() =
-  # (0.99.47: what it brought, by the glass)
-  when defined(retroTiny): return
-  let (w, o) = lateStart.times
-  let measured = if w >= 0 and o >= 0: "; an input " & ms1(w) & " ms to the glass with it, " & ms1(o) &
-                                       " without (medians)" else: ""
-  setReportFact("frames begun late",
-    (case lateStart.verdict
-     of pvTrying: (if glassLagN > 0: "being tried, every other finger's: " else: "on: ")
-     of pvKept: "on, sooner here: "
-     of pvGivenUp: "off, no sooner here: ") &
-    $lateStart.held & " begun just before the refresh, " & $lateStart.missed & " a refresh late; the lead " &
-    ms1(float(lateLeadNs()) / 1e6) & " ms" & measured)
 
 var
   perfHintsOn = false             # (0.99.28: Android's performance hints asked for)
@@ -7003,9 +7204,11 @@ proc lowLatencyStart() =
     setReportFact("the app's thread", (if perfNice == 99: "its priority as Android gave it"
                                        else: "the display's priority (" & $perfNice & ")") &
                                       (if perfHintsOn: "; frames' times told to the system (performance hints)" else: ""))
-  if lateStartOn: setReportFact("frames begun late", "on: just before the refresh, where it is known (none yet)")
+  # (0.99.49: off until it proved itself, the two of them: `retroui/pacing`)
+  lateStart.asked = getEnv("RETRO_LATE_START") == "1"
+  if lateStartOn: setReportFact("frames begun late", "off: no finger measured yet")
   glassPaceOn = getEnv("RETRO_GLASS_PACE") == "1" or (all and getEnv("RETRO_GLASS_PACE") != "0")
-  if glassPaceOn: setReportFact("frames paced by the glass", "on: none held yet")
+  if glassPaceOn: setReportFact("frames paced by the glass", "no frame waited at the window yet, none held")
 
 proc lateStartNow*(on: bool) =
   ## (0.99.28, Android) A finger's frames begun just before the next refresh, or not, from now on
@@ -7578,6 +7781,13 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   ui.theme = theme
   ui.zoomWanted = zoom
   ui.active31 = true
+  lettersAsked = lettersAlways()
+  # (0.99.49: nothing is under the pointer until the system says where it is -- at 0, 0 the first
+  # menu was lit in a window no mouse had been in)
+  ui.mx = OutsideWindow
+  ui.my = OutsideWindow
+  ui.rawMx = OutsideWindow
+  ui.rawMy = OutsideWindow
   if zoom == 0:
     let env = getEnv("RETRO_ZOOM")
     if env.len == 1 and env[0] in {'1'..'4'}: ui.zoomWanted = ord(env[0]) - ord('0')
@@ -7653,6 +7863,14 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
   # (0.99.5: the GPU's pipelines made on this device kept there -- thrown away by another version)
   try: gpuCacheFolder = cacheFolder(appIdent) / "gpu"
   except CatchableError: discard
+  # (0.99.49: the glyphs the last run's pages had to make: `prepareLetters`)
+  if learnLetters and getEnv("RETRO_LEARN_LETTERS") != "0":
+    try:
+      lettersFile = cacheFolder(appIdent) / "letters"
+      if fileExists(lettersFile):
+        lettersFrom(readFile(lettersFile))
+        lettersKept = lettersLearnt().known
+    except CatchableError: lettersFile = ""
   gpuKitVersion = RetroVersion
   if getEnv("RETRO_TOUCH_PREDICT") == "0": touchPredictOn = false
   when androidApp:
@@ -7730,9 +7948,7 @@ endFrameHooks.add proc () =
   # (0.99.7: a finger down, a list moving -- `pageMoving` still for 150 ms after the last of it;
   # the pollers of held work and of the GPU's made-ahead in while they have some)
   if ui.mouseDown or scrollAnims.len > 0: motionAt = ui.now
-  pollerOn(stillPoll, stillWork.len > 0)
-  pollerOn(warmPoll, gpuWarmWanted())
-  pollerOn(aheadPoll, textAheadWaiting() > 0 or fontsAheadWaiting() > 0)
+  pollersNow()
 
 var
   statT0: MonoTime
@@ -7802,7 +8018,6 @@ proc judderStats*(): tuple[n: int; median, p95, most: float] =
   a.sort()
   (judderN, float(a[n div 2]), float(a[min(n - 1, n * 95 div 100)]), float(a[^1]))
 
-proc screenRefreshHz*(): int
 
 proc noteJudder() =
   ## (the frame shown: its biggest scrolled view's move against the screen's pace)
@@ -8392,6 +8607,9 @@ proc frameReset() =
   ui.keyUp = KeyNone
   ui.keyUsed = false
   ui.mnemonic = '\0'
+  if ui.altTapped and ui.popup == 0 and lettersHeld:     # (no menu bar took it: the letters go)
+    lettersHeld = false
+    ui.redraw = true
   ui.altTapped = false
   ui.typed.setLen(0)
   if typedHeld.len > 0:
@@ -8471,6 +8689,8 @@ var
   tipEscaped: uint32       # (the tip Esc put away: not shown again until another is, 0.94)
   tipWasUp: bool           # (the last frame showed a tip)
 
+proc backTaken()
+
 var setUpSpan: MonoTime
 var motionOnBeat* = true
   ## (0.99.37, Android) A frame begun by the screen's refresh takes that refresh's time as its
@@ -8507,6 +8727,7 @@ proc frameSetup(main: bool) =
   # (0.99.44: a system's font found on its thread for a letter: in its place now, the window drawn
   # again with the letter; frames go on while one is looked for)
   if typeset.systemLookTake(): ui.force = true
+  if typeset.pageFontsTake(): ui.force = true
   if typeset.systemLookBusy(): wakeIn(16)
   # A sideways wheel (a tilted one, a touch pad's fingers, macOS's Shift +
   # the wheel) is Shift + the wheel, as Windows and X11 send that: what
@@ -8584,6 +8805,7 @@ proc frameSetup(main: bool) =
     ui.byBack = false
   else:
     ui.byBackNow = false
+  if main: backTaken()
   # Touch: a finger's press just beside a small control -- a button, a box's
   # cross, a round button -- is that control's, as if it were 44 points
   # across (phones make their targets so); the rest of the gesture with it
@@ -9006,11 +9228,13 @@ proc beginFrame*(): bool =
     # (0.99.45: frames coming one after another -- an animation, a finger's --, more than one
     # waiting at the window by the glass's times: this one held a refresh, its input read after it
     # -- `GlassPace`)
-    let hz = screenRefreshHz()
+    let hz = paceHz()
     if hz > 0:
       let was = glassPace.verdict
       if glassPace.due(1000 / hz):
-        profiled("screen: a frame held a refresh, one less waiting"): os.sleep(max(1, int(1000 / hz + 0.5)))
+        # (0.99.49: as many refreshes as frames wait: the glass has those to show meanwhile)
+        profiled("screen: a frame held, fewer waiting"):
+          os.sleep(max(1, int(1000 / hz * float(glassPace.toHold) + 0.5)))
         glassPace.held(getMonoTime())
         glassPaceFact()
       elif glassPace.verdict != was: glassPaceFact()
@@ -9249,6 +9473,32 @@ proc backPressed*(): bool = ui.closeAsked and ui.byBackNow
   ## The close request of this frame is the phone's Back button (not a
   ## close button or an Exit command): apps that go back through screens
   ## or folders take it with `cancelClose` and go back.
+
+var backAsked, backGot = -2        # (the frames `backFirst` was asked in, and answered in)
+
+proc backFirst*(want = true): bool =
+  ## (0.99.49) What closes on Back and Esc -- a `paneSheet`, a sheet, a dialog, the window -- left open for
+  ## something in it that goes back first: called each frame with whether it can now (`want`), true in the
+  ## frame Back or Esc comes, which nothing else then sees. What is under a dialog is not asked.
+  ##
+  ## .. code-block:: nim
+  ##   paneSheet(webOpen, "web"): story()
+  ##   do:
+  ##     if backFirst(webCanGoBack("web")): webGoBack("web")     # the page before, then the card closes
+  ##     if paneSheetAt() >= 1: discard webView(url, key = "web")
+  if want and canInput(): backAsked = ui.frameNo
+  backGot == ui.frameNo and canInput()
+
+proc backTaken() =
+  ## (as a frame begins: a Back or an Esc that `backFirst` asked for in the last one, its)
+  if backAsked != ui.frameNo: return             # (the frame before's: this one is not counted yet)
+  if ui.closeAsked and ui.byBackNow:
+    ui.closeAsked = false
+    ui.byBackNow = false
+  elif ui.key == KeyEsc and not ui.keyUsed: ui.key = KeyNone
+  else: return
+  backGot = ui.frameNo + 1
+  ui.redraw = true
 
 proc quitApp*() = ui.running = false
   ## Ends the app: `beginFrame` is false from the next frame on.
@@ -10096,6 +10346,7 @@ proc lookHash(): Hash =
   ## (what every part is drawn by: the colors, the look, the scale, the text's size, the side)
   var h: Hash = 0
   h = h !& hash(cast[ptr array[sizeof(Theme), byte]](addr ui.theme)[])
+  h = h !& ord(lettersShown())
   h = h !& ord(uiLook) !& pxScale !& FontH !& ord(ui.rtl) !& int(ui.k * 1000)
   !$h
 
@@ -10385,6 +10636,10 @@ proc beginWindow*(open: var bool; title: string; w, h: int; key = ""): bool =
     win.ctx.devW = dp(w) * pxScale
     win.ctx.devH = dp(h) * pxScale
     win.ctx.force = true
+    win.ctx.mx = OutsideWindow
+    win.ctx.my = OutsideWindow
+    win.ctx.rawMx = OutsideWindow
+    win.ctx.rawMy = OutsideWindow
     win.ctx.theme = ui.theme
     win.draw.extra = true
     kitWindows[k] = win

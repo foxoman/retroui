@@ -1877,7 +1877,7 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
   let h = max(minH, if height < 0: fillH() else: height)
   let r = place(0, h, fill = true)
   let id = if key.len > 0: idOfLabel("richedit:", key) else: idOf(d, "richedit")
-  let area = rect(r.x, r.y, r.w - SbW, r.h)
+  let area = rect(r.x, r.y, r.w - (if overlayBars(): 0 else: SbW), r.h)
   let inner = rect(area.x + 2, area.y + 2, max(1, area.w - 3), max(1, area.h - 3))
   let pad = dp(6)
   let cw = max(dp(40), inner.w - 2 * pad)
@@ -1886,8 +1886,8 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
   d.viewH = viewH
   template maxOff: int = max(0, d.tops[^1] + 2 * pad - viewH)
   var sy = clamp(d.scrollY, 0, maxOff)
-  scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true, sy, maxOff,
-               max(FontH, viewH - FontH), FontH, enabled)
+  scrollBarFor(id + 9, id, viewBar(r), true, sy, maxOff, max(FontH, viewH - FontH), FontH, enabled,
+               paint = not glassLook())
   if enabled:
     scrollWheel(id, sy, maxOff, r, 3 * FontH)
     scrollPan(id, sy, maxOff, r)
@@ -2158,8 +2158,11 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
   scrollTick(id, sy2, maxOff)
   d.scrollY = clamp(sy2, 0, maxOff)
   # draw
-  fill(area, th.field)
-  fieldFrame(area, enabled)
+  # (0.99.49: the frame round its bar too in the newer looks -- both the interface's, mirrored with it)
+  endKeepSides()
+  let face = beginView((if glassLook(): r else: area), th.field, enabled)
+  if glassLook(): scrollBarPaint(id + 9, viewBar(r), true, d.scrollY, maxOff, max(FontH, viewH - FontH), enabled)
+  beginKeepSides(area)
   pushClip(inner)
   let y0 = oy
   d.origin = point(ox, y0)
@@ -2192,6 +2195,7 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
     vline(ox + cg.x, y0 + cg.y, cg.h, th.fieldText)
   popClip()
   endKeepSides()
+  endView(face)
   template inBox(px: int): int =
     # (a point of the window in the text's box as drawn, and back)
     (if ui.rtl: 2 * area.x + area.w - 1 - px else: px)
@@ -2278,7 +2282,7 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
                        states = accessStates(enabled) + {asMultiLine})
     accessText(k, charsAt(d, clampPos(d, d.caret)), charsAt(d, sa), charsAt(d, sb))
   ui.lastId = id
-  ui.lastRect = area
+  ui.lastRect = r
   result = d.dirty
   d.dirty = false
 

@@ -3,6 +3,7 @@
 
 import retroui/uirelays/[coords, screen, input]
 import retroui
+from retroui/typeset import pageFontsNow
 when not defined(wasm): import std/os
 
 const W* = 640
@@ -70,6 +71,7 @@ proc fakeDriver*() =
   optionLetters = true
   cheapGlassAuto = false     # (frosted glass blurred however fast this machine is: 0.99.3)
   themeFade = 0              # (a scheme faded to is the one drawn at once)
+  pageFontsNow()             # (in a page: each font there when its first letter is drawn, 0.99.49)
   windowRelays.createWindow = proc (l: var ScreenLayout; icon: pointer;
                                     iconLen: int) =
     l.width = W; l.height = H; l.scaleX = 1; l.scaleY = 1; l.uiScale = 100

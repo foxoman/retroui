@@ -58,7 +58,7 @@ import std/[os, osproc, strutils, sequtils, strtabs, times, hashes, sets, tables
 when not defined(windows):
   import std/dynlib
 import retroweb, retrostore, retrospell
-import retroui/[buildjobs, symbolize, driveclient, uistrings, mcpserver, tinybuild, appcheck]
+import retroui/[buildjobs, symbolize, driveclient, uistrings, mcpserver, tinybuild, appcheck, pgolearn]
 export tinybuild
 when defined(linux) or defined(bsd): import retroui/hotbuild   # (--hot: 0.99.8)
 import std/[json, base64]
@@ -336,12 +336,14 @@ proc nimbleFor(name: string): string =
   "description   = \"" & name & ", made with Retro Nim UI\"\nlicense       = \"MIT\"\n" &
   "bin           = @[\"" & name & "\"]\n\n# Dependencies\n\nrequires \"nim >= 2.4.4\"\n" &
   "requires \"retroui\"\n\n# Tasks (nimble run: build and run)\n\n" &
-  "task small, \"The smallest full build\":\n  exec \"retrokit small " & name & ".nim\"\n\n" &
-  "task tiny, \"Under a megabyte: one look, the system's fonts\":\n  exec \"retrokit tiny " & name &
+  # (0.99.49: nimble installs a tool on Windows as a .cmd, which only the command shell starts)
+  "proc kit(command: string) =\n  exec (if defined(windows): \"cmd /c \" else: \"\") & command\n\n" &
+  "task small, \"The smallest full build\":\n  kit \"retrokit small " & name & ".nim\"\n\n" &
+  "task tiny, \"Under a megabyte: one look, the system's fonts\":\n  kit \"retrokit tiny " & name &
   ".nim --looks:classic\"\n\n" &
-  "task apk, \"An Android APK\":\n  exec \"retroapk " & name & ".nim --name:\\\"" & name &
+  "task apk, \"An Android APK\":\n  kit \"retroapk " & name & ".nim --name:\\\"" & name &
   "\\\" --icon:icon.png\"\n\n" &
-  "task web, \"A web page that installs and works offline\":\n  exec \"retrokit web " & name &
+  "task web, \"A web page that installs and works offline\":\n  kit \"retrokit web " & name &
   ".nim --icon:icon.png\"\n"
 
 proc tinyIcon(): string =
@@ -887,8 +889,13 @@ proc fastBuild(app: string; extra: openArray[string]): int =
     elif e.startsWith("--seconds:"): secs = (try: parseInt(e[10 .. ^1]) except ValueError: 12)
     elif e == "--native": rest.add "--passC:-march=native"
     else: rest.add e
-  if not pgo: return build(app, @["--opt:speed", lto] & rest, false)
   let clang = defined(macosx) or existsEnv("TERMUX_VERSION") or rest.anyIt(it == "--cc:clang")
+  if not pgo:
+    # (0.99.49: with Clang, the kit's own profile: which of its functions run often)
+    if clang:
+      let kit = kitProfile(findExe("clang", followSymlinks = false), app, getTempDir() / "retro-kit-profile")
+      if kit.file.len > 0: rest.add profileFlags(kit.file)
+    return build(app, @["--opt:speed", lto] & rest, false)
   let dir = getTempDir() / ("retro-pgo-" & app.splitFile.name)
   removeDir(dir)
   createDir(dir)
@@ -913,7 +920,9 @@ proc fastBuild(app: string; extra: openArray[string]): int =
     var raws: seq[string]
     for f in walkFiles(dir / "*.profraw"): raws.add f
     let prof = dir / "app.profdata"
-    if execCmd(quoteShellCommand(@[merge, "merge", "-o", prof] & raws)) != 0 or not fileExists(prof):
+    # (0.99.49: what never ran left out -- it is compiled as without a profile, as GCC's
+    # -fprofile-partial-training has it, not taken for a function that does not matter)
+    if execCmd(quoteShellCommand(@[merge, "merge", "-sparse", "-o", prof] & raws)) != 0 or not fileExists(prof):
       echo "retrokit: its profile not merged: built without it"
       return build(app, @["--opt:speed", lto] & rest, false)
     use = @["--passC:-fprofile-use=" & prof, "--passL:-fprofile-use=" & prof,

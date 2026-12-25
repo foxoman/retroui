@@ -256,6 +256,32 @@ readers and for the driver with `accessNode(arButton, "Play", id = id, r = r)`
 after it -- or at least a `tooltip("Play (Space)")`: its first line names it,
 the whole is its help.
 
+A control whose content runs to its edges -- rows, a page, a map -- takes the look's own frame:
+
+```nim
+let v = beginView(r, ui.theme.field)        # 3.1's sunken frame, or the newer looks' rounded one
+pushClip(inset(r, 1))
+...                                         # the rows, the page
+popClip()
+endView(v)                                  # its corners rounded over what was drawn
+```
+
+`viewBand(v, part, color)` fills a band that touches the frame, a header's or a gutter's.
+
+When it scrolls, its bar goes within the frame: moved first, drawn over the face.
+
+```nim
+let late = glassLook()                      # (3.1's bar is on the frame's edge, drawn first)
+if maxY > 0:
+  scrollBarFor(id + 9, id, viewBar(r), true, y, maxY, page, step, paint = not late)
+let v = beginView(r, ui.theme.field)
+if maxY > 0 and late: scrollBarPaint(id + 9, viewBar(r), true, y, maxY, page)
+...                                         # the rows, `barRoom()` narrower
+endView(v)
+```
+
+`scrollPanel`, `panel` and the window's page do all of this for what you put in them.
+
 A banner, say, is only drawn -- a heart of two `disc`s and a `polygon`, a
 title beside it:
 

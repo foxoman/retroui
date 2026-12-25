@@ -173,6 +173,7 @@ type
 
 proc newPdf*(title = ""; author = ""; creator = "Retro Nim UI"): PdfDoc =
   ## A new, empty document; add pages with `addPage`.
+  typeset.pageFontsNow()                 # (0.99.49: a web page's, for good: a PDF is written once)
   result = PdfDoc(title: title, author: author, creator: creator, firstLang: "-")
   for f in FaceId: result.current[f] = -1
 

@@ -241,14 +241,16 @@ row([-1, -1]):
 proc emptyState*(glyph, msg: string; h = -1; detail = "")
 ```
 
-A framed area with a large glyph and a message ("This folder is
-empty", "No results"); `h` -1: the room left.
+A large glyph and a message where a list has nothing ("This folder is
+empty", "No results"); `h` -1: the room left. In 3.1's sunken box in Classic; on the page
+itself, no box, in the newer looks (0.99.49, Jamra: a white box with square corners in all of them).
 
 ```nim
 proc busyState*(msg: string; h = -1)
 ```
 
-A framed area with busy dots and a message ("Loading...").
+Busy dots and a message ("Loading...") where a list will be: in a box in Classic, on the page in the
+newer looks (0.99.49).
 
 ## statusbar
 
@@ -340,6 +342,7 @@ proc statusPill*(s: string; tone = stInfo; glyph = "")
 
 (0.99.44) A state in a small pill -- "Step 2/5", "Failed", "Released" --: its color's pale one
 behind it, a line of it round it, a dot (or `glyph`: `nfCheck`, `nfTimes`) and the words in it.
+In Classic a square label, white in a black line.
 
 ## stepTrack
 

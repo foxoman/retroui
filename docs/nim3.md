@@ -63,12 +63,14 @@ A nightly job, allowed to fail (`nimony` in `.github/workflows/nightly.yml`), bu
 runs `nimony c` on the kit's pure modules -- those that need nothing of the kit and nothing of the
 system: `coords`, `pixelutils`, `lru`, `sha2`, `hijri`, `codepages`, `textfold`, `lorem`,
 `uistrings`, `flexlayout`, `forcelayout`, `peres`. How many pass is the Nim 3 progress; the job's
-summary says it. (0.99.16, Nimony as its repository was on 9 December 2026, built here: 3 of the
-12 -- `coords`, `codepages`, `textfold`. The others stop where the differences above say:
-`result` and a local array not proven given a value before they are read (`sha2`, `hijri`,
-`lorem`), `IOError` an `ErrorCode` (`uistrings`), `raise` outside a routine marked `raises`
-(`peres`), a generic's type not known to have a default (`lru`), `newException` and `%*` of
-another standard library (`pixelutils`, `flexlayout`, `forcelayout`).)
+summary says it. 0.99.49, Nimony at 0f76729 (24 December 2026): **7 of the 12** -- `coords`, `sha2`,
+`hijri`, `codepages`, `textfold`, `lorem`, `forcelayout` (3 in 0.99.16). The four new ones needed
+no Nim 3 code: a value given to `result` and to a local array before they are read, and a table
+of `seq`s made anew every step turned into arrays that are kept (quicker under Nim 2 as well).
+What the other five wait for is another standard library or another way to raise: `newException`
+(`pixelutils`), an exception type of one's own (`peres`), `readFile` and `except IOError`
+(`uistrings`), `%*` (`flexlayout`), and a generic's type said to be `Hashable` (`lru`). Those are
+written when the kit is ported, not twice before it.
 
 ## Rules for new kit code
 
@@ -78,3 +80,8 @@ another standard library (`pixelutils`, `flexlayout`, `forcelayout`).)
   or `{.cursor.}` for the back pointer.
 - What raises says so; a raise on the frame path goes through a small `{.noinline.}` helper.
 - No new macro: a template, or a proc.
+- `result` gets a value before the first `add` to it (`result = ""`), and a local array one before it
+  is read (`default(...)`, or `{.noinit.}` when all of it is written first): Nimony wants it proven.
+- (0.99.49) A state that is one of several shapes is a case object now -- its kind and only that
+  kind's fields --, never three `bool`s that must agree: that is what becomes a sum type without a
+  change to who uses it. Old code stays as it is.

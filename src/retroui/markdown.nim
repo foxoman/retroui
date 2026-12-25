@@ -1521,15 +1521,18 @@ proc markdownView*(md: string; height = -1; w = 0; baseDir = "";
     else: discard
   scrollTick(id, y, maxY)
   y = clamp(y, 0, maxY)
+  let face = if glassLook(): beginView(r, th.field) else: ViewFace()   # (under its scroll bar)
   scrollBarFor(id + 9, id, rect(r.x + r.w - SbW, r.y, SbW, r.h), true, y,
                maxY, max(FontH, inner.h - FontH), FontH)
-  fill(inner, th.field)
-  fieldFrame(r)
+  if not glassLook():
+    fill(inner, th.field)
+    fieldFrame(r)
   pushClip(inner)
   beginKeepSides(inner)          # (the text as it reads: a right-to-left interface does not mirror it)
   drawLayout(lay, inner.x + pad, inner.y + pad - y, inner, baseDir, hit.clicked, result)
   endKeepSides()
   popClip()
+  endView(face)
   if hit.focused: dots(inset(r, 1), th.text)
   if result.link.startsWith("#"):
     let a = lay.anchors.getOrDefault(result.link[1 .. ^1].toLowerAscii, -1)

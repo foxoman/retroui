@@ -47,6 +47,45 @@ if ev.edited: orders[ev.row][ev.col] = ev.text   # typed, picked or a check box 
 if ev.clicked: openOrder(ev.row)                 # its button
 ```
 
+### A table the user arranges
+
+`tableView` is that grid with an order, groups and filters the user sets, over your rows, which stay as you
+keep them:
+
+```nim
+import retroui/tableview
+
+var v: TableView                              # how it is arranged: keep it
+searchBox(v.find)                             # only the rows with these words
+let ev = tableView(v, cols, orders.len, proc (r, c: int): string = orders[r][c], sel, height = -1,
+                   total = proc (c: int; rows: seq[int]): string =
+                     if c != 1: return ""
+                     var sum = 0.0
+                     for r in rows: sum += amounts[r]
+                     formatNumber(sum, 2))
+if ev.edited: orders[ev.row][ev.col] = ev.text        # your row, your column, however it is sorted
+label $v.rowCount & " of " & $orders.len
+```
+
+| The user | does |
+|---|---|
+| clicks a header | sorts by it; again turns the order round; a third time takes it away. Ctrl or Shift: after the others |
+| clicks the three lines in a header | the column's menu: order, a group for each value, the values shown |
+| right clicks a header (or holds a finger on it) | hides columns, shows them again, opens and closes every group |
+| drags a header; clicks its edge twice | moves the column; makes it as wide as its words |
+| clicks a group's name, or Enter, Left, Right on it | closes and opens it; it stays at the top while its rows go by |
+
+Numbers sort by their worth (1,250.00, 12%, OMR 40, Arabic digits), words with capitals and Arabic's vowels
+folded, Item 2 before Item 10, empty cells last; `value(row, col)` gives what to sort by when the text does
+not say it. In code: `v.sortBy(1)`, `v.groups = @[0]`, `v.leaveOut(1, "Cancelled")`, `v.closeGroups()`;
+`refresh(v)` when the rows changed (a cell edited stays where it is until then). `sorts`, `groups`,
+`hidden` and `order` are kept with your settings (`persist`), `tableText(v, cols, cell)` is what is shown as
+CSV. With `cellRange = true`, Ctrl+C copies the cells chosen, Ctrl+Shift+C with their titles, and what
+Ctrl+V brings from a spreadsheet is in `v.pasted`, each cell with your row and column.
+
+Which one: `gridOf(rows, sel)` for a `seq` of your type, `grid` when you draw your own order,
+`tableView` when the user is to find his way in many rows, `treeGrid` for rows in rows.
+
 ### Forms and records
 
 ```nim
@@ -190,6 +229,11 @@ keeps a group on one page. `reportView(doc)` shows the pages on a gray
 desk with page buttons and zoom (wheel, keys, fingers, the standard
 scroll bars). `retroui/pdf` draws PDF pages directly (`newPdf`, `addPage`,
 `text`, `line`, `rect`, `image`, `link`) for forms and labels.
+
+**Reading one:** `openPdf(readFile("book.pdf"))` (`retroui/pdfread`) has its pages
+(`renderPage`, `pageText`) and its table of contents: `outline`, each entry with its `title`, `level`, `page`
+(from 0) and the place on it. `pdfView(v)` shows a file (`openPdfView`, `retroui/pdfview`), `v.outline`
+beside it, `goToPage(v, entry.page)` on a press.
 
 **Printing:** `printReport(doc)` (or `printPdf(path)`) returns
 `(ok, message)`:

@@ -31,6 +31,7 @@ var
   person = Person(name: "Ada", age: 36)
   open: array[9, bool]
   kidsOpen = true
+  arranged: TableView
   nav = initPages("list")
   work: Job[int]
   cols = @[column("Name", 120), column("Age", 60)]
@@ -103,6 +104,9 @@ proc desktopPage() =
     panel:
       discard gridOf(people, sel, height = 4)
       discard grid(cols, 2, proc (row, col: int): string = "x", sel, height = 3)
+      if ui.rpressed: openPieMenu("tools")
+      discard pieMenu("tools", ["Brush", "Fill"])
+      discard tableView(arranged, cols, 2, proc (row, col: int): string = "x", sel, height = 3)
       tree treeSel, 4:
         branch "Folder", kidsOpen:
           discard leaf("File")

@@ -302,7 +302,12 @@ proc pageGeneral() =
 proc applyLanguage() =
   ## The menus, panels and dialogs in the language chosen (Arabic: right to
   ## left, mirrored, as the usual Middle East version).
-  if prefs.language == 1: setUiLanguage("ar", @toolkitArabic, @photoArabic)
+  if prefs.language == 1:
+    # (0.99.49: put together piece by piece -- `@photoArabic` laid its 7,892 pairs on the stack first,
+    # 252 KB of it)
+    var own = newSeqOfCap[(string, string)](photoArabic.len)
+    for p in photoArabic: own.add p
+    setUiLanguage("ar", @toolkitArabic, own)
   else: setUiLanguage("")
 
 proc pageInterface() =

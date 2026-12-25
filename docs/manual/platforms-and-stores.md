@@ -221,10 +221,30 @@ takes one (`ui.keyUsed = true`). Two fingers on a pad scroll pixel by pixel.
 A program that wants its canvas alone: `page: false` in `Retro.boot`'s options.
 
 **It starts at once.** The program, the files of `--files` (up to 1 MB each) and what the
-app saved are asked for side by side; of the kit's fonts only FreeSans, and only by an app that
-draws in it, the others after the first frame. An app with a font of its own
-(`-d:retroAppFont=...`, or a `.ttf` among its files) waits for none;
-`-d:retroFonts=ui` or `none` leaves them out of the page's folder.
+app saved are asked for side by side. The program comes packed, a third of its size, on any
+server: the page unpacks it, and starts it once its hash is the build's. Of the kit's fonts only
+FreeSans is asked for, and only by an app that draws in it; another comes when a letter wants it, that
+letter in a font that is there until then. An app with a font of its own (`-d:retroAppFont=...`,
+`setUiFontFile`, `setUiFontVariable`, or a `.ttf` among its files) waits for none. Text drawn once into a picture
+you keep: `pageFontsNow()` (`retroui/typeset`) first, and a font is waited for as it is read; a PDF does so itself.
+
+**Something to read before the program.** On a slow line the page is seen before the app is.
+`--html:FILE` puts your own HTML there -- a headline, a picture, a few words --, and the app takes its
+place with its first frame that stands: draw the headline at the same place and it does not move.
+For your page's own style sheet and scripts:
+
+```html
+<!-- intro.html: retrokit web app.nim --html:intro.html -->
+<h1 style="font: 700 34px Georgia, serif; margin: 48px 24px">Rooms by the sea</h1>
+```
+
+```css
+html[data-retro="ready"] .waiting { display: none }     /* `data-retro`: ready, or failed */
+```
+
+```js
+document.addEventListener("retroready", () => performance.mark("app"));   // that frame is on the screen
+```
 
 The page installs (a manifest, icons) and works offline (a service worker
 keeps it); the app's files are at `/app`, and what it writes in its home
@@ -259,8 +279,8 @@ every core, and the app's own `createThread` works: Web Workers on one
 memory, real locks. The page keeps itself apart from other sites
 (crossOriginIsolated) on any server through its service worker; a browser
 that will not runs the build without threads. **Small:** SIMD,
-link-time optimization, the fonts beside the page, a
-gzipped copy; `--small` for the least. What a page cannot do: other
+link-time optimization, the fonts beside the page, the program
+packed; `--small` for the least. What a page cannot do: other
 programs and raw sockets. **Safe:** a Content Security Policy in the page
 (its own scripts alone; `--no-csp` for a page with scripts in its HTML),
 each script and `.wasm` with its hash, a web view's frame sandboxed; a
