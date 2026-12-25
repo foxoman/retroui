@@ -10,6 +10,9 @@
 ##   if e.kind == KeyDownEvent and e.key == KeyEsc: quit()
 ## ```
 
+when defined(nimony):
+  {.feature: "assumeSync".}
+
 type
   KeyCode* = enum
     ## A key, the same on every keyboard layout (Ctrl+C is `KeyC` with
