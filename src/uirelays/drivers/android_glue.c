@@ -764,6 +764,9 @@ static void JNICALL nativeWebChanged(JNIEnv *env, jclass cls) {
 static void registerNatives(JNIEnv *env, jobject activity) {
   jclass cls = (*env)->GetObjectClass(env, activity);
   if (!cls) return;
+  /* (0.99.51, Naqra's 4: a keyboard's service has none of an activity's -- asked for, each was an exception
+     and its trace in the log at every start, 14 of them. Every caller looks first whether it is there) */
+  int service = uirelays_service;
   JNINativeMethod m[] = {
     { "nativeText", "(Ljava/lang/String;)V", (void *)nativeText },
     { "nativeInsets", "(IIII)V", (void *)nativeInsets },
@@ -772,11 +775,11 @@ static void registerNatives(JNIEnv *env, jobject activity) {
   JNINativeMethod ma[] = {
     { "nativeAccess", "(IILjava/lang/String;D)V", (void *)nativeAccess },
   };
-  if ((*env)->RegisterNatives(env, cls, ma, 1) != 0) jniFailed(env);  /* (an activity without it) */
+  if (!service && (*env)->RegisterNatives(env, cls, ma, 1) != 0) jniFailed(env);  /* (an activity without it) */
   JNINativeMethod mw[] = {
     { "nativeSurfaceAt", "(II)V", (void *)nativeSurfaceAt },
   };
-  if ((*env)->RegisterNatives(env, cls, mw, 1) != 0) jniFailed(env);  /* (an activity without it) */
+  if (!service && (*env)->RegisterNatives(env, cls, mw, 1) != 0) jniFailed(env);  /* (an activity without it) */
   JNINativeMethod mt[] = {
     { "nativeTouch", "(III)V", (void *)nativeTouch },
   };
@@ -788,12 +791,12 @@ static void registerNatives(JNIEnv *env, jobject activity) {
   JNINativeMethod mweb[] = {
     { "nativeWebChanged", "()V", (void *)nativeWebChanged },
   };
-  if ((*env)->RegisterNatives(env, cls, mweb, 1) != 0) jniFailed(env);  /* (an activity of before 0.99.33) */
+  if (!service && (*env)->RegisterNatives(env, cls, mweb, 1) != 0) jniFailed(env);  /* (an activity of before 0.99.33) */
   JNINativeMethod mi[] = {
     { "nativeCompose", "(Ljava/lang/String;I)V", (void *)nativeCompose },
     { "nativeKey", "(IZ)V", (void *)nativeKey },
   };
-  if ((*env)->RegisterNatives(env, cls, mi, 2) == 0) {
+  if (!service && (*env)->RegisterNatives(env, cls, mi, 2) == 0) {
     /* (the keyboard goes through RetroInput from now on) */
     jmethodID have = (*env)->GetStaticMethodID(env, cls, "haveInputNatives", "()V");
     if (have) (*env)->CallStaticVoidMethod(env, cls, have);
@@ -802,7 +805,7 @@ static void registerNatives(JNIEnv *env, jobject activity) {
   JNINativeMethod ms1[] = {
     { "nativeSaid", "()I", (void *)nativeSaid },
   };
-  if ((*env)->RegisterNatives(env, cls, ms1, 1) != 0) jniFailed(env);  /* (an activity without it) */
+  if (!service && (*env)->RegisterNatives(env, cls, ms1, 1) != 0) jniFailed(env);  /* (an activity without it) */
   g.keyboardMethod = (*env)->GetMethodID(env, cls, "keyboard", "(Z)V");
   if (!g.keyboardMethod) jniFailed(env);
   g.keyboardKindMethod = (*env)->GetMethodID(env, cls, "keyboardKind", "(II)V");
@@ -819,6 +822,8 @@ static void registerNatives(JNIEnv *env, jobject activity) {
     { &g.objectMethod, "uirelaysObject", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/Object;" },
   };
   for (size_t i = 0; i < sizeof ms / sizeof ms[0]; i++) {
+    *ms[i].m = NULL;
+    if (service && ms[i].m != &g.callMethod) continue;
     *ms[i].m = (*env)->GetMethodID(env, cls, ms[i].name, ms[i].sig);
     if (!*ms[i].m) jniFailed(env);       /* a plain NativeActivity */
   }
@@ -2462,14 +2467,36 @@ static void onVsyncData(const void *fd, void *d) {
 }
 static void onVsync(long t, void *d) { (void)d; noteVsync((int64_t)t); vs.pending = 0; vs.fired = 1; }
 
+/* The rate `n` gaps between vsyncs, ns, are of, in Hz. (0.99.51, Ramsa TV's 7: "134 Hz", "121 Hz" as a
+   screen went from one rate to another: a single gap cut short was the shortest. The shortest that three
+   others are like, their middle; and a rate within two in a hundred of one screens have is that one.) */
+int uirelays_rate_of(const int64_t *vsGaps, int n) {
+  if (n < 1) return 0;
+  int64_t m = 0;
+  for (int i = 0; i < n; i++) {
+    int64_t g = vsGaps[i], sum = 0;
+    int like = 0;
+    for (int k = 0; k < n; k++)
+      if (vsGaps[k] >= g && vsGaps[k] - g <= g / 40) { like++; sum += vsGaps[k]; }
+    if (like >= 4 && (m == 0 || sum / like < m)) m = sum / like;
+  }
+  if (m == 0) {
+    m = vsGaps[0];
+    for (int i = 1; i < n; i++) if (vsGaps[i] < m) m = vsGaps[i];
+  }
+  double hz = 1e9 / (double)m;
+  static const short rates[] = {24, 30, 40, 48, 50, 60, 72, 80, 90, 96, 100, 120, 144, 165, 185, 240};
+  for (int i = 0; i < (int)(sizeof rates / sizeof rates[0]); i++)
+    if (hz > rates[i] * 0.98 && hz < rates[i] * 1.02) return rates[i];
+  return (int)(hz + 0.5);
+}
+
 /* (0.99.25) The screen's rate as its vsyncs come lately, in Hz; 0 before 8 gaps were seen or 10 s
    after the last (nothing moved since: not known now). */
 int uirelays_vsync_hz(void) {
   int n = vsGapN < 32 ? vsGapN : 32;
   if (n < 8 || nowMs() - vsLastAt > 10000) return 0;
-  int64_t m = vsGaps[0];
-  for (int i = 1; i < n; i++) if (vsGaps[i] < m) m = vsGaps[i];
-  return (int)(1e9 / (double)m + 0.5);
+  return uirelays_rate_of(vsGaps, n);
 }
 
 /* A frame wanted at the next vsync: 1 when it will come so. */
@@ -2698,9 +2725,15 @@ int uirelays_wait(UrEvent *out, int timeoutMs) {
 
 static void bgPark(void);
 
+/* How many times the loop was woken so far (an app that waits in short pieces tells a wake from a
+ * piece's end by it). */
+static volatile int wakes;
+int uirelays_wakes(void) { return __atomic_load_n(&wakes, __ATOMIC_ACQUIRE); }
+
 /* interruptWaitEvent, from any thread: the looper uirelays_wait sleeps in woken
  * (ALooper_wake may be called from any thread). */
 void uirelays_wake(void) {
+  __atomic_add_fetch(&wakes, 1, __ATOMIC_RELEASE);
   if (g.looper) ALooper_wake(g.looper);
 }
 

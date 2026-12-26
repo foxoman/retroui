@@ -252,6 +252,14 @@ proc waitEvent*(e: var Event; timeoutMs: int = -1;
   ## Waits for the next event (at most `timeoutMs`, -1 for ever); false when
   ## none came in time.
   inputRelays.waitEvent(e, timeoutMs, flags)
+var interrupts: int                # (atomic: any thread's)
+
+proc waitInterrupts*(): int =
+  ## How many times `interruptWaitEvent` was called so far: a loop that waits in short pieces tells a
+  ## wake from a piece's end by it.
+  when defined(nimony): interrupts
+  else: atomicLoadN(addr interrupts, ATOMIC_ACQUIRE)
+
 proc interruptWaitEvent*() =
   ## Makes a blocked `waitEvent` return `false` as soon as possible. Safe to
   ## call from any thread once the backend is initialized. Sticky: when no
@@ -263,9 +271,11 @@ proc interruptWaitEvent*() =
   ## this. The woken loop drains its queue; like a timeout, the `false`
   ## carries no event.
   when defined(nimony):
+    inc interrupts
     inputRelays.interruptWaitEvent()
   else:
     {.cast(gcsafe).}:
+      discard atomicAddFetch(addr interrupts, 1, ATOMIC_RELEASE)
       inputRelays.interruptWaitEvent()
 proc getClipboardText*(): string = clipboardRelays.getText()
   ## The text on the system clipboard ("" when there is none).
