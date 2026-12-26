@@ -436,9 +436,16 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
   ## A slide switch in the manner of Windows 3.1: a black-edged slot, navy
   ## on the "on" side with the IEC "I", white with the "O" when off, and a
   ## raised gray thumb with grip lines (at `thumbX` while it is slid). (Glass: a capsule, the
-  ## highlight when on, a round white knob.) `switchStyle`, when on, draws it instead.
-  if switchStyle.styleOn:
-    let s = switchStyle
+  ## highlight when on, a round white knob.) `switchStyle`, when on, draws it instead (0.99.51: with
+  ## its `keepLook`, the look does in its colors).
+  let st = lookTinted(switchStyle, 2)
+  let off = if st.keepLook: st.face else: Paint()
+  let tint = if st.keepLook: st.knob.color else: Color()
+  let accentWas = ui.theme.accent
+  if st.keepLook and st.selected.color.a != 0: ui.theme.accent = st.selected.color
+  defer: ui.theme.accent = accentWas
+  if st.styleDraws:
+    let s = st
     let inner = inset(track, max(2, dp(2)))
     let kd = inner.h
     let kx = if thumbX >= 0: clamp(thumbX, inner.x, inner.x + inner.w - kd)
@@ -453,7 +460,7 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
     let at = if thumbX >= 0: float(thumbX - track.x - 1) / float(max(1, track.w - 2 - kd))
              else: lumenTo(uint32(track.x * 73 + track.y * 7919), if on: 1.0 else: 0.0, 250)
     lumenSwitch(track, if thumbX >= 0: at > 0.5 else: on, at, enabled and canHover() and mouseIn(track),
-                down or thumbX >= 0, enabled)
+                down or thumbX >= 0, enabled, off.color, tint)
     return
   if glossLook():
     # (iOS 6's: a capsule, the blue part with ON, the light gray with OFF, each lighter along
@@ -485,7 +492,7 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
       text(track.x + (onW - tw) div 2, ty, "ON", color(255, 255, 255), st)
     popClip()
     pushClip(rect(mid, track.y, max(0, track.x + track.w - mid), track.h))
-    let gray = if dark: color(58, 58, 62) else: color(238, 238, 238)
+    let gray = if off.color.a != 0: solidOver(off.color, th.window) elif dark: color(58, 58, 62) else: color(238, 238, 238)
     roundRect(inner, ir, gray)
     roundRect(glow, float(gh) / 2, mixColor(gray, color(255, 255, 255), if dark: 0.12 else: 0.4))
     let offX = kx + kd
@@ -502,7 +509,10 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
     let cy = float(track.y) + kd / 2
     disc(cx, cy, kd / 2 + 1, withAlpha(color(0, 0, 0), 51))
     disc(cx, cy, kd / 2, if dark: color(0, 0, 0) else: color(97, 97, 97))
-    if down: discShaded(cx, cy, kd / 2 - 1, color(190, 190, 190), color(232, 232, 232))
+    if tint.a != 0:
+      discShaded(cx, cy, kd / 2 - 1, mixColor(tint, color(0, 0, 0), if down: 0.24 else: 0.16),
+                 mixColor(tint, color(255, 255, 255), 0.35))
+    elif down: discShaded(cx, cy, kd / 2 - 1, color(190, 190, 190), color(232, 232, 232))
     else: discShaded(cx, cy, kd / 2 - 1, color(208, 208, 208), color(252, 252, 252))
     ring(cx, cy, kd / 2 - 1, 1, withAlpha(color(255, 255, 255), 153))
     if not enabled:
@@ -520,37 +530,41 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
       let rad = float(track.h) / 2
       roundRect(track, rad, if enabled and onPart: accentColor()
                             elif onPart: mixColor(accentColor(), th.window, 0.6)
+                            elif off.color.a != 0: off.color
                             else: withAlpha(th.text, (if lumaOfColor(th.window) < 128: 64 else: 46) div
                                                      (if enabled: 1 else: 2)))
       let g = max(1, dp(2)) - 1
       let kr = float(kd) / 2 - float(g)
+      let knob = if tint.a != 0: tint else: color(255, 255, 255)
       disc(float(kx) + float(kd) / 2, float(inner.y) + float(kd) / 2, kr,
            if not enabled: mixColor(color(255, 255, 255), th.window, 0.4)
-           elif down: mixColor(color(255, 255, 255), th.text, 0.08) else: color(255, 255, 255))
+           elif down: mixColor(knob, th.text, 0.08) else: knob)
       return
     if liquidLook():
       # (0.99.44, Liquid Glass: green when on, a quiet gray off; an oblong white knob two pixels
       # in -- a lens of clear glass while it is held)
       let rad = float(track.h) / 2
       # (0.99.46: iOS's gray over what it is on -- a card, not the window)
-      let off = if lumaOfColor(th.window) < 128: withAlpha(color(235, 235, 245), 77)
-                else: withAlpha(color(60, 60, 67), 77)
+      let offC = if off.color.a != 0: off.color elif lumaOfColor(th.window) < 128: withAlpha(color(235, 235, 245), 77)
+                 else: withAlpha(color(60, 60, 67), 77)
+      let onC = if st.keepLook and st.selected.color.a != 0: st.selected.color else: liquidOn()
       let g = max(1, dp(2))
       let kh = max(2, track.h - 2 * g)
       let kw = min(int(float(kh) * 1.54), track.w * 62 div 100)
       let lx = if thumbX >= 0: clamp(thumbX, track.x + g, track.x + track.w - g - kw)
                elif on: track.x + track.w - g - kw else: track.x + g
       let lit = lx > track.x + g + 1 or on
-      roundRect(track, rad, if lit and enabled: liquidOn() elif lit: mixColor(liquidOn(), th.window, 0.5)
-                            elif enabled: off else: withAlpha(off, 38))
+      roundRect(track, rad, if lit and enabled: onC elif lit: mixColor(onC, th.window, 0.5)
+                            elif enabled: offC else: withAlpha(offC, 38))
       if moreContrast: roundFrame(track, rad, float(max(1, dp(1))), withAlpha(th.text, 120))
-      glassKnob(rect(lx, track.y + g, kw, kh), down, enabled)
+      glassKnob(rect(lx, track.y + g, kw, kh), down, enabled, tint)
       return
     if enabled and onPart and modernGlass(): glassBlue(track, float(track.h) / 2, glow = false)
     elif enabled and onPart: glassAccent(track, float(track.h) / 2)
+    elif off.color.a != 0: fillPaint(track, float(track.h) / 2, off)
     else: glassWell(track, float(track.h) / 2, mixColor(th.window, th.text, if enabled: 0.14 else: 0.07))
     let k = rect(kx, inner.y, kd, kd)
-    glassKnob(k, down, enabled)
+    glassKnob(k, down, enabled, tint)
     return
   let inner = inset(track, 1)
   let tw = inner.w div 2
@@ -558,9 +572,10 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
            elif on: inner.x + inner.w - tw else: inner.x
   # the slot: navy left of the thumb (the "on" part), white right of it
   let onW = tx - inner.x
-  fill(rect(inner.x, inner.y, onW, inner.h), if enabled: th.select else: th.face)
+  fill(rect(inner.x, inner.y, onW, inner.h),
+       if not enabled: th.face elif st.keepLook and st.selected.color.a != 0: st.selected.color else: th.select)
   fill(rect(tx + tw, inner.y, inner.x + inner.w - tx - tw, inner.h),
-       if enabled: th.field else: th.face)
+       if not enabled: th.face elif off.color.a != 0: off.color else: th.field)
   box(track, if enabled: th.frame else: th.gray)
   # the symbols: "I" on the navy part, "O" on the white part
   let sh = max(4, inner.h * 9 div 20)
@@ -575,7 +590,7 @@ proc drawSwitch*(track: Rect; on, enabled: bool; down = false; thumbX = -1) =
     ring(cx, cy, sh / 2, max(1.2, inner.h / 12), if enabled: th.shadow else: th.gray)
   # the thumb: a raised 3.1 button with three grip lines
   let t = rect(tx, inner.y, tw, inner.h)
-  fill(t, th.face)
+  fill(t, if tint.a != 0 and enabled: tint else: th.face)
   if tx > inner.x: vline(t.x, t.y, t.h, th.frame)
   if tx + tw < inner.x + inner.w: vline(t.x + t.w - 1, t.y, t.h, th.frame)
   let b = rect(t.x + (if tx > inner.x: 1 else: 0), t.y,
@@ -676,6 +691,25 @@ proc toggle*(label: string; v: var bool; enabled = true): bool {.discardable.} =
 
 var segWidths: seq[int]
 
+proc segmentRoom(options: openArray[string]): int =
+  ## (the segments' own widths, in `segWidths`; their sum)
+  segWidths.setLen(0)
+  for o in options:
+    segWidths.add labelWidth(o) + max(dp(if flatLook() and not lumenLook(): 24 else: 20), FontH * 4 div 3)
+    # (0.99.47: Harmony's chosen one is bold; larger text, more room round it)
+    result += segWidths[^1]
+  if lumenLook() and not segmentStyle.styleOn and options.len > 0:
+    # (0.99.46: WinUI's segments are as wide as each other: the longest word's)
+    var most = 0
+    for i in 0 ..< segWidths.len: most = max(most, segWidths[i] + dp(4))
+    for i in 0 ..< segWidths.len: segWidths[i] = most
+    result = most * segWidths.len
+
+proc segmentedWidth*(options: openArray[string]): int =
+  ## (0.99.51) How wide `segmented` and `toggleGroup` are by themselves, with these labels in the look on now:
+  ## the room to leave for one beside a title.
+  segmentRoom(options)
+
 proc segmentedImpl(options: openArray[string]; bits: var uint64; many: bool; id: Id; w: int;
                    enabled: bool): bool =
   ## (0.99.35) `segmented`'s and `toggleGroup`'s: `bits` the ones pressed in -- one, or `many`
@@ -695,18 +729,7 @@ proc segmentedImpl(options: openArray[string]; bits: var uint64; many: bool; id:
       bits = 1'u64 shl uint64(i)
       cur = i
       result = true
-  widths.setLen(0)
-  var total = 0
-  for o in options:
-    widths.add labelWidth(o) + max(dp(if flatLook() and not lumenLook(): 24 else: 20), FontH * 4 div 3)
-    # (0.99.47: Harmony's chosen one is bold; larger text, more room round it)
-    total += widths[^1]
-  if lumenLook() and not segmentStyle.styleOn and options.len > 0:
-    # (0.99.46: WinUI's segments are as wide as each other: the longest word's)
-    var most = 0
-    for i in 0 ..< widths.len: most = max(most, widths[i] + dp(4))
-    for i in 0 ..< widths.len: widths[i] = most
-    total = most * widths.len
+  let total = segmentRoom(options)
   # (0.99.32: in a table group -- `columnFilled` -- of no width given: the row's width)
   let w = if w <= 0 and columnFilled(): layoutWidth() else: w
   # (0.99.46, Glass with a finger: iOS's -- 32 high, its words 14 of 17)

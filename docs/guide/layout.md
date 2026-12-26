@@ -509,12 +509,13 @@ fading out across `r` -- words going under the bar fade before they meet it. A b
 app's own over scrolling content draws it beside itself.
 
 ```nim
-proc glassKnob*(k: Rect; down: bool; enabled = true)
+proc glassKnob*(k: Rect; down: bool; enabled = true; tint = Color())
 ```
 
 The round knob of a slider or a switch in the Glass look: white; with the glass effect,
 held, it swells into a lens of clear glass over the track, what is under it showing bent
-through it -- as the glass effect's knobs do while they are dragged.
+through it -- as the glass effect's knobs do while they are dragged. `tint` (0.99.51): the
+knob in that color, its glass tinted with it.
 
 ```nim
 proc backdropBlur*(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false;

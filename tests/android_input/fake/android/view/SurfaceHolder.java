@@ -7,9 +7,9 @@ public class SurfaceHolder {
     void surfaceRedrawNeeded(SurfaceHolder h);
     void surfaceRedrawNeededAsync(SurfaceHolder h, Runnable done);
   }
-  final String name;
-  public SurfaceHolder(String n) { name = n; }
+  final Surface held;
+  public SurfaceHolder(String n) { held = new Surface(n); }
   public void setFormat(int f) { }
   public void addCallback(Object c) { }
-  public Object getSurface() { return name; }
+  public Surface getSurface() { return held; }
 }

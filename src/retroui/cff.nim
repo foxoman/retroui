@@ -10,6 +10,10 @@
 ## let face = parseFace(ttf)                             # (ttf's parseFace does it by itself)
 ## ```
 ##
+## 0.99.51: the whole font was made TrueType first -- a system's Chinese font 21 MB and a second or two for
+## the one letter that was wanted. A face reads a glyph from the font's own bytes as it is drawn now
+## (`cffView`, `psContours`): nothing of the table is held, its places are looked up where they lie.
+##
 ## CFF2 (variable PostScript outlines: Adobe's variable fonts) is read at its default instance:
 ## its blends' default values taken, the deltas left.
 ##
@@ -45,11 +49,37 @@ type
     regions*: seq[int]                     ## (CFF2) each item variation data's region count
     fdVsIndex*: seq[int]                   ## (CFF2) each font dict's vsindex
 
+type
+  CffIndex = object
+    ## An INDEX where it lies: item `i`'s place read when it is asked for.
+    at, count, offSize, base, ends: int
+
+  CffView* = ref object
+    ## (0.99.51) A CFF or CFF2 table read where it lies -- in a file mapped from the disk --, a glyph at a time
+    ## (`cffView`): valid while the bytes are.
+    p: ptr UncheckedArray[char]
+    n: int
+    chars, gsubrs, lsubrs: CffIndex
+    fdSubrs: seq[CffIndex]
+    fdVsIndex: seq[int]
+    regions: seq[int]
+    select, selectKind: int            # (FDSelect's place and its format; -1 none)
+    charsetAt: int
+    cid, cff2: bool
+    matrix*: array[6, float]           ## the FontMatrix
+
+proc len(v: CffView): int {.inline.} = v.n
+proc u8(s: CffView; i: int): int {.inline.} = (if i >= 0 and i < s.n: ord(s.p[i]) else: 0)
+proc u16(s: CffView; i: int): int {.inline.} = (u8(s, i) shl 8) or u8(s, i + 1)
+proc u32(s: CffView; i: int): int {.inline.} =
+  # (kept below 2^30: a place past any table's end, and no overflow where an `int` is 32 bits)
+  min((u16(s, i) and 0x3FFF) shl 16, 0x3FFF_0000) or u16(s, i + 2)
+
 proc u8(s: string; i: int): int {.inline.} = (if i >= 0 and i < s.len: ord(s[i]) else: 0)
 proc u16(s: string; i: int): int {.inline.} = (u8(s, i) shl 8) or u8(s, i + 1)
 proc u32(s: string; i: int): int {.inline.} = (u16(s, i) shl 16) or u16(s, i + 2)
 
-proc cffItem(s: string; a, b: int): (int, int) {.inline.} =
+proc cffItem[S: string | CffView](s: S; a, b: int): (int, int) {.inline.} =
   ## (an INDEX's item, kept inside the table: a damaged offset gives an empty item, not a slice
   ## past its end or one that ends before it starts)
   let a = clamp(a, 0, s.len)
@@ -87,7 +117,35 @@ proc readIndex2(s: string; at: int): (seq[(int, int)], int) =
   for i in 0 ..< count: items.add cffItem(s, base + offs[i], base + offs[i + 1])
   (items, base + offs[count])
 
-proc readDict(s: string; a, b: int): Table[int, seq[float]] =
+proc indexAt(s: CffView; at: int; wide: bool): CffIndex =
+  ## (an INDEX's head: a CFF2 one has a count of four bytes)
+  let head = if wide: 4 else: 2
+  result.at = at
+  result.count = if wide: u32(s, at) else: u16(s, at)
+  result.ends = at + head
+  if result.count <= 0 or result.count > 1_000_000:
+    result.count = 0
+    return
+  result.offSize = u8(s, at + head)
+  result.ends = at + head + 1
+  if result.offSize notin 1 .. 4 or at + head + 1 + (result.count + 1) * result.offSize > s.n:
+    result.count = 0
+    return
+  result.base = at + head + 1 + (result.count + 1) * result.offSize - 1
+  result.at = at + head + 1
+  var v = 0
+  for k in 0 ..< result.offSize: v = min((v shl 8) or u8(s, result.at + result.count * result.offSize + k), s.n)
+  result.ends = result.base + v
+
+proc item(s: CffView; x: CffIndex; i: int): (int, int) =
+  if i < 0 or i >= x.count: return (0, 0)
+  var a, b = 0
+  for k in 0 ..< x.offSize:
+    a = min((a shl 8) or u8(s, x.at + i * x.offSize + k), s.n)
+    b = min((b shl 8) or u8(s, x.at + (i + 1) * x.offSize + k), s.n)
+  cffItem(s, x.base + a, x.base + b)
+
+proc readDict[S: string | CffView](s: S; a, b: int): Table[int, seq[float]] =
   ## A CFF DICT: operator (12 x as 1200 + x) -> its operands. (CFF2's blend in a DICT: the
   ## default values kept.)
   var ops: seq[float]
@@ -336,10 +394,79 @@ proc parseCff*(data: string): CffFont =
         if nm.len > 0 and f.names.hasKey(nm): f.encoding[code] = f.names[nm]
   f
 
-proc cffGlyph*(f: CffFont; gid: int; depthIn = 0): CffPath =
-  ## Glyph `gid`'s outline (its Type 2 charstring run), in font units; an accented glyph made
-  ## of two (endchar's seac) both.
-  if f == nil or gid < 0 or gid >= f.charStrings.len or depthIn > 2: return
+# (what the charstrings' reader asks of a font, of either kind)
+template bytesOf(f: CffFont): string = f.data
+template bytesOf(f: CffView): CffView = f
+proc glyphsIn(f: CffFont): int {.inline.} = f.charStrings.len
+proc glyphsIn(f: CffView): int {.inline.} = f.chars.count
+proc charOf(f: CffFont; g: int): (int, int) {.inline.} = f.charStrings[g]
+proc charOf(f: CffView; g: int): (int, int) {.inline.} = f.item(f.chars, g)
+proc gsubrsIn(f: CffFont): int {.inline.} = f.gsubrs.len
+proc gsubrsIn(f: CffView): int {.inline.} = f.gsubrs.count
+proc gsubr(f: CffFont; k: int): (int, int) {.inline.} = f.gsubrs[k]
+proc gsubr(f: CffView; k: int): (int, int) {.inline.} = f.item(f.gsubrs, k)
+proc subrsIn(f: CffFont; fd: int): int {.inline.} = (if fd >= 0: f.fdSubrs[fd].len else: f.lsubrs.len)
+proc subrsIn(f: CffView; fd: int): int {.inline.} = (if fd >= 0: f.fdSubrs[fd].count else: f.lsubrs.count)
+proc subr(f: CffFont; fd, k: int): (int, int) {.inline.} = (if fd >= 0: f.fdSubrs[fd][k] else: f.lsubrs[k])
+proc subr(f: CffView; fd, k: int): (int, int) {.inline.} = f.item((if fd >= 0: f.fdSubrs[fd] else: f.lsubrs), k)
+proc fdOf(f: CffFont; gid: int): int =
+  ## (the font dict of a CID-keyed font's glyph, -1 none)
+  if f.cid and f.fdSelect.len > gid and int(f.fdSelect[gid]) < f.fdSubrs.len: int(f.fdSelect[gid]) else: -1
+proc fdOf(f: CffView; gid: int): int =
+  if not f.cid or f.fdSubrs.len == 0: return -1
+  result = 0
+  if f.select >= 0:
+    let at = f.select
+    case f.selectKind
+    of 0: result = u8(f, at + 1 + gid)
+    of 3, 4:
+      # (ranges that go up, each from its first glyph on: the last that begins at it or before)
+      let wide = f.selectKind == 4
+      let (head, step) = if wide: (5, 6) else: (3, 3)
+      var lo = 0
+      var hi = min((if wide: u32(f, at + 1) else: u16(f, at + 1)), max(0, f.n - at - head) div step) - 1
+      while lo <= hi:
+        let m = (lo + hi) div 2
+        let r = at + head + m * step
+        if (if wide: u32(f, r) else: u16(f, r)) <= gid:
+          result = if wide: u16(f, r + 4) else: u8(f, r + 2)
+          lo = m + 1
+        else: hi = m - 1
+    else: discard
+  if result >= f.fdSubrs.len: result = -1
+proc sidOf(f: CffView; gid: int): int =
+  ## (a glyph's name's number -- in a font whose glyphs have names --, by its charset)
+  if gid <= 0: return 0
+  let at = f.charsetAt
+  if at <= 2: return gid                         # (ISOAdobe: in order)
+  case u8(f, at)
+  of 0: return u16(f, at + 1 + (gid - 1) * 2)
+  of 1, 2:
+    let wide = u8(f, at) == 2
+    var p = at + 1
+    var g = 1
+    while p < f.n and g <= gid:
+      let left = if wide: u16(f, p + 2) else: u8(f, p + 2)
+      if gid <= g + left: return u16(f, p) + gid - g
+      g += left + 1
+      p += (if wide: 4 else: 3)
+  else: discard
+  0
+proc letterOf(f: CffFont; code: int): int =
+  ## (the glyph of a character of the standard encoding, -1 none)
+  let nm = standardEncoding[code]
+  if nm.len == 0: -1 else: f.names.getOrDefault(nm, -1)
+proc letterOf(f: CffView; code: int): int =
+  let nm = standardEncoding[code]
+  if nm.len == 0 or f.cid: return -1
+  let sid = cffStandardStrings.find(nm)
+  if sid < 0: return -1
+  for g in 1 ..< min(f.chars.count, 65536):
+    if f.sidOf(g) == sid: return g
+  -1
+
+proc glyphRun[F: CffFont | CffView](f: F; gid: int; depthIn = 0): CffPath =
+  if f == nil or gid < 0 or gid >= f.glyphsIn or depthIn > 2: return
   var stack: seq[float]
   var x, y = 0.0
   var nStems = 0
@@ -348,10 +475,8 @@ proc cffGlyph*(f: CffFont; gid: int; depthIn = 0): CffPath =
   var depth = 0
   # (the font's data and subroutines reached where they are -- a `let` would copy them, the
   # whole CFF table, at every call)
-  let fd = if f.cid and f.fdSelect.len > gid and int(f.fdSelect[gid]) < f.fdSubrs.len: int(f.fdSelect[gid]) else: -1
+  let fd = f.fdOf(gid)
   var vsindex = if f.cff2 and fd >= 0 and fd < f.fdVsIndex.len: f.fdVsIndex[fd] else: 0
-  template nSubrs: int = (if fd >= 0: f.fdSubrs[fd].len else: f.lsubrs.len)
-  template subr(k: int): (int, int) = (if fd >= 0: f.fdSubrs[fd][k] else: f.lsubrs[k])
   var path: CffPath
   proc bias(n: int): int = (if n < 1240: 107 elif n < 33900: 1131 else: 32768)
   proc moveTo(nx, ny: float) =
@@ -368,15 +493,13 @@ proc cffGlyph*(f: CffFont; gid: int; depthIn = 0): CffPath =
   proc seac(adx, ady: float; bchar, achar: int) =
     # (an accented letter: the base and the accent of the standard encoding, the accent moved)
     proc glyphOfCode(c: int): int =
-      if c notin 0 .. 255 or defined(retroTiny): return -1
-      let nm = standardEncoding[c]
-      if nm.len == 0: return -1
-      f.names.getOrDefault(nm, -1)
+      when defined(retroTiny): -1
+      else: (if c in 0 .. 255: f.letterOf(c) else: -1)
     let b = glyphOfCode(bchar)
     let a = glyphOfCode(achar)
-    if b > 0: path.add f.cffGlyph(b, depthIn + 1)
+    if b > 0: path.add f.glyphRun(b, depthIn + 1)
     if a > 0:
-      for op in f.cffGlyph(a, depthIn + 1):
+      for op in f.glyphRun(a, depthIn + 1):
         var o = op
         if o.op != 'h':
           o.x1 += adx; o.y1 += ady
@@ -387,7 +510,7 @@ proc cffGlyph*(f: CffFont; gid: int; depthIn = 0): CffPath =
     inc depth
     if depth > 12: return
     var i = a
-    template s: untyped = f.data
+    template s: untyped = f.bytesOf
     while i < b:
       let v = u8(s, i)
       if v >= 32 or v == 28:
@@ -535,14 +658,17 @@ proc cffGlyph*(f: CffFont; gid: int; depthIn = 0): CffPath =
         stack.setLen(0)
       of 10:                                   # callsubr
         if stack.len > 0:
-          let n = int(stack.pop()) + bias(nSubrs)
-          if n >= 0 and n < nSubrs:
-            let (sa, sb) = subr(n)
+          let many = f.subrsIn(fd)
+          let n = int(stack.pop()) + bias(many)
+          if n >= 0 and n < many:
+            let (sa, sb) = f.subr(fd, n)
             run(sa, sb)
       of 29:                                   # callgsubr
         if stack.len > 0:
-          let n = int(stack.pop()) + bias(f.gsubrs.len)
-          if n >= 0 and n < f.gsubrs.len: run(f.gsubrs[n][0], f.gsubrs[n][1])
+          let n = int(stack.pop()) + bias(f.gsubrsIn)
+          if n >= 0 and n < f.gsubrsIn:
+            let (sa, sb) = f.gsubr(n)
+            run(sa, sb)
       of 11: break                             # return
       of 15:                                   # vsindex (CFF2)
         if f.cff2 and stack.len > 0: vsindex = int(stack.pop())
@@ -620,13 +746,79 @@ proc cffGlyph*(f: CffFont; gid: int; depthIn = 0): CffPath =
       else:
         stack.setLen(0)
     dec depth
-  run(f.charStrings[gid][0], f.charStrings[gid][1])
+  let (first, last) = f.charOf(gid)
+  run(first, last)
   if open: path.add ('h', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
   path
 
+proc cffGlyph*(f: CffFont; gid: int; depthIn = 0): CffPath = f.glyphRun(gid, depthIn)
+  ## Glyph `gid`'s outline (its Type 2 charstring run), in font units; an accented glyph made
+  ## of two (endchar's seac) both.
+
+proc cffGlyph*(v: CffView; gid: int): CffPath = v.glyphRun(gid)
+  ## (0.99.51) ... of a table read where it lies.
+
+proc cffView*(p: pointer; n: int): CffView =
+  ## (0.99.51) The CFF or CFF2 table of `n` bytes at `p`, to read glyphs from one at a time (`cffGlyph`): nil when
+  ## it is not one. The bytes stay the caller's: a mapped font file's.
+  if p == nil or n < 8: return nil
+  let v = CffView(p: cast[ptr UncheckedArray[char]](p), n: n, matrix: [0.001, 0, 0, 0.001, 0, 0], select: -1)
+  v.cff2 = u8(v, 0) == 2
+  let hdr = u8(v, 2)
+  var top: Table[int, seq[float]]
+  if v.cff2:
+    let topLen = u16(v, 3)
+    top = v.readDict(hdr, hdr + topLen)
+    v.gsubrs = v.indexAt(hdr + topLen, true)
+  else:
+    let names = v.indexAt(hdr, false)
+    let tops = v.indexAt(names.ends, false)
+    let strs = v.indexAt(tops.ends, false)
+    v.gsubrs = v.indexAt(strs.ends, false)
+    if tops.count == 0: return nil
+    let (a, b) = v.item(tops, 0)
+    top = v.readDict(a, b)
+  proc num(d: Table[int, seq[float]]; op: int; k = 0): int =
+    ## (an operand as a place in the table; 0 none)
+    if d.hasKey(op) and d[op].len > k: int(clamp(d[op][k], 0.0, float(n))) else: 0
+  if top.hasKey(1207) and top[1207].len >= 6:
+    for k in 0 .. 5: v.matrix[k] = top[1207][k]
+  if top.num(17) == 0: return nil
+  v.chars = v.indexAt(top.num(17), v.cff2)
+  if v.chars.count == 0: return nil
+  v.cid = v.cff2 or top.hasKey(1230)
+  v.charsetAt = top.num(15)
+  proc subrsOf(d: Table[int, seq[float]]): tuple[subrs: CffIndex; vsindex: int] =
+    let (size, off) = (d.num(18, 0), d.num(18, 1))
+    if size == 0 or off == 0: return
+    let pr = v.readDict(off, off + size)
+    if pr.num(19) > 0: result.subrs = v.indexAt(off + pr.num(19), v.cff2)
+    result.vsindex = pr.num(22)
+  if v.cid:
+    if top.num(1236) > 0:
+      let fds = v.indexAt(top.num(1236), v.cff2)
+      # (an FDSelect names 256 at most: more are not read)
+      for k in 0 ..< min(fds.count, 256):
+        let (a, b) = v.item(fds, k)
+        let r = subrsOf(v.readDict(a, b))
+        v.fdSubrs.add r.subrs
+        v.fdVsIndex.add r.vsindex
+    if v.cff2 and v.fdSubrs.len == 0: return nil
+    if top.num(1237) > 0:
+      v.select = top.num(1237)
+      v.selectKind = u8(v, v.select)
+  else: v.lsubrs = subrsOf(top).subrs
+  # (a CFF2's variation store: how many regions each blend's deltas are for)
+  if v.cff2 and top.num(24) > 0:
+    let vs = top.num(24) + 2
+    for k in 0 ..< min(u16(v, vs + 6), 4096):
+      v.regions.add u16(v, vs + u32(v, vs + 8 + 4 * k) + 4)
+  v
+
 # ---- the font made one with TrueType outlines ------------------------------------------------------
 
-type QPoint = tuple[x, y: int; on: bool]
+type QPoint* = tuple[x, y: int; on: bool]
+  ## A point of a glyph's outline in whole font units: on it, or a quadratic curve's control.
 
 proc quadsOf(p0x, p0y, c1x, c1y, c2x, c2y, p3x, p3y, tol: float; pts: var seq[QPoint]) =
   ## (a cubic curve as quadratic ones, each within `tol` of it: their controls and ends added;
@@ -658,10 +850,9 @@ proc quadsOf(p0x, p0y, c1x, c1y, c2x, c2y, p3x, p3y, tol: float; pts: var seq[QP
     pts.add (int(round(cx)), int(round(cy)), false)
     pts.add (int(round(bx)), int(round(by)), true)
 
-proc glyfOf*(path: CffPath; m: array[6, float]; upem: int; tol: float;
-            bbox: var tuple[x0, y0, x1, y1: int]; points, contours: var int): string =
-  ## (one glyph's outline as a TrueType glyf entry: its contours turned round -- PostScript's
-  ## outer contours go counterclockwise, TrueType's clockwise --, no instructions)
+proc psContours*(path: CffPath; m: array[6, float]; upem: int; tol: float): seq[seq[QPoint]] =
+  ## (0.99.51) One glyph's outline as TrueType's contours: its cubic curves quadratic ones within `tol` units,
+  ## each contour turned round -- PostScript's outer ones go counterclockwise, TrueType's clockwise.
   proc tx(x, y: float): (float, float) =
     ((m[0] * x + m[2] * y + m[4]) * upem.float, (m[1] * x + m[3] * y + m[5]) * upem.float)
   var cons: seq[seq[QPoint]]
@@ -692,6 +883,11 @@ proc glyfOf*(path: CffPath; m: array[6, float]; upem: int; tol: float;
       (cx, cy) = (ex, ey)
     else: close()
   close()
+  for c in cons.mitems: c.reverse()
+  cons
+
+proc glyfEntry*(cons: seq[seq[QPoint]]; bbox: var tuple[x0, y0, x1, y1: int]; points, contours: var int): string =
+  ## (contours as a TrueType glyf entry, no instructions; `bbox`, `points`, `contours`: grown to it)
   if cons.len == 0: return ""
   var flags, xs, ys: string
   var ends: seq[int]
@@ -699,8 +895,7 @@ proc glyfOf*(path: CffPath; m: array[6, float]; upem: int; tol: float;
   var n = 0
   var x0, y0 = high(int)
   var x1, y1 = low(int)
-  for c in cons.mitems:
-    c.reverse()
+  for c in cons:
     for p in c:
       x0 = min(x0, p.x); y0 = min(y0, p.y); x1 = max(x1, p.x); y1 = max(y1, p.y)
       var fl = if p.on: 1 else: 0
@@ -737,6 +932,49 @@ proc glyfOf*(path: CffPath; m: array[6, float]; upem: int; tol: float;
   bbox = (min(bbox.x0, x0), min(bbox.y0, y0), max(bbox.x1, x1), max(bbox.y1, y1))
   points = max(points, n)
   contours = max(contours, cons.len)
+
+proc glyfOf*(path: CffPath; m: array[6, float]; upem: int; tol: float;
+            bbox: var tuple[x0, y0, x1, y1: int]; points, contours: var int): string =
+  ## (one glyph's outline as a TrueType glyf entry)
+  glyfEntry(psContours(path, m, upem, tol), bbox, points, contours)
+
+proc sfntFile*(outTabs: openArray[(string, string)]): string =
+  ## (0.99.51) A TrueType font file of these tables, in the order of their tags.
+  proc put16(s: var string; at, v: int) =
+    s[at] = char((v shr 8) and 255)
+    s[at + 1] = char(v and 255)
+  proc put32(s: var string; at, v: int) =
+    s.put16(at, (v shr 16) and 0xFFFF)
+    s.put16(at + 2, v and 0xFFFF)
+  # the file: its directory, then the tables, each on four bytes
+  let nt = outTabs.len
+  var es = 0
+  while (1 shl (es + 1)) <= nt: inc es
+  let sr = (1 shl es) * 16
+  result = newString(12 + 16 * nt)
+  result.put32(0, 0x00010000)
+  result.put16(4, nt)
+  result.put16(6, sr)
+  result.put16(8, es)
+  result.put16(10, nt * 16 - sr)
+  proc sum(s: string): uint32 =
+    var i = 0
+    while i < s.len:
+      var w = 0'u32
+      for k in 0 .. 3: w = (w shl 8) or (if i + k < s.len: uint32(ord(s[i + k])) else: 0'u32)
+      result += w
+      i += 4
+  var headAt = -1
+  for i, (tag, body) in outTabs:
+    let r = 12 + 16 * i
+    for k in 0 .. 3: result[r + k] = tag[k]
+    result.put32(r + 4, int(cast[int32](sum(body))))      # (its bits: a checksum over 2^31 on 32-bit too)
+    result.put32(r + 8, result.len)
+    result.put32(r + 12, body.len)
+    if tag == "head": headAt = result.len
+    result.add body
+    while result.len mod 4 != 0: result.add '\0'
+  if headAt >= 0: result.put32(headAt + 8, int(cast[int32](0xB1B0AFBA'u32 - sum(result))))
 
 proc otfToTtf*(data: string; tolerance = -1.0): string =
   ## An OpenType font with CFF outlines (its bytes, beginning "OTTO") made one with TrueType
@@ -815,32 +1053,4 @@ proc otfToTtf*(data: string; tolerance = -1.0): string =
   outTabs.add ("glyf", glyf)
   outTabs.add ("loca", loca)
   outTabs.sort(proc (a, b: (string, string)): int = cmp(a[0], b[0]))
-  # the file: its directory, then the tables, each on four bytes
-  let nt = outTabs.len
-  var es = 0
-  while (1 shl (es + 1)) <= nt: inc es
-  let sr = (1 shl es) * 16
-  result = newString(12 + 16 * nt)
-  result.put32(0, 0x00010000)
-  result.put16(4, nt)
-  result.put16(6, sr)
-  result.put16(8, es)
-  result.put16(10, nt * 16 - sr)
-  proc sum(s: string): uint32 =
-    var i = 0
-    while i < s.len:
-      var w = 0'u32
-      for k in 0 .. 3: w = (w shl 8) or (if i + k < s.len: uint32(ord(s[i + k])) else: 0'u32)
-      result += w
-      i += 4
-  var headAt = -1
-  for i, (tag, body) in outTabs:
-    let r = 12 + 16 * i
-    for k in 0 .. 3: result[r + k] = tag[k]
-    result.put32(r + 4, int(cast[int32](sum(body))))      # (its bits: a checksum over 2^31 on 32-bit too)
-    result.put32(r + 8, result.len)
-    result.put32(r + 12, body.len)
-    if tag == "head": headAt = result.len
-    result.add body
-    while result.len mod 4 != 0: result.add '\0'
-  if headAt >= 0: result.put32(headAt + 8, int(cast[int32](0xB1B0AFBA'u32 - sum(result))))
+  sfntFile(outTabs)

@@ -1,6 +1,6 @@
 # Looks, text and the window
 
-(Retro Nim UI 0.99.49 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.51 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How the app looks: the schemes and the looks (Classic, Glass, Gloss, Harmony, Web, Lumen), fonts and
 text size, the window's frame, the glass material, pictures drawn as nine-patches.
@@ -105,7 +105,8 @@ paper, an embossed bar. `examples/skinned.nim` is a skinned button and a stitche
   and `fieldStyle` for `edit`, `combo`, `searchBox`, `datePicker`: `selected` its ring with the
   keys; `menuButton` and `splitButton` take `buttonStyle`, 0.99.42)
   draws every button your way; `styled(buttonStyle, pill): button("Play")` only a block's. A
-  style whose `face` has no color is off (the look draws). Prefer this to drawing a button by
+  style whose `face` has no color is off (the look draws). `keepLook: true` (0.99.51: `sliderStyle`, `switchStyle`): the
+  look draws the control, in the style's `face`, `selected` and `knob` -- Glass's knob of glass stays. Prefer this to drawing a button by
   hand: keys, focus and screen readers stay the kit's. (0.99.43) Every kind at once from a few
   colors: `styleAll(accent, face, line, ink, muted, radius, bold)` at each frame's start after
   `schemePair` (light and dark follow the scheme; `styleNone()` undoes it); one kind alone:

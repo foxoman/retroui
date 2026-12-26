@@ -13,14 +13,14 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, times, strutils, tables, math, hashes]
+import std/[os, times, strutils, tables, math, hashes, locks]
 import retroui
-import retroui/[floating, native, nerdicons, motion]
+import retroui/[floating, native, nerdicons, motion, offframe, switches]
 import media, player, online
 import retroui/wallpaper
 
 const
-  Version = "2.10.1"
+  Version = "2.12.2"
   AppIcon = staticRead("icon.png")
   # the pill, in design pixels at its Medium size (everything in it is the kit's, and
   # grows and shrinks with the kit's own scale: `setUiScale`)
@@ -45,6 +45,9 @@ var
   shownArt = "\0"
   artSeen = false               # an artwork was shown before (the next one comes in moving)
   artHash: Hash                 # the picture shown, to tell a new one from the same again
+  artAsked = false              # ... one was taken to be made
+  bigFor = "\0"                 # the track whose large cover was asked for on the web
+  bigHas = "\0"                 # ... and came: the session's smaller one is not taken over it
   artSince = 0.0                # when the track changed
   artGot = true                 # its own picture came since (not the last track's again)
   artPending = false            # a picture is asked for, its answer not here yet
@@ -123,9 +126,75 @@ proc pictureOf(data: string; isFile: bool; most: int): Bitmap =
   elif isFile: loadPicture(data, most, most)
   else: pictureFromBytes(data, most, most)
 
+type ArtSet = object
+  ## A track's pictures as the player draws them, made off the frame from the artwork: the
+  ## frame that shows a new cover only takes them (decoding, cutting and blurring it there
+  ## held that frame, and the touch in it, for a tenth of a second on a tablet).
+  key: string
+  accent: Color
+  art, square, cover, blur, poster: Bitmap
+
+var
+  artLock: Lock
+  artMade: seq[ArtSet]          # guarded by artLock: what was made, for the frame to take
+initLock(artLock)
+
+proc makeArt(key, data: string; isFile: bool) =
+  ## The pictures of an artwork (a file's bytes, or the made-up player's file) made on the
+  ## kit's worker; `artMade` has them then.
+  offFrame("now playing: a cover's pictures", proc () =
+    {.cast(gcsafe).}:
+      var s = ArtSet(key: key)
+      # (as large as a tablet shows them, no larger than the artwork is: the tall card's cover
+      # is 380 design pixels wide -- 760 of a tablet's; 256 across were soft there)
+      let whole = pictureOf(data, isFile, 1024)
+      s.accent = accentOf(whole)
+      s.art = cutRound(whole, 256)             # (the record's label and the round artwork)
+      if whole != nil:
+        let side = clamp(min(whole.w, whole.h), 64, 640)
+        s.square = squareOf(whole, side)
+        s.cover = roundedOf(squareOf(whole, min(side, 512)), 0.15)
+        s.blur = if s.square != nil: blurredPicture(squareOf(whole, 256), 24) else: nil
+        s.poster = posterOf(s.square, s.blur, side, side * CardTall div CardW)
+      withLock artLock: artMade.add move(s))
+
+var
+  track: string                                        # what plays, as one name ...
+  trackFor: tuple[pkg, artist, title: string]          # ... made for these
+
 proc refresh(t: float) =
   ## What plays, read again twice a second (and soon after a command); its pictures asked
   ## off the frame when they may have changed, shown when they come.
+  var made: seq[ArtSet]
+  withLock artLock: swap(made, artMade)
+  for s in made.mitems:
+    if s.key != shownArt: continue             # (another track since: its own are on their way)
+    pl.prevArt = pl.art
+    pl.prevCover = pl.cover
+    pl.prevBlur = pl.blur
+    pl.prevPoster = pl.poster
+    pl.fade = if artSeen: 0.0 else: 1.0
+    artSeen = true
+    pl.accent = s.accent
+    pl.art = move s.art
+    pl.square = move s.square
+    pl.cover = move s.cover
+    pl.blur = move s.blur
+    pl.poster = move s.poster
+  # a large cover from the web (lookups on): taken for the track it was asked for
+  # (its name made when what plays changes, not every frame)
+  if trackFor != (now.pkg, now.artist, now.title):
+    trackFor = (now.pkg, now.artist, now.title)
+    track = now.pkg & "\x1f" & now.artist & "\x1f" & now.title
+  for c in takeCovers():
+    if c.key == track and c.art.len > 0 and now.has:
+      bigHas = track
+      artGot = true
+      artNextAt = 0
+      makeArt(shownArt, c.art, false)
+  if onlineSel == 1 and now.has and now.pkg != "demo" and track != bigFor and now.title.len > 0:
+    bigFor = track
+    askCover(track, now.artist, now.title)
   for p in takePictures():
     if p.key == shownArt:
       # (a player gives a new track's title first and its picture a moment later -- or the
@@ -134,29 +203,20 @@ proc refresh(t: float) =
       let h = hash(p.art)
       artPending = false
       let since = epochTime() - artSince
-      if (p.art.len == 0 and since < 6) or (h == artHash and artSeen):
+      if (p.art.len == 0 and since < 6) or (h == artHash and artAsked) or bigHas == track:
         # (not yet: again in a moment -- often at first, then each second; a picture that
         # came and stays the same: done)
+        # (a session that says when its picture changes -- `artStamp`, in the key -- is asked
+        # then; a look again each second besides, as a net; one that says nothing: often)
         artNextAt = if artGot or since > 14: 0.0
+                    elif now.sess.artStamp != 0: epochTime() + 1.0
                     else: epochTime() + (if since < 4: 0.3 else: 1.0)
         continue
       artHash = h
+      artAsked = true
       artGot = true
       artNextAt = epochTime() + 2.5            # (once more: some players send a better one after)
-      pl.prevArt = pl.art
-      pl.fade = if artSeen: 0.0 else: 1.0
-      artSeen = true
-      let whole = pictureOf(p.art, p.files, 512)
-      pl.accent = accentOf(whole)
-      pl.art = cutRound(whole, 192)            # (192 across: all the record's label ever shows)
-      # (the card's: the cover, its blur as the body, and the tall card's body -- made once)
-      pl.prevCover = pl.cover
-      pl.prevBlur = pl.blur
-      pl.prevPoster = pl.poster
-      pl.square = squareOf(whole, 320)
-      pl.cover = roundedOf(squareOf(whole, 224), 0.15)
-      pl.blur = if pl.square != nil: blurredPicture(pl.square, 30) else: nil
-      pl.poster = posterOf(pl.square, pl.blur, 256, 256 * CardTall div CardW)
+      makeArt(p.key, p.art, p.files)
     elif p.key == shownIcon:
       pl.appIcon = cutRound(pictureOf(p.appIcon, p.files, 256), 64)
       extraRaw.setLen 0
@@ -334,7 +394,41 @@ proc main(): ControlStyle =
                ink: if pale: color(38, 38, 42) else: color(255, 255, 255),
                radius: 999, shadow: 4)
 
+proc glassButton(onCover = false): ControlStyle =
+  ## The card's buttons: each a small pane of glass -- a see-through face lighter at its top, a
+  ## hairline of light round it; held, the artwork's colour in it. `onCover`: smoked glass, for
+  ## the ones on the cover itself (which is of any colour, whatever the look).
+  let w = color(255, 255, 255)
+  if onCover:
+    let k = color(10, 10, 14)
+    return ControlStyle(face: paint(withAlpha(k, 96), withAlpha(k, 132)),
+                        hover: paint(withAlpha(k, 130), withAlpha(k, 160)),
+                        pressed: paint(withAlpha(pl.accent, 170)),
+                        selected: paint(withAlpha(mixColor(pl.accent, w, 0.25), 225), withAlpha(pl.accent, 190)),
+                        ink: w, selectedInk: (if lumaOfColor(pl.accent) > 150: color(30, 30, 36) else: w),
+                        border: withAlpha(w, 96), radius: 999, shadow: 2)
+  let d = dark()
+  let ink = if d: color(244, 244, 248) else: color(34, 34, 40)
+  ControlStyle(face: paint(withAlpha(w, if d: 50 else: 170), withAlpha(w, if d: 16 else: 96)),
+               hover: paint(withAlpha(w, if d: 78 else: 210), withAlpha(w, if d: 34 else: 140)),
+               pressed: paint(withAlpha(pl.accent, 150)),
+               selected: paint(withAlpha(mixColor(pl.accent, w, 0.25), 210), withAlpha(pl.accent, 170)),
+               ink: ink, selectedInk: (if lumaOfColor(pl.accent) > 150: color(30, 30, 36) else: w),
+               border: withAlpha(w, if d: 64 else: 220), radius: 999, shadow: 2)
+
+proc glassPlay(): ControlStyle =
+  ## The card's play button: glass in the artwork's colour, a brighter line of light round it.
+  let w = color(255, 255, 255)
+  let pale = lumaOfColor(pl.accent) > 150
+  ControlStyle(face: paint(withAlpha(mixColor(pl.accent, w, 0.42), 226), withAlpha(pl.accent, 176)),
+               hover: paint(withAlpha(mixColor(pl.accent, w, 0.55), 236), withAlpha(pl.accent, 196)),
+               pressed: paint(withAlpha(mixColor(pl.accent, color(0, 0, 0), 0.18), 220)),
+               ink: (if pale: color(30, 30, 36) else: w),
+               border: withAlpha(w, 150), radius: 999, shadow: 6)
+
 proc slideRow(r: Rect; t: float): bool =
+  ## (The kit's own slider, unstyled: the Glass look's knob is a drop of glass that swells
+  ## and bends what is under it while it is held -- a style of the app's own took that away.)
   ## The slider in `r`: the place in the track -- or, after the speaker is pressed, the volume
   ## (true then).
   result = t < volUntil and now.volMax > 0
@@ -388,7 +482,7 @@ proc rightTime(xRight, y: int; s: string; c: Color; st: TextStyle) =
     remainSel = 1 - remainSel
     keep()
 
-proc ownButtonsAt(cx, cy: int) =
+proc ownButtonsAt(cx, cy: int; glass = false) =
   ## The playing app's own buttons (a like, a shuffle), in a row about (cx, cy).
   let n = min(extraPics.len, now.extras.len)
   for i in 0 ..< n:
@@ -397,7 +491,14 @@ proc ownButtonsAt(cx, cy: int) =
     let ex = cx + int((float(i) - float(n - 1) / 2) * float(dp(30))) - side div 2
     let er = rect(ex, cy - side div 2, side, side)
     let hit = control(idOf("np:extra" & $i), er, arButton, now.extras[i].name)
-    if hit.down or hit.hover:
+    if glass:
+      # (the card's: each on a small pane of glass, as its other buttons are)
+      let w = color(255, 255, 255)
+      let c = (float(er.x) + float(side) / 2, float(er.y) + float(side) / 2)
+      disc(c[0], c[1], float(side) / 2 + float(dp(2)),
+           (if hit.down: withAlpha(pl.accent, 150) else: withAlpha(w, if dark(): (if hit.hover: 70 else: 40) else: 170)))
+      ring(c[0], c[1], float(side) / 2 + float(dp(2)), 1.0, withAlpha(w, if dark(): 64 else: 220))
+    elif hit.down or hit.hover:
       disc(float(er.x) + float(side) / 2, float(er.y) + float(side) / 2, float(side) / 2,
            Color(r: pl.accent.r, g: pl.accent.g, b: pl.accent.b, a: (if hit.down: 90 else: 40)))
     if extraPics[i] != nil: drawBitmap(inset(er, dp(3)), extraPics[i])
@@ -450,7 +551,7 @@ proc drawPill(x0, y0: int; t: float; floating: bool; body = true) =
     let st = style(bold = true, size = 1.25)
     let room = mw - (if floating: dp(26) else: 0)
     # (the kit's own gliding line: it asks for its frames only while it moves and is seen)
-    marqueeText(rect(mx, y0 + dp(14), room, lineHeight(st)), title, ink, st, key = "np:title")
+    marqueeText(rect(mx, y0 + dp(14), room, lineHeight(st)), title, ink, st, key = "np:title", fade = 16)
     if floating:
       styled(buttonStyle, flat()):
         if buttonAt("close", rect(mx + mw - dp(24), y0 + dp(10), dp(26), dp(26)), nfTimes): quitApp()
@@ -511,6 +612,7 @@ proc veil(a: float): Color =
 proc tapIn(r: Rect): bool =
   ## A tap in `r` beside the controls -- not a press that moved the window: there the player
   ## is held to move it (the kit's floating window gives the app such a tap).
+  if floatingWindow(): return floatingTap(r)     # (the kit's own: a drag never is one)
   let inside = ui.mx >= r.x and ui.mx < r.x + r.w and ui.my >= r.y and ui.my < r.y + r.h
   if ui.pressed and inside and ui.active == 0:
     tapArmed = true
@@ -558,15 +660,8 @@ proc drawLyrics(area: Rect; ink, soft: Color) =
     lyrRowsFor = rowsKey
     lyrRows.setLen 0
     for ln in lyr.lines:
-      var rows: seq[string]
-      var cur = ""
-      for word in ln.text.splitWhitespace:
-        let tryIt = if cur.len == 0: word else: cur & " " & word
-        if cur.len > 0 and textWidth(tryIt, st) > area.w:
-          rows.add cur
-          cur = word
-        else: cur = tryIt
-      rows.add (if cur.len > 0: cur else: (if ln.text.len == 0: "♪" else: ""))
+      var rows = if ln.text.len > 0: wrapLines(ln.text, area.w, st) else: @["♪"]
+      if rows.len == 0: rows = @[""]
       lyrRows.add rows
   # where each line begins, and the one sung now
   let pos = positionNow(now) + 200
@@ -654,18 +749,15 @@ proc drawCard(x0, y0: int; t: float; floating: bool; open: float; body = true) =
         # alive while it plays, the last track's under it while the new comes in)
         pl.drawBody(pl.poster, pl.prevPoster, float(x0) + float(w) / 2, float(y0) + float(hTall) / 2,
                     float(w), float(hTall), alive = page == 0)
-        # (the veil comes in over the cover's lower part, two pixels a step: no bands)
         let from0 = int(float(hTall) * 0.34 * open)
         let to0 = max(from0 + 1, int(float(hTall) * 0.60 * open))
         let full = if dark(): 0.62 else: 0.7
-        var ya = y0 + from0
-        let step = max(1, dp(2))
-        while ya < y0 + min(h, to0):
-          let k = float(ya - y0 - from0) / float(to0 - from0)
-          let a = full * k * k * (3 - 2 * k)
-          if a > 0.004: fill(rect(x0, ya, w, step), veil(a))
-          ya += step
-        if ya < y0 + h: fill(rect(x0, ya, w, y0 + h - ya), veil(full))
+        # (the veil comes in over the cover's lower part: the kit's gradient, clear to full)
+        let rampTo = min(h, to0)
+        if rampTo > from0:
+          gradientFill(rect(x0, y0 + from0, w, rampTo - from0), veil(0.004),
+                       veil(full * float(rampTo - from0) / float(to0 - from0)))
+        if rampTo < h: fill(rect(x0, y0 + rampTo, w, h - rampTo), veil(full))
         # (the lyrics, the artist: words over the cover -- it goes behind the veil)
         if pageK > 0.01: fill(r, veil(0.84 * pageK))
       else:
@@ -691,14 +783,14 @@ proc drawCard(x0, y0: int; t: float; floating: bool; open: float; body = true) =
       let tx = cover.x + cs + dp(12)
       let room = x0 + w - pad - tx - (if floating: dp(28) else: 0)
       let st = style(bold = true, size = 1.15)
-      marqueeText(rect(tx, y0 + dp(17), room, lineHeight(st)), titleNow(), ink, st, key = "np:title")
+      marqueeText(rect(tx, y0 + dp(17), room, lineHeight(st)), titleNow(), ink, st, key = "np:title", fade = 16)
       pushClip(rect(tx, y0 + dp(41), room, lineHeight(style())))
       text(tx, y0 + dp(41), byNow(), soft, style())
       popClip()
       if floating:
-        styled(buttonStyle, flat()):
+        styled(buttonStyle, glassButton()):
           if buttonAt("close", rect(x0 + w - pad - dp(26), y0 + dp(12), dp(26), dp(26)), nfTimes): quitApp()
-      let sy = y0 + dp(76)
+      let sy = y0 + dp(69)
       let tw = dp(46)
       let volMode = slideRow(rect(x0 + pad + tw, sy, w - 2 * pad - 2 * tw, 0), t)
       timesNow(volMode)
@@ -706,7 +798,7 @@ proc drawCard(x0, y0: int; t: float; floating: bool; open: float; body = true) =
       if volMode: text(x0 + pad, ty, "VOL", soft, small)
       else: text(x0 + pad, ty, timeL, soft, small)
       rightTime(x0 + w - pad, ty, timeR, soft, small)
-      styled(buttonStyle, flat()):
+      styled(buttonStyle, glassButton()):
         let bs = dp(36)
         let by = y0 + h - dp(9) - bs
         let cx = x0 + w div 2
@@ -724,7 +816,7 @@ proc drawCard(x0, y0: int; t: float; floating: bool; open: float; body = true) =
                     (if now.volMax > 0 and now.vol == 0: nfVolumeOff else: nfVolumeUp), glyphs,
                     enabled = now.has and now.volMax > 0):
           volUntil = if volMode: 0.0 else: t + 3
-      styled(buttonStyle, main()):
+      styled(buttonStyle, glassPlay()):
         let bs = dp(44)
         if buttonAt("play", rect(x0 + (w - bs) div 2, y0 + h - dp(5) - bs, bs, bs),
                     (if now.playing: nfPause else: nfPlay), style(size = 1.35), enabled = now.has):
@@ -733,7 +825,7 @@ proc drawCard(x0, y0: int; t: float; floating: bool; open: float; body = true) =
       # ---- tall: the cover on top (pressed: small again), the rest from the bottom up
       let pad = dp(18)
       let b = y0 + h
-      let coverH = max(dp(40), h - dp(196))
+      let coverH = max(dp(40), h - dp(222))
       if not onArt and (pl.cover != nil or pl.prevCover != nil) and page == 0:
         # (on a glass: the cover as a picture of its own, in the pane)
         let side = min(w - 2 * dp(22), coverH - dp(64))
@@ -748,9 +840,8 @@ proc drawCard(x0, y0: int; t: float; floating: bool; open: float; body = true) =
       # made each frame -- the kit's check of the examples at rest, 0.99.29)
       template topButton(k: string; at: int; g: string; on = false): bool =
         let br = rect(at, ty0, tb, tb)
-        disc(float(br.x) + float(tb) / 2, float(br.y) + float(tb) / 2, float(tb) / 2, veil(0.55))
         var hit = false
-        styled(buttonStyle, flat()):
+        styled(buttonStyle, glassButton(onCover = page == 0)):
           hit = buttonAt(k, br, g, down = on)
         hit
       if topButton("small", x0 + dp(12), nfChevronDown):
@@ -783,25 +874,25 @@ proc drawCard(x0, y0: int; t: float; floating: bool; open: float; body = true) =
           keep()
       # the app that plays: its icon, which opens it
       let ic = dp(34)
-      let ir = rect(x0 + w - pad - ic, b - dp(186), ic, ic)
+      let ir = rect(x0 + w - pad - ic, b - dp(212), ic, ic)
       if pl.appIcon != nil: drawBitmap(ir, pl.appIcon)
       if now.has and pl.appIcon != nil and
          control(idOf("np:art"), ir, arButton, "Open " & now.app).clicked:
         mediaCommand(now, "open")
       let room = w - 2 * pad - ic - dp(10)
       let st = style(bold = true, size = 1.35)
-      marqueeText(rect(x0 + pad, b - dp(190), room, lineHeight(st)), titleNow(), ink, st, key = "np:title")
-      pushClip(rect(x0 + pad, b - dp(162), room, lineHeight(style(size = 1.05))))
-      text(x0 + pad, b - dp(162), byNow(), soft, style(size = 1.05))
+      marqueeText(rect(x0 + pad, b - dp(216), room, lineHeight(st)), titleNow(), ink, st, key = "np:title", fade = 16)
+      pushClip(rect(x0 + pad, b - dp(188), room, lineHeight(style(size = 1.05))))
+      text(x0 + pad, b - dp(188), byNow(), soft, style(size = 1.05))
       popClip()
-      let volMode = slideRow(rect(x0 + pad, b - dp(132), w - 2 * pad, 0), t)
+      let volMode = slideRow(rect(x0 + pad, b - dp(158), w - 2 * pad, 0), t)
       timesNow(volMode)
-      let ly = b - dp(104)
+      let ly = b - dp(116)
       text(x0 + pad, ly, timeL, soft, small)
       rightTime(x0 + w - pad, ly, timeR, soft, small)
-      ownButtonsAt(x0 + w div 2, ly + lineHeight(small) div 2)
+      ownButtonsAt(x0 + w div 2, ly + lineHeight(small) div 2, glass = true)
       let cx = x0 + w div 2
-      styled(buttonStyle, flat()):
+      styled(buttonStyle, glassButton()):
         let bs = dp(42)
         let by = b - dp(22) - bs
         let big2 = style(size = 1.45)
@@ -819,7 +910,7 @@ proc drawCard(x0, y0: int; t: float; floating: bool; open: float; body = true) =
                     (if now.volMax > 0 and now.vol == 0: nfVolumeOff else: nfVolumeUp), glyphs,
                     enabled = now.has and now.volMax > 0):
           volUntil = if volMode: 0.0 else: t + 3
-      styled(buttonStyle, main()):
+      styled(buttonStyle, glassPlay()):
         let bs = dp(58)
         if buttonAt("play", rect(cx - bs div 2, b - dp(14) - bs, bs, bs),
                     (if now.playing: nfPause else: nfPlay), style(size = 1.7), enabled = now.has):
@@ -873,7 +964,7 @@ proc drawDrawer(x0, y0, w: int; body = true): int =
       row:
         materialLabel("", "Source", ink = quiet())
         spring()
-        if button(now.app & "  " & nfRefresh):
+        if button(literalLabel(now.app) & "  " & nfRefresh):
           nextSource()
           soon()
     row:
@@ -933,9 +1024,16 @@ glassRecipeDark.frostedShows = 0.28
 glassRecipeLight.clearShows = 0.10
 glassRecipeLight.frostedShows = 0.24
 uiLook = lookGlass
+# The system's own fonts, none of the kit's carried (the build: -d:retroFonts=none, in
+# config.nims) -- the icons' font stays; the lowest lag the system gives (one frame queued for
+# the screen at most; a finger's frames begun just before the refresh).
+setFontFallback([ffSystem])
+setLowLatency(true)
 openApp("Now Playing", PillW, CardTall + 250, id = "net.foxoman.nowplaying", icon = AppIcon,
         version = Version)
 setBareWindow(true)
+# (the GPU draws it, always: never the CPU's frames where auto would choose them)
+setGpuMode(gmGpu)
 
 while beginFrame():
   let t = epochTime()

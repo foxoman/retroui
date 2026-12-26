@@ -456,6 +456,7 @@ proc vdBegin(clear: ptr array[4, float32] = nil): bool =
                                                            elif clear != nil: vdPassClear else: gPass),
                                    framebuffer: gTexes[t - 1].fb, renderArea: VkRect2(w: uint32(w), h: uint32(h)),
                                    clearValueCount: (if clear != nil: 1'u32 else: 0'u32), pClearValues: clear)
+  sendCopies()
   gf.cmdBeginRenderPass(gSlots[gSlot].cmd, addr info, 0)
   gInPass = true
   gPassTex = t
@@ -534,6 +535,12 @@ proc vdFirstPipes(): seq[tuple[p: VdProg; b: VdBlend; rgba: bool]] =
       if getEnv("RETRO_INSTANCING") != "0": result.add (vpInst, bl, rgba)   # (0.99.23)
   result.add (vpBlit, vbCopy, true)
 
+proc vdPassed(): bool =
+  ## (0.99.51, Qaws': Android's emulator gives Vulkan on the processor -- SwiftShader, which ended an app as its
+  ## shaders were made on Android 11 -- beside an OpenGL of the computer's own GPU: OpenGL there, unless
+  ## $RETRO_GPU_API asks for Vulkan)
+  when defined(android): vk.ok and vk.kind == 4 and getEnv("RETRO_GPU_API").len == 0 else: false
+
 proc vdEarly() {.gcsafe.} =
   ## (0.99.35, on the early thread, with the device just made: the shaders, the layouts, the cache
   ## read, the render passes of both images a window may have -- R, G, B, A and B, G, R, A -- and
@@ -541,7 +548,7 @@ proc vdEarly() {.gcsafe.} =
   ## first start made them in its first frame: some 200 ms of a Maleoon's. The app's thread waits
   ## for this thread before it draws with Vulkan, as for the device)
   {.cast(gcsafe).}:
-    if not vk.ok or not vk.graphics or getEnv("RETRO_VULKAN_EARLY_PIPES") == "0": return
+    if not vk.ok or not vk.graphics or vdPassed() or getEnv("RETRO_VULKAN_EARLY_PIPES") == "0": return
     if not loadGlFns(): return
     if gPass == 0:
       var att = VkAttachmentDescription(format: FmtRgba8, samples: 1, loadOp: 0, storeOp: 0, stencilLoadOp: 2,
@@ -574,6 +581,9 @@ proc vdEarly() {.gcsafe.} =
 
 proc vdStart(why: var string): bool {.nimcall.} =
   vdWhy = ""
+  if vulkanReady() and vdPassed():
+    why = "Vulkan is the processor's here (" & vk.name & ")"
+    return false
   var kind = ""
   var a, b: pointer = nil
   var w = vdOffW
@@ -674,6 +684,7 @@ proc vdForgetDevice() =
   if vk.dev != nil and gSwap != 0 and gf.destroySwapchain != nil: gf.destroySwapchain(vk.dev, gSwap, nil)
   if vk.inst != nil and gSurface != 0 and gf.destroySurface != nil: gf.destroySurface(vk.inst, gSurface, nil)
   gf = GlFns()
+  gCopyRegions.setLen(0)
   gTexes.setLen(0)
   gPass = 0
   gCmdPool = 0
@@ -1083,6 +1094,7 @@ proc vdCopyTurned(s, d: int; r: Rect): bool =
   var c = VkImageCopy(srcSub: VkImageSubLayers(aspectMask: 1, layerCount: 1), srcOffset: VkOffset3(x: int32(q.x), y: int32(q.y)),
                       dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
                       extent: VkExtent3(w: uint32(q.w), h: uint32(q.h), d: 1))
+  sendCopies()
   vd.cmdCopyImage(gSlots[gSlot].cmd, gTexes[s - 1].img, LayoutSrc, p.img, LayoutDst, 1, addr c)
   # (its square drawn where the part goes in `d`, each corner reading the picture where it lies)
   let (_, dh) = vdSize(d)
@@ -1139,12 +1151,14 @@ proc vdCopyOut(src: Rect; dst: Tex): bool {.nimcall.} =
                         srcOffsets: [VkOffset3(x: int32(x), y: ys[0]), VkOffset3(x: int32(x + w), y: ys[1], z: 1)],
                         dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
                         dstOffsets: [VkOffset3(y: yd[0]), VkOffset3(x: int32(w), y: yd[1], z: 1)])
+    sendCopies()
     gf.cmdBlitImage(gSlots[gSlot].cmd, gTexes[s - 1].img, LayoutSrc, gTexes[d - 1].img, LayoutDst, 1, addr b, 0)
     return true
   # (both in OpenGL's rows: copied as they lie)
   var r = VkImageCopy(srcSub: VkImageSubLayers(aspectMask: 1, layerCount: 1), srcOffset: VkOffset3(x: int32(x), y: int32(y)),
                       dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
                       extent: VkExtent3(w: uint32(w), h: uint32(h), d: 1))
+  sendCopies()
   vd.cmdCopyImage(gSlots[gSlot].cmd, gTexes[s - 1].img, LayoutSrc, gTexes[d - 1].img, LayoutDst, 1, addr r)
   true
 
@@ -1169,6 +1183,7 @@ proc vdFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
     if d <= 0 or d > gTexes.len or gTexes[d - 1].fb == 0: return false
     vdSetTarget(dst, false)
   let st = vdReadable(int(uint32(src)))
+  let spare = standIn()                  # (0.99.51: before the pass: made within one, its layout's barrier ends it)
   let (tw, th) = vdSize(vdTarget)
   let a = if area.w > 0 and area.h > 0: area else: rect(0, 0, tw, th)
   var quad: array[12, float32]
@@ -1219,7 +1234,7 @@ proc vdFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
       pblock[31] = float32(ih)
     let bytes = if vdUpright(vdTarget): 128'u32 else: uint32(max(4, vdInfoOf(prog).paramBytes))
     vk.f.cmdPushConstants(cmd, vdLayout, StageVertexFragment, 0, bytes, addr pblock[0])
-    var set = vdSet([st, standIn(), standIn()], [false, false, false])
+    var set = vdSet([st, spare, spare], [false, false, false])
     if set != 0:
       vk.f.cmdBindDescriptorSets(cmd, 0, vdLayout, 0, 1, addr set, 0, nil)
       var vbuf = vb
@@ -1258,7 +1273,8 @@ proc vdEffect(e: GpuEffect; src, dst: Tex; params: openArray[float32]): bool {.n
     vdCounted(x)
   let back = vdTarget
   let backFrame = vdTargetFrame
-  let st = if src == Tex(0): standIn() else: vdReadable(int(uint32(src)))
+  let spare = standIn()                  # (before the pass, as in vdFx)
+  let st = if src == Tex(0): spare else: vdReadable(int(uint32(src)))
   vdSetTarget(dst, false)
   var quad = [-1'f32, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]
   let (vb, voff, vp) = ringAlloc(sizeof(quad), 16)
@@ -1270,7 +1286,7 @@ proc vdEffect(e: GpuEffect; src, dst: Tex; params: openArray[float32]): bool {.n
     var pblock: array[32, float32]
     for i in 0 ..< min(params.len, pblock.len): pblock[i] = params[i]
     vk.f.cmdPushConstants(cmd, vdLayout, StageVertexFragment, 0, 128, addr pblock[0])
-    var set = vdSet([st, standIn(), standIn()], [false, false, false])
+    var set = vdSet([st, spare, spare], [false, false, false])
     if set != 0:
       vk.f.cmdBindDescriptorSets(cmd, 0, vdLayout, 0, 1, addr set, 0, nil)
       var vbuf = vb

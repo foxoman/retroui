@@ -7,12 +7,14 @@ scales them again: right on a screen of 100 %, four times too wide on a
 tablet of 200 %, where the words beside the column are cut or go down one
 letter a line -- and seen only there. A control's own `w =` and `h =` are
 the screen's: `button("Clear", w = 60)` is 60 on the tablet too, half as
-wide as its letters want. Write
+wide as its letters want. An avatar's size too: `avatar(name, 22)` is 22 of
+the screen's pixels. Write
 
     row([80, -1]):               not  row([dp(80), -1]):
     dialog open, "Find", 520:    not  dialog open, "Find", dp(520):
     form 110:                    not  form dp(110):
     button("Clear", w = dp(60))  not  button("Clear", w = 60)
+    avatar(name, dp(22))         not  avatar(name, 22)
 
 (`rowPx` takes widths measured on the screen.) It lists each and ends with
 1 when it found one; `--fix` puts right those that are a plain number.
@@ -33,6 +35,9 @@ SCREENS = re.compile(r'\b(button|toolButton|glassButton|edit|combo|comboEdit|com
                      r'spin|searchBox|datePicker|timePicker|dateEdit|timeEdit|slider|passwordEdit|maskEdit|fileEdit|'
                      r'folderEdit|propertyGrid|chart|emptyState|scannerView|cameraView|videoView|exoView|'
                      r'picture|wheelPicker|dial|gauge|progress|progressBar|webView|mapView|memo|image)\(')
+# (0.99.51: these one's `size`, at this place without its name)
+SIZED = re.compile(r'(?<![\w.`])(avatar|avatarGroup)\(')
+SIZE_AT = {'avatar': 1, 'avatarGroup': 2}
 PLAIN = re.compile(r'\b(w|h|width|height) = ([1-9]\d+)\b(?![.\d])')
 DP = re.compile(r'\bdpf?\(')
 WRONG = re.compile(r'not at all|scaled twice|scales twice|, not `|not  |ckNotScaled')
@@ -106,7 +111,21 @@ def bare(line, after=''):
                 p = PLAIN.match(arg, i)
                 if p:
                     at.append((m.group(1), m.end() + p.start(2), m.end() + p.end(2)))
-    return at
+    for m in SIZED.finditer(line):
+        arg = argument(line + after, m.end())
+        depth, place, start = 0, 0, 0
+        for i, c in enumerate(arg + ','):
+            if c in '([{':
+                depth += 1
+            elif c in ')]}':
+                depth -= 1
+            elif c == ',' and depth == 0:
+                p = re.match(r'\s*(size\s*=\s*)?([1-9]\d+)\s*$', arg[start:i])
+                if p and (p.group(1) or place == SIZE_AT[m.group(1)]):
+                    at.append((m.group(1), m.end() + start + p.start(2), m.end() + start + p.end(2)))
+                place += 1
+                start = i + 1
+    return sorted(at, key=lambda x: x[1])
 
 
 def files(names):

@@ -55,6 +55,10 @@ Options:
                      Android 8 and later (an adaptive icon: 108 dp square, its
                      middle 72 dp always seen; the launcher cuts its own shape
                      round them); --icon stays the icon before Android 8
+  --notify-icon:FILE.png   (0.99.51) the small icon of the app's notifications and
+                     services: a shape on nothing (Android draws it in one color);
+                     without it --icon-fg's shape, else the launcher icon, which
+                     the status bar shows as a square
   --shortcut:"Label=action"   a shortcut on the app's icon (a long press on it;
                      repeatable, at most 4 shown): it starts the app, which gets
                      ("shortcut", action) from retroui/notify's notificationActions
@@ -288,6 +292,9 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
   if uses("notify", ["notify", "notifyAt", "setBadge"]) or uses("system", ["notify"]) or
      uses("allow", ["askNotifications"]):
     need("POST_NOTIFICATIONS", "notifications (retroui/notify)")
+  if uses("system", ["speak"]):
+    # (no permission: the voices' services in <queries>, as QUERY_LAUNCHERS is)
+    need("QUERY_VOICES", "the system's voices (retroui/system's speak)")
   if uses("system", ["location"]) or uses("allow", ["askPlace"]):
     need("ACCESS_COARSE_LOCATION", "the place (retroui/system's location)")
     need("ACCESS_FINE_LOCATION", "the place, precise (retroui/system's location)")
@@ -767,8 +774,8 @@ const IconPath = "res/drawable/icon.png"
 type
   ResConfig = enum
     ## (where a value is for: any device; any, its pictures never scaled to the screen's
-    ## density; Android 8 and later, any density -- an adaptive icon)
-    rcAny, rcNoDpi, rcV26
+    ## density; Android 8 and later, any density -- an adaptive icon; 0.99.51: four pixels a dp)
+    rcAny, rcNoDpi, rcV26, rcDense
   ResEntry = object
     key: string
     kind: uint8           ## TString: a file, `path` (or a string's own text there); else `data`
@@ -782,6 +789,7 @@ type
     banner*: bool          ## --banner: a TV's banner
     shortcuts*: seq[string]   ## --shortcut: the launcher's shortcuts' labels
     ime*: bool                ## --ime: what the system reads of the keyboard
+    notify*: bool             ## --notify-icon, or --icon-fg's shape: the notifications' small icon
 
 const
   WidgetIds = ["box", "icon", "title", "text", "button1", "button2", "picture"]
@@ -792,6 +800,7 @@ const
   IconFgPath = "res/drawable-nodpi/icon_fg.png"
   IconBgPath = "res/drawable-nodpi/icon_bg.png"
   BannerPath = "res/drawable-nodpi/banner.png"
+  NotifyIconPath = "res/drawable-xxxhdpi/retro_notify.png"
   ShortcutsXml = "res/xml/shortcuts.xml"
   ImeXml = "res/xml/retro_ime.xml"
 
@@ -806,6 +815,8 @@ proc resTypes(o: ResOptions): seq[(string, seq[ResEntry])] =
     drawables.add ResEntry(key: "icon_fg", kind: TString, path: IconFgPath, cfg: rcNoDpi)
     drawables.add ResEntry(key: "icon_bg", kind: TString, path: IconBgPath, cfg: rcNoDpi)
   if o.banner: drawables.add ResEntry(key: "banner", kind: TString, path: BannerPath, cfg: rcNoDpi)
+  # (its name is asked for by the kit's Java: RetroSystem.smallIcon)
+  if o.notify: drawables.add ResEntry(key: "retro_notify", kind: TString, path: NotifyIconPath, cfg: rcDense)
   result.add ("drawable", drawables)
   var xmls: seq[ResEntry]
   if o.widget:
@@ -849,6 +860,7 @@ proc configBytes(c: ResConfig): Bytes =
     of rcAny: 0
     of rcNoDpi: 0xFFFF
     of rcV26: 0xFFFE                  # (any density)
+    of rcDense: 640
   result[14] = byte(density and 0xFF); result[15] = byte(density shr 8)
   if c == rcV26: result[24] = 26
 
@@ -877,7 +889,7 @@ proc resourceTable(pkg: string; o: ResOptions): Bytes =
         if e.key == k:
           case e.cfg
           of rcAny: discard
-          of rcNoDpi: flags = flags or 0x0100
+          of rcNoDpi, rcDense: flags = flags or 0x0100
           of rcV26: flags = flags or 0x0500
       spec.u32(flags)
     chunks.add spec
@@ -960,7 +972,10 @@ proc shortcutsXml(o: ResOptions; pkg: string; actions: openArray[string]): XNode
 proc imeXml(langs: openArray[string]): XNode =
   ## (0.99.50, --ime: what Android lists of the keyboard -- its settings page, the app's activity; a
   ## subtype for each language)
+  # (0.99.51, `configChanges`: Android 12 on leaves the keyboard's view as it is when the screen turns, its density,
+  # its size or its colors change: made again, on Android 16 it came without a surface now and then)
   result = XNode(name: "input-method", attrs: @[
+    iAttr("configChanges", 0x0101001f, 0x40003FF4, THex),
     sAttr("settingsActivity", 0x01010225, "org.retro.RetroActivity"),
     bAttr("supportsSwitchingToNextInputMethod", 0x010103eb, true)])
   for i, l in langs:
@@ -1144,6 +1159,7 @@ proc protoResources(pkg: string; o: ResOptions): Bytes =
         case e.cfg                                # Configuration: density 18, sdk_version 24
         of rcAny: discard
         of rcNoDpi: cfg.pbInt(18, 0xFFFF)
+        of rcDense: cfg.pbInt(18, 640)
         of rcV26:
           cfg.pbInt(18, 0xFFFE)
           cfg.pbInt(24, 26)
@@ -1975,12 +1991,15 @@ proc openAar(path, work, appId: string; placeholders: seq[(string, string)] = @[
       result.hasRes = true
       break
 
-proc queriesNode(packages: seq[string]; launchers: bool): XNode =
+proc queriesNode(packages: seq[string]; launchers: bool; actions: seq[string] = @[]): XNode =
   ## (<queries>: the packages named, and with `launchers` every app the launcher shows -- seen by
   ## Android 11 on without QUERY_ALL_PACKAGES, which Play asks a reason for -- and, 0.99.18, every
   ## app with a media browser service: a player with no icon in the launcher, its name and icon
-  ## seen too (Now Playing 2.7.1))
+  ## seen too (Now Playing 2.7.1)). `actions` (0.99.51): the services that answer them
   result = XNode(name: "queries")
+  for a in actions:
+    result.kids.add XNode(name: "intent", kids: @[
+      XNode(name: "action", attrs: @[sAttr("name", 0x01010003, a)])])
   for pkg in packages:
     result.kids.add XNode(name: "package", attrs: @[sAttr("name", 0x01010003, pkg)])
   if launchers:
@@ -2452,6 +2471,8 @@ proc main() =
     boot = false                       ## (0.99.34: --boot)
     imeLangs: seq[string]              ## (0.99.50: --ime, the languages it types)
     launchersSeen = false              ## (0.99.34: the launchers' apps in <queries>: sysmon's names)
+    voices = false                     ## (0.99.51: the voices' in <queries>: `speak` found none on Android 11)
+    notifyIcon = ""
     signer = "auto"
     workDir = ""
     variant = ""                       ## (0.99.7: --variant)
@@ -2472,6 +2493,7 @@ proc main() =
       of "icon": iconPath = val
       of "iconfg": iconFg = val
       of "iconbg": iconBg = val
+      of "notifyicon": notifyIcon = val
       of "banner": bannerPath = val
       of "tv": tvApp = true
       of "gameloop": gameLoop = true
@@ -2809,6 +2831,8 @@ proc main() =
       elif p == "android.permission.QUERY_LAUNCHERS":
         if not launchersSeen: echo "  the launchers' apps seen: ", why
         launchersSeen = true
+      elif p == "android.permission.QUERY_VOICES":
+        voices = true
       elif p notin permissions:
         permissions.add p
         echo "  ", p.replace("android.permission.", ""), ": ", why
@@ -2817,8 +2841,18 @@ proc main() =
 
   # 2. manifest, resources, icon
   if iconBg.len > 0 and iconFg.len == 0: die "--icon-bg goes with --icon-fg (the icon's front layer)"
+  # (0.99.51: the notifications' small icon, a shape in white: the one given, else the front layer's own)
+  var statusIcon: Bytes
+  let statusFrom = if notifyIcon.len > 0: notifyIcon else: iconFg
+  if statusFrom.len > 0:
+    try: statusIcon = statusIconPng(readFile(statusFrom).toBytes)
+    except IOError: die "cannot read " & statusFrom
+    except ValueError as e:
+      if notifyIcon.len > 0: die "--notify-icon: " & notifyIcon & ": " & e.msg
+    if notifyIcon.len > 0 and statusIcon.len == 0:
+      die "--notify-icon: " & notifyIcon & " has nothing clear round its shape: the status bar would show a square"
   let res = ResOptions(widget: widget, adaptive: iconFg.len > 0, banner: bannerPath.len > 0,
-                       shortcuts: shortcuts.mapIt(it[0]), ime: imeLangs.len > 0)
+                       shortcuts: shortcuts.mapIt(it[0]), ime: imeLangs.len > 0, notify: statusIcon.len > 0)
   let orient = case orientation
     of "portrait": 7         # sensorPortrait
     of "landscape": 6        # sensorLandscape
@@ -3032,7 +3066,9 @@ proc main() =
       sAttr("name", 0x01010003, "org.retro.RetroIme"),
       sAttr("permission", 0x01010006, "android.permission.BIND_INPUT_METHOD"),
       bAttr("exported", 0x01010010, true),
-      sAttr("process", 0x01010011, ":ime")],
+      sAttr("process", 0x01010011, ":ime"),
+      # (0.99.51: there before the phone's first unlock after a restart: its password is typed with it)
+      bAttr("directBootAware", 0x01010505, true)],
       kids: @[
         XNode(name: "intent-filter", kids: @[XNode(name: "action", attrs: @[
           sAttr("name", 0x01010003, "android.view.InputMethod")])]),
@@ -3082,8 +3118,9 @@ proc main() =
   for f in features.deduplicate:
     manifest.kids.add XNode(name: "uses-feature", attrs: @[sAttr("name", 0x01010003, f),
                                                            bAttr("required", 0x0101028e, false)])
-  if queries.len > 0 or mediaWatch or launchersSeen:
-    manifest.kids.add queriesNode(queries, launchers = mediaWatch or launchersSeen)
+  if queries.len > 0 or mediaWatch or launchersSeen or voices:
+    manifest.kids.add queriesNode(queries, launchers = mediaWatch or launchersSeen,
+                                  actions = if voices: @["android.intent.action.TTS_SERVICE"] else: @[])
   manifest.kids.add app
   # the app's own Java (--java) and manifest entries (--java, --manifest)
   var dexes: seq[string]                    ## (classes2.dex, classes3.dex...)
@@ -3132,6 +3169,7 @@ proc main() =
       else: pngFile(iconBg, "--icon-bg"))
     resXml.add (AdaptiveIcon, adaptiveIconXml(res))
   if res.banner: resFiles.add (BannerPath, pngFile(bannerPath, "--banner"))
+  if res.notify: resFiles.add (NotifyIconPath, statusIcon)
   if shortcuts.len > 0: resXml.add (ShortcutsXml, shortcutsXml(res, id, shortcuts.mapIt(it[1])))
   if imeLangs.len > 0: resXml.add (ImeXml, imeXml(imeLangs))
   if widget:

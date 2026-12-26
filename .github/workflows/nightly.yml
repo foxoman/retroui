@@ -44,17 +44,9 @@ jobs:
         part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Libraries the tests load
         run: sh tools/apt.sh clang libegl1 libgles2 libegl-mesa0
       - name: The headless tests under ASan and UBSan
@@ -72,17 +64,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Libraries the tests load
         run: sh tools/apt.sh clang libegl1 libgles2 libegl-mesa0
       - name: The threaded tests under ThreadSanitizer
@@ -110,17 +94,9 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Valgrind, an X server, the libraries the tests load
         run: sh tools/apt.sh valgrind xvfb xdotool libegl1 libgles2 libegl-mesa0
       - name: Under --mm:atomicArc (Nim 3 keeps it alone, with no cycle collector)
@@ -152,10 +128,9 @@ jobs:
     continue-on-error: true
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Nimony, built
         run: |
           git clone --depth 1 https://github.com/nim-lang/nimony build/nimony
@@ -190,17 +165,9 @@ jobs:
         part: [1, 2]
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Libraries the tests load
         run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers xvfb
       - name: Each test three times
@@ -239,17 +206,9 @@ jobs:
         app: [gallery, filemanager, photo, retroboard, mail, navigator, retrodns, podcast, grow, taskman]
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: X server
         run: sh tools/apt.sh xvfb
       - name: Soak
@@ -270,17 +229,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: X server, ffmpeg and GStreamer
         run: sh tools/apt.sh xvfb ffmpeg gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
       - name: Stream soak
@@ -296,17 +247,9 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - run: sh tools/apt.sh clang
       - name: The mutation fuzzers, long, under the sanitizers
         run: |
@@ -343,17 +286,9 @@ jobs:
             targets: descriptor enginedata develop xmp atn asl csh lut afs parm factory pe pipl nif assets
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: "clang, and the 32-bit libraries its 32-bit run loads (0.99.18: the runner has them no more)"
         run: |
           sudo dpkg --add-architecture i386
@@ -382,17 +317,9 @@ jobs:
         part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: The 32-bit libraries
         run: |
           sudo dpkg --add-architecture i386
@@ -405,17 +332,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-node@v5
         with:
           node-version: "22"

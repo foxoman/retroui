@@ -176,8 +176,10 @@ of 5.1 MB, its first frame 51 ms after it started, 14.5 MB of memory and
 **What keeps it quick.** A scrolled view's pixels are moved instead of drawn again where
 that is cheaper on the machine; a big picture drawn small twice running is drawn from a copy at
 that size; pictures with soft edges are mixed eight pixels at a time (AVX2); the caches of text
-keep the most recently used; frames come with the display on Android, Windows and Wayland; fonts
-with PostScript outlines are made TrueType once and kept. `retrokit fast app.nim` builds with
+keep the most recently used; frames come with the display on Android, Windows and Wayland; a font
+is read from its file letter by letter, of 65,000 Chinese ones only those drawn. While a page glides, the next
+lines' letters are made in the time each frame leaves over, and what background work brings back is spread
+over its frames, 4 ms in each. `retrokit fast app.nim` builds with
 link-time optimization (`--pgo`: taught by a run of the app).
 
 **Taught by how it runs.** Every release build of `retroapk` is given the kit's own profile: which of
@@ -232,7 +234,7 @@ app where it matters -- drawing, a game, a long feed under a finger -- `setLowLa
 
 The late start and the glass's pace are off until they **prove themselves**: the first finger's
 frames are timed as they are, the next one's with it, and the screen's own times say which reached the
-glass sooner -- a verdict with the second drag, kept for each rate the screen has. One that does not
+glass sooner -- a verdict with the second drag, kept for each rate the screen has, and for the next starts, two weeks. One that does not
 help on this device stays off, and the frame report says which it is and why: no room for it in a
 refresh, a system that does not tell its times, no sooner here. `lateStartNow` and `glassPaceNow`
 turn one on or off while the app runs, from a menu say; turned on, it is tried anew.

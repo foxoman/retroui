@@ -12,6 +12,7 @@ import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.UserManager;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.HapticFeedbackConstants;
@@ -42,6 +43,7 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
   static native void resized();
   static native void configured();
   static native void lowMemory();
+  static native void moved(String files);             // (0.99.51: the phone unlocked: the program's own folder)
   // (android_glue.c's, given as it starts)
   static native void nativeWake();
   static native void nativeTouch(int kind, int x, int y);
@@ -102,14 +104,51 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
       loaded = true;
     }
     RetroBackground.app = getApplicationContext();
-    start(this, getAssets(), getFilesDir().getPath(), Build.VERSION.SDK_INT);
+    // (0.99.51, Naqra's 3: after a restart the keyboard types the phone's password, before the app's own folder
+    // can be read: until then its folder is the one that always can, and it is told when the phone is unlocked)
+    open = unlocked(this);
+    start(this, getAssets(), (open ? this : safe(this)).getFilesDir().getPath(), Build.VERSION.SDK_INT);
+    if (!open) {
+      registerReceiver(opened, new IntentFilter("android.intent.action.USER_UNLOCKED"));
+      if (unlocked(this)) opened.onReceive(this, null);     // (just now, before it was listened for)
+    }
     IntentFilter f = new IntentFilter(getPackageName() + TOLD);
     if (Build.VERSION.SDK_INT >= 33) registerReceiver(told, f, 4);      // RECEIVER_NOT_EXPORTED
     else registerReceiver(told, f);
   }
 
+  /** The phone was unlocked once since it started: the app's own folder and settings can be read. */
+  volatile boolean open;
+  static boolean unlocked(Context c) {
+    if (Build.VERSION.SDK_INT < 24) return true;
+    try { return ((UserManager) c.getSystemService(USER_SERVICE)).isUserUnlocked(); } catch (Throwable t) { return true; }
+  }
+  /** The app's storage that can be read before that. */
+  static Context safe(Context c) {
+    if (Build.VERSION.SDK_INT < 24) return c;
+    try { return c.createDeviceProtectedStorageContext(); } catch (Throwable t) { return c; }
+  }
+  /** The folder both runs of the program can read at any time ("ime.files"). */
+  static String common(Context c) {
+    java.io.File d = new java.io.File(safe(c).getFilesDir(), "ime");
+    d.mkdirs();
+    return d.getPath();
+  }
+
+  final BroadcastReceiver opened = new BroadcastReceiver() {
+    @Override public void onReceive(Context c, Intent i) {
+      if (open) return;
+      open = true;
+      moved(getFilesDir().getPath());
+      hear("unlocked");
+    }
+  };
+
   @Override public void onDestroy() {
+    main.removeCallbacks(gone);
+    main.removeCallbacks(looked);
     try { unregisterReceiver(told); } catch (RuntimeException e) { }
+    try { unregisterReceiver(opened); } catch (RuntimeException e) { }
     super.onDestroy();
   }
 
@@ -118,11 +157,42 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
     return pane;
   }
 
+  /** (0.99.51, Naqra's 2: after a change of the screen's density on Android 16 the window sometimes had a view
+   *  and no surface for it: keys that typed, and nothing seen. Looked at once, a moment after the keyboard is
+   *  shown or the screen changed: none, and the view is made again -- three times at most) */
+  int remade;
+  final Runnable looked = new Runnable() {
+    @Override public void run() {
+      if (pane == null || !isInputViewShown()) return;
+      SurfaceHolder h = now;
+      if (h != null && h == pane.getHolder() && h.getSurface() != null && h.getSurface().isValid()) {
+        remade = 0;
+        return;
+      }
+      if (remade++ >= 3) return;
+      setInputView(onCreateInputView());
+      main.postDelayed(this, 700);
+    }
+  };
+  void lookSoon() {
+    main.removeCallbacks(looked);
+    main.postDelayed(looked, 600);
+  }
+
   @Override public boolean onEvaluateFullscreenMode() { return false; }
 
   @Override public void onConfigurationChanged(Configuration c) {
     super.onConfigurationChanged(c);
     configured();
+    // (0.99.51: Android 12 on leaves the keyboard's view as it is -- retroapk's `configChanges` --: its height
+    // and its colors are the service's to see to; before that it makes it again, as ever)
+    if (pane != null) {
+      if (now == null) pane.cover();
+      pane.requestLayout();
+    }
+    if (field != null && night() != dark) tell(field, true);
+    remade = 0;
+    lookSoon();
   }
 
   @Override public void onTrimMemory(int level) {
@@ -185,21 +255,35 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
   @Override public void onStartInputView(EditorInfo info, boolean again) {
     super.onStartInputView(info, again);
     field = info;
+    main.removeCallbacks(gone);           // (from one field to the next: not hidden)
+    tell(info, again);
+    if (now == null) lookSoon();
+  }
+
+  boolean dark;                           // (as the program was told last)
+  void tell(EditorInfo info, boolean again) {
+    dark = night();
     int t = info.inputType;
     int flags = ((t & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
                  && (t & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0 ? 1 : 0)
         | (secretOf(t) ? 2 : 0)
         | ((info.imeOptions & 0x1000000) != 0 ? 4 : 0)          // IME_FLAG_NO_PERSONALIZED_LEARNING
         | ((t & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0 ? 8 : 0)
-        | (again ? 16 : 0) | (night() ? 32 : 0);
+        | (again ? 16 : 0) | (dark ? 32 : 0);
     hear("field\t" + kindOf(t) + "\t" + enterOf(info.imeOptions) + "\t" + capsOf(t) + "\t" + flags + "\t"
          + info.initialSelStart + "\t" + info.initialSelEnd + "\t" + flat(info.packageName) + "\t" + flat(info.hintText));
   }
 
   @Override public void onFinishInputView(boolean finishing) {
     super.onFinishInputView(finishing);
-    hear("hidden");
+    // (0.99.51, Naqra's 5: said only when no other field follows at once -- between two boxes of a code the
+    // finger already on the next key was let go of)
+    main.removeCallbacks(gone);
+    main.postDelayed(gone, 60);
   }
+  final Runnable gone = new Runnable() {
+    @Override public void run() { hear("hidden"); }
+  };
 
   @Override public void onUpdateSelection(int os, int oe, int ns, int ne, int cs, int ce) {
     super.onUpdateSelection(os, oe, ns, ne, cs, ce);
@@ -212,7 +296,16 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
 
   // ---- the window ----
 
-  SharedPreferences kept() { return getSharedPreferences("retro.ime", MODE_PRIVATE); }
+  /** (0.99.51: kept where it can be read before the phone is unlocked; what 0.99.50 kept, moved there once) */
+  SharedPreferences kept() {
+    Context c = safe(this);
+    if (c != this && open && !movedOver) {
+      movedOver = true;
+      try { c.moveSharedPreferencesFrom(this, "retro.ime"); } catch (Throwable t) { }
+    }
+    return c.getSharedPreferences("retro.ime", MODE_PRIVATE);
+  }
+  boolean movedOver;
 
   /** The keyboard's height, dp: what the program asked (`setImeHeight`), else a hand's. */
   int heightDp() {
@@ -352,6 +445,8 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
 
   String asked(final String what, final String arg) {
     if (what.equals("is")) return "1";
+    if (what.equals("files")) return common(this);
+    if (what.equals("open")) return open ? "1" : "0";
     if (what.equals("heard")) {
       synchronized (heard) {
         if (heard.isEmpty()) return "";
@@ -455,6 +550,8 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
   public static String call(final Activity a, String what, String[] args) {
     final InputMethodManager imm = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
     if (what.equals("is")) return "0";
+    if (what.equals("files")) return common(a);
+    if (what.equals("open")) return "1";
     if (what.equals("state")) {
       // (0 not turned on in the system's list, 1 turned on, 2 the one in use)
       String me = a.getPackageName();

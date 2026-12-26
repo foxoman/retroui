@@ -61,6 +61,10 @@ if [ "$quick" != quick ]; then
     step thirty-two-bit sh -c 'RETRO32_UBSAN=1 sh tests/run32.sh $(ls -t tests/test_*.nim | head -12 | xargs -n1 basename | sed "s/\.nim$//")'
   fi
 fi
+# (0.99.51: Vulkan on the CPU, the kept pictures and all, as CI has it)
+if [ "$quick" != quick ] && ls /usr/share/vulkan/icd.d/lvp_icd*.json >/dev/null 2>&1 && command -v xvfb-run >/dev/null; then
+  step vulkan sh tests/vulkan.sh
+fi
 step android-mock sh tests/android_mock/run.sh
 step android-input sh tests/android_input/run.sh
 if [ "$quick" != quick ] && command -v node >/dev/null && command -v clang >/dev/null; then

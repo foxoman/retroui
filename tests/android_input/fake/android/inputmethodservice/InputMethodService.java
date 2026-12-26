@@ -7,9 +7,13 @@ public class InputMethodService extends android.content.Context {
   public InputConnection in;                    // (the field written in: the test's)
   public final StringBuilder keys = new StringBuilder();
   public int hidden;
+  public View view;                             // (the view the window has: `setInputView`)
+  public boolean up;                            // (the keyboard on the screen)
   public void onCreate() { }
   public void onDestroy() { }
   public View onCreateInputView() { return null; }
+  public void setInputView(View v) { view = v; }
+  public boolean isInputViewShown() { return up; }
   public boolean onEvaluateFullscreenMode() { return true; }
   public void onConfigurationChanged(Configuration c) { }
   public void onTrimMemory(int l) { }

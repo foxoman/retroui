@@ -299,7 +299,10 @@ proc hasAny(n: string; words: openArray[string]): bool =
 proc mapPartLow(n, name: string): string =
   ## (`mapPart` of a name already in lower case `n`: nothing made)
   template has(words: openArray[string]): bool = hasAny(n, words)
-  if has(["kgsl", "/dev/mali", "libmali", "[anon:mali", "/dev/dri", "dmabuf", "dma_buf", "gralloc",
+  # (0.99.51: the program first: one in a folder named "vulkan" was the GPU's driver)
+  if n.endsWith("libmain.so") or (when defined(windows): false else: name == appFile):
+    "the program's own code"
+  elif has(["kgsl", "/dev/mali", "libmali", "[anon:mali", "/dev/dri", "dmabuf", "dma_buf", "gralloc",
           "vulkan", "libgles", "libegl", "libglx", "libgl.so", "libgl_", "adreno", "libgsl", "glnext",
           "maleoon", "libpvr", "libdrm", "gallium", "_dri.so", "/dri/", "nvidia", "libgbm"]):
     "the GPU's driver"
@@ -316,8 +319,6 @@ proc mapPartLow(n, name: string): string =
     "the native heap"
   elif has(["[stack", "stack_and_tls", "signal stack"]): "stacks"
   elif has([".ttf", ".otf", ".ttc", "/fonts/"]): "fonts mapped"
-  elif n.endsWith("libmain.so") or (when defined(windows): false else: name == appFile):
-    "the program's own code"
   elif ".so" in n: "libraries"
   else: "the rest"
 
@@ -685,6 +686,10 @@ proc trimSoon(now: MonoTime) =
   offFrame(proc () {.gcsafe.} =
     {.cast(gcsafe).}: purgeHeap()
   , "memory: what was let go of given back to the system")
+
+proc trimHeapSoon*() =
+  ## (0.99.51) `trimHeap` beside the app's frames, on the kit's own thread: after something large was let go of.
+  trimSoon(getMonoTime())
 
 proc tell(level: MemoryPressure) =
   told = level

@@ -39,12 +39,12 @@
 ## decode pictures: a folder is shown while its thumbnails are still
 ## being made, and a question nobody answers holds up no picture.
 
-import std/[locks, tables, os, times, strutils]
-import gfx, files, imaging, core, thumbcache, docfs
+import std/[locks, tables, os, times, strutils, monotimes]
+import gfx, files, imaging, core, thumbcache, docfs, frameprof
 from uirelays/input import getTicks
 from uirelays/services import places
 when compileOption("threads"):
-  import std/[typedthreads, cpuinfo, monotimes]   # (0.99.39: the clock only threads wait on -- the web's has none)
+  import std/[typedthreads, cpuinfo]
   import parallel
 
 type
@@ -133,6 +133,7 @@ var
   # UI thread only:
   callbacks: Table[int, TaskDone]  # ticket -> who wants the result
   unclaimed: seq[TaskResult]       # results without a callback, for `finished`
+  heldBack: seq[TaskResult]        # (0.99.51: finished while a page moves, their callbacks not run yet, in order)
   pendingCount = 0                 # asked and not yet handed over
 
 proc takeNext(): Task =
@@ -366,6 +367,11 @@ proc folderAsync*(path: string; showHidden = false; priority = 10; group = 0;
   submit(Task(kind: tkFolder, path: path, hidden: showHidden, priority: priority,
               group: group, quick: quick), onDone)
 
+const CallbackNames: array[TaskKind, string] = [
+  "background work done: a picture's callback", "background work done: a folder's callback",
+  "background work done: a page's callback", "background work done: an answer's callback"]
+  ## (0.99.51: named in the frame report, by what each was for)
+
 proc takeDone() =
   ## Moves what the workers finished to the UI thread's side, running the
   ## callbacks.
@@ -387,16 +393,30 @@ proc takeDone() =
       inc askerCount
       withLock lock: sh.tookAt = getTicks()         # (the next one a third of a second on)
   if more: wakeIn(15)
-  if got.len == 0: return
+  if got.len == 0 and heldBack.len == 0: return
   ui.redraw = true
-  for r in got.mitems:
+  # (0.99.51, Ramsa TV's 5: 15 ms of "its callbacks" in one frame of a gliding page: a dozen posters done at once.
+  # While a page moves their callbacks have 4 ms of a frame, one at least, and the next frames the rest)
+  for r in got.mitems: heldBack.add move r
+  let moves = pageMoving()
+  let t0 = getMonoTime()
+  var n = 0
+  while n < heldBack.len:
+    if n > 0 and moves and (getMonoTime() - t0).inMicroseconds > 4000: break
+    var r = move heldBack[n]
+    inc n
     dec pendingCount
     let cb = callbacks.getOrDefault(r.ticket, nil)
     if cb != nil:
       callbacks.del r.ticket
-      cb(r)
+      profiled(CallbackNames[r.kind]): cb(r)
     else:
       unclaimed.add move r
+  if n == heldBack.len: heldBack.setLen(0)
+  else:
+    for i in n ..< heldBack.len: heldBack[i - n] = move heldBack[i]
+    heldBack.setLen(heldBack.len - n)
+    wakeIn(1)
 
 proc cancelTasks*(kind: TaskKind; group = -1) =
   ## Drops the requests of `kind` (of `group`; -1: of any group) that have

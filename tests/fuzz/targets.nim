@@ -92,7 +92,12 @@ proc fuzzOne*(target, s: string) =
     # (and shaped: its GSUB, GPOS and GDEF -- Arabic joined, Latin kerned)
     discard f.shape([0x628, 0x633, 0x645, 0x20, 0x627, 0x644, 0x644, 0x647], rtl = true)
     discard f.shape([0x41, 0x56, 0x66, 0x66, 0x69, 0x20, 0x54, 0x6F], rtl = false)
-  of "cff": discard parseCff(s)
+  of "cff":
+    discard parseCff(s)
+    # (0.99.51: ... and as a face reads it, a glyph at a time where it lies)
+    if s.len > 0:
+      let v = cffView(unsafeAddr s[0], s.len)
+      for g in 0 ..< 48: discard v.cffGlyph(g)
   of "mime":
     tried: discard parseMime(s)
     tried: discard parseAddresses(s)

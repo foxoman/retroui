@@ -952,6 +952,8 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
   # boxes of `checkboxes`, then the columns; a totals row at the bottom
   let rhW = if rowHeaders: dp(16) else: 0
   let boxW = rhW + (if checkboxes: (if fingers(): dp(28) else: dp(18)) else: 0)
+  # (0.99.49: the first column's words in from the chosen row's rounded end)
+  let padL = if glassLook() and boxW == 0: (if lumenLook(): dp(10) else: dp(7)) else: 0
   let iconW = if icon != nil: max(20, ItemH + 2) else: 0
   var totalW = boxW
   for c in cols: totalW += c.width
@@ -1090,6 +1092,9 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
               if bandAt(ri) != nil: continue
               let bold = styleOf != nil and styleOf(ri, i).bold
               wide = max(wide, textWidth(cellOf(ri, i), bold) + dp(12) + (if i == 0: iconW else: 0))
+          # (0.99.51: with the first and the last one's own margins)
+          if i == 0: wide += padL
+          if i == cols.high and glassLook(): wide += dp(6)
           cols[i].width = clamp(wide, dp(24), max(dp(24), area.w))
           resizing.id = 0
         else:
@@ -1645,14 +1650,14 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
     if focused: dots(rect(q.x + dp(2), q.y + dp(2), q.w - dp(4), q.h - dp(4)), ink)
   # (0.99.49: a header's title and its column's words start and end at the same place -- the title
   # stood 4 to the right --, the first and the last column's in from the chosen row's ends)
-  let padL = if glass and boxW == 0: (if lumenLook(): dp(10) else: dp(7)) else: 0
   let lastEnd = x0 + (block: (var w = 0; for c in cols: w += c.width; w)) - (if nFrozen == 0: sx else: 0)
   let padR = if glass and lastEnd > area.x + area.w - dp(10): dp(6) else: 0
   template words(i: int; q: Rect; wide: int): Rect =
-    # (`wide`: the words' own width -- a cell they only just fit is not cut for it)
-    let spare = max(0, q.w - dp(9) - wide)
-    let l = if i == 0: min(padL, spare) else: 0
-    rect(q.x + l, q.y, q.w - l - (if i == cols.high: min(padR, spare - l) else: 0), q.h)
+    # (`wide`: the words' own width -- a cell they only just fit gives up its end's margin, not their
+    # last letter. 0.99.51: never its start's: a name cut short, or as long as its cell, stood 7 to the left of
+    # the names over it and under it)
+    let l = if i == 0: min(padL, max(0, q.w - dp(24))) else: 0
+    rect(q.x + l, q.y, q.w - l - (if i == cols.high: min(padR, max(0, q.w - l - dp(9) - wide)) else: 0), q.h)
   if glass:
     let band = rect(area.x, area.y, fr.w - 2, hdrH)
     if vBar:

@@ -44,7 +44,7 @@ public class RetroService extends Service {
     } else {
       b = new Notification.Builder(c);
     }
-    b.setSmallIcon(c.getApplicationInfo().icon)
+    b.setSmallIcon(RetroSystem.smallIcon(c))
      .setContentTitle(p.getString("title", ""))
      .setContentText(p.getString("text", ""))
      .setOngoing(true)

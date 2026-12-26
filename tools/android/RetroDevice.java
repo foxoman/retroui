@@ -29,13 +29,20 @@ public class RetroDevice {
 
   /** (RetroActivity: an intent came -- its link kept when it is a VIEW of one) */
   static void takeLink(Intent i) {
-    if (i == null || !Intent.ACTION_VIEW.equals(i.getAction())) return;
-    String d = i.getDataString();
+    String d = linkOf(i);
     if (d == null) return;
-    // (a file opened is sharedIn's: content: and file: are not links)
-    if (d.startsWith("content:") || d.startsWith("file:")) return;
     synchronized (links) { links.add(d); }
+    // (taken once: not again when the activity is made again)
+    i.setAction(Intent.ACTION_MAIN);
     RetroActivity.posted();
+  }
+
+  /** (0.99.51) The link `i` opens, null when it is something else -- a file opened is sharedIn's: content: and
+   *  file: are not links. */
+  static String linkOf(Intent i) {
+    if (i == null || !Intent.ACTION_VIEW.equals(i.getAction())) return null;
+    String d = i.getDataString();
+    return d == null || d.startsWith("content:") || d.startsWith("file:") ? null : d;
   }
 
   public static String takeLink() {

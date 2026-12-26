@@ -18,7 +18,8 @@ public class View {
   protected void onMeasure(int a, int b) { }
   public void measure(int a, int b) { onMeasure(a, b); }
   protected void setMeasuredDimension(int a, int b) { w = a; h = b; }
-  public void requestLayout() { }
+  public int laid;                              // (how often it asked to be laid out)
+  public void requestLayout() { laid++; }
   public void setBackgroundColor(int c) { }
   public void setBackground(Object o) { }
   public void setHapticFeedbackEnabled(boolean b) { }

@@ -2151,56 +2151,6 @@ proc clipPoly(pts: var seq[array[4, float32]]; cl: Rect) =
 
 var turnedPts: seq[array[4, float32]]
 
-proc gpuTurned(c: Cmd; clip: Rect) =
-  ## A picture turned and scaled (`drawBitmapTurned`), or a part of it mirrored and tinted
-  ## (`drawBitmapPart`, a sprite): each of its tiles under the part a turned quad, cut to the
-  ## clip. Parts of one picture one after another: one batch, one draw.
-  let b = frameBitmaps[c.b]
-  if b.px.len < b.w * b.h or b.w <= 0 or b.h <= 0: return
-  let cl = intersect(clip, devClip(c.clip))
-  if cl.w <= 0 or cl.h <= 0: return
-  let t = turnedOf(c)
-  if t.sw <= 0 or t.sh <= 0: return
-  let e = syncBitmap(b)
-  let kx = t.w / float32(t.sw)
-  let ky = t.h / float32(t.sh)
-  let al = uint8(clamp(c.mag, 0, 255))
-  let flipX = (c.flags and 2) != 0
-  let flipY = (c.flags and 4) != 0
-  let linear = (c.flags and 1) == 0
-  # (the tint as the vertex's colors: white none -- the shader takes them away from one)
-  let tint = 0xFFFFFF'u32 and not t.tint
-  template at(px, py: float32): array[2, float32] =
-    # (a point of the picture, its pixels, to the screen)
-    (let ux = (if flipX: float32(t.sx + t.sw) - px else: px - float32(t.sx));
-     let uy = (if flipY: float32(t.sy + t.sh) - py else: py - float32(t.sy));
-     let lx = ux * kx - t.w / 2; let ly = uy * ky - t.h / 2;
-     [t.cx + lx * t.co - ly * t.si, t.cy + lx * t.si + ly * t.co])
-  for tl in e.tiles:
-    let x0 = max(tl.x, t.sx)
-    let y0 = max(tl.y, t.sy)
-    let x1 = min(tl.x + tl.w, t.sx + t.sw)
-    let y1 = min(tl.y + tl.h, t.sy + t.sh)
-    if x0 >= x1 or y0 >= y1: continue
-    let (u0, v0) = tl.tileUv(float32(x0 - tl.x) / float32(tl.w), float32(y0 - tl.y) / float32(tl.h))
-    let (u1, v1) = tl.tileUv(float32(x1 - tl.x) / float32(tl.w), float32(y1 - tl.y) / float32(tl.h))
-    let p0 = at(float32(x0), float32(y0))
-    let p1 = at(float32(x1), float32(y0))
-    let p2 = at(float32(x1), float32(y1))
-    let p3 = at(float32(x0), float32(y1))
-    if t.si == 0 and t.co == 1 and not flipX and not flipY:
-      # (straight: a quad cut to the clip, no shape to cut)
-      quad(p0[0], p0[1], p2[0], p2[1], u0, v0, u1, v1, tint, al, ModeBitmap, cl, tex = tl.tex,
-           linear = linear)
-      continue
-    turnedPts.setLen(4)
-    turnedPts[0] = [p0[0], p0[1], u0, v0]
-    turnedPts[1] = [p1[0], p1[1], u1, v0]
-    turnedPts[2] = [p2[0], p2[1], u1, v1]
-    turnedPts[3] = [p3[0], p3[1], u0, v1]
-    clipPoly(turnedPts, cl)
-    polyTex(turnedPts, tl.tex, linear, al, tint)
-
 var meshPts, meshSpare: seq[array[8, float32]]
   ## (0.99.31: a mesh's triangle cut to a tile of its picture and to the clip -- x, y, u, v and the
   ## vertex's colors -- kept from frame to frame: a mesh drawn makes none)
@@ -2221,6 +2171,142 @@ proc meshCut(axis: int; at, side: float32) =
       for k in 0 .. 7: m[k] = a[k] + (b[k] - a[k]) * t
       meshSpare.add m
   swap(meshPts, meshSpare)
+
+proc meshEmit(tex: Tex; linear: bool) =
+  ## (`meshPts`, a convex shape, drawn from `tex` as a fan of triangles)
+  if meshPts.len < 3: return
+  if batches.len > 0 and (batches[^1].lcd != 0 or batches[^1].inst):
+    batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)
+  elif batches.len == 0 or batches[^1].tex != tex or batches[^1].linear != linear:
+    if batches.len > 0 and batches[^1].tex == Tex(0) and batches[^1].count == 0:
+      batches[^1].tex = tex
+      batches[^1].linear = linear
+    else:
+      batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)
+  let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
+  template v(q: array[8, float32]) =
+    verts.add Vtx(x: q[0], y: q[1], u: q[2], v: q[3], mode: md,
+                  col: [uint8(clamp(q[4] + 0.5, 0, 255)), uint8(clamp(q[5] + 0.5, 0, 255)),
+                        uint8(clamp(q[6] + 0.5, 0, 255)), uint8(clamp(q[7] + 0.5, 0, 255))])
+  for i in 1 ..< meshPts.len - 1:
+    v(meshPts[0]); v(meshPts[i]); v(meshPts[i + 1]); v(meshPts[i + 1])
+    batches[^1].count += 4
+
+proc edgeShows(b: Bitmap; sx, sy, sw, sh: int): bool =
+  ## (the part `sx`, `sy`, `sw` x `sh` of `b` has pixels that show along its border: what ends there is cut, not
+  ## faded by the picture itself. Looked at in 20 places: a sprite in its clear margin costs what it did)
+  if b.opaque: return true
+  for i in 0 .. 4:
+    let x = sx + (sw - 1) * i div 4
+    let y = sy + (sh - 1) * i div 4
+    if (b.px[sy * b.w + x] or b.px[(sy + sh - 1) * b.w + x] or b.px[y * b.w + sx] or
+        b.px[y * b.w + sx + sw - 1]) shr 24 > 8: return true
+
+type TurnedPic = object
+  ## (a turned picture as `gpuTurned` draws it: its middle, turn and size on the screen, the part of it, mirrored)
+  cx, cy, co, si, w2, h2, kx, ky, x0, y0, x1, y1: float32
+  flipX, flipY: bool
+
+proc at(t: TurnedPic; px, py: float32): array[2, float32] =
+  ## (a point of the picture, its pixels, to the screen)
+  let lx = (if t.flipX: t.x1 - px else: px - t.x0) * t.kx - t.w2
+  let ly = (if t.flipY: t.y1 - py else: py - t.y0) * t.ky - t.h2
+  [t.cx + lx * t.co - ly * t.si, t.cy + lx * t.si + ly * t.co]
+
+proc turnedStrip(t: TurnedPic; tl: TexTile; cl: Rect; linear: bool; tint: uint32;
+                 pts: array[4, array[3, float32]]) =
+  ## (four points of the picture -- x, y, how much of them shows --, past its edge too: its texture's is the edge's
+  ## there; cut to the clip and drawn)
+  meshPts.setLen(4)
+  for i in 0 .. 3:
+    let p = t.at(pts[i][0], pts[i][1])
+    let (u, v) = tl.tileUv((clamp(clamp(pts[i][0], t.x0, t.x1), float32(tl.x), float32(tl.x + tl.w)) - float32(tl.x)) /
+                             float32(tl.w),
+                           (clamp(clamp(pts[i][1], t.y0, t.y1), float32(tl.y), float32(tl.y + tl.h)) - float32(tl.y)) /
+                             float32(tl.h))
+    meshPts[i] = [p[0], p[1], u, v, float32((tint shr 16) and 255), float32((tint shr 8) and 255),
+                  float32(tint and 255), pts[i][2]]
+  meshCut(0, float32(cl.x), 1)
+  meshCut(0, float32(cl.x + cl.w), -1)
+  meshCut(1, float32(cl.y), 1)
+  meshCut(1, float32(cl.y + cl.h), -1)
+  meshEmit(tl.tex, linear)
+
+proc gpuTurned(c: Cmd; clip: Rect) =
+  ## A picture turned and scaled (`drawBitmapTurned`), or a part of it mirrored and tinted
+  ## (`drawBitmapPart`, a sprite): each of its tiles under the part a turned quad, cut to the
+  ## clip. Parts of one picture one after another: one batch, one draw.
+  let b = frameBitmaps[c.b]
+  if b.px.len < b.w * b.h or b.w <= 0 or b.h <= 0: return
+  let cl = intersect(clip, devClip(c.clip))
+  if cl.w <= 0 or cl.h <= 0: return
+  let t = turnedOf(c)
+  if t.sw <= 0 or t.sh <= 0: return
+  let e = syncBitmap(b)
+  let al = uint8(clamp(c.mag, 0, 255))
+  let linear = (c.flags and 1) == 0
+  # (the tint as the vertex's colors: white none -- the shader takes them away from one)
+  let tint = 0xFFFFFF'u32 and not t.tint
+  let pic = TurnedPic(cx: t.cx, cy: t.cy, co: t.co, si: t.si, w2: t.w / 2, h2: t.h / 2, kx: t.w / float32(t.sw),
+                      ky: t.h / float32(t.sh), x0: float32(t.sx), y0: float32(t.sy), x1: float32(t.sx + t.sw),
+                      y1: float32(t.sy + t.sh), flipX: (c.flags and 2) != 0, flipY: (c.flags and 4) != 0)
+  # (0.99.51, Now Playing's: its outer edge faded over a pixel, half of it past the picture's own edge, as the CPU's
+  # is -- a cover turned a little, one that grows, showed steps. Where the edges lie on whole pixels, where the
+  # picture itself fades before them and for one drawn by its nearest pixels: as it was)
+  let straight = t.si == 0 and t.co == 1
+  template whole(v: float32): bool = abs(v - round(v)) < 0.01
+  let soft = linear and t.w >= 2 and t.h >= 2 and
+             not (straight and whole(t.cx - pic.w2) and whole(t.cx + pic.w2) and
+                  whole(t.cy - pic.h2) and whole(t.cy + pic.h2)) and edgeShows(b, t.sx, t.sy, t.sw, t.sh)
+  let fx = 0.5'f32 / pic.kx                             # (half a pixel of the screen, in the picture's)
+  let fy = 0.5'f32 / pic.ky
+  for tl in e.tiles:
+    let x0 = max(tl.x, t.sx)
+    let y0 = max(tl.y, t.sy)
+    let x1 = min(tl.x + tl.w, t.sx + t.sw)
+    let y1 = min(tl.y + tl.h, t.sy + t.sh)
+    if x0 >= x1 or y0 >= y1: continue
+    if soft:
+      # (the sides of the tile that are the picture's: what is inside them drawn whole, a strip along each faded)
+      let side = [x0 == t.sx, y0 == t.sy, x1 == t.sx + t.sw, y1 == t.sy + t.sh]
+      let edge = [float32(x0), float32(y0), float32(x1), float32(y1)]
+      var inn, outer: array[4, float32]
+      for k in 0 .. 3:
+        let by = if not side[k]: 0'f32 elif (k and 1) == 0: fx else: fy
+        inn[k] = if k < 2: edge[k] + by else: edge[k] - by
+        outer[k] = if k < 2: edge[k] - by else: edge[k] + by
+      if inn[2] > inn[0] and inn[3] > inn[1]:
+        let a = float32(al)
+        # (its corners, round from the top left)
+        const (cornerX, cornerY) = ([0, 2, 2, 0], [1, 1, 3, 3])
+        var whole4: array[4, array[3, float32]]
+        for k in 0 .. 3: whole4[k] = [inn[cornerX[k]], inn[cornerY[k]], a]
+        turnedStrip(pic, tl, cl, linear, tint, whole4)
+        for k in 0 .. 3:
+          # (the top, right, bottom and left strip, from corner k to the next)
+          if not side[[1, 2, 3, 0][k]]: continue
+          let n = (k + 1) and 3
+          turnedStrip(pic, tl, cl, linear, tint, [[outer[cornerX[k]], outer[cornerY[k]], 0'f32],
+                                                  [outer[cornerX[n]], outer[cornerY[n]], 0'f32], whole4[n], whole4[k]])
+        continue
+    let (u0, v0) = tl.tileUv(float32(x0 - tl.x) / float32(tl.w), float32(y0 - tl.y) / float32(tl.h))
+    let (u1, v1) = tl.tileUv(float32(x1 - tl.x) / float32(tl.w), float32(y1 - tl.y) / float32(tl.h))
+    let p0 = pic.at(float32(x0), float32(y0))
+    let p2 = pic.at(float32(x1), float32(y1))
+    if straight and not pic.flipX and not pic.flipY:
+      # (straight: a quad cut to the clip, no shape to cut)
+      quad(p0[0], p0[1], p2[0], p2[1], u0, v0, u1, v1, tint, al, ModeBitmap, cl, tex = tl.tex,
+           linear = linear)
+      continue
+    let p1 = pic.at(float32(x1), float32(y0))
+    let p3 = pic.at(float32(x0), float32(y1))
+    turnedPts.setLen(4)
+    turnedPts[0] = [p0[0], p0[1], u0, v0]
+    turnedPts[1] = [p1[0], p1[1], u1, v0]
+    turnedPts[2] = [p2[0], p2[1], u1, v1]
+    turnedPts[3] = [p3[0], p3[1], u0, v1]
+    clipPoly(turnedPts, cl)
+    polyTex(turnedPts, tl.tex, linear, al, tint)
 
 proc gpuMesh(c: Cmd; clip: Rect) =
   ## (0.99.31) A picture over a mesh (`drawBitmapMesh`): each cell two triangles, each cut to the
@@ -2243,24 +2329,6 @@ proc gpuMesh(c: Cmd; clip: Rect) =
       cast[float32](imgArena[base + k * 5 + 2]), cast[float32](imgArena[base + k * 5 + 3]),
       float32(255 - ((t shr 16) and 255)), float32(255 - ((t shr 8) and 255)), float32(255 - (t and 255)),
       al * float32(t shr 24) / 255])
-  proc emit(tex: Tex; linear: bool) =
-    if meshPts.len < 3: return
-    if batches.len > 0 and (batches[^1].lcd != 0 or batches[^1].inst):
-      batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)
-    elif batches.len == 0 or batches[^1].tex != tex or batches[^1].linear != linear:
-      if batches.len > 0 and batches[^1].tex == Tex(0) and batches[^1].count == 0:
-        batches[^1].tex = tex
-        batches[^1].linear = linear
-      else:
-        batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)
-    let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
-    template v(q: array[8, float32]) =
-      verts.add Vtx(x: q[0], y: q[1], u: q[2], v: q[3], mode: md,
-                    col: [uint8(clamp(q[4] + 0.5, 0, 255)), uint8(clamp(q[5] + 0.5, 0, 255)),
-                          uint8(clamp(q[6] + 0.5, 0, 255)), uint8(clamp(q[7] + 0.5, 0, 255))])
-    for i in 1 ..< meshPts.len - 1:
-      v(meshPts[0]); v(meshPts[i]); v(meshPts[i + 1]); v(meshPts[i + 1])
-      batches[^1].count += 4
   template tri(k0, k1, k2: int) =
     let p0 = vert(k0)
     let p1 = vert(k1)
@@ -2294,7 +2362,7 @@ proc gpuMesh(c: Cmd; clip: Rect) =
           let (tu, tv) = tl.tileUv((q[2] - tx0) / float32(tl.w), (q[3] - ty0) / float32(tl.h))
           q[2] = tu
           q[3] = tv
-        emit(tl.tex, linear)
+        meshEmit(tl.tex, linear)
   for r in 0 ..< rows:
     for q in 0 ..< cols:
       let k00 = r * (cols + 1) + q
@@ -3217,8 +3285,11 @@ proc gpuSelfTest(): bool =
   for v in m.a.mitems: v = 128
   maskQuad(0xFFFF_FFFF'u64, addr m, 16, 0, 0xFFFFFF'u32, all)
   flushDraw()
-  var px: seq[uint32]
-  for x in [1, 8, 9, 17]: be.readBack(rect(x, 0, 1, 1), px)
+  # (one read back, not four: each waited for the GPU)
+  var px, row: seq[uint32]
+  be.readBack(rect(0, 0, 18, 1), row)
+  if row.len >= 18:
+    for x in [1, 8, 9, 17]: px.add row[x]
   lastVerts.setLen(0)
   lastInsts.setLen(0)
   lastBatches.setLen(0)
@@ -3229,6 +3300,22 @@ proc gpuSelfTest(): bool =
   result = px.len == 4 and ch(0, 16) == 255 and ch(0, 0) == 0 and ch(1, 8) == 255 and ch(2, 0) == 255 and
            ch(2, 8) == 0 and near(ch(3, 16), 128) and near(ch(3, 0), 255)
   if not result: gpuDebug("self test: " & $px)
+
+proc drawsRight(): bool =
+  ## (0.99.51, Ramsa TV's 4: the start-up test made once for a driver and a version of the kit, its passing kept
+  ## with the pipelines -- it was drawn, sent, waited for and read back at each start, most of the 52 ms in the
+  ## third frame that had no name. Asked again after a start that stopped the app)
+  let t0 = profBegin("GPU: its first drawing looked at")
+  defer: profEnd("GPU: its first drawing looked at", t0)
+  let file = if gpuCacheFolder.len > 0 and guardFails[be.api] == 0: gpuCacheFolder / "drawn-right.txt" else: ""
+  let key = [$gpuCaps.api, gpuCaps.renderer, gpuCaps.version, gpuKitVersion, $instRefused].join("\n")
+  if file.len > 0 and fileExists(file) and (try: readFile(file) except IOError, OSError: "") == key: return true
+  result = gpuSelfTest()
+  if result and file.len > 0:
+    try:
+      createDir(gpuCacheFolder)
+      writeFile(file, key)
+    except IOError, OSError: discard
 
 var warmIdleAt = -1_000_000          # (the frame the backend had nothing more to make ahead)
 
@@ -3546,11 +3633,11 @@ proc startWith(): bool =
   if getEnv("RETRO_GPU_COVER") == "0": gpuCoverCut = false    # (0.99.36)
   if getEnv("RETRO_GPU_JOIN") == "0": gpuJoinBatches = false
   if getEnv("RETRO_GPU_PATHS") == "0": gpuPathCover = false
-  var tested = fbW > 0 and fbH > 0 and gpuSelfTest()
+  var tested = fbW > 0 and fbH > 0 and drawsRight()
   if not tested and fbW > 0 and fbH > 0 and be.drawInst != nil and gpuCaps.instances and not instRefused:
     instRefused = true
     gpuDebug("instances drawn wrong: rectangles as corners")
-    tested = gpuSelfTest()
+    tested = drawsRight()
   if not tested:
     gpuDebug("the self test failed")
     gpuWhyNot = gpuCaps.renderer & " drew the start-up test wrong"

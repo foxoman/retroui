@@ -1,5 +1,97 @@
 # Changes
 
+## 0.99.51
+
+What Ramsa TV 2.14.4 and 2.14.5, Naqra 2.1, Now Playing 2.12, Jamra 0.8.22, Qaws, Rate Monitor, my website and my
+tables asked for, in one release. Chinese, Japanese and Korean at a tenth of the memory. And a CI that no
+longer stops because one site did not answer.
+
+**Fixed**
+
+- **An app away kept a core busy**: in the background on Android, minimized on a desktop, for as long as it ran. What it
+  lets go of at rest was left due, and it looked again each millisecond. It lets go of it there too, then sleeps. (Qaws)
+- **A link that opened an app never reached it on Android**: `takeLink()` was always empty. The link was taken for a
+  file "opened with" first. (Qaws)
+- **An app with a package's events (`onGlue`) woke 20 times a second at rest**, and a wake late in a short wait was
+  lost: a media key pressed with the app away did nothing. A post wakes the app; nothing looks for it. (Qaws)
+- **Vulkan stopped an app on Android's emulator**, where it is the processor's (SwiftShader): OpenGL is used there.
+  `RETRO_GPU_API=vulkan` asks for it all the same. (Qaws)
+- **`speak` found no voice on Android 11 and later**: `retroapk` names the voices' services in the manifest when the code
+  uses it. (Qaws)
+- In a phone's menu a row that opens another was a desktop's: indented, no line, small. It is as the rows beside it, an
+  arrow at its end. (Qaws)
+- **The first Chinese letter took 2.5 seconds and 21 MB.** Most systems' fonts of Chinese, Japanese and Korean draw their
+  letters the PostScript way, and all 65,000 were made into the other way first. A letter is read from its
+  file when it is drawn now: 0.2 seconds and 2 MB, and no copy of the font left in the cache folder. A PDF has the
+  shapes of such a font's letters, and of a variable font's; it had their text alone.
+- **A page that glided drew 34 new letters a frame.** The next lines' letters are made in the time a frame leaves over, while
+  the page moves, and go to the GPU in one copy instead of one each. What work done in the background brings back
+  (`onDone`) is spread over the frames of a moving page too, 4 ms in each. (Ramsa TV)
+- The GPU's start-up test is made once for a driver, not at each start; what a screen said of the low-latency
+  ways is kept two weeks; a trial that shows a frame late ends after three, one with short fingers after a few.
+- The list of letters learnt was full at 1,200 and learned no more. It has 2,400, gives the longest unused up for
+  the new, and is kept when the app goes to the background, not only when it ends.
+- **The first web page or video on Android made the window anew.** A program that showed one is ready for the next from its first
+  image; `viewsSoon()` before the first of all.
+- **The web engine kept its memory after the last page.** A few seconds after it is closed or asleep the engine is told to give
+  it back; `webLetGo()` does it now, `webPagesHeld()` counts them.
+- The report said "134 Hz" as a screen went from one rate to another: the rate is taken from several of its gaps.
+- `frameReport` names each callback, each rate of the screen with its own verdict and times, a web view made and
+  the engine's rest.
+- **`paneSheet` took no Back or Esc in the first half of its way up.** It does from its first frame. (Jamra)
+- The "on the web" card had 3.1's pixel page in the newer looks: a globe drawn in lines, its button as wide as its words need.
+- `settingChoice`: in the Lumen look the longest choice touched both ends of its segment. (Jamra)
+- **`retroready` came half a second after the first frame**: it waited for the page to stop changing its size. It comes with
+  the first frame at the size that stays, 18 ms after it. (My website)
+- **A disabled button with an icon looked struck through in the newer looks**: its gray words were engraved as 3.1's are, a
+  light copy a pixel lower. Drawn once now, in the gray of a button of words alone; `buttonAt` too. (Rate Monitor)
+- A `tableView`'s, `grid`'s name too long for its column began left of the others: its margin was cut with it. A column
+  as wide as its words counts its margins. (My tables)
+- **A keyboard (`retroui/ime`) is there before the first unlock after a restart**, for the phone's password; Android put
+  its own there. Until then the program has a folder of its own and `imeUnlocked()` is false; `imeFilesDir()` is
+  one the keyboard and its settings page read at any time. (Naqra)
+- A keyboard's view stays as it is when the screen turns or its density or colors change (Android 12 on). Made again,
+  on Android 16 it came without a surface now and then: keys that typed, and nothing to see. A view with none a
+  moment later is made again.
+- A keyboard was told "all fingers let go" between two boxes: with a box for each digit of a code the next key
+  was lost. It is said once the keyboard is put away, as `itGone`.
+- A keyboard's service looked for 14 things of an activity at each start, an error in the log for each.
+- **35 wide emoji were outlines on Android** -- a car, spectacles, a bed, some flags: low and wide, each was taken for two
+  the system had not joined.
+- `imeAfter` at the end of the text stopped a keyboard tried on a computer.
+- `tableRow`'s title, subtitle and detail come in the interface's language, as `tableButton`'s do.
+- **A picture turned or growing had steps along its edges on the GPU** (`drawBitmapTurned`), where the CPU's were soft. They
+  are the same now, within two levels of 255. One with a clear border costs what it did. (Now Playing)
+- Vulkan: an effect could be drawn outside a pass when the start-up test was skipped; many small copies are one.
+
+**New**
+
+- **A slider and a switch in your colors that the look goes on drawing**: `ControlStyle(keepLook: true, face: ...,
+  selected: ..., knob: ...)` in `sliderStyle` or `switchStyle`. In Liquid Glass the knob still swells into a drop of
+  glass while it is held, tinted. Without `keepLook` a style draws them flat, as before. (Now Playing)
+- `control(id, r, style = glass)`: your own control has its face drawn -- at rest, under the pointer, held, chosen -- and
+  the focus round it. You draw what is on it. (Now Playing)
+- `sessionArt(s, most = 1024)`: another app's cover as large as you show it; it was 512 at the most.
+- `paneSheetClosed(key)`: true in the frame after the user closed it, by a press beside it, a drag, Back or Esc. `paneSheetWide:
+  ...`: a picture or a video from side to side of the card.
+- `tableView`: `v.toText(cols)` and `v.fromText(text, cols)`: the columns' widths and order, what is hidden, sorted,
+  grouped and frozen, in one line of text to keep. Columns are found by their titles when they moved.
+- `tableRow(..., lines = 3)`: a long title and subtitle go on in so many lines.
+- `imeField().again`, `imeBefore(letters, text)` and `imeAfter(letters, text)` (false: the app gave no answer),
+  `imeUnlocked()`, `imeUnlockedNow()`, `imeFilesDir()`.
+- `retroapk --notify-icon:FILE.png`: the small icon of notifications and services, a shape on nothing. Without it the shape
+  of `--icon-fg` is used: the status bar showed the launcher icon, a white square. (Qaws)
+- `segmentedWidth(options)`: how wide `segmented` is by itself.
+- `retrokit check` finds an `avatar` whose size is a plain number.
+
+**In the repository**
+
+- Every red job of 0.99.50's CI was one download: nim-lang.org sent a page where the compiler was asked for. The CI
+  keeps its own Nim, tries the site three times and else builds it from its sources on GitHub. A step that fails no longer
+  hides the ones after it.
+- `sh tests/vulkan.sh`: Vulkan's checks under its validation layer, for the CI and for a computer.
+- `examples/nowplaying` is Now Playing 2.12.2.
+
 ## 0.99.50
 
 What Naqra, my keyboard, found in 0.99.48 while it ran the kit inside an Android service -- seven things,

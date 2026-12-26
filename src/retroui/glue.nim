@@ -87,9 +87,15 @@ proc onGlue*(channel: string; handler: proc (event, data: string) {.closure.}) =
   handlers.mgetOrPut(channel, @[]).add handler
   if not hooked:
     hooked = true
-    idlePollers.add proc (): bool = drain()
-    endFrameHooks.add proc () =
-      if drain(): wakeIn(0)
+    when defined(wasm):
+      # (a page's post wakes no frame by itself: looked at)
+      idlePollers.add proc (): bool = drain()
+      endFrameHooks.add proc () =
+        if drain(): wakeIn(0)
+    else:
+      # (0.99.51, Qaws': every post wakes the loop -- C's and Java's --: taken as the frame it brings begins. It was
+      # looked for 20 times a second, for as long as the app ran)
+      beginFrameHooks.add proc () {.nimcall.} = discard drain()
 
 proc glueCall*(target, what: string; args: varargs[string]): string =
   ## The package's code `target` asked `what` with `args`: its answer ("" none, or no such code

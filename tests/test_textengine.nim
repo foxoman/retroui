@@ -578,7 +578,13 @@ block dastkhatCarried:
   for r in "العربية كتب يوم فارسی پگچژ Latin ٠١٢ ۴۵۶".runes:
     if r != Rune(' '): doAssert reg.face.glyphOf(int(r)) != 0, "missing " & $r
   doAssert reg.face.glyphOf(0x0416) == 0          # (Cyrillic: the kit's fonts draw it)
-  doAssert canEmbed(reg.face) and not canEmbed(bold.face), "an instance's outlines go to a PDF as drawn"
+  # (0.99.51: an instance's letters go into a PDF as it draws them -- a font of those used --, before as shapes alone)
+  doAssert canEmbed(reg.face) and canEmbed(bold.face), "a variable font at any weight goes into a PDF as text"
+  block:
+    let gs = [reg.face.glyphOf(ord('m')), reg.face.glyphOf(ord('o'))]
+    let f = parseFace(bold.face.fontSubset(gs), loose = true)
+    doAssert f.bounds(gs[0]).x1 - f.bounds(gs[0]).x0 ==
+             bold.face.bounds(gs[0]).x1 - bold.face.bounds(gs[0]).x0, "Bold's own strokes in it"
   var st = defaultStyle()
   st.family = DastkhatFamily
   st.style = "SemiBold"

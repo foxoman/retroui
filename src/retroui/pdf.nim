@@ -834,11 +834,9 @@ proc embedded(d: PdfDoc; f: Face): int =
   d.embFonts.high
 
 proc canEmbed*(f: Face): bool =
-  ## The font can go into a PDF whole (a TrueType font with outlines) -- not a variable font
-  ## at another weight than its default, whose file has its default outlines: that is drawn
-  ## as its own outlines (Type 3).
-  f != nil and not f.isInstance and fontData(f).len > 12 and
-    fontData(f)[0 .. 3] in ["\x00\x01\x00\x00", "true"]
+  ## The font can go into a PDF (`glyphText`): one with outlines, TrueType's or PostScript's (0.99.51: a variable
+  ## font at another weight than its default too -- the glyphs used go in as it draws them, `fontSubset`).
+  f != nil and f.numGlyphs > 0 and (f.hasPsOutlines or f.tableRange("glyf").len > 0)
 
 proc textRender*(p: PdfPage; mode: int) =
   ## How the next text is painted: 0 filled, 1 stroked, 2 both, 3 not at all.
@@ -866,163 +864,28 @@ proc glyphText*(p: PdfPage; f: Face; size: float; glyphs: openArray[tuple[gid: i
     p.ops.add " Tm <" & toHex(g.gid, 4) & "> Tj\n"
   p.ops.add "ET\n"
 
-# ---- the glyph outlines (TrueType glyf) ---------------------------------------------------------
-
-type GlyfReader = object
-  data: ptr string
-  loca, glyf, numGlyphs: int
-  longLoca: bool
-  upem: int
-  ok: bool
-
-var
-  readers: array[FaceId, GlyfReader]
-  fontBytes: array[FaceId, string]
-
-proc u8(r: GlyfReader; i: int): int {.inline.} =
-  if i < 0 or i >= r.data[].len: 0 else: ord(r.data[][i])
-proc u16(r: GlyfReader; i: int): int {.inline.} = (r.u8(i) shl 8) or r.u8(i + 1)
-proc i16(r: GlyfReader; i: int): int {.inline.} =
-  let v = r.u16(i)
-  if v >= 0x8000: v - 0x10000 else: v
-proc u32(r: GlyfReader; i: int): int {.inline.} = (r.u16(i) shl 16) or r.u16(i + 2)
-
-proc reader(face: FaceId): ptr GlyfReader =
-  let r = addr readers[face]
-  if r.data == nil:
-    fontBytes[face] = fontData(face)
-    r.data = addr fontBytes[face]
-    let n = r[].u16(4)
-    var head, maxp = -1
-    for i in 0 ..< min(n, 64):
-      let e = 12 + 16 * i
-      let tag = r.data[][e ..< min(e + 4, r.data[].len)]
-      let off = r[].u32(e + 8)
-      case tag
-      of "head": head = off
-      of "maxp": maxp = off
-      of "loca": r.loca = off
-      of "glyf": r.glyf = off
-      else: discard
-    r.ok = head > 0 and maxp > 0 and r.loca > 0 and r.glyf > 0
-    if r.ok:
-      r.upem = r[].u16(head + 18)
-      r.longLoca = r[].i16(head + 50) == 1
-      r.numGlyphs = r[].u16(maxp + 4)
-  r
-
-proc span(r: GlyfReader; g: int): (int, int) =
-  if g < 0 or g >= r.numGlyphs: return (0, 0)
-  if r.longLoca: (r.glyf + r.u32(r.loca + 4 * g), r.glyf + r.u32(r.loca + 4 * g + 4))
-  else: (r.glyf + 2 * r.u16(r.loca + 2 * g), r.glyf + 2 * r.u16(r.loca + 2 * g + 2))
-
-type GPoint = tuple[x, y: float; on: bool]
-
-proc outline(r: GlyfReader; g: int; pts: var seq[GPoint]; ends: var seq[int];
-             depth = 0; m = [1.0, 0, 0, 1, 0, 0]) =
-  let (a, b) = r.span(g)
-  if b - a < 10 or depth > 8 or a < 0 or b > r.data[].len or pts.len > 20000: return
-  let n = r.i16(a)
-  if n >= 0:
-    let base = pts.len
-    var p = a + 10
-    var count = 0
-    for i in 0 ..< n:
-      let e = r.u16(p + 2 * i) + 1
-      if e < count or e > 5000: return
-      ends.add base + e
-      count = e
-    p += 2 * n
-    p += 2 + r.u16(p)
-    var flags = newSeq[int](count)
-    var i = 0
-    while i < count and p < b:
-      let fl = r.u8(p)
-      inc p
-      flags[i] = fl
-      inc i
-      if (fl and 8) != 0:
-        var rep = r.u8(p)
-        inc p
-        while rep > 0 and i < count:
-          flags[i] = fl
-          inc i
-          dec rep
-    var xs = newSeq[float](count)
-    var v = 0
-    for k in 0 ..< count:
-      let fl = flags[k]
-      if (fl and 2) != 0:
-        let dd = r.u8(p)
-        inc p
-        v += (if (fl and 16) != 0: dd else: -dd)
-      elif (fl and 16) == 0:
-        v += r.i16(p)
-        p += 2
-      xs[k] = float(v)
-    v = 0
-    for k in 0 ..< count:
-      let fl = flags[k]
-      if (fl and 4) != 0:
-        let dd = r.u8(p)
-        inc p
-        v += (if (fl and 32) != 0: dd else: -dd)
-      elif (fl and 32) == 0:
-        v += r.i16(p)
-        p += 2
-      let x = xs[k]
-      let y = float(v)
-      pts.add (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5], (fl and 1) != 0)
-  else:
-    var p = a + 10
-    var guard = 0
-    while p + 4 <= b and guard < 64:
-      inc guard
-      let fl = r.u16(p)
-      let sub = r.u16(p + 2)
-      p += 4
-      var dx, dy: float
-      if (fl and 1) != 0:
-        dx = float(r.i16(p)); dy = float(r.i16(p + 2)); p += 4
-      else:
-        dx = float(cast[int8](r.u8(p))); dy = float(cast[int8](r.u8(p + 1))); p += 2
-      if (fl and 2) == 0: dx = 0; dy = 0
-      var c = [1.0, 0, 0, 1]
-      template f2d14(i: int): float = float(r.i16(i)) / 16384
-      if (fl and 8) != 0:
-        c[0] = f2d14(p); c[3] = c[0]; p += 2
-      elif (fl and 0x40) != 0:
-        c[0] = f2d14(p); c[3] = f2d14(p + 2); p += 4
-      elif (fl and 0x80) != 0:
-        c[0] = f2d14(p); c[1] = f2d14(p + 2); c[2] = f2d14(p + 4); c[3] = f2d14(p + 6)
-        p += 8
-      let k = [m[0] * c[0] + m[2] * c[1], m[1] * c[0] + m[3] * c[1],
-               m[0] * c[2] + m[2] * c[3], m[1] * c[2] + m[3] * c[3],
-               m[0] * dx + m[2] * dy + m[4], m[1] * dx + m[3] * dy + m[5]]
-      r.outline(sub, pts, ends, depth + 1, k)
-      if (fl and 0x20) == 0: break
+# ---- the glyph outlines ------------------------------------------------------------------------------
+#
+# (0.99.51: as the face draws them -- a variable font's at its weight, a PostScript one's letter by letter from its
+# file --; they were read from the font's bytes, a variable one's default ones, a Chinese one made TrueType whole)
 
 proc glyphProc(face: FaceId; gid: int): string =
   ## The drawing of one glyph, in font units, for a Type 3 font.
   let f = typeset.face(face)
-  let r = reader(face)
   let adv = f.advance(gid)
   let bb = f.bounds(gid)
   result.add $adv & " 0 " & $bb.x0 & " " & $bb.y0 & " " & $bb.x1 & " " & $bb.y1 & " d1\n"
-  if not r.ok: return
-  var pts: seq[GPoint]
-  var ends: seq[int]
-  r[].outline(gid, pts, ends)
-  if pts.len == 0: return
-  var start = 0
+  let cons = f.glyphPoints(gid)
+  if cons.len == 0: return
+  type GPoint = tuple[x, y: float; on: bool]
   proc pt(s: var string; x, y: float) =
     s.num(x)
     s.add ' '
     s.num(y)
-  for e in ends:
-    let n = e - start
-    if n >= 2 and e <= pts.len:
-      template P(i: int): GPoint = pts[start + i]
+  for c in cons:
+    let n = c.len
+    if n >= 2:
+      template P(i: int): GPoint = (float(c[i].x), float(c[i].y), c[i].on)
       var first: GPoint
       var k0 = 0
       var k1 = n
@@ -1068,7 +931,6 @@ proc glyphProc(face: FaceId; gid: int): string =
           hasCtrl = true
       if hasCtrl: quad(ctrl.x, ctrl.y, first.x, first.y)
       result.add "h\n"
-    start = e
   result.add "f\n"
 
 # ---- characters back from glyphs (for copying and searching) ------------------------------------
@@ -1083,8 +945,9 @@ proc gsubSources(f: Face): seq[tuple[made: int; src: seq[int]]] =
   ## reads as the letters it stands for.
   let (gs, glen) = f.tableRange("GSUB")
   if gs < 0 or glen < 10: return
-  let data = f.fontData
-  proc u16(i: int): int = (if i >= 0 and i + 1 < data.len: (ord(data[i]) shl 8) or ord(data[i + 1]) else: 0)
+  # (the file's own bytes, not copied: the table's place is in them)
+  let data = f.fontBytes
+  proc u16(i: int): int = (if i >= 0 and i + 1 < data.len: (int(data.p[i]) shl 8) or int(data.p[i + 1]) else: 0)
   proc u32(i: int): int = (u16(i) shl 16) or u16(i + 2)
   proc covered(at: int): seq[int] =
     ## (a coverage table's glyphs, in their order)
@@ -1251,7 +1114,8 @@ proc render*(d: PdfDoc): string =
   var embObj: seq[int]
   for ei, e in d.embFonts:
     # (only the glyphs used: the font small; its glyphs keep their numbers)
-    let data = subsetTtf(fontData(e.face), toSeq(e.widths.keys))
+    let data = if e.face.isInstance or e.face.hasPsOutlines: fontSubset(e.face, toSeq(e.widths.keys))
+               else: subsetTtf(fontData(e.face), toSeq(e.widths.keys))
     let z = zlib(data)
     let ff = objs.put("<< /Length1 " & $data.len & " /Length " & $z.len &
                       " /Filter /FlateDecode >>\nstream\n" & z & "\nendstream")

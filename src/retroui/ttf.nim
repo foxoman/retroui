@@ -17,8 +17,6 @@
 
 from rawsort import sort
 import std/[tables, math, bitops]
-from std/os import fileExists, createDir, moveFile, `/`, getCurrentProcessId
-from std/strutils import toHex
 import raster, cff, arabicdata, fontconv, pdfencodings
 
 const oldFonts = not defined(retroTiny)
@@ -28,46 +26,10 @@ const canMap = not defined(wasm) and not defined(nimscript)
 when canMap: import std/memfiles
 
 var fontCacheDir* = ""
-  ## A folder where fonts with PostScript (CFF) outlines are kept once made TrueType ones (0.97):
-  ## the making takes tens of milliseconds for a Latin font and seconds for a Chinese, Japanese
-  ## or Korean one (Noto Sans CJK, Source Han), at every start where the system's font is one;
-  ## kept, the next start reads it back. Set by `openApp` to the system's folder for caches;
-  ## "" (a test, a tool): made each time.
-
-const CffMade = "1"           ## (what `cff` makes: a new one when that changes, the kept ones unused)
-
-proc sampledKey(s: string): string =
-  ## (a font's bytes known by their length and a hash of their first and last 64 KB and a slice
-  ## of every 64 KB between -- quick for a font of 20 MB, and no two fonts alike)
-  var h = 0xCBF29CE484222325'u64
-  template take(a, b: int) =
-    for i in max(0, a) ..< min(s.len, b):
-      h = (h xor uint64(ord(s[i]))) * 0x100000001B3'u64
-  take(0, 65536)
-  var i = 65536
-  while i < s.len - 65536:
-    take(i, i + 256)
-    i += 65536
-  take(s.len - 65536, s.len)
-  CffMade & "-" & toHex(h) & "-" & $s.len
-
-proc otfMadeTtf(src: string): string =
-  ## (the CFF font `src` as a TrueType one: kept in `fontCacheDir`, read back from there)
-  if fontCacheDir.len == 0: return otfToTtf(src)
-  let path = fontCacheDir / sampledKey(src) & ".ttf"
-  try:
-    if fileExists(path):
-      let kept = readFile(path)
-      if kept.len > 12 and kept[0 .. 3] == "\x00\x01\x00\x00": return kept
-  except IOError, OSError: discard
-  result = otfToTtf(src)
-  if result.len > 0:
-    try:
-      createDir(fontCacheDir)
-      let tmp = path & "." & $getCurrentProcessId() & ".part"   # (whole or not there: two apps at once)
-      writeFile(tmp, result)
-      moveFile(tmp, path)
-    except IOError, OSError: discard
+  ## A folder for what is found of the system's fonts (0.97), set by `openApp` to the system's folder for
+  ## caches: which files they are is looked up beside the app, for the next start. (Until 0.99.51 fonts with
+  ## PostScript outlines, made TrueType whole, were kept there, up to tens of MB each: a letter is read from the
+  ## font itself now, as it is drawn.)
 
 type
   FontError* = object of CatchableError
@@ -109,6 +71,7 @@ type
     coords: seq[int]                   ## this instance's normalized axis values (2.14); empty: the default
     advs: seq[int32]                   ## this instance's advances (-1 not known yet)
     shaper*: RootRef                   ## kept for the OpenType shaper (otshape): its parsed tables
+    index: int                         ## (its place in a collection)
     unitsPerEm*: int
     ascent*, descent*, lineGap*: int   ## hhea; `descent` is negative
     numGlyphs*: int                    ## glyphs in the font (0 ..< numGlyphs)
@@ -125,7 +88,11 @@ type
     gposRead: bool                     ## (`gposPairs` looked for)
     kernMemo: Table[uint32, int16]     ## pairs looked up in GPOS
     varKept: Table[int32, Outline]     ## (0.99.44) a variable font's glyphs as varied here, kept:
-                                       ## a new size or quarter of a pixel does not vary them again
+                                       ## a new size or quarter of a pixel does not vary them again. (0.99.51: ... and
+                                       ## the glyphs of one with PostScript outlines, made TrueType's)
+    ps: CffView                        ## (0.99.51) its PostScript (CFF) outlines, read a glyph at a time where they
+                                       ## lie; nil: TrueType's
+    made: string                       ## ... the whole of it made TrueType, once asked for (`fontData`)
     ascii: array[128, uint16]          ## glyph of each ASCII character
     zones: seq[tuple[lo, hi: float32]] ## vertical alignment zones
     fixedAdvance*: int                 ## > 0: every glyph this wide
@@ -175,11 +142,11 @@ proc len(s: FontSrc): int {.inline.} = s.n
 
 proc bytesKept*(f: Face): int64 =
   ## (0.99.50) The memory face `f`'s font takes: nothing of its own when its file is mapped, all of it when it
-  ## was read -- or made TrueType from PostScript's outlines, a Chinese font 20 MB of it.
+  ## was read. (0.99.51: one with PostScript's outlines too -- what `fontData` made of it, when it was asked.)
   if f == nil or f.src == nil: return 0
   when canMap:
-    if f.src.mapped: return 0
-  int64(f.src.n)
+    if f.src.mapped: return int64(f.made.len)
+  int64(f.src.n + f.made.len)
 
 type FontBytes* = FontSrc
   ## (0.99.21) A font file's bytes held once: the faces parsed from them share them
@@ -224,9 +191,17 @@ proc `[]`(s: FontSrc; r: HSlice[int, int]): string =
   result = newString(b - a + 1)
   copyMem(addr result[0], addr s.p[a], b - a + 1)
 
+proc hasPsOutlines*(f: Face): bool = f.ps != nil
+  ## (0.99.51) Its outlines are PostScript's (an .otf's CFF or CFF2 table).
+
 proc fontData*(f: Face): string =
-  ## The font file's bytes (as it is embedded in a PDF): a copy when the file is mapped.
+  ## The font file's bytes (as it is embedded in a PDF): a copy when the file is mapped. The bytes
+  ## of one with PostScript outlines made TrueType whole -- a second for a Chinese font, and 20 MB kept with the
+  ## face --: for a few of its glyphs `fontSubset`.
   if f.src.n == 0: ""
+  elif f.ps != nil:
+    if f.made.len == 0: f.made = otfToTtf(sfntOf(f.src[0 ..< f.src.n], f.index))
+    f.made
   elif f.src.own.len == f.src.n: f.src.own
   else: f.src[0 ..< f.src.n]
 
@@ -842,9 +817,12 @@ proc isColorGlyphId*(f: Face; gid: int): bool =
   if f.hasColorLayers and f.colorLayers(gid).len > 0: return true
   f.hasColorPictures and f.colorPicture(gid, 64).png.len > 0
 
+proc psBounds(f: Face; g: int): tuple[x0, y0, x1, y1: int]
+
 proc bounds*(f: Face; g: int): tuple[x0, y0, x1, y1: int] =
   ## The bounding box of glyph `g` in font units (all 0 when empty).
   if f.coords.len > 0: return f.varBounds(g)
+  if f.ps != nil: return f.psBounds(g)
   let (a, b) = f.glyphSpan(g)
   if b - a < 10: return
   (f.i16(a + 2), f.i16(a + 4), f.i16(a + 6), f.i16(a + 8))
@@ -852,7 +830,7 @@ proc bounds*(f: Face; g: int): tuple[x0, y0, x1, y1: int] =
 proc leftBearing*(f: Face; g: int): int =
   ## The left side bearing of glyph `g` in font units, as the font's metrics give it (`hmtx`; a
   ## variable font: where its outline starts at its axis values).
-  if f.coords.len > 0 or f.numHMetrics == 0: return f.bounds(g).x0
+  if f.coords.len > 0 or f.numHMetrics == 0 or f.ps != nil: return f.bounds(g).x0
   let at = if g < f.numHMetrics: 4 * g + 2 else: 4 * f.numHMetrics + 2 * (g - f.numHMetrics)
   if g < 0 or at + 2 > f.hmtxLen: return f.bounds(g).x0
   f.i16(f.hmtx + at)
@@ -882,10 +860,42 @@ proc keptRoomLetGo() =
     roomHooked = true
     onThreadDestruction(freeKeptRoom)
 
+proc psGlyph(f: Face; g: int): lent Outline =
+  ## (0.99.51) A PostScript glyph's outline as TrueType's points, kept once made: each size and each quarter of a
+  ## pixel it is drawn at asks for it.
+  if int32(g) notin f.varKept:
+    var o: Outline
+    if g >= 0 and g < f.numGlyphs:
+      for c in psContours(f.ps.cffGlyph(g), f.ps.matrix, f.unitsPerEm, f.unitsPerEm / 1000):
+        for p in c: o.pts.add Point(x: float32(p.x), y: float32(p.y), on: p.on)
+        o.ends.add o.pts.len
+    if f.varKept.len >= 1024: f.varKept.clear()
+    f.varKept[int32(g)] = move o
+  f.varKept[int32(g)]
+
+proc psBounds(f: Face; g: int): tuple[x0, y0, x1, y1: int] =
+  template o: untyped = f.psGlyph(g)
+  if o.pts.len == 0: return
+  result = (high(int32).int, high(int32).int, low(int32).int, low(int32).int)
+  for p in o.pts:
+    result.x0 = min(result.x0, int(p.x)); result.y0 = min(result.y0, int(p.y))
+    result.x1 = max(result.x1, int(p.x)); result.y1 = max(result.y1, int(p.y))
+
+proc psOutline(f: Face; g: int; o: var Outline; m: array[6, float32]) =
+  let base = o.pts.len
+  template k: untyped = f.psGlyph(g)
+  for p in k.pts:
+    o.pts.add Point(x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5], on: p.on)
+  for e in k.ends: o.ends.add base + e
+
 proc readOutline(f: Face; g: int; o: var Outline; depth = 0;
                  m: array[6, float32] = [1'f32, 0, 0, 1, 0, 0]) =
   ## Appends the contours of glyph `g`, transformed by the 2x3 matrix `m`.
   keptRoomLetGo()
+  if f.ps != nil:
+    # (a CFF2 font's instance too: its default outlines, `cff`)
+    f.psOutline(g, o, m)
+    return
   if f.coords.len > 0 and depth == 0:
     f.varOutline(g, o, m)
     return
@@ -1292,16 +1302,9 @@ proc faceOf(src: FontSrc; index: int; loose: bool): Face =
     at = f.u32(12 + 4 * index)
     if at + 12 > data.len: fail("damaged font collection")
   let tag0 = data[at .. at + 3]
-  if tag0 == "OTTO":
-    # (PostScript outlines: the font made one with TrueType outlines -- `cff`)
-    let one = sfntOf(data[0 ..< data.len], index)
-    let conv = otfMadeTtf(one)
-    if conv.len == 0: fail("its PostScript (CFF) outlines could not be read")
-    if fontCacheDir.len == 0: return parseFace(conv, 0, loose)
-    try: return parseFace(conv, 0, loose)
-    except CatchableError:                       # (a kept one damaged on the disk: made again)
-      return parseFace(otfToTtf(one), 0, loose)
-  if tag0 != "\x00\x01\x00\x00" and tag0 != "true":
+  let ps = tag0 == "OTTO"                # (PostScript outlines: read from its CFF table a glyph at a time, 0.99.51)
+  f.index = index
+  if tag0 != "\x00\x01\x00\x00" and tag0 != "true" and not ps:
     fail("only TrueType and CFF outlines are supported")
   var tables: Table[string, int]
   let n = f.u16(at + 4)
@@ -1330,7 +1333,7 @@ proc faceOf(src: FontSrc; index: int; loose: bool): Face =
   # (a font of pictures only -- Noto Color Emoji: CBDT, no outlines -- is read too)
   let pictures = ("CBDT" in tables and "CBLC" in tables) or "sbix" in tables
   for t in ["head", "hhea", "maxp", "loca", "glyf", "hmtx"]:
-    if t notin tables and not (pictures and t in ["loca", "glyf"]): fail("the font has no " & t & " table")
+    if t notin tables and not ((pictures or ps) and t in ["loca", "glyf"]): fail("the font has no " & t & " table")
   if "cmap" notin tables and not loose: fail("the font has no cmap table")
   let head = tables["head"]
   f.unitsPerEm = f.u16(head + 18)
@@ -1343,6 +1346,11 @@ proc faceOf(src: FontSrc; index: int; loose: bool): Face =
   f.numGlyphs = f.u16(tables["maxp"] + 4)
   f.loca = tables.getOrDefault("loca", -1)
   f.glyf = tables.getOrDefault("glyf", -1)
+  if ps:
+    let c = if "CFF " in f.tabs: f.tabs["CFF "] else: f.tabs.getOrDefault("CFF2", (0, 0))
+    f.ps = if c.len > 0: cffView(addr src.p[c.at], c.len) else: nil
+    if f.ps == nil: fail("its PostScript (CFF) outlines could not be read")
+    f.unitsPerEm = max(16, f.unitsPerEm)
   if f.loca < 0 or f.glyf < 0: (f.loca, f.glyf) = (-1, -1)
   else: (f.locaLen, f.glyfLen) = (f.tabs["loca"].len, f.tabs["glyf"].len)
   f.hmtx = tables["hmtx"]
@@ -1493,8 +1501,8 @@ proc openFace*(path: string; index = 0): Face =
   ## The face of the font file at `path` (the `index`th of a .ttc): a TrueType face, or a
   ## collection of them, mapped from the disk -- its bytes the system's pages, read as its
   ## glyphs need them and shared with the other programs that use it, not copied into this
-  ## program's memory (a Noto CJK file is 20 MB) --; the other kinds (WOFF, a Type 1 font, a
-  ## bitmap .fon, PostScript outlines) read and made TrueType as `parseFace` does (0.98).
+  ## program's memory (a Noto CJK file is 20 MB; 0.99.51: one with PostScript outlines, as those are, too) --; the
+  ## other kinds (WOFF, a Type 1 font, a bitmap .fon) read and made TrueType as `parseFace` does (0.98).
   ## Raises `FontError` when it is not a font we read, `IOError` when it cannot be read.
   when canMap:
     var mf: MemFile
@@ -1507,7 +1515,7 @@ proc openFace*(path: string; index = 0): Face =
       if mf.size >= 12:
         let p = cast[ptr UncheckedArray[char]](mf.mem)
         let tag = $p[0] & $p[1] & $p[2] & $p[3]
-        if tag in ["\x00\x01\x00\x00", "true", "ttcf"]:
+        if tag in ["\x00\x01\x00\x00", "true", "ttcf", "OTTO"]:
           return faceOf(FontSrc(p: p, n: mf.size, mf: mf, mapped: true), index, false)
       try: mf.close()
       except OSError: discard
@@ -2331,6 +2339,7 @@ proc varAdvance(f: Face; g: int): int =
   r
 
 proc varBounds(f: Face; g: int): tuple[x0, y0, x1, y1: int] =
+  if f.ps != nil: return f.psBounds(g)
   ## Glyph `g`'s bounding box at this face's axis values.
   var o: Outline
   f.varOutline(g, o, [1'f32, 0, 0, 1, 0, 0])
@@ -2363,6 +2372,7 @@ proc variation*(f: Face; coords: openArray[(string, float)]): Face =
   result.advs = @[]
   result.clockwise = 0
   result.stem = -1
+  result.varKept.clear()          # (0.99.51: another instance's outlines are not these)
   result.findZones()
   v.made.add (c, result)
   if v.made.len > 16: v.made.delete(0)
@@ -2387,6 +2397,76 @@ proc mapY(zs: seq[tuple[lo, hi, t: float32]]; y, s: float32): float32 =
       let n = zs[i+1]
       return z.t + (y - z.hi) / (n.lo - z.hi) * (n.t - z.t)
   zs[^1].t + (y - zs[^1].hi) * s
+
+proc glyphPoints*(f: Face; g: int): seq[seq[tuple[x, y: float32; on: bool]]] =
+  ## (0.99.51) The outline of glyph `g` as it is: its contours, each a TrueType one's points -- on the outline, or a
+  ## quadratic curve's control --, in font units, y up. Any font's: a variable one's as it is varied, a
+  ## PostScript one's cubic curves made quadratic.
+  var o: Outline
+  f.readOutline(g, o)
+  var start = 0
+  for e in o.ends:
+    var c: seq[tuple[x, y: float32; on: bool]]
+    for k in start ..< min(e, o.pts.len): c.add (o.pts[k].x, o.pts[k].y, o.pts[k].on)
+    if c.len > 0: result.add c
+    start = e
+
+proc fontSubset*(f: Face; keep: openArray[int]): string =
+  ## (0.99.51) A TrueType font file with the outlines of glyphs `keep` as this face draws them -- a variable font's at
+  ## its axis values, a PostScript one's --, each with its number and its advance: what a PDF takes in. Only the
+  ## tables a reader draws from: no characters, no names.
+  var most = 0
+  var want: seq[bool]
+  for g in keep:
+    if g in 0 ..< min(f.numGlyphs, 65535): most = max(most, g)
+  want.setLen(most + 1)
+  want[0] = true
+  for g in keep:
+    if g in 0 .. most: want[g] = true
+  proc w16(s: var string; v: int) =
+    s.add char((v shr 8) and 255)
+    s.add char(v and 255)
+  proc w32(s: var string; v: int) =
+    s.w16((v shr 16) and 0xFFFF)
+    s.w16(v and 0xFFFF)
+  var glyf, loca, hmtx: string
+  var box: tuple[x0, y0, x1, y1: int] = (high(int16).int, high(int16).int, low(int16).int, low(int16).int)
+  var points, contours, widest = 0
+  for g in 0 .. most:
+    loca.w32(glyf.len)
+    var left = 0
+    if want[g]:
+      var cons: seq[seq[QPoint]]
+      for c in f.glyphPoints(g):
+        var q: seq[QPoint]
+        for p in c: q.add (int(round(p.x)), int(round(p.y)), p.on)
+        if q.len >= 2: cons.add q
+      var one: tuple[x0, y0, x1, y1: int] = (high(int).int, high(int).int, low(int).int, low(int).int)
+      let entry = glyfEntry(cons, one, points, contours)
+      if entry.len > 0:
+        left = one.x0
+        box = (min(box.x0, one.x0), min(box.y0, one.y0), max(box.x1, one.x1), max(box.y1, one.y1))
+      glyf.add entry
+    let adv = if want[g]: clamp(f.advance(g), 0, 65535) else: 0
+    widest = max(widest, adv)
+    hmtx.w16(adv)
+    hmtx.w16(left)
+  loca.w32(glyf.len)
+  if box.x0 > box.x1: box = (0, 0, 0, 0)
+  var head, hhea, maxp: string
+  head.w32(0x00010000); head.w32(0x00010000); head.w32(0); head.w32(0x5F0F3CF5)
+  head.w16(3); head.w16(f.unitsPerEm)
+  for _ in 0 .. 3: head.w32(0)                   # (no dates)
+  head.w16(box.x0); head.w16(box.y0); head.w16(box.x1); head.w16(box.y1)
+  head.w16(0); head.w16(8); head.w16(2); head.w16(1); head.w16(0)
+  hhea.w32(0x00010000); hhea.w16(f.ascent); hhea.w16(f.descent); hhea.w16(f.lineGap); hhea.w16(widest)
+  hhea.w16(box.x0); hhea.w16(0); hhea.w16(box.x1); hhea.w16(1)
+  for _ in 0 .. 6: hhea.w16(0)
+  hhea.w16(most + 1)
+  maxp.w32(0x00010000); maxp.w16(most + 1); maxp.w16(min(points, 65535)); maxp.w16(min(contours, 65535))
+  maxp.w32(0); maxp.w16(2)
+  for _ in 0 .. 7: maxp.w16(0)
+  sfntFile([("glyf", glyf), ("head", head), ("hhea", hhea), ("hmtx", hmtx), ("loca", loca), ("maxp", maxp)])
 
 proc contours*(f: Face; g: int; steps = 6): seq[seq[(float32, float32)]] =
   ## The outline of glyph `g` as closed polygons, in font units (y up),

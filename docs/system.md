@@ -334,6 +334,26 @@ of aiFailed, aiNotHere: toast("It cannot be installed here")
 gives its name, version, package, the Android versions, its permissions,
 its activities and services, and its icon (Retro Files shows them).
 
+## An app that is a keyboard
+
+`retroapk app.nim --ime:en_US,ar` and `import retroui/ime` (Android): the same program draws in the keyboard's
+window (`isIme()`) and opens from its icon as its settings page. What a keyboard has to get right:
+
+- **Two processes.** The keyboard and the settings page are two runs of the program. What both need -- the colors
+  of the keys, the languages -- goes in `imeFilesDir()`; `tellIme("changed")` after saving, `imeTold()` in the
+  keyboard to read it again.
+- **Before the phone is unlocked.** After a restart the keyboard types the phone's password, and Android has not
+  opened the app's own folder yet. `imeUnlocked()` is false then, `dataDir` an empty folder of its own; show the
+  keys as `imeFilesDir()` has them and learn nothing. `imeUnlockedNow()` is true in the frame it is unlocked:
+  read the learned words from `dataDir` then. Never keep what the user wrote in `imeFilesDir()`.
+- **From one box to the next.** `imeChanged()` in the frame another box is written in, `imeField().again` when it is
+  the same one told again. A finger held meanwhile goes on; `imeFingers` says `itGone` when the keyboard was put
+  away, `itCancel` when the system took the gesture.
+- **No answer is not an empty box.** `imeBefore(80, text)` and `imeAfter(1, text)` are false when the app did not
+  answer; `imeBefore(80)` alone gives "" for both.
+- **The screen changes.** Turned, another density, dark colors: the keyboard's view stays (Android 12 on) and the
+  program draws the next frame at the new size, as any window does.
+
 ## Sharing
 
 ```nim
@@ -714,7 +734,8 @@ Each session has its `title`, `artist`, `album`, `durationMs`,
 `positionMs`, `playing`, the buttons it takes (`canPlay`, `canPause`,
 `canNext`, `canPrevious`, `canSeek`) and its own (`actions`: a like, a
 shuffle -- and, 0.99.15 on Android, its notification's buttons, ids "n:0", "n:1"...);
-`sessionArt(s)` gives its picture's bytes. What a player of another app takes from here, with no
+`sessionArt(s, most = 1024)` gives its picture's bytes, on Android no larger than `most` a side (a
+bitmap an app hands to Android is kept at 320 dp there; one it names by its address comes as large as it is). What a player of another app takes from here, with no
 Java of the app's own: its volume (`setSessionVolume`, `volume`, `volumeMax`), its app's icon
 (`sessionAppIcon`), its buttons and its notification's (`pressSessionAction`,
 `sessionActionIcon`), its picture -- a bitmap, a content:// or web address of one --, its app

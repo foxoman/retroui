@@ -313,6 +313,13 @@ Buttons joined in a row, one of them pressed in: a choice of a few. `w`: its wid
 its labels', in a `tableGroup` the row's -- 0.99.32). A click or a tap picks one; Left,
 Right, Home and End move the choice; Alt + a letter picks that one.
 
+```nim
+proc segmentedWidth*(options: openArray[string]): int
+```
+
+(0.99.51) How wide `segmented` and `toggleGroup` are by themselves, with these labels in the look on now:
+the room to leave for one beside a title.
+
 ## toggleGroup
 
 `segmented`'s look with several pressed in at once (0.99.35): bold, italic, underline. A click or a tap presses one in or lets it out; with the focus the arrows move among them and Space presses.
@@ -357,7 +364,7 @@ True when one changed.
 
 ## Control styles: ControlStyle, styled
 
-A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle` (a `menuButton` and a `splitButton` too), `segmentStyle`, `switchStyle`, `sliderStyle` and `fieldStyle` (text boxes, combo boxes, search boxes, date fields: `selected` the ring while it has the keys) -- and every other kind's (`styleAll`); for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. `styledFace`, `styledInk`, `styledKnob` and `styledField` draw a face of your own control in a style.
+A kind of control drawn your way instead of the look's: its face (`Paint`: one color or shaded from top to foot), under the pointer, held, chosen or on (`selected`: none, the accent), its knob, its label's color and style, a line round it, its corners (999: a capsule) and a soft shadow. App-wide in `buttonStyle` (a `menuButton` and a `splitButton` too), `segmentStyle`, `switchStyle`, `sliderStyle` and `fieldStyle` (text boxes, combo boxes, search boxes, date fields: `selected` the ring while it has the keys) -- and every other kind's (`styleAll`); for the controls of a block with `styled(buttonStyle, pill): ...`. A style whose face has no color is off: the look draws. With `keepLook` (0.99.51) a slider or a switch is drawn by the look still, in the style's colors: its `face` the track, `selected` what is filled or on, `knob` the knob -- in Liquid Glass it swells into glass while it is held, as ever. `styledFace`, `styledInk`, `styledKnob` and `styledField` draw a face of your own control in a style.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -458,6 +465,12 @@ proc styleRadius*(s: ControlStyle; r: Rect): float
 
 The corners a control drawn in `s` has at `r`.
 
+```nim
+proc styleDraws*(s: ControlStyle): bool {.inline.}
+```
+
+(0.99.51) The style draws its controls itself (`keepLook`: the look does, in its colors).
+
 ## styleAll: every control the app's way
 
 Every kind of control drawn one way of the app's own from a few colors (0.99.43): `styleAll(accent, face, line, ink, muted, radius)` sets the styles of buttons, segments, switches, sliders and fields and those of check boxes and radio buttons (`checkStyle`), tool buttons (`toolStyle`), links (`linkStyle`), chips and tags (`chipStyle`), cards, stat tiles and table groups (`cardStyle`), tabs (`tabStyle`), a list's or a grid's chosen row and framed scroll areas (`listStyle`, `fieldStyle`), menus (`menuStyle`), progress bars and meters (`progressStyle`), message bubbles (`bubbleStyle`), sheets (`sheetStyle`), tooltips (`tipStyle`) and scroll bars (`scrollStyle`). Called at the frame's start after `schemePair`, the colors it is not given follow the scheme, light or dark; change any style after it. `styleNone` gives them all back to the look.
@@ -533,7 +546,7 @@ proc styleNone*()
 
 ## control: a control of your own
 
-For a control you draw yourself: `control(id, r, role, label)` gives what happened to it this frame -- the pointer over it, held, clicked or tapped, the keyboard's focus (Tab and Shift+Tab reach it in the order controls are drawn), Space or Enter as a click while it has it -- and a screen reader reads it as `role` named `label` (its `value`, `checked`, `chosen`) and can press it. Draw it by what it says; `focusDots` round it shows the focus. The looks' own pieces are for it too (0.99.46): `dropArrow` the arrow of what opens, `boxChevron` one at the end of a box, `dropFace` the face of what drops from it, `slideBar` a slider's bar and knob, `cardLine` whether the look puts a line round a card, `liquidSwell` how far a glass button swells while it is held.
+For a control you draw yourself: `control(id, r, role, label)` gives what happened to it this frame -- the pointer over it, held, clicked or tapped, the keyboard's focus (Tab and Shift+Tab reach it in the order controls are drawn), Space or Enter as a click while it has it -- and a screen reader reads it as `role` named `label` (its `value`, `checked`, `chosen`) and can press it. Draw it by what it says; `focusDots` round it shows the focus. `style = s` (0.99.51), a `ControlStyle`, has its face drawn as a button's is -- at rest, under the pointer, held, `checked` or `chosen` -- and its focus: you draw what is on it. The looks' own pieces are for it too (0.99.46): `dropArrow` the arrow of what opens, `boxChevron` one at the end of a box, `dropFace` the face of what drops from it, `slideBar` a slider's bar and knob, `cardLine` whether the look puts a line round a card, `liquidSwell` how far a glass button swells while it is held.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -574,7 +587,7 @@ if hit.focused:
 
 ```nim
 proc control*(id: Id; r: Rect; role = arButton; label = ""; value = ""; enabled = true;
-              focusable = true; checked = false; chosen = false): Hit
+              focusable = true; checked = false; chosen = false; style = ControlStyle()): Hit
 ```
 
 A control you draw yourself at `r` (`idOf("dial")` its id): what happened to it this
@@ -582,7 +595,9 @@ frame -- the pointer over it, held, clicked or tapped (`Hit`), the keyboard's fo
 Shift+Tab reach it in the order the controls are drawn), Space or Enter as a click while it
 has it --; a screen reader reads it as `role` named `label` (its `value`; `checked`,
 `chosen`) and can press it. Draw it after, by what it says; `focusDots` round it shows the
-focus. Keys of its own: `keyHit` while `hit.focused`.
+focus. Keys of its own: `keyHit` while `hit.focused`. `style` (0.99.51): its face drawn in
+that style, as a button's is in `buttonStyle` -- under the pointer, held, `checked` or
+`chosen` in its `selected` --, and the focus round it; only what is on it is left to draw.
 
 ```nim
 proc dropArrow*(cx, cy: int; ink = Color(); d = dDown; size = 0)

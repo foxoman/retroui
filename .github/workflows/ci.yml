@@ -27,18 +27,14 @@ jobs:
     timeout-minutes: 200
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      # (0.99.51: every step from here on runs whatever the ones before it said -- a check that fails hid what the
+      # others had to say, a run a fault --, as long as there is a Nim)
+      - uses: ./.github/actions/nim
+        id: nim
         with:
           nim-version: ${{ matrix.nim }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ matrix.nim }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Libraries the GPU tests load (Mesa's EGL, its Vulkan on the CPU), ccache, clang and lld (test_apkclang -- an APK built without the NDK -- fails without them here)
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' }}
         run: |
           sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers vulkan-validationlayers ccache xvfb imagemagick clang lld
           # (0.99.40: every step's C through ccache, the at-rest check's 29 apps too)
@@ -46,6 +42,7 @@ jobs:
           echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
           echo "CCACHE_MAXSIZE=1500M" >> "$GITHUB_ENV"
       - name: The C the last run built (ccache)
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' }}
         # (four fifths of a test's build is the C compiler's; most of the
         # C is the same from one push to the next. 0.99.40: restored here,
         # kept right after the tests -- actions/cache kept it only when the
@@ -59,36 +56,36 @@ jobs:
             ccache-tests-${{ matrix.nim }}-p${{ matrix.part }}-
             ccache-tests-${{ matrix.nim }}-
       - name: "Every workflow reads as YAML (0.99.19: one that does not runs no job and says nothing)"
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: |
           python3 -c "import yaml" 2> /dev/null || sh tools/apt.sh python3-yaml
           python3 -c "import glob, yaml; [yaml.safe_load(open(f)) for f in glob.glob('.github/workflows/*.yml')]"
       - name: No var given in a loop, then again (Nim 2.4 leaks the first)
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/writecheck.py
       - name: No width scaled twice, or not at all (right on a PC, wrong on a tablet)
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/scalecheck.py
       - name: C and Objective-C declared before it is called (Apple's clang stops there, nothing else does)
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/corder.py
       - name: No add that reads its own seq from the end (Nim 2.4 reads it after it moved)
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/addcheck.py
       - name: No threadvar or global after a list of names (the last name's alone -- the others shared, 0.99.48)
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/pragmacheck.py
       - name: Every text Retro Atelier shows has its Arabic
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/arabiccheck.py
       - name: The kit's modules imported together, no name in two of them
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/namescheck.py
       - name: The GPU's shaders, written once, made into every backend's language as they are (0.99.5)
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/shaders.py --check
       - name: The docs name what is in the code; the guide shows every control; every exported routine says what it does, every call the skill shows is the kit's (0.99.20)
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: |
           python3 tools/docscheck.py
           python3 tools/controlscheck.py
@@ -96,19 +93,20 @@ jobs:
           python3 tools/skillnames.py
           python3 tools/tutorialshots/gen.py --check
       - name: "Every control of the guide in Classic, Glass, Gloss and Harmony, light and dark: none keeps the light scheme's colours in the dark one, none draws nothing (0.99.34)"
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: |
           nim c -d:release --hints:off --warnings:off -o:build/shots tools/shots.nim
           SHOTS_AUDIT=build/looks-audit.tsv build/shots
       - name: "Retro Designer's registry is as the kit is (0.99.34: it had stood still since 0.99.19)"
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/gendesigner.py --check
       - name: "Every tutorial step builds by itself, as a reader copies it (issue 13: the pictures' mark lines broke 16 of them)"
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: |
           ls tutorials/*/step*.nim | xargs -P "$(nproc)" -I{} sh -c \
             'nim check --hints:off --warnings:off --path:src --path:tests "{}" > /dev/null 2>&1 || { echo "does not build by itself: {}"; exit 1; }'
       - name: Tests
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' }}
         # (as many at once as the runner has cores; one that fails among
         # the others is run again alone: "flaky" when it passes then)
         run: |
@@ -123,13 +121,13 @@ jobs:
           path: ~/.cache/ccache
           key: ccache-tests-${{ matrix.nim }}-p${{ matrix.part }}-${{ github.sha }}
       - name: Twenty-nine examples at rest allocate nothing and show no dialog (0.99.16, 0.99.19, 0.99.20, 0.99.21, 0.99.22, 0.99.23, 0.99.31) -- 120 frames each, counted by Nim's allocator
-        if: matrix.part == 2
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 2 }}
         run: xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh
       - name: A first app's size in its budget, small, lean and tiny (0.99.47)
-        if: matrix.part == 2
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 2 }}
         run: sh tools/sizecheck.sh
       - name: Every control's words read and have their room with a finger, in Arabic, with the text half as large again, and in the guide's examples (0.99.47; with a mouse among the tests)
-        if: matrix.part == 3
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 3 }}
         run: |
           nim c -d:release -d:retroInkCheck --hints:off --warnings:off -o:build/inks tests/test_inks.nim
           INKS_TOUCH=1 build/inks
@@ -139,59 +137,27 @@ jobs:
           nim c -d:release -d:retroInkCheck --hints:off --warnings:off -o:build/shotinks tools/shots.nim
           SHOTS_INKS=build/inks.tsv RETRO_SYSTEM_DARK=0 build/shotinks
       - name: Ramsa TV starts with no dialog open (0.99.23; its New Block dialog opened at every start in 0.99.20-22)
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: |
           nim c -d:release --hints:off --warnings:off --path:src -o:build/ramsatv examples/ramsatv/ramsatv.nim
           home=$(mktemp -d)
           (cd "$home" && HOME="$home" RETRO_SYSTEM_DARK=0 RETRO_SCRIPT="wait:3; frames:5; nodialog; quit" \
             xvfb-run -a -s "-screen 0 1280x800x24" "$GITHUB_WORKSPACE/build/ramsatv")
       - name: The small window over the others and back, exactly where it was (0.99.12, X11)
-        if: matrix.part == 1
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_pipback.nim
       - name: Drawn by the Vulkan backend under its validation layer -- the kept pictures, scrolled views, glass on a see-through frame, textures written twice, a window read back (0.99.5; on OpenGL and the CPU among the tests)
-        if: matrix.part == 3
-        run: |
-          # (a Vulkan call the spec does not allow fails the step, as any test that fails: Mali and
-          # Adreno are less forgiving than lavapipe. 0.99.29: GitHub's bash runs a step without
-          # pipefail -- a test that failed into `tee` passed here since 0.99.24, two of them)
-          set -o pipefail
-          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
-          for t in test_vkupload test_vkpixels test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_v09914 test_v09915 test_dialfixes test_v09916 test_under test_canvasgpu test_gpubackends test_mesh test_effects; do
-            RETRO_TEST_GPU_API=vulkan nim c -r --hints:off tests/$t.nim 2>&1 | tee vk-$t.log    # (pipefail: its failure, the step's)
-            if grep -q "Validation Error" vk-$t.log; then echo "$t: Vulkan's validation layer said no"; exit 1; fi
-          done
-          # (0.99.12: the frame drawn upright, as a window's image is drawn straight -- the passes told
-          # so --: the same pixels)
-          for t in test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09914 test_v09915 test_v09916 test_effects; do
-            RETRO_TEST_GPU_API=vulkan RETRO_VULKAN_UPRIGHT=1 nim c -r --hints:off tests/$t.nim 2>&1 | tee vku-$t.log
-            if grep -q "Validation Error" vku-$t.log; then echo "$t (upright): Vulkan's validation layer said no"; exit 1; fi
-          done
-          # (0.99.25: drawn turned -- Android's pre-rotation -- a quarter, a half, three quarters: the
-          # same pixels read back)
-          for turn in 1 2 3; do
-            for t in test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09916 test_vkpixels test_effects; do
-              RETRO_TEST_GPU_API=vulkan RETRO_VULKAN_TURN=$turn nim c -r --hints:off tests/$t.nim 2>&1 | tee vkt-$t.log
-              if grep -q "Validation Error" vkt-$t.log; then echo "$t (turned $turn): Vulkan's validation layer said no"; exit 1; fi
-            done
-          done
-          # (a window: the frame on X11's swapchain -- drawn straight into it, 0.99.12, and through the
-          # frame's own image --, read back from the window itself)
-          for direct in 1 0; do
-            RETRO_VULKAN_DIRECT=$direct xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_vkwindow.nim 2>&1 | tee vk-window.log
-            grep -q "test_vkwindow: ok" vk-window.log || { echo "test_vkwindow: the window was not drawn by Vulkan"; exit 1; }
-            if grep -q "Validation Error" vk-window.log; then echo "test_vkwindow: Vulkan's validation layer said no"; exit 1; fi
-          done
-          # (0.99.29: the device lost -- a GPU reset -- and made again, the processor drawing meanwhile)
-          xvfb-run -a -s "-screen 0 1280x800x24" nim c -r --hints:off tests/test_vklost.nim 2>&1 | tee vk-lost.log
-          grep -q "test_vklost: ok" vk-lost.log || { echo "test_vklost: the device was not made again"; exit 1; }
-          if grep -q "Validation Error" vk-lost.log; then echo "test_vklost: Vulkan's validation layer said no"; exit 1; fi
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 3 }}
+        # (a Vulkan call the spec does not allow fails the step: Mali and Adreno are less forgiving than lavapipe.
+        # 0.99.51: tests/vulkan.sh, for here and there)
+        run: sh tests/vulkan.sh
       - name: Vulkan on the Wayland driver (weston, headless) and on the screen driver, its frames read into their buffers (0.99.7)
-        if: matrix.part == 3
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 3 }}
         run: |
           sh tools/apt.sh weston
           sh tests/wayland/vkcheck.sh build/vkcheck
       - name: Every GPU backend compiles -- Direct3D 12 and 11 for Windows (MinGW), WebGPU in a page (0.99.6)
-        if: matrix.part == 3
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 3 }}
         run: |
           sh tools/apt.sh mingw-w64 clang lld
           for t in test_golden test_gpuwindow; do
@@ -200,7 +166,7 @@ jobs:
           nim c -d:release --hints:off -o:build/retroweb src/retroweb.nim
           ./build/retroweb tests/web/gpucheck.nim --no-threads --out:build/gpucheck --path:src
       - name: Fuzz (a short run)
-        if: matrix.part == 3
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 3 }}
         run: |
           nim c -r -d:release --hints:off tests/fuzz/fuzz.nim tests/fuzz/seeds 2000
           nim c -r -d:release --hints:off tests/fuzz/fuzzui.nim 200
@@ -208,7 +174,7 @@ jobs:
             nim c -r -d:release --hints:off tests/fuzz/$f.nim 500
           done
       - name: Android driver on a fake Android
-        if: matrix.part == 3
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 3 }}
         # (Android's headers from the sysroot retroapk carries: no NDK)
         run: |
           sh tests/android_mock/run.sh
@@ -224,17 +190,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true
+      - uses: ./.github/actions/nim
         with:
           nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: zig 0.15 (its clang, macOS's headers)
         run: pip install ziglang==0.15.2
       - name: The C made for macOS and iOS compiles
@@ -249,17 +207,9 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -281,17 +231,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Every example, checked
         run: EXAMPLES_FOR=${{ matrix.for == 'linux' && '' || matrix.for }} sh tools/examplescheck.sh
       - name: The apps' own tests (0.99.18 -- Ramsa TV's readers, Now Playing's player)
@@ -312,17 +254,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Examples (only when run by hand)
         if: github.event_name == 'workflow_dispatch'
         shell: bash
@@ -353,17 +287,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: The headless tests, one after another
         shell: bash
         run: |
@@ -399,17 +325,9 @@ jobs:
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: "2.4.4"
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: MinGW (GCC builds it, its windres makes the icon)
         if: matrix.cc == 'gcc'
         run: sh tools/apt.sh mingw-w64

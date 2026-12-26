@@ -2179,9 +2179,11 @@ type PaneSheet = object
   t: float
   views0: int
   wasSolid: bool
+  card: Rect                    # (0.99.51: where it is, this frame: `paneSheetWide`'s place)
 
 var
   paneSheets: Table[Id, PaneSheet]
+  paneClosed: Table[Id, int]    # (closed by the user: the frame that was asked for in; 0: not yet)
   paneSheetStack: seq[Id]
 
 proc paneSheetAt*(): float = (if paneSheetStack.len > 0: paneSheets.getOrDefault(paneSheetStack[^1]).t else: 0.0)
@@ -2205,11 +2207,24 @@ proc paneSheetUnder*(open: bool; key: string): bool =
   paneSheets[id] = s
   true
 
+proc paneSheetClosed*(key: string): bool =
+  ## (0.99.51) The card of the `paneSheet` of this key was just closed by the user -- Back, Esc, a tap above it,
+  ## its top drawn down --, not by the app's own `open = false`: true for one frame, asked before the
+  ## `paneSheet` or after it. What was in it is stopped there: a page let go, a video.
+  let id = Id(fnv(key, static(fnv("panesheet:"))))
+  if paneClosed.len == 0 or id notin paneClosed: return false
+  let at = paneClosed[id]
+  if at == 0 or at == ui.frameNo:
+    paneClosed[id] = ui.frameNo
+    return true
+  paneClosed.del(id)
+
 proc beginPaneSheet*(open: var bool; key: string; gap = 28; solid = false): bool =
   ## (0.99.47) Starts a `paneSheet`'s card: true while it shows.
   let id = Id(fnv(key, static(fnv("panesheet:"))))      # (the same for both calls: `makeId` numbers a label asked twice)
   if id notin paneSheets: return false
   var s = paneSheets[id]
+  let wasOpen = open
   let area = s.area
   let above = min(dp(gap), area.h div 3)
   let tall = area.h - above
@@ -2223,6 +2238,7 @@ proc beginPaneSheet*(open: var bool; key: string; gap = 28; solid = false): bool
   let e = 1 - (1 - s.t) * (1 - s.t) * (1 - s.t)
   let y = area.y + above + int(float(tall) * (1 - e)) + drag
   let card = rect(area.x, y, area.w, area.y + area.h - y)
+  s.card = card
   let most = if glossLook(): 128.0 elif onDarkWindow(): 120.0 else: 80.0
   paneCovered = (area, ui.frameNo)
   pushClip(area)
@@ -2230,7 +2246,8 @@ proc beginPaneSheet*(open: var bool; key: string; gap = 28; solid = false): bool
   # (what shows above it, a tap on it; Esc and the phone's Back)
   if open:
     if interact(id + 1, rect(area.x, area.y, area.w, max(0, y - area.y)), focusable = false).clicked: open = false
-    if canInput() and s.t > 0.5:
+    # (0.99.51: from its first frame: a Back pressed as it came up closed the page under it, or the app)
+    if canInput():
       if not ui.keyUsed and keyHit(KeyEsc):
         ui.keyUsed = true
         open = false
@@ -2256,6 +2273,10 @@ proc beginPaneSheet*(open: var bool; key: string; gap = 28; solid = false): bool
     s.relFrom = s.drag
     s.relAt = max(1, ui.now)
     s.drag = 0
+  if wasOpen and not open:
+    paneClosed[id] = 0
+    ui.redraw = true
+  elif open and paneClosed.len > 0: paneClosed.del(id)
   let live = grab.dragging or (grab.hover and canHover())
   let gw = dp(36)
   let gh = dp(if modernGlass(): 5 else: 4)
@@ -2280,6 +2301,30 @@ proc endPaneSheet*() =
     s.views = viewsLaid() - s.views0
     glassSolid = s.wasSolid
 
+proc beginPaneSheetWide*(h = 0) =
+  ## (0.99.51) Starts a place from one side of a `paneSheet`'s card to the other, `h` high (0: all there is under
+  ## what is in it so far): see `paneSheetWide`. Outside of a card the column's own width.
+  let r = place(0, (if h > 0: h else: max(dp(40), remainingH())), fill = true)
+  if paneSheetStack.len == 0: pushFrame(r)
+  else:
+    let card = paneSheets.getOrDefault(paneSheetStack[^1]).card
+    pushFrame(rect(card.x, r.y, card.w, if h > 0: r.h else: max(dp(40), card.y + card.h - r.y)))
+
+proc endPaneSheetWide*() =
+  ## Ends a `beginPaneSheetWide`.
+  discard popFrame()
+
+template paneSheetWide*(body: untyped) =
+  ## (0.99.51) In a `paneSheet`'s card: what goes from side to side and down to the end of it, without the card's
+  ## margins -- a web page, a picture, a map.
+  ##
+  ## .. code-block:: nim
+  ##   paneSheetWide:
+  ##     if paneSheetAt() >= 1: discard webView(url)
+  beginPaneSheetWide()
+  try: body
+  finally: endPaneSheetWide()
+
 template paneSheet*(open: var bool; key: string; page, sheet: untyped) =
   ## (0.99.47) A page in a card that rises over the pane it is called in -- a web page over a
   ## reader's story, a film's details over its list --: `page` is what the pane shows, `sheet` what
@@ -2301,7 +2346,7 @@ template paneSheet*(open: var bool; key: string; page, sheet: untyped) =
   ##       if paneSheetAt() >= 1: discard webView(url)
   ##
   ## (0.99.49) Back and Esc in the page first, then the card: `if backFirst(webCanGoBack()): webGoBack()`
-  ## in the `sheet`.
+  ## in the `sheet`. (0.99.51) `paneSheetClosed(key)`: the user just closed it. `paneSheetWide`: from side to side.
   if paneSheetUnder(open, key):
     inert: page
     if beginPaneSheet(open, key):
@@ -3482,26 +3527,26 @@ macro feedRow*(args: varargs[untyped]): untyped =
   for i in 0 ..< args.len - 1: begin.add args[i]
   result = newStmtList(begin, args[^1], newCall(bindSym"endFeedRow"))
 
-proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
-               enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
-               selected = false; count = ""; meter = NaN; meterColor = Color()): TableHit =
-  ## A row of a `tableGroup`: an icon (`glyph`, an icon font's -- Gloss and Glass draw it white
-  ## on a rounded tile, gray or `tint`) or a `picture` (a cover, a face: square, its corners
-  ## rounded), its `title`, a gray
-  ## `subtitle` under it, a `detail` at its end (Gloss: in its blue-gray, as values were
-  ## written), and an `accessory` -- a chevron (it leads to another page), a check mark (the
-  ## one chosen) or an info button. A click, a tap, Enter or Space: `clicked`; the info
-  ## button: `info`. `key`: its own id (rows of the same title). `selected`: the row whose
-  ## page is shown beside the list (a tablet's): drawn chosen -- Gloss's blue. `count`: a
-  ## number in a capsule before the end ("3" unread; Gloss: iOS 6's slate gray, white on it).
-  ## A right click or a finger held on it: `menu` -- the app shows what can be done to it (an
-  ## `actionSheet`). `meter` (0.99.32): a thin bar that full (0..1) before its end, gliding to it
-  ## (`meterBar`), in `meterColor` -- a drive's room used.
+proc rowOf(named, title, detail, subtitle, glyph, key, count: string; accessory: TableAccessory; enabled: bool;
+           picture: Bitmap; tint: Color; selected: bool; meter: float; meterColor: Color; lines: int): TableHit =
+  ## (a `tableRow` with its words as they are; `named`: the title its id is from, in any language the same)
   let two = subtitle.len > 0
-  let r = place(0, tableRowH(two), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
-  let id = Id(mixId(uint32(gid), (if key.len > 0: fnv(key, static(fnv("tablerow:"))) else: fnv(title, static(fnv("tablerow:"))))))
+  let id = Id(mixId(uint32(gid), (if key.len > 0: fnv(key, static(fnv("tablerow:"))) else: fnv(named, static(fnv("tablerow:"))))))
   let pad = tableRowPad()
+  var h = tableRowH(two)
+  var said, saidUnder = 1                 # (the lines each takes)
+  if lines > 1:
+    # (as wide as the last frame had it; the first one: about)
+    let kept = state(id + 6).aux
+    let wide = if kept > 0: kept
+               else: layoutWidth() - 2 * pad - (if glyph.len > 0 or picture != nil: dp(42) else: 0) -
+                     (if accessory != taNone: dp(24) else: 0) -
+                     (if detail.len > 0: textWidth(detail) + dp(10) else: 0)
+    said = clamp(wrapLinesKept(title, max(dp(40), wide), glossLook())[].len, 1, lines)
+    if two: saidUnder = clamp(wrapLinesKept(subtitle, max(dp(40), wide))[].len, 1, lines)
+    h = max(h, (said + (if two: saidUnder else: 0)) * FontH + (if two: dp(2) else: 0) + dp(14))
+  let r = place(0, h, fill = true)
   # (edit mode -- `editTableGroup` --: the red minus, its Delete, the grip; first, they take
   # their own presses)
   let editing = tableGroups.len > 0 and tableGroups[^1].editing
@@ -3655,7 +3700,23 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
                        if enabled: link else: th.gray)
     endX -= dw + dp(10)
   let bold = gloss
-  if two:
+  if lines > 1:
+    if state(id + 6).aux != endX - x:
+      var kept = state(id + 6)
+      kept.aux = endX - x
+      state(id + 6) = kept
+      ui.redraw = true
+    proc wrapped(s: string; x, y0, w, n: int; c: Color; bold: bool) =
+      let l = wrapLinesKept(s, w, bold)
+      for k in 0 ..< min(n, l[].len):
+        # (more than there is room for: the last line cut short)
+        if k == n - 1 and k < l[].high: textEllipsized(x, y0 + k * FontH, l[][k] & " " & l[][k + 1], w, c, bold)
+        else: textEllipsized(x, y0 + k * FontH, l[][k], w, c, bold)
+    let all = (said + (if two: saidUnder else: 0)) * FontH + (if two: dp(2) else: 0)
+    let y0 = r.y + (r.h - all) div 2
+    wrapped(title, x, y0, max(dp(40), endX - x), said, ink, bold)
+    if two: wrapped(subtitle, x, y0 + said * FontH + dp(2), max(dp(40), endX - x), saidUnder, sub, false)
+  elif two:
     let y0 = r.y + (r.h - 2 * FontH - dp(2)) div 2
     textEllipsized(x, y0, title, endX - x, ink, bold)
     textEllipsized(x, y0 + FontH + dp(2), subtitle, endX - x, sub)
@@ -3703,10 +3764,36 @@ proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subti
     of 2: (if rowIx < n - 1: tableMoves = (ui.frameNo, gid, rowIx, rowIx + 1))
     else: discard
 
+proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
+               enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
+               selected = false; count = ""; meter = NaN; meterColor = Color(); lines = 1): TableHit =
+  ## A row of a `tableGroup`: an icon (`glyph`, an icon font's -- Gloss and Glass draw it white
+  ## on a rounded tile, gray or `tint`) or a `picture` (a cover, a face: square, its corners
+  ## rounded), its `title`, a gray
+  ## `subtitle` under it, a `detail` at its end (Gloss: in its blue-gray, as values were
+  ## written), and an `accessory` -- a chevron (it leads to another page), a check mark (the
+  ## one chosen) or an info button. A click, a tap, Enter or Space: `clicked`; the info
+  ## button: `info`. `key`: its own id (rows of the same title). `selected`: the row whose
+  ## page is shown beside the list (a tablet's): drawn chosen -- Gloss's blue. `count`: a
+  ## number in a capsule before the end ("3" unread; Gloss: iOS 6's slate gray, white on it).
+  ## A right click or a finger held on it: `menu` -- the app shows what can be done to it (an
+  ## `actionSheet`). `meter` (0.99.32): a thin bar that full (0..1) before its end, gliding to it
+  ## (`meterBar`), in `meterColor` -- a drive's room used. (0.99.51) `lines`: the title and the subtitle go on
+  ## in as many lines at most, the row as tall as they need (1: cut short with "..."). All three texts come in
+  ## the interface's language where the app's words have them (`setUiLanguage`, `tr`), as a `tableButton`'s:
+  ## what your app has no words for -- a name, a date -- stays as it is.
+  # (each given on as it is without a language: a word copied a frame is an allocation a frame)
+  if translating():
+    rowOf(title, tr(title), tr(detail), tr(subtitle), glyph, key, count, accessory, enabled, picture, tint, selected,
+          meter, meterColor, lines)
+  else:
+    rowOf(title, title, detail, subtitle, glyph, key, count, accessory, enabled, picture, tint, selected, meter,
+          meterColor, lines)
+
 proc swipeEdited(title, detail, glyph, key: string; hit: var SwipeHit): bool =
   if tableGroups.len == 0 or not tableGroups[^1].editing: return false
-  let t = tableRow(title, glyph = glyph, subtitle = detail,
-                   key = "swipe:" & (if key.len > 0: key else: title))
+  let t = rowOf(title, title, "", detail, glyph, "swipe:" & (if key.len > 0: key else: title), "", taNone, true,
+                nil, Color(), false, NaN, Color(), 1)
   hit.clicked = t.clicked
   hit.deleted = t.deleted
   true
@@ -3720,10 +3807,11 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
   ## before the end, `accessory` as `tableRow`'s. Gloss: the check a shining blue disc with a
   ## white tick, an empty ring before; Glass in the highlight; Classic 3.1's round
   ## check. In edit mode (`editTableGroup`) the row is edited as `tableRow`'s are: its minus in
-  ## place of the check, its grip at its end (`deleted`, `tableMoved`).
+  ## place of the check, its grip at its end (`deleted`, `tableMoved`). What it says is the user's own: it is
+  ## not translated.
   if tableGroups.len > 0 and tableGroups[^1].editing:
-    return tableRow(title, detail, taNone, subtitle = subtitle, enabled = enabled,
-                    key = "check:" & (if key.len > 0: key else: title))
+    return rowOf(title, title, detail, subtitle, "", "check:" & (if key.len > 0: key else: title), "", taNone, enabled,
+                 nil, Color(), false, NaN, Color(), 1)
   let two = subtitle.len > 0
   let r = place(0, tableRowH(two), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
@@ -3972,8 +4060,9 @@ proc settingChoice*(title: string; options: openArray[string]; v: var int;
                     detail = ""; enabled = true): bool {.discardable.} =
   ## A settings row with a choice of a few (segmented buttons), under the
   ## title when the row is narrow.
-  var widths = 0
-  for o in options: widths += labelWidth(o) + dp(20)
+  # (0.99.51: as wide as `segmented` is by itself: with a sum of its own, less, the longest choice touched both
+  # ends of its segment in the Lumen look -- "In the browser" in Jamra)
+  let widths = segmentedWidth(options)
   var stack = false
   let c = settingRow(title, detail, widths, stack)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))

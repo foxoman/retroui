@@ -25,7 +25,12 @@ const path = require("path");
     page.on("pageerror", (e) => say(false, "a page error: " + e.stack));
     await page.addInitScript(() => {
       window.readySaid = 0;
-      document.addEventListener("retroready", () => { readySaid++; });
+      window.firstAt = 0;
+      window.readyAt = 0;
+      document.addEventListener("retroready", () => { readySaid++; readyAt = performance.now(); });
+      // (the program says its first line as its first frame is drawn)
+      const log = console.log;
+      console.log = (...a) => { if (!firstAt && String(a[0]).startsWith("FIRST")) firstAt = performance.now(); log(...a); };
       // (what is seen, and where the first word is, each picture)
       window.seen = [];
       let was = "";
@@ -64,6 +69,8 @@ const path = require("path");
     say(seen[0].startsWith("|0|visible") && seen[seen.length - 1].startsWith("ready|1|hidden") &&
         !seen.some((s) => s.startsWith("|1")), "the page's headline until the first frame that stands " + JSON.stringify(seen));
     say(await page.evaluate(() => readySaid) === 1, "`retroready` said once");
+    const late = await page.evaluate(() => Math.round(readyAt - firstAt));
+    say(late >= 0 && late < 250, "... with the first frame, not once what moves in it rests (" + late + " ms after it)");
     // a letter its font lacks
     const click = async (x, y) => { await page.mouse.click(x, y); };
     const wides = () => page.lines.map((l) => (l.match(/WIDE (\d+)/) || [])[1]).filter((w) => w > 0);

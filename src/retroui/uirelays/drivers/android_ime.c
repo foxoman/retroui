@@ -46,6 +46,17 @@ IME(void, start)(JNIEnv *env, jclass cls, jobject service, jobject assets, jstri
   if (heard.onStart) heard.onStart(&own.a);
 }
 
+/* (0.99.51: the phone unlocked for the first time since it started: the program's folder is its own again) */
+IME(void, moved)(JNIEnv *env, jclass cls, jstring files) {
+  (void)cls;
+  const char *dir = files ? (*env)->GetStringUTFChars(env, files, NULL) : NULL;
+  if (!dir) return;
+  char *now = strdup(dir);                     /* (the one before is left: another thread may be reading it) */
+  (*env)->ReleaseStringUTFChars(env, files, dir);
+  __atomic_store_n(&own.a.internalDataPath, (const char *)now, __ATOMIC_RELEASE);
+  __atomic_store_n(&own.a.externalDataPath, (const char *)now, __ATOMIC_RELEASE);
+}
+
 IME(void, window)(JNIEnv *env, jclass cls, jobject surface) {
   (void)cls;
   ANativeWindow *next = surface ? ANativeWindow_fromSurface(env, surface) : NULL;

@@ -3,9 +3,11 @@
 ## exactly them -- read by the kit, each of its glyphs drawn as the TrueType font draws it,
 ## its advances the same, Arabic shaped by it as by the TrueType one (its GSUB and GPOS as
 ## they were), its faces named without reading it all, a PDF made with it (its outlines made
-## TrueType go in as one), and what is not such a font refused.
+## TrueType go in as one), and what is not such a font refused. 0.99.51: each letter read from the font's own
+## bytes as it is drawn, the same pixels as from the whole font made TrueType; a collection's, damaged ones, the
+## system's; the letters used, alone, in a PDF, a variable font's too.
 
-import std/[os, strutils, unicode]
+import std/[os, strutils, unicode, times]
 import retroui/[ttf, cff, otshape, pdf]
 
 const data = currentSourcePath().parentDir / "data" / "fonts"
@@ -77,24 +79,130 @@ block inAPdf:
   check sub.len > 100 and parseFace(sub, loose = true).numGlyphs == b.numGlyphs,
         "cut down for a PDF as a TrueType font is (" & $sub.len & " bytes)"
 
-block keptOnDisk:
-  # (0.97: made TrueType once, kept in `fontCacheDir`; the next start reads it back)
-  let dir = getTempDir() / "retro-cff-kept"
-  removeDir(dir)
-  fontCacheDir = dir
-  let first = parseFace(otfData)
-  var kept: seq[string]
-  for f in walkFiles(dir / "*.ttf"): kept.add f
-  check kept.len == 1, "made once, kept on disk: " & $kept.len & " file"
-  writeFile(kept[0], readFile(kept[0])[0 .. ^1])
-  let again = parseFace(otfData)
-  check again.numGlyphs == first.numGlyphs and again.family == first.family and
-        again.render(b.glyphOf(0x0628), 32, hint = false).w == first.render(b.glyphOf(0x0628), 32, hint = false).w,
-        "read back the next time: the same font"
-  writeFile(kept[0], "broken")
-  check parseFace(otfData).numGlyphs == first.numGlyphs, "a damaged kept one: made again"
-  fontCacheDir = ""
-  removeDir(dir)
+# (0.99.51) each letter read from the font's own bytes as it is drawn, the file mapped
+
+proc sameAs(f, whole: Face; gids: openArray[int]; size = 24.0; hint = true): int =
+  ## (how many of the glyphs are not the very pixels, box and advance of the font made TrueType whole)
+  for g in gids:
+    let (x, y) = (f.render(g, size, hint = hint), whole.render(g, size, hint = hint))
+    if x.a != y.a or x.w != y.w or x.left != y.left or x.top != y.top or f.bounds(g) != whole.bounds(g) or
+       f.advance(g) != whole.advance(g): inc result
+
+proc allOf(f: Face; most = 100_000): seq[int] =
+  let step = max(1, f.numGlyphs div most)
+  for g in countup(0, f.numGlyphs - 1, step): result.add g
+
+block letterByLetter:
+  let whole = parseFace(otfToTtf(otfData))
+  check sameAs(b, whole, b.allOf) == 0 and sameAs(b, whole, b.allOf, 11.5, false) == 0,
+        "each letter from the file: the same pixels as the whole font made TrueType"
+  let f = openFace(data / "NotoSansArabic-Subset-CFF.otf")
+  check f.fontMapped and f.bytesKept == 0 and f.hasPsOutlines and sameAs(f, whole, f.allOf) == 0,
+        "... from its file mapped, none of its bytes held"
+  check fontData(f) == otfToTtf(otfData) and f.bytesKept > 0, "... made TrueType whole when it is asked for"
+  check f.contours(f.glyphOf(0x0628)).len == whole.contours(whole.glyphOf(0x0628)).len, "its contours"
+
+proc collectionOf(fonts: openArray[string]): string =
+  ## (font files as a .ttc)
+  proc w32(s: var string; v: int) =
+    for k in countdown(3, 0): s.add char((v shr (8 * k)) and 255)
+  result = "ttcf"
+  result.w32(0x00010000)
+  result.w32(fonts.len)
+  var at = 12 + 4 * fonts.len
+  for f in fonts:
+    result.w32(at)
+    at += f.len
+  at = 12 + 4 * fonts.len
+  for f in fonts:
+    var one = f
+    for i in 0 ..< (ord(f[4]) shl 8 or ord(f[5])):
+      let r = 12 + 16 * i + 8
+      var off = 0
+      for k in 0 .. 3: off = (off shl 8) or ord(f[r + k])
+      off += at
+      for k in 0 .. 3: one[r + k] = char((off shr (24 - 8 * k)) and 255)
+    result.add one
+    at += f.len
+
+block collection:
+  let tmp = getTempDir() / "retro-cff-test.ttc"
+  writeFile(tmp, collectionOf([ttfData, otfData]))
+  let f = openFace(tmp, 1)
+  check f.hasPsOutlines and f.fontMapped and f.bytesKept == 0 and sameAs(f, parseFace(otfToTtf(otfData)), f.allOf) == 0,
+        "a collection's PostScript face, from its file mapped: the same glyphs"
+  check fontData(f) == otfToTtf(otfData), "... and made TrueType whole"
+  removeFile(tmp)
+
+block damaged:
+  # (bytes changed here and there: refused or drawn, never a crash)
+  var refused = 0
+  var seed = 12345'u32
+  for n in 0 ..< 300:
+    var d = otfData
+    for _ in 0 .. 3:
+      seed = seed * 1664525 + 1013904223
+      d[int(seed shr 8) mod d.len] = char(seed shr 24)
+    if n mod 10 == 0: d.setLen(int(seed shr 1) mod d.len)
+    try:
+      let f = parseFace(d)
+      for g in 0 ..< min(f.numGlyphs, 60): discard f.render(g, 16)
+    except CatchableError: inc refused
+  check refused < 300, "damaged ones: refused or drawn (" & $refused & " of 300 refused)"
+
+block systems:
+  # (the system's own, where it has some: names, CID-keyed ones, a Chinese one of 65,535 glyphs)
+  for (path, index) in [("/usr/share/texmf/fonts/opentype/public/lm/lmroman10-bold.otf", 0),
+                        ("/usr/share/fonts/opentype/inter/Inter-Thin.otf", 0),
+                        ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 2)]:
+    if not fileExists(path): continue
+    let t0 = cpuTime()
+    let f = openFace(path, index)
+    let one = f.render(f.glyphOf(if f.hasGlyph(0x4E2D): 0x4E2D else: ord('Q')), 32)
+    let took = (cpuTime() - t0) * 1000
+    check one.w > 5 and f.bytesKept == 0 and f.hasPsOutlines,
+          path.extractFilename & ": one letter of " & $f.numGlyphs & ", " & $int(took) & " ms, none of its bytes held"
+    var some = f.allOf(400)
+    let d = readFile(path)
+    # (the whole of the large one made TrueType takes seconds: a part of its glyphs held to the other reader)
+    let whole = if d.len > 4_000_000: nil else: parseFace(otfToTtf(sfntOf(d, index)))
+    if whole != nil: check sameAs(f, whole, some) == 0, "... " & $some.len & " glyphs as the whole font made TrueType draws them"
+    else:
+      let (at, len) = f.tableRange("CFF ")
+      let table = d[at ..< at + len]
+      let old = parseCff(table)
+      let view = cffView(unsafeAddr table[0], table.len)
+      var off = 0
+      for g in some:
+        if old.cffGlyph(g) != view.cffGlyph(g): inc off
+      check off == 0, "... " & $some.len & " glyphs, their outlines as the reader of the whole table gives them"
+
+block embedded:
+  # (0.99.51: a PDF takes such a font's letters in, and a variable font's as it draws them)
+  let v = parseFace(readFile(data / "VarTest.ttf"))
+  let heavy = v.variation([(v.axes[0].tag, v.axes[0].maxV)])
+  for (f, what) in [(b, "a PostScript font"), (heavy, "a variable font at " & $heavy.weight)]:
+    var gids: seq[int]
+    for g in 1 ..< f.numGlyphs:
+      if f.contours(g).len > 0 and gids.len < 3: gids.add g
+    check canEmbed(f), what & ": goes into a PDF"
+    let sub = fontSubset(f, gids)
+    let back = parseFace(sub, loose = true)
+    var same = true
+    for g in gids:
+      let (x, y) = (back.render(g, 200, hint = false), f.render(g, 200, hint = false))
+      var most = 0
+      if x.w == y.w and x.h == y.h:
+        for i in 0 ..< x.a.len: most = max(most, abs(int(x.a[i]) - int(y.a[i])))
+      if x.w == 0 or abs(x.w - y.w) > 1 or most > 60 or back.advance(g) != f.advance(g): same = false
+    check same and sub.len < 4000, "... " & $gids.len & " of its glyphs, as it draws them, in " & $sub.len & " bytes"
+    let d = newPdf("x")
+    let p = d.addPage(A4)
+    var line: seq[tuple[gid: int; x, y: float; text: string]]
+    for i, g in gids: line.add (g, 50.0 + 30 * i.float, 100.0, $char(ord('a') + i))
+    p.glyphText(f, 24, line)
+    let bytes = d.render()
+    check "/FontFile2" in bytes and "/Identity-H" in bytes, "... in a PDF, as text"
 
 if failures > 0:
   echo "test_cff: ", failures, " failed"

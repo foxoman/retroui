@@ -173,7 +173,8 @@ proc readNowPlaying*(): NowPlaying =
              durMs: s.durationMs, vol: s.volume, volMax: (if s.canSetVolume: s.volumeMax else: 0),
              canNext: s.canNext, canPrev: s.canPrevious, canSeek: s.canSeek,
              extras: ownButtons(s.actions), at: s.readAt, speed: s.speed, sess: s)
-  result.artKey = s.id & "\x1f" & s.title & "\x1f" & s.album & "\x1f" & s.artUrl
+  # (the kit's stamp of its picture in the key: asked again the moment the picture changes)
+  result.artKey = s.id & "\x1f" & s.title & "\x1f" & s.album & "\x1f" & s.artUrl & "\x1f" & $s.artStamp
   result.iconKey = s.id
   for e in result.extras: result.iconKey.add "\x1f" & e.id
 

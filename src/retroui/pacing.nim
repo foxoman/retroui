@@ -21,9 +21,13 @@
 ## verdict; where a frame's work and its margin do not fit in a refresh the frames are begun as
 ## without it, and `lateWhy` says so.
 ##
+## 0.99.51: a trial ends. Every start began it anew, and on that tablet each finger of it was a refresh late:
+## three late frames and none on time end it, and six fingers with what was seen by then. The verdicts are kept
+## between starts (`verdictsText`, `verdictsFrom`: core.nim, two weeks).
+##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[monotimes, times]
+import std/[monotimes, times, strutils, parseutils]
 
 type
   Proven* = enum
@@ -188,6 +192,9 @@ proc held*(p: var GlassPace; at: MonoTime) =
 const
   Tried = 24                     # (inputs timed to the glass each way: a fifth of a second of a drag)
   LateMost = 6                   # (frames a refresh late while it is tried: given up without waiting for more)
+  LateAll = 3                    # (0.99.51: ... these, when none begun late was on time)
+  FingersMost = 6                # (0.99.51: fingers each way: then what was seen decides)
+  FewSeen = 8                    # (0.99.51: ... these inputs each way at least; fewer: not for these fingers)
 
 type
   LateWhy* = enum
@@ -204,7 +211,15 @@ type
     spans: Lags[48]              # (from a frame's own refresh to the glass, ms, begun as usual)
     withIt, without: Lags[48]    # (inputs' times to the glass, ms, both ways)
     late: int                    # (frames a refresh late while it was tried)
+    fingers, usual: int          # (fingers begun late while it was tried, and as usual before)
+    kept: tuple[withIt, without: float32]   # (the medians an earlier start found; 0: none)
     verdict: Proven
+
+  RateLags* = object
+    ## (0.99.51) What was found at one of the screen's rates (`rates`).
+    hz*: float                   ## the rate
+    withIt*, without*: float     ## a finger's input to the glass, ms, begun late and as usual (-1: not known)
+    verdict*: Proven
 
   LateStart* = object
     ## (0.99.28) A finger's frames begun just before a refresh: how long before, and whether it helps.
@@ -265,8 +280,17 @@ proc atRate(s: var LateStart; refreshMs: float) =
   if s.atN < RatesKept: inc s.atN
   s.cur = s.atN - 1
   s.ats[s.cur] = LateAt(refreshMs: refreshMs)
-  # (a short refresh leaves less: 2.5 ms at 120 Hz, not the 4 of 60)
-  if s.missed == 0: s.marginUs = min(s.marginUs, int(refreshMs * 300))
+  # (a short refresh leaves less: 2.5 ms at 120 Hz, not the 4 of 60. 0.99.51: a margin grown at another rate says
+  # nothing of this one: a trial that began with it had no room left, or gave up the sooner)
+  s.marginUs = min((if s.missed == 0: s.marginUs else: 4000), int(refreshMs * 300))
+
+proc enoughUsual(a: LateAt): bool =
+  ## (measured as usual: long enough, or by as many fingers as it is waited for)
+  a.without.held >= Tried or (a.usual >= FingersMost and a.without.held >= FewSeen)
+
+proc judge(s: var LateStart) =
+  template at: untyped = s.ats[s.cur]
+  at.verdict = if at.withIt.median < at.without.median - 0.5: pvKept else: pvGivenUp
 
 proc pressed*(s: var LateStart; glassTold: bool; refreshMs = 0.0) =
   ## A finger came down: whether its frames are begun late. (0.99.49) None until it proved itself:
@@ -280,8 +304,15 @@ proc pressed*(s: var LateStart; glassTold: bool; refreshMs = 0.0) =
   s.frames = 0
   s.resting = false
   template at: untyped = s.ats[s.cur]
+  if at.verdict == pvTrying and glassTold and s.fits:
+    # (0.99.51: taps and short flicks give a few inputs each: a finger too many, and it goes by those)
+    if at.fingers >= FingersMost:
+      if min(at.withIt.held, at.without.held) >= FewSeen: s.judge()
+      else: at.verdict = pvGivenUp
+    elif at.enoughUsual: inc at.fingers
+    else: inc at.usual
   s.late = s.fits and (case at.verdict
-                       of pvTrying: (if glassTold: at.without.held >= Tried else: s.asked)
+                       of pvTrying: (if glassTold: at.fingers > 0 else: s.asked)
                        of pvKept: s.presses mod 16 != 0
                        of pvGivenUp: false)
 
@@ -292,7 +323,7 @@ proc lateWhy*(s: LateStart): LateWhy =
   elif not s.fits: lwNoRoom
   elif at.verdict == pvKept: lwSooner
   elif not s.glass: lwNoGlass
-  elif at.without.held < Tried: lwMeasuring
+  elif at.fingers == 0: lwMeasuring
   else: lwTrying
 
 proc now*(s: LateStart): bool = s.late and not s.resting and s.fits
@@ -338,12 +369,87 @@ proc onGlass*(s: var LateStart; inputMs, spanMs, refreshMs: float; late: bool) =
       s.resting = true
       inc at.late
       # (late once and again, or the margin those take leaves no room: it is not for this screen)
-      if at.verdict == pvTrying and (at.late >= LateMost or not s.fits): at.verdict = pvGivenUp
+      if at.verdict == pvTrying and (at.late >= LateMost or not s.fits or
+                                     (at.late >= LateAll and at.withIt.held == at.late)): at.verdict = pvGivenUp
     else: s.marginUs = max(1000, s.marginUs - 10)
-  if at.verdict != pvGivenUp and at.withIt.held >= Tried and at.without.held >= Tried:
-    at.verdict = if at.withIt.median < at.without.median - 0.5: pvKept else: pvGivenUp
+  if at.verdict != pvGivenUp and at.withIt.held >= Tried and at.without.held >= Tried: s.judge()
+
+proc lags(a: LateAt): RateLags =
+  result = RateLags(hz: (if a.refreshMs > 0: 1000 / a.refreshMs else: 0.0), withIt: a.withIt.median,
+                    without: a.without.median, verdict: a.verdict)
+  # (what an earlier start found, until this one has seen some)
+  if a.withIt.held < FewSeen and a.kept.withIt > 0: result.withIt = float(a.kept.withIt)
+  if a.without.held < FewSeen and a.kept.without > 0: result.without = float(a.kept.without)
 
 proc times*(s: LateStart): tuple[withIt, without: float] =
   ## (0.99.47) The medians of the last 48 inputs' times to the glass, both ways, at the screen's rate
   ## now, ms (-1 none yet).
-  (s.ats[s.cur].withIt.median, s.ats[s.cur].without.median)
+  let l = s.ats[s.cur].lags
+  (l.withIt, l.without)
+
+iterator rates*(s: LateStart): RateLags =
+  ## (0.99.51) What was found at each of the screen's rates seen: medians that mix 60 Hz and 120 say nothing of
+  ## either.
+  for i in 0 ..< max(s.atN, ord(s.ats[0].refreshMs > 0)):
+    if s.ats[i].refreshMs > 0: yield s.ats[i].lags
+
+# ---- kept between starts (0.99.51) ------------------------------------------------------------------
+#
+# Each verdict a line: "late 8.33 kept 21.4 29.8", "glass 8.33 given 17.2".
+
+proc word(p: Proven): string = (if p == pvKept: "kept" else: "given")
+
+proc verdictsText*(late: LateStart; glass: GlassPace): string =
+  ## (0.99.51) The verdicts reached so far, both ways, a line for each of the screen's rates; none reached: "".
+  for i in 0 ..< late.ats.len:
+    let a = late.ats[i]
+    if a.refreshMs > 0 and a.verdict != pvTrying:
+      let l = a.lags
+      result.add "late " & formatFloat(a.refreshMs, ffDecimal, 3) & " " & word(a.verdict) & " " &
+                 formatFloat(l.withIt, ffDecimal, 1) & " " & formatFloat(l.without, ffDecimal, 1) & "\n"
+  if glass.refreshMs > 0 and glass.verdict != pvTrying:
+    result.add "glass " & formatFloat(glass.refreshMs, ffDecimal, 3) & " " & word(glass.verdict) & " " &
+               formatFloat(glass.least, ffDecimal, 1) & "\n"
+  for i in 0 ..< glass.othersN:
+    let o = glass.others[i]
+    if o.verdict != pvTrying and abs(o.refreshMs - glass.refreshMs) > 0.5:
+      result.add "glass " & formatFloat(o.refreshMs, ffDecimal, 3) & " " & word(o.verdict) & " " &
+                 formatFloat(o.least, ffDecimal, 1) & "\n"
+
+proc verdictsFrom*(late: var LateStart; glass: var GlassPace; text: string): int {.discardable.} =
+  ## (0.99.51) Takes in what `verdictsText` gave in an earlier start, for the rates not judged in this one;
+  ## how many it took. A line it cannot read is passed over.
+  proc num(s: string; v: var float): bool = parseFloat(s, v) == s.len and s.len > 0 and v == v and abs(v) < 10_000
+  for line in text.splitLines:
+    let p = line.splitWhitespace
+    var ms, a, b = 0.0
+    if p.len < 4 or not num(p[1], ms) or ms < 2 or ms > 100 or p[2] notin ["kept", "given"]: continue
+    let verdict = if p[2] == "kept": pvKept else: pvGivenUp
+    if p[0] == "late" and p.len == 5 and num(p[3], a) and num(p[4], b):
+      var at = -1
+      for i in 0 ..< late.atN:
+        if abs(late.ats[i].refreshMs - ms) <= 0.5: at = i
+      if at < 0:
+        if late.atN >= RatesKept: continue
+        at = late.atN
+        inc late.atN
+        late.ats[at] = LateAt(refreshMs: ms)
+      if late.ats[at].verdict != pvTrying: continue
+      late.ats[at].verdict = verdict
+      late.ats[at].kept = (float32(a), float32(b))
+      inc result
+    elif p[0] == "glass" and p.len == 4 and num(p[3], a):
+      if abs(glass.refreshMs - ms) <= 0.5:
+        if glass.verdict == pvTrying:
+          glass.verdict = verdict
+          inc result
+        continue
+      var at = -1
+      for i in 0 ..< glass.othersN:
+        if abs(glass.others[i].refreshMs - ms) <= 0.5: at = i
+      if at < 0:
+        if glass.othersN >= RatesKept: continue
+        at = glass.othersN
+        inc glass.othersN
+        glass.others[at] = PaceAt(refreshMs: ms, least: a, verdict: verdict)
+        inc result

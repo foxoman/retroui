@@ -88,17 +88,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: X server, WebKitGTK and GStreamer
         run: |
           sh tools/apt.sh xvfb libwebkit2gtk-4.1-0 gstreamer1.0-plugins-base \
@@ -193,17 +185,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Installed, a first app made, built, used, checked, made tiny
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
@@ -223,17 +207,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: clang, wasm-ld, Chromium (Playwright)
         run: |
           sh tools/apt.sh clang lld
@@ -257,17 +233,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: 32-bit (an int as small as WebAssembly's)
         run: |
           sudo dpkg --add-architecture i386
@@ -280,17 +248,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Tests
         shell: bash
         run: |
@@ -313,17 +273,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Drawn by Direct3D 12 and 11 (WARP), under their debug layers
         if: always()
         shell: bash
@@ -396,17 +348,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Tests
         run: |
           # (every test runs, a failure or not: the log shows them all)
@@ -484,17 +428,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: A Simulator
         run: |
           dev=$(xcrun simctl list devices available -j | python3 -c '
@@ -549,17 +485,9 @@ jobs:
         api: [30, 35, 36]
     steps:
       - uses: actions/checkout@v5
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: The live check's APK (x86_64, for the emulator)
         run: |
           nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim

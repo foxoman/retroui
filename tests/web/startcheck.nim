@@ -15,10 +15,14 @@ setUiFontFile(own)
 var
   name = ""
   dots, apl, mono = false
+  began = 0
   told = ""
 
 app "startcheck", 700, 500:
   setBareWindow()
+  # (0.99.51: something moves for most of a second, as a website's first page does: the page is not kept waiting)
+  if began == 0: began = max(1, ui.now)
+  if ui.now - began < 900: wakeIn(16)
   label "The first line of words"
   let first = ui.lastRect
   edit name

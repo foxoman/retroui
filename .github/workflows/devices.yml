@@ -49,18 +49,10 @@ jobs:
           echo "### No real phone was tested: FIREBASE_SA_KEY and FIREBASE_PROJECT are not set" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v5
         if: env.HAS_KEY == 'true'
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         if: env.HAS_KEY == 'true'
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: env.HAS_KEY == 'true' && steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: The live check's APK (arm64, for phones)
         if: env.HAS_KEY == 'true'
         run: |
@@ -102,18 +94,10 @@ jobs:
           echo "### The device check ran on no device: FIREBASE_SA_KEY and FIREBASE_PROJECT are not set" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v5
         if: env.HAS_KEY == 'true'
-      - uses: jiro4989/setup-nim-action@v2
-        id: setupnim
-        continue-on-error: true   # (a download cut off: tried once more below)
+      - uses: ./.github/actions/nim
         if: env.HAS_KEY == 'true'
         with:
           nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-      - uses: jiro4989/setup-nim-action@v2
-        if: env.HAS_KEY == 'true' && steps.setupnim.outcome == 'failure'
-        with:
-          nim-version: ${{ env.NIM_VERSION }}
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: The device check's APK (arm64, a Game Loop test)
         if: env.HAS_KEY == 'true'
         run: |

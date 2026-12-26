@@ -223,6 +223,9 @@ var
     ## frame before's commands done (Vulkan's fence), an image of the window's (as a frame drawn
     ## straight into it begins) -- the frame's wait for the screen, not its work (`frameWork`).
 
+  gpuSeeThroughFirst* = false
+    ## (0.99.51) The window's first images made see-through at once: a web page or a video was under the picture
+    ## in one of the last runs (core's `viewsBefore`), and turning it on later makes them all again.
   gpuPassesWait* = false
     ## (0.99.37) A pass (the frosted glass, a blur, the rows moved) whose pipeline is still being made
     ## -- on Vulkan's thread for them, by OpenGL's driver threads -- waited for, as before 0.99.37,

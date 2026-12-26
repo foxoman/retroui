@@ -136,6 +136,7 @@ if button("&Calculate BMI", isDefault = true, accent = true,
 | Harmony's chosen place | the tab bar's and the side rail's: a soft pill of the highlight, the icon and name in `flatChosen()` -- the highlight made dark enough to read on the bar (`contrastOf(a, b)` >= 4.5) |
 | the glass material | `glassMaterial(r, radius, accent, show)`: a dark frosted card that is mostly itself -- body, a band of light, the accent's glow from its foot, a grain fixed to its pixels, a hairline rim, squircle corners; `gsClear`, `gsFrosted`, `gsSolid`. Its numbers: `glassRecipeDark`, `glassRecipeLight` (`GlassRecipe`: `body`, `band`, `glow`, `glowReach`, `grainLow`/`grainHigh`, `rim` (five stops, upper left to lower right), `rimWidth`, `radius`, `squircle`, `clearShows`, `frostedShows`, `blur`, `shadow`). `materialCard(accent): ...` a card of it in the layout; `onMaterial(accent): ...` the controls on a pane of your own (see-through faces, the chosen part in the accent); `materialValue` and `materialLabel` its words. With the glass effect the Glass look's cards, groups, sheets, menus and bars are made of it. |
 | a kind of control, your way | `ControlStyle` -- `face`, `hover`, `pressed`, `selected` (`Paint`: `paint(c)` or `paint(top, foot)`), `knob`, `ink`, `selectedInk`, `border`, `borderWidth`, `radius` (999: a capsule), `shadow`, `text` -- in `buttonStyle`, `segmentStyle`, `switchStyle`, `sliderStyle` for the whole app, or `styled(buttonStyle, pill): ...` for a block. The keys, the focus and screen readers stay the kit's. |
+| a slider and a switch in your colors, the look's own drawing kept | `sliderStyle = ControlStyle(keepLook: true, face: paint(track), selected: paint(accent), knob: paint(c))`, `switchStyle` the same (0.99.51): its shapes, how it moves, the glass its knob swells into while it is held; what you leave unset is the look's |
 | every kind of control, your way, from a few colors | `styleAll(accent, face, line, ink, muted, radius, bold)` at each frame's start, after `schemePair` (0.99.43) -- light and dark follow the scheme; then any kind alone: `fieldStyle`, `checkStyle`, `toolStyle`, `linkStyle`, `chipStyle`, `cardStyle` (cards, stat tiles, table groups), `tabStyle`, `listStyle`, `menuStyle`, `progressStyle`, `bubbleStyle`, `sheetStyle`, `tipStyle`, `scrollStyle`; `styleNone()` the look's again |
 | the phone controls | `MobileStyle` (below) |
 | the focus ring | `focusRing = false`: 3.1's dotted rectangle alone |
@@ -354,7 +355,9 @@ A picture on a button laid out by hand (`buttonAt(key, r, label, pic)`) or in th
 color, a shade lighter under the pointer, a shade deeper held (`tinted(icon, color)` makes any
 icon one color).
 
-A face of your own can take a `ControlStyle`'s: `styledFace(s, r, down, hot,
+A face of your own can take a `ControlStyle`'s: `control(id, r, label = "Like", style = glass)`
+draws it -- at rest, under the pointer, held, `checked` or `chosen` in its `selected` -- and the
+focus round it, and you draw what is on it (0.99.51); by hand it is `styledFace(s, r, down, hot,
 chosen)`, `styledInk(s, chosen)`, `styledKnob(s, cx, cy, radius)`. What moves
 is `easedTo(target, ms, curve)` (`retroui/motion`): frames only while it
 moves, at once with less movement asked. A picture turned or scaled is

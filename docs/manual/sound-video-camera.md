@@ -71,7 +71,7 @@ it with `RETRO_DMABUF_VIDEO=1` (BUILDING.md).
 
 What the other apps play is `mediaSessions()` (`retroui/mediasession`): each
 app's title, artist, album, where it is, whether it plays, and its buttons --
-`pressSession(s, mkPlayPause)`, `pressSessionAction`, `sessionArt` -- and their volume
+`pressSession(s, mkPlayPause)`, `pressSessionAction`, `sessionArt(s, 760)`, its cover as large as you show it -- and their volume
 (`setSessionVolume`), the playing app's icon (`sessionAppIcon`), their own buttons' icons
 (`sessionActionIcon`), the app brought up (`openSessionApp`), and where they are between reads
 (`sessionPositionNow`, from their speed and when they were read). On

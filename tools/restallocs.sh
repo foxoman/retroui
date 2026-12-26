@@ -6,6 +6,8 @@
 #
 #   xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh hello notepad
 #
+# (0.99.51, `--undef:retroLean`: an app built lean by its own config.nims -- Now Playing -- with the script
+# driver in it here)
 # (no names: the ones CI looks at -- 0.99.31: twenty-nine; 0.99.37: Dial's Stopwatch and World pages too). The builds go to a folder of their own,
 # deleted after. The system's look is not asked meanwhile (RETRO_SYSTEM_DARK=0: on Linux a
 # program started every 5 seconds). (0.99.17) NAME@CONTROL: the example's page that clicking
@@ -40,7 +42,7 @@ for arg in $list; do
   # (0.99.19: an app in a folder of its own, examples/NAME/NAME.nim, named NAME)
   src="examples/$e.nim"
   [ -f "$src" ] || src="examples/$e/$e.nim"
-  if [ ! -x "$out/$e" ] && ! nim c --hints:off -d:release -d:nimAllocStats --nimcache:"$out/nc_$e" \
+  if [ ! -x "$out/$e" ] && ! nim c --hints:off -d:release -d:nimAllocStats --undef:retroLean --nimcache:"$out/nc_$e" \
        -o:"$out/$e" "$src" > "$out/$e.build" 2>&1; then
     echo "FAIL $e: did not build"; tail -5 "$out/$e.build"; failed=1; continue
   fi

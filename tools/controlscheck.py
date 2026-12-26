@@ -39,7 +39,7 @@ NOT_CONTROLS = {
     "widgets": {
         "setDialogPages",  # (0.99.37: how dialogs open, a setting -- `dialogPages`'s setter)
         # the 3.1 look's drawing helpers, used by controls and custom drawing
-        "raised", "sunken", "outline", "mixColor", "hoverColor", "hotFace",
+        "raised", "sunken", "outline", "mixColor", "hoverColor", "hotFace", "solidOver", "lookTinted",
         "lumaOfColor", "contrastInk", "softLight", "raisedFace", "buttonFace",
         "fieldFrame", "etchedBox", "etchedLine", "titleColors", "windowFrame",
         "captionButton", "controlMenuMark", "ditherFill", "hdDetail", "arrow",

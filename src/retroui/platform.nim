@@ -342,6 +342,12 @@ when not (defined(emscripten) or defined(js) or defined(wasm) or defined(windows
         writeFile(kept & ".part", [f.regular, f.bold, f.italic, f.boldItalic,
                                    (if f.variable: "1" else: "0")].join("\n"))
         moveFile(kept & ".part", kept)
+        # (fonts made TrueType whole by the kit before 0.99.51, up to tens of MB each: read by nobody now)
+        var old: seq[string]
+        for k, p in walkDir(kept.parentDir):
+          let name = p.extractFilename
+          if k == pcFile and name.startsWith("1-") and name.endsWith(".ttf"): old.add p
+        for p in old: removeFile(p)
       except CatchableError, OSError: discard
 
   proc keptFontFiles(): SystemFontFiles =

@@ -334,6 +334,13 @@ public class RetroActivity extends NativeActivity {
   private void pictureInView() {
     try {
       SurfaceView sv = new SurfaceView(this);
+      if (viewsBefore()) {
+        // (0.99.51: a page or a video was laid under the picture in one of the last runs: in front of the
+        // window's views and see-through from its first image, not made again as the first one shows)
+        sv.setZOrderOnTop(true);
+        sv.getHolder().setFormat(PixelFormat.TRANSLUCENT);
+        pictureOverOn = true;
+      }
       sv.getHolder().addCallback(this);            // (NativeActivity's: the surface to the app)
       getWindow().takeSurface(null);
       try {
@@ -341,6 +348,7 @@ public class RetroActivity extends NativeActivity {
                                                       ViewGroup.LayoutParams.MATCH_PARENT));
       } catch (Throwable t) {
         getWindow().takeSurface(this);             // (as before)
+        pictureOverOn = false;
         return;
       }
       surface = sv;
@@ -349,6 +357,15 @@ public class RetroActivity extends NativeActivity {
       return;
     }
     underBars(!inMultiWindow());
+  }
+
+  /** (the program's own note, in the cache folder: core.nim's `noteViews`) */
+  private boolean viewsBefore() {
+    try {
+      return new java.io.File(getCacheDir(), "views-under").exists();
+    } catch (Throwable t) {
+      return false;
+    }
   }
 
   /** (the picture's surface view watched: what other apps drop on it, its place in the window
@@ -1056,6 +1073,9 @@ public class RetroActivity extends NativeActivity {
     // ("Open with" in a file manager: VIEW or EDIT, its document in the data -- an APK made
     // with retroapk --opens)
     boolean opened = Intent.ACTION_VIEW.equals(act) || Intent.ACTION_EDIT.equals(act);
+    // (0.99.51, Qaws': a link is RetroDevice.takeLink's, asked after this: taken here it was no VIEW by then, and
+    // no app of the kit's had ever a link of another's)
+    if (RetroDevice.linkOf(i) != null) return;
     if (!opened && !Intent.ACTION_SEND.equals(act) && !Intent.ACTION_SEND_MULTIPLE.equals(act)) return;
     try {
       java.util.ArrayList<String> got = new java.util.ArrayList<String>();

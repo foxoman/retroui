@@ -135,12 +135,37 @@ proc artistFrom*(body: string; most = 5): Artist =
     if result.songs.len >= most: break
   result.found = result.songs.len > 0
 
+proc coverFrom*(body, artist, title: string; side = 1000): string =
+  ## iTunes Search's answer (songs for "artist title"): the address of the cover of the one
+  ## that is this track -- its title the same (brackets and case aside), its artist this one or
+  ## with this one -- `side` pixels a side; "" when none is surely it (a wrong cover is worse
+  ## than a small one).
+  let j = try: parseJson(body) except CatchableError: newJObject()
+  let list = j{"results"}
+  if list == nil or list.kind != JArray: return
+  let wantTitle = tidy(title).toLowerAscii
+  let wantWho = tidy(artist).toLowerAscii
+  if wantTitle.len == 0 or wantWho.len == 0: return
+  for item in list:
+    if item.kind != JObject or item{"kind"}.getStr != "song": continue
+    let t = tidy(item{"trackName"}.getStr).toLowerAscii
+    let a = item{"artistName"}.getStr.toLowerAscii
+    let url = item{"artworkUrl100"}.getStr
+    if t == wantTitle and (wantWho in a or a in wantWho) and a.len > 0 and
+       url.startsWith("https://") and "100x100" in url:
+      return url.replace("100x100", $side & "x" & $side)
+
+type Cover* = object
+  key*: string             ## the track it was asked for
+  art*: string             ## the picture's bytes ("" none found)
+
 # ---- asked off the frame, taken when they come ------------------------------------------------
 
 var
   lock: Lock
   lyricsCame: seq[Lyrics]
   artistsCame: seq[Artist]
+  coversCame: seq[Cover]
 initLock(lock)
 
 const Agent = {"User-Agent": "NowPlaying"}
@@ -192,3 +217,22 @@ proc takeLyrics*(): seq[Lyrics] =
 
 proc takeArtists*(): seq[Artist] =
   withLock lock: swap(result, artistsCame)
+
+proc askCover*(key, artist, title: string) =
+  ## A track's cover in a large size, asked for (iTunes Search): `takeCovers` gives it under
+  ## `key` -- its `art` "" when the track was not surely found.
+  let who = whoAndWhat(artist, title)
+  offFrame("web: cover", proc () =
+    {.cast(gcsafe).}:
+      var res = Cover(key: key)
+      let r = httpRequest("GET", "https://itunes.apple.com/search?media=music&entity=song&limit=8&term=" &
+                          urlEncode(who.artist & " " & who.title), Agent, timeoutSec = 10)
+      if r.ok:
+        let url = coverFrom(r.body, who.artist, who.title)
+        if url.len > 0:
+          let p = httpRequest("GET", url, Agent, timeoutSec = 12)
+          if p.ok and p.body.len > 2000: res.art = p.body
+      withLock lock: coversCame.add move(res))
+
+proc takeCovers*(): seq[Cover] =
+  withLock lock: swap(result, coversCame)

@@ -742,9 +742,11 @@ proc androidNotify(title, body, icon, tag: string; badge: int; actions: openArra
   if b.isNil:
     javaRelease(nm)
     return false
-  # the small icon: the app's (its launcher icon's resource)
+  # the small icon: the app's (0.99.51: the one-color shape retroapk made; before it, and in an APK made
+  # otherwise, its launcher icon's resource)
   let info = javaActivityObj("getApplicationInfo")
-  var res = try: parseInt(javaCall(info, "icon")) except ValueError: 0
+  var res = try: parseInt(javaStatic("org.retro.RetroSystem", "smallIcon", jactivity())) except ValueError: 0
+  if res == 0: res = try: parseInt(javaCall(info, "icon")) except ValueError: 0
   if res == 0:
     res = try: parseInt(javaStatic("android.R$drawable", "ic_dialog_email")) except ValueError: 0
   discard javaCall(b, "setSmallIcon", res)

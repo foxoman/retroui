@@ -1404,6 +1404,21 @@ public final class RetroWeb {
       appFolder = key;
       return "1";
     }
+    if (what.equals("rest")) {
+      // (0.99.51: no page left -- the last closed or asleep --: the engine told as the system tells an app in
+      // the background that is about to go, and it lets go of its caches, its GPU's memory with them. Told
+      // to the application's own listeners alone: the engine's is one of them, the activity is not)
+      act.runOnUiThread(new Runnable() {
+        public void run() {
+          synchronized (webs) {
+            for (Web w : webs.values()) if (!w.gone) return;
+          }
+          try { act.getApplication().onTrimMemory(80); } catch (Throwable t) { }     // TRIM_MEMORY_COMPLETE
+          Runtime.getRuntime().gc();
+        }
+      });
+      return "1";
+    }
     if (wb == null) return what.equals("back") ? "0" : "";
     if (what.equals("suspend")) {
       // (0.99.32) asleep: its history and place kept, its view let go -- the memory given back;

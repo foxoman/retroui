@@ -36,6 +36,10 @@ for good in ["row([80, -1]):", "dialog open, \"Find\", 520:", "form 110:", "rowP
   check kinds(good).len == 0, "as it should be: " & good.replace("\n", " ")
 let w = one("if button(\"Clear\", w = 60): discard")
 check w.kind == ckNotScaled and w.write == "dp(60)" and w.line == 1 and w.col == 24, "not scaled: its place (" & $w.col & ")"
+for bad in ["avatar(name, 22)", "avatar(name, size = 22)", "avatarGroup(names, 4, 28)", "avatarGroup(names, size = 28)"]:
+  check kinds(bad) == @[ckNotScaled], "an avatar's size: " & bad
+for good in ["avatar(name, dp(22))", "avatar(name)", "avatar(name, 0)", "avatarGroup(names, 12)", "avatar(name, size = size)"]:
+  check kinds(good).len == 0, "... scaled, or none given: " & good
 check kinds("button(\"Clear\", w = dp(60), h = 0)").len == 0 and kinds("button(\"w = 60\")").len == 0, "scaled, and in words"
 check kinds("mine.button(\"Clear\", w = 60)").len == 0, "another's button"
 check kinds("chart(a,\n  h = 220,\n  w = 300)") == @[ckNotScaled, ckNotScaled], "over a few lines"

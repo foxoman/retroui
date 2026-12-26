@@ -4,6 +4,7 @@ import java.util.ArrayList;
 /** In place of the app: a text box that takes what the keyboard's side sends it, in order, when it
  *  gets round to it (`frame`), and tells what is round its caret after, as core.nim does. */
 public class RetroActivity extends android.app.Activity {
+  static void posted() { }
   static final StringBuilder box = new StringBuilder();
   static int caret, anchor, said;
   static String composing = "";

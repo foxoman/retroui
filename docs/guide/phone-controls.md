@@ -126,7 +126,7 @@ A group of rows with a header and no footer (see the other `tableGroup`).
 ```nim
 proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
                enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
-               selected = false; count = ""; meter = NaN; meterColor = Color()): TableHit
+               selected = false; count = ""; meter = NaN; meterColor = Color(); lines = 1): TableHit
 ```
 
 A row of a `tableGroup`: an icon (`glyph`, an icon font's -- Gloss and Glass draw it white
@@ -140,7 +140,10 @@ page is shown beside the list (a tablet's): drawn chosen -- Gloss's blue. `count
 number in a capsule before the end ("3" unread; Gloss: iOS 6's slate gray, white on it).
 A right click or a finger held on it: `menu` -- the app shows what can be done to it (an
 `actionSheet`). `meter` (0.99.32): a thin bar that full (0..1) before its end, gliding to it
-(`meterBar`), in `meterColor` -- a drive's room used.
+(`meterBar`), in `meterColor` -- a drive's room used. (0.99.51) `lines`: the title and the subtitle go on
+in as many lines at most, the row as tall as they need (1: cut short with "..."). All three texts come in
+the interface's language where the app's words have them (`setUiLanguage`, `tr`), as a `tableButton`'s:
+what your app has no words for -- a name, a date -- stays as it is.
 
 ```nim
 proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled = true;
@@ -775,7 +778,7 @@ now: something of the app's kept above it (a toast, a mini player).
 
 ## paneSheet
 
-A page in a card that rises over one pane (0.99.47) -- a web page over a reader's story, a film's details over its list --, the pane beside it going on as it was; `bottomSheet` and `modalSheet` have the whole window. `paneSheet(open, key): page do: sheet`: the page stays seen behind the card, dimmed, taking no input. The card's top drawn down, a tap above it, Esc and the phone's Back close it. Lay a system's view in it (a web page, a video) once `paneSheetAt()` is 1: it has stopped moving.
+A page in a card that rises over one pane (0.99.47) -- a web page over a reader's story, a film's details over its list --, the pane beside it going on as it was; `bottomSheet` and `modalSheet` have the whole window. `paneSheet(open, key): page do: sheet`: the page stays seen behind the card, dimmed, taking no input. The card's top drawn down, a tap above it, Esc and the phone's Back close it. Lay a system's view in it (a web page, a video) once `paneSheetAt()` is 1: it has stopped moving. `paneSheetClosed(key)` (0.99.51) is true in the frame the user closed it; `paneSheetWide: ...` lays its block from side to side of the card, a picture's or a video's.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -831,7 +834,7 @@ do:
 
 ```
 (0.99.49) Back and Esc in the page first, then the card: `if backFirst(webCanGoBack()): webGoBack()`
-in the `sheet`.
+in the `sheet`. (0.99.51) `paneSheetClosed(key)`: the user just closed it. `paneSheetWide`: from side to side.
 
 ```nim
 proc paneSheetAt*(): float
@@ -858,6 +861,39 @@ proc endPaneSheet*()
 ```
 
 (0.99.47) Ends a `beginPaneSheet`.
+
+```nim
+proc paneSheetClosed*(key: string): bool
+```
+
+(0.99.51) The card of the `paneSheet` of this key was just closed by the user -- Back, Esc, a tap above it,
+its top drawn down --, not by the app's own `open = false`: true for one frame, asked before the
+`paneSheet` or after it. What was in it is stopped there: a page let go, a video.
+
+```nim
+template paneSheetWide*(body: untyped)
+```
+
+(0.99.51) In a `paneSheet`'s card: what goes from side to side and down to the end of it, without the card's
+margins -- a web page, a picture, a map.
+
+```nim
+paneSheetWide:
+  if paneSheetAt() >= 1: discard webView(url)
+```
+
+```nim
+proc beginPaneSheetWide*(h = 0)
+```
+
+(0.99.51) Starts a place from one side of a `paneSheet`'s card to the other, `h` high (0: all there is under
+what is in it so far): see `paneSheetWide`. Outside of a card the column's own width.
+
+```nim
+proc endPaneSheetWide*()
+```
+
+Ends a `beginPaneSheetWide`.
 
 ## popover
 
@@ -971,7 +1007,7 @@ A group of rows with a header and no footer (see the other `tableGroup`).
 ```nim
 proc tableRow*(title: string; detail = ""; accessory = taNone; glyph = ""; subtitle = "";
                enabled = true; key = ""; picture: Bitmap = nil; tint = Color();
-               selected = false; count = ""; meter = NaN; meterColor = Color()): TableHit
+               selected = false; count = ""; meter = NaN; meterColor = Color(); lines = 1): TableHit
 ```
 
 A row of a `tableGroup`: an icon (`glyph`, an icon font's -- Gloss and Glass draw it white
@@ -985,7 +1021,10 @@ page is shown beside the list (a tablet's): drawn chosen -- Gloss's blue. `count
 number in a capsule before the end ("3" unread; Gloss: iOS 6's slate gray, white on it).
 A right click or a finger held on it: `menu` -- the app shows what can be done to it (an
 `actionSheet`). `meter` (0.99.32): a thin bar that full (0..1) before its end, gliding to it
-(`meterBar`), in `meterColor` -- a drive's room used.
+(`meterBar`), in `meterColor` -- a drive's room used. (0.99.51) `lines`: the title and the subtitle go on
+in as many lines at most, the row as tall as they need (1: cut short with "..."). All three texts come in
+the interface's language where the app's words have them (`setUiLanguage`, `tr`), as a `tableButton`'s:
+what your app has no words for -- a name, a date -- stays as it is.
 
 ```nim
 proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled = true;
@@ -1291,7 +1330,7 @@ click, a finger held, a key); draw it with `pieMenu(key, items)`.
 
 ## tableView
 
-A table the user arranges (0.99.49): a `grid` over your rows, which stay as you keep them. A click on a header sorts by it, another turns the order round, a third takes it away; with Ctrl or Shift held it comes after the others. The three lines at a header's end open its own menu: the order, a group for each value, the values shown. A right click on a header hides a column or shows one again; a header is dragged to another place, two clicks on its edge make it as wide as its words. A group's head has its count and `total`'s for each column; a click, Enter, Left and Right close and open it, and it stays at the top while its rows go by. `v.find` keeps the rows with some words. Numbers sort by their worth, words with capitals and Arabic's vowels folded, Item 2 before Item 10, what is empty last. An event's `row` and `col` are yours, however it is arranged; `v` is kept with the app's settings (`sorts`, `groups`, `hidden`, `order`). With `cellRange`, Ctrl+C copies the cells chosen, Ctrl+Shift+C with their titles, and what Ctrl+V brings from a spreadsheet is in `v.pasted`. `tableText` is the view as CSV; `refresh(v)` says the rows changed.
+A table the user arranges (0.99.49): a `grid` over your rows, which stay as you keep them. A click on a header sorts by it, another turns the order round, a third takes it away; with Ctrl or Shift held it comes after the others. The three lines at a header's end open its own menu: the order, a group for each value, the values shown. A right click on a header hides a column or shows one again; a header is dragged to another place, two clicks on its edge make it as wide as its words. A group's head has its count and `total`'s for each column; a click, Enter, Left and Right close and open it, and it stays at the top while its rows go by. `v.find` keeps the rows with some words. Numbers sort by their worth, words with capitals and Arabic's vowels folded, Item 2 before Item 10, what is empty last. An event's `row` and `col` are yours, however it is arranged; `v` is kept with the app's settings (`sorts`, `groups`, `hidden`, `order`), or as one line of text, its widths too: `v.toText(cols)`, `v.fromText(text, cols)` (0.99.51). With `cellRange`, Ctrl+C copies the cells chosen, Ctrl+Shift+C with their titles, and what Ctrl+V brings from a spreadsheet is in `v.pasted`. `tableText` is the view as CSV; `refresh(v)` says the rows changed.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -1423,6 +1462,22 @@ proc pastedCells*(text: string): seq[seq[string]]
 (0.99.49) What a spreadsheet put on the clipboard -- a tab between cells, a line for each row, a
 cell with a line end or a tab in quotes -- as rows of cells: for a `grid`'s `pasted`, whose first
 cell is `row`, `col`.
+
+```nim
+proc toText*(v: TableView; cols: openArray[Column]): string
+```
+
+(0.99.51) How the user has the table, as one line of text to keep with the app's settings: the columns'
+places, widths and which are hidden, the order of the rows, the groups and which are closed, the values
+left out -- not what is searched for. `fromText` puts it back.
+
+```nim
+proc fromText*(v: var TableView; text: string; cols: var seq[Column]): bool
+```
+
+(0.99.51) Puts back what `toText` gave: the view, and the widths in `cols`. A column that is no longer
+there is left out, a new one comes last. False, and nothing changed, for a text that is none of
+`toText`'s (an empty one).
 
 ## hereInk, withInk, beginInk
 
@@ -2901,7 +2956,8 @@ check ticks it or not (`toggled`; Space with the focus), a tap on the rest of th
 before the end, `accessory` as `tableRow`'s. Gloss: the check a shining blue disc with a
 white tick, an empty ring before; Glass in the highlight; Classic 3.1's round
 check. In edit mode (`editTableGroup`) the row is edited as `tableRow`'s are: its minus in
-place of the check, its grip at its end (`deleted`, `tableMoved`).
+place of the check, its grip at its end (`deleted`, `tableMoved`). What it says is the user's own: it is
+not translated.
 
 ## editRow
 

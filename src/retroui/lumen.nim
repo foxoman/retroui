@@ -269,13 +269,16 @@ proc lumenRadio*(x, y, d: int; on: bool; hot = false; down = false; enabled = tr
   let rr = lumenTo(uint32(x * 73 + y * 7919 + 11), goal, if hot or down: 250 else: 167) * k
   if rr > 0.4: disc(cx, cy, rr, lumenOnAccent(false, enabled))
 
-proc lumenSwitch*(track: Rect; on: bool; at: float; hot = false; down = false; enabled = true) =
+proc lumenSwitch*(track: Rect; on: bool; at: float; hot = false; down = false; enabled = true;
+                  face = Color(); knob = Color()) =
   ## A switch: off, a strong line round a faint gray and a gray knob; on, the accent and a knob of
   ## its ink. The knob 12 across, 14 under the pointer, 17 by 14 while it is held -- stretched
-  ## toward the other side. `at`, 0 to 1: how far across it is.
+  ## toward the other side. `at`, 0 to 1: how far across it is. `face` (off) and `knob` (0.99.51):
+  ## in those colors.
   let rad = float(track.h) / 2
   let k = float(track.h) / 20
   if on: roundRect(track, rad, lumenAccent(hot, down, enabled))
+  elif face.a != 0: roundRect(track, rad, face.fade(if enabled: 1.0 else: 0.6))
   else:
     let (f, fr) = within(track, rad)
     roundRect(f, fr, lumenColor(if not enabled: liAlt elif down: liAltDown elif hot: liAltHot else: liAlt))
@@ -286,7 +289,7 @@ proc lumenSwitch*(track: Rect; on: bool; at: float; hot = false; down = false; e
   let push = (kw - kh) / 2                      # (held, it grows inward: its outer end stays)
   let mid = float(track.x) + (9.5 + 0.5) * k + (float(track.w) - 20 * k) * clamp(at, 0.0, 1.0) +
             push * (1 - 2 * clamp(at, 0.0, 1.0))
-  let ink = if on: lumenOnAccent(false, enabled) else: lumenColor(if enabled: liSecondary else: liDisabled)
+  let ink = if knob.a != 0 and enabled: knob elif on: lumenOnAccent(false, enabled) else: lumenColor(if enabled: liSecondary else: liDisabled)
   let cy = float(track.y) + float(track.h) / 2
   if push < 0.3: disc(mid, cy, kh / 2, ink)
   else:
@@ -294,24 +297,25 @@ proc lumenSwitch*(track: Rect; on: bool; at: float; hot = false; down = false; e
     let h = int(kh + 0.5)
     roundRect(rect(int(mid - kw / 2 + 0.5), int(cy - kh / 2 + 0.5), w, h), float(h) / 2, ink)
 
-proc lumenThumb*(cx, cy: float; key: uint32; hot = false; down = false; enabled = true) =
-  ## A slider's knob: white (a dark gray in the dark), 20 across with a fine line, a dot of the
-  ## accent in it that swells under the pointer and shrinks while it is held.
+proc lumenThumb*(cx, cy: float; key: uint32; hot = false; down = false; enabled = true; face = Color()) =
+  ## A slider's knob: white (a dark gray in the dark; `face`: in that color, 0.99.51), 20 across with a
+  ## fine line, a dot of the accent in it that swells under the pointer and shrinks while it is held.
   let r = float(dp(20)) / 2
   let one = lineW()
   disc(cx, cy, r + one, lumenColor(liStroke))
   pushClip(intersect(clipRect(), rect(int(cx - r) - 3, int(cy + r * 0.4), int(2 * r) + 6, int(r) + 4)))
   disc(cx, cy, r + one, lumenColor(liStrokeEdge))
   popClip()
-  disc(cx, cy, r, pick(0xFFFFFFFF'u32, 0xFF454545'u32))
+  disc(cx, cy, r, if face.a != 0: face else: pick(0xFFFFFFFF'u32, 0xFF454545'u32))
   let s = lumenTo(key, if down: 0.71 elif hot: 1.167 else: 0.86)
   disc(cx, cy, float(dp(12)) / 2 * s, lumenAccent(hot, down, enabled))
 
-proc lumenTrack*(r: Rect; filled: int; enabled = true) =
-  ## A slider's track, 4 high: a strong gray, the accent up to `filled` pixels.
+proc lumenTrack*(r: Rect; filled: int; enabled = true; face = Color()) =
+  ## A slider's track, 4 high: a strong gray (`face`: in that color, 0.99.51), the accent up to `filled`
+  ## pixels.
   let h = dp(4)
   let t = rect(r.x, r.y + (r.h - h) div 2, r.w, h)
-  roundRect(t, float(h) / 2, pick(0x72000000'u32, 0x8BFFFFFF'u32).fade(if enabled: 1.0 else: 0.6))
+  roundRect(t, float(h) / 2, (if face.a != 0: face else: pick(0x72000000'u32, 0x8BFFFFFF'u32)).fade(if enabled: 1.0 else: 0.6))
   if filled > 0 : roundRect(rect(t.x, t.y, min(filled, t.w), h), float(h) / 2, lumenAccent(enabled = enabled))
 
 proc lumenProgress*(r: Rect; f: float) =

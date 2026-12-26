@@ -57,6 +57,8 @@ const
                  "emptyState", "scannerView", "cameraView", "videoView", "exoView", "picture", "wheelPicker",
                  "dial", "gauge", "progress", "progressBar", "webView", "mapView", "memo", "image"]
     # (their `w =` and `h =` are the screen's)
+  sizedCalls = {"avatar": 1, "avatarGroup": 2}.toTable
+    # (0.99.51: ... and these one's `size`, at this place without its name)
   pictureCalls = ["button", "toolButton", "glassButton", "iconButton"]
   asks = {
     "camera": ["cameraView", "cameraPhoto", "cameraFrame", "cameraRecord", "askCamera", "scannerView", "spCamera"],
@@ -280,6 +282,19 @@ proc checkSource*(file, text: string; own = ownNames(text)): seq[CheckFound] =
         if n.len >= 2 and n.allCharsInSet(Digits):
           say(v.a, ckNotScaled, name & "'s " & src[t.a ..< eq].strip & " is the screen's pixels: " & n &
               " is a third of the size on a phone", "dp(" & n & ")", v.a, v.b, "dp(" & n & ")")
+    elif opened and name in sizedCalls:
+      for i, p in parts(src, b + 1, insideEnd(src, b + 1)):
+        let t = trimmed(src, p)
+        let eq = src.find('=', t.a, t.b - 1)
+        if eq >= 0 and src[t.a ..< eq].strip != "size" or eq < 0 and i != sizedCalls[name]: continue
+        let v = trimmed(src, ((if eq < 0: t.a else: eq + 1), t.b))
+        let n = src[v.a ..< v.b]
+        if n.len >= 2 and n.allCharsInSet(Digits):
+          say(v.a, ckNotScaled, name & "'s size is the screen's pixels: " & n & " is a third of the size on a phone",
+              "dp(" & n & ")", v.a, v.b, "dp(" & n & ")")
+    if opened and name in screenCalls:
+      let stop = insideEnd(src, b + 1)
+      let ps = parts(src, b + 1, stop)
       if name in pictureCalls:
         let t = trimmed(src, ps[0])
         let it = src[t.a ..< t.b]

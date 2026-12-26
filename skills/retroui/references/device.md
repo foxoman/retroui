@@ -1,6 +1,6 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.49 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.51 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
@@ -108,7 +108,8 @@ Android: `cancelNotifyAt(tag)` costs nothing for a tag you never set (the kit ke
 in the app's cache folder on Android too (the report's "Vulkan's pipeline cache" line says where
 and how much was read: a second start reads them). `retroapk --media-sessions` (added by itself
 when you call `mediaSessions`) adds INTERNET and the launchers' apps in `<queries>`;
-`pictureFromBytes(sessionArt(s), 256, 256)` (`retroui/imaging`) makes the session's picture. The
+`pictureFromBytes(sessionArt(s, 256), 256, 256)` (`retroui/imaging`) makes the session's picture (`most`: 1024 a side
+without a number). The
 system font's text reuses one Java bitmap.
 
 ## New in 0.99.16
@@ -207,10 +208,13 @@ expanded), `upright()`, `keyboardRect()` -- SKILL.md's third recipe.
   a new line, as the field means), `imeReplace(old, by)` for a correction, `imeCompose` for a word not
   settled, `imeKey(KeyLeft)`. `imeField()`: `kind` (`kbNumber`: show digits), `enter`, `secret` and
   `private` (learn nothing), `dark`; `imeChanged()` when it is another; `imeCapital()` when a capital comes
-  next. `imeFingers()` for keys that follow each finger. `imeNext()` for a globe key, `imeHide()`,
+  next. `imeFingers()` for keys that follow each finger (`itGone`: the keyboard put away; `itCancel`: a system
+  gesture; between two fields nothing). `imeBefore(80, text)`: false when the app gave no answer. `imeNext()` for a globe key, `imeHide()`,
   `imeTap()` the buzz, `setImeHeight(dp)`, `setImeGround(color)`. The settings page: `imeState()`,
-  `openImeSettings()`, `chooseIme()`; save settings as always, then `tellIme("changed")` -- the keyboard
-  is another process, it reads them again when `imeTold()` has something. Try it on the computer:
+  `openImeSettings()`, `chooseIme()`; save settings in `imeFilesDir()` (0.99.51), then `tellIme("changed")` -- the
+  keyboard is another process, it reads them again when `imeTold()` has something. It types the phone's password after a
+  restart too: until `imeUnlocked()` `dataDir` is empty; private things (learned words) stay in `dataDir`, read at
+  `imeUnlockedNow()`. Try it on the computer:
   `RETRO_IME=1 ./app` writes in `imeTried`. examples/keys.nim is one whole.
 
 - Android extras (`retroui/system`): `notify(..., actions = ["Mark as

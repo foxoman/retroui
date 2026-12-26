@@ -1,9 +1,19 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.49 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.51 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.51
+
+- Lists that draw only the rows in sight: `warmText(names)` as the names arrive; a page drawn whole needs nothing, its next
+  lines' letters are made between the frames of a glide ("text made ahead, between a moving page's frames" in the report).
+- An `onDone` that takes 3 ms or more is named in the report ("background work done: a picture's callback"): make the
+  picture's size, its colors on the worker, not there. While a page moves the kit runs 4 ms of them a frame.
+- Low latency's verdicts are kept two weeks for each rate of the screen; `glassByRate()` has the times.
+- Android: `viewsSoon()` before the first web page or video of all, else the window is made anew then (once: the kit
+  remembers). `webLetGo()` gives the web engine's memory back at once; by itself a few seconds after the last page closed.
 
 ## New in 0.99.49
 

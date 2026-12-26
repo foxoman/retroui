@@ -1368,12 +1368,15 @@ type
     ## An emoji's picture (`emojiDrawn`), premultiplied 0xAARRGGBB, row by row.
     w*, h*: int
     px*: seq[uint32]
+    wide*: int             ## (0.99.51) How wide the system laid it out, before the cut to its ink; 0: one glyph
+                           ## of a font, one picture whatever its shape.
   EmojiInk = object
     s: string              ## (its characters: one, a flag's two, a family joined)
     part: float32          ## (its picture's longer side, of the font's size)
   EmojiPic = object
     w, h: int
     px: seq[uint32]        ## (premultiplied 0xAARRGGBB)
+    wide: int              ## (`EmojiPixels.wide`)
     key: uint64            ## (its number and size: the GPU's atlas knows it by)
 
 const
@@ -1383,6 +1386,7 @@ const
 var
   emojiInks: seq[EmojiInk]                 # (by its number - 1)
   emojiNumber: Table[string, int]          # (0: none in color)
+  emojiOne = 0                             # (how wide the system lays one out, at `emojiFound`'s size)
   emojiPics: seq[EmojiPic]
   emojiPicAt: Table[(int32, int32), int32] # (its number, its longer side in pixels: where in `emojiPics`)
 
@@ -1414,6 +1418,7 @@ proc emojiCut*(w, h: int; px: openArray[uint32]): EmojiPixels =
   if own * 4 < ink or x1 < x0: return
   result.w = x1 - x0 + 1
   result.h = y1 - y0 + 1
+  result.wide = w
   result.px = newSeq[uint32](result.w * result.h)
   for y in 0 ..< result.h:
     for x in 0 ..< result.w: result.px[y * result.w + x] = px[(y0 + y) * w + x0 + x]
@@ -1423,7 +1428,7 @@ proc emojiPainted(s: string; size: int): EmojiPic =
   ## color -- the text's.
   if emojiDrawn != nil:
     var p = emojiDrawn(s, size)
-    if p.w > 0 and p.h > 0 and p.px.len >= p.w * p.h: return EmojiPic(w: p.w, h: p.h, px: move p.px)
+    if p.w > 0 and p.h > 0 and p.px.len >= p.w * p.h: return EmojiPic(w: p.w, h: p.h, px: move p.px, wide: p.wide)
   if not sysRunsOn(): return
   var fm = FontMetrics()
   let f = openFont(SysFontPath, size, fm)
@@ -1432,7 +1437,7 @@ proc emojiPainted(s: string; size: int): EmojiPic =
   let e = renderText(f, s, emojiInkColor, px)
   closeFont(f)
   var c = emojiCut(e.w, e.h, px)
-  EmojiPic(w: c.w, h: c.h, px: move c.px)
+  EmojiPic(w: c.w, h: c.h, px: move c.px, wide: c.wide)
 
 proc emojiFound(cluster: string): int {.nimcall.} =
   ## (`typeset.emojiOf`: asked once for each)
@@ -1440,9 +1445,14 @@ proc emojiFound(cluster: string): int {.nimcall.} =
   let kept = emojiNumber.getOrDefault(cluster, -1)
   if kept >= 0: return kept
   const probe = 32
+  if emojiOne == 0:
+    emojiOne = emojiPainted("\u{1F600}", probe).wide
+    if emojiOne <= 0: emojiOne = probe * 5 div 4
   let p = emojiPainted(cluster, probe)
-  # (wider than it is high by half: not one picture but the parts of one the system has not joined)
-  if p.w > 0 and p.w * 2 <= p.h * 3 and emojiInks.len < 65000:
+  # (laid out wider than one and a half of one: the parts of one the system has not joined. 0.99.51, Naqra's 1: by
+  # the room it was given, not by what its ink covers -- a car, spectacles, a bed are low and wide, and were
+  # taken for two)
+  if p.w > 0 and p.wide * 2 <= emojiOne * 3 and emojiInks.len < 65000:
     emojiInks.add EmojiInk(s: cluster, part: float32(max(p.w, p.h)) / probe)
     result = emojiInks.len
   emojiNumber[cluster] = result
@@ -1501,6 +1511,8 @@ proc setColorEmoji*(on: bool) =
   let was = emojiOf != nil
   if on == was: return
   emojiOf = if on: emojiFound else: nil
+  emojiNumber.clear()                      # (0.99.51: looked at anew: another painter may be there now)
+  emojiOne = 0
   forgetPictures()
   inc fontGen
 
@@ -4019,6 +4031,8 @@ var
                                    # (... the other quarters' glyphs, for the GPU's atlas after the lines)
   extraColor: uint32
   warmingAhead = false             # (... text made ahead: not counted as the frame's own)
+  aheadUntil = MonoTime()          # (0.99.51: ... no glyph begun after this -- between a gliding page's frames; none set: MonoTime())
+  aheadCut = false                 # (... and the line was cut short by it: made to its end another time)
   glyphsMadeNow: array[12, tuple[face: FaceId; sq: uint64; n: int; gids: array[8, uint16]; gn: int]]
     ## (this frame's, by style -- 0.99.23: and the first 8 glyphs of each, to name its letters)
   glyphsMadeKinds = 0
@@ -4100,9 +4114,14 @@ glyphsMadeHook = glyphsMadeText
 # the app's folder for caches, and made while nothing moves in the next run -- by the second start
 # every page seen before opens with its letters ready. On on a phone and a tablet (`setLearnLetters`);
 # a desktop makes them in a millisecond or two.
+#
+# 0.99.51 (Ramsa TV's Library still made 19 in its first frame): the list was full at 1,200 and learnt no more. It
+# holds 2,400, each with the runs gone by since it was drawn last: those come first that were drawn lately, a
+# letter not drawn for 12 runs goes, and a full list gives up its longest unused for a new one.
 
 const
-  LettersMost = 1200                       # (glyphs kept: some 0.4 MB of them drawn)
+  LettersMost = 2400                       # (glyphs kept: some 0.8 MB of them drawn)
+  LetterRuns = 12                          # (runs a letter stays that is drawn in none)
   LetterBits = (1'u64 shl 50) - 1          # (a key without the fonts' generation)
 
 var
@@ -4112,22 +4131,49 @@ var
   lettersAt = 0                            # (the next to make ahead: those before are made)
   lettersOld = 0                           # (how many are the last run's)
   lettersMade = 0
+  letterPrints: array[256, uint32]         # (each font's as the last run had it; 0 not said)
+  lettersNew = 0                           # (... and this run's own so far)
+  letterAges: seq[uint8]                   # (runs since each was drawn: 0 in this one)
+  letterSlots: seq[tuple[slot: int32; frame: uint32]]   # (where the last run's was made ahead, and by which frame: drawn
+                                           # since, it is this run's too; -1 not made)
 
 proc setLearnLetters*(on: bool) = learnLetters = on
   ## (0.99.49) The glyphs each page had to make kept for the next run, which makes them while nothing
   ## moves -- so a page's first frame finds its letters ready without a `warmText` of its words -- or
   ## not. On on a phone and a tablet. Set before the app starts.
 
+proc lettersDrawn()
+  ## (those made ahead that a frame has drawn since: this run's)
+
+proc lettersForget(): bool =
+  ## (the list full: the last run's letter unused the longest gives up its place, two runs at least)
+  lettersDrawn()
+  var at = -1
+  for i in 0 ..< lettersOld:
+    if letterAges[i] >= 2 and (at < 0 or letterAges[i] > letterAges[at]): at = i
+  if at < 0: return false
+  letters.delete(at)
+  letterAges.delete(at)
+  letterSlots.delete(at)
+  dec lettersOld
+  if at < lettersAt: dec lettersAt
+  true
+
 proc learnLetter(key: uint64) =
-  if letters.len >= LettersMost: return
-  for k in letters:
-    if k == key: return
+  for i, k in letters:
+    if k == key:
+      letterAges[i] = 0
+      return
+  if letters.len >= LettersMost and not lettersForget(): return
   letters.add key
+  letterAges.add 0
+  letterSlots.add (-1'i32, 0'u32)
+  inc lettersNew
 
 proc lettersLearnt*(): tuple[known, made, new: int] =
   ## (0.99.49) How many glyphs the last run left, how many of them were made ahead in this one, how
   ## many this one added.
-  (lettersOld, lettersMade, letters.len - lettersOld)
+  (lettersOld, lettersMade, lettersNew)
 
 proc lettersWaiting*(): int = max(0, lettersOld - lettersAt)
   ## (0.99.49) The last run's glyphs still to make ahead.
@@ -4141,22 +4187,26 @@ proc facePrint(id: FaceId): uint32 =
 
 proc lettersText*(): string =
   ## (0.99.49) The glyphs learnt, to be kept in a file: eight bytes each after the fonts they are of.
+  ## (0.99.51: the lately drawn first, the runs since in the highest byte)
   if letters.len == 0: return ""
+  lettersDrawn()
   var used: set[uint8]
   for k in letters: used.incl uint8((k shr 16) and 0xFF)
-  result = "RNLT1" & char(card(used))
+  result = "RNLT2" & char(card(used))
   for u in used:
     result.add char(u)
-    let p = if faceMade(FaceId(u)): facePrint(FaceId(u)) else: 0'u32
+    # (a font not opened in this run: as the last one had it)
+    let p = if faceMade(FaceId(u)): facePrint(FaceId(u)) else: letterPrints[u]
     for i in 0 .. 3: result.add char((p shr (8 * i)) and 0xFF)
-  for k in letters:
-    for i in 0 .. 7: result.add char((k shr (8 * i)) and 0xFF)
-
-var letterPrints: array[256, uint32]       # (each font's as the last run had it; 0 not said)
+  for age in 0'u8 .. uint8(LetterRuns):
+    for n, k in letters:
+      if letterAges[n] != age: continue
+      let v = k or (uint64(age) shl 56)
+      for i in 0 .. 7: result.add char((v shr (8 * i)) and 0xFF)
 
 proc lettersFrom*(data: string) =
   ## (0.99.49) What `lettersText` wrote, read back: made ahead from now on (`prepareLetters`).
-  if data.len < 6 or not data.startsWith("RNLT1"): return
+  if data.len < 6 or not (data.startsWith("RNLT1") or data.startsWith("RNLT2")): return
   let n = ord(data[5])
   var at = 6
   if data.len < at + 5 * n: return
@@ -4166,18 +4216,39 @@ proc lettersFrom*(data: string) =
     letterPrints[ord(data[at])] = p
     at += 5
   var old: seq[uint64]
+  var ages: seq[uint8]
   while at + 8 <= data.len and old.len < LettersMost:
     var k = 0'u64
     for i in 0 .. 7: k = k or (uint64(ord(data[at + i])) shl (8 * i))
-    let f = int((k shr 16) and 0xFF)
-    if f <= ord(high(FaceId)) and (k and LetterBits) == k: old.add k
     at += 8
+    # (one more run gone by for each: the one that begins)
+    let age = int(k shr 56) + 1
+    k = k and not (0xFF'u64 shl 56)
+    let f = int((k shr 16) and 0xFF)
+    if f <= ord(high(FaceId)) and (k and LetterBits) == k and age <= LetterRuns:
+      old.add k
+      ages.add uint8(age)
+  lettersOld = old.len
   # (this run's own first frames made some meanwhile: after them)
+  lettersNew = 0
   for k in letters:
-    if k notin old and old.len < LettersMost: old.add k
-  swap(letters, old)
-  lettersOld = letters.len
+    let i = old.find(k)
+    if i >= 0: ages[i] = 0
+    elif old.len < LettersMost:
+      old.add k
+      ages.add 0
+      inc lettersNew
+  letters = move old
+  letterAges = move ages
+  letterSlots.setLen(0)
+  for i in 0 ..< letters.len: letterSlots.add (-1'i32, 0'u32)
   lettersAt = 0
+
+proc lettersDrawn() =
+  for i in 0 ..< min(lettersAt, lettersOld):
+    let s = letterSlots[i]
+    if letterAges[i] == 0 or s.slot < 0: continue
+    if ((maskKeys[s.slot] - 1) and LetterBits) == letters[i] and slotFrame[s.slot] > s.frame: letterAges[i] = 0
 
 proc prepMask(f: FaceId; gid: uint16; size: float32; phase: int; grow = 0): int32 =
   ## The rendered glyph, from a cache where each glyph has two places (two
@@ -4237,6 +4308,13 @@ template maskAt(i: int32): ptr Mask =
 
 var shapeKey {.threadvar.}: string   # (a vector text's letters, shaped: `prepVText`)
 
+proc aheadOver(): bool {.inline.} =
+  ## (text made ahead between two frames of a page that moves: its time is up. A frame's own never is)
+  if not warmingAhead or aheadUntil == MonoTime(): return false
+  if getMonoTime() < aheadUntil: return false
+  aheadCut = true
+  true
+
 proc prepVText(c: var Cmd) =
   ## Where each glyph of vector text `c` goes and its mask, worked out on
   ## the main thread (shaping and the glyph cache are not shared); the
@@ -4253,6 +4331,7 @@ proc prepVText(c: var Cmd) =
   let a = prepGlyphs.len
   let grow = int((c.flags shr OutlineShift) and 0xF) * pxScale
   template one(g: PGlyph; gxAt: float32) =
+    if aheadOver(): break                    # (0.99.51: the time between two frames is up)
     let gx = gxAt
     var ix = int(floor(gx))
     var ph = int(round((gx - float32(ix)) * 4))
@@ -4270,7 +4349,7 @@ proc prepVText(c: var Cmd) =
       for p in 0 .. 3:
         if p == ph: continue
         let k2 = prepMask(g.face, g.gid, emDev, p, grow)
-        if maskAt(k2).w > 0: warmExtra.add (int32(k2), emDev < 20)
+        if k2 >= 0 and maskAt(k2).w > 0: warmExtra.add (int32(k2), emDev < 20)
   if (c.flags and CellText) != 0:
     # (each letter in its cell: where it would be alone, at the cell's left -- whole pixels)
     let pitch = c.r.w * pxScale div max(1, c.b.int)
@@ -4305,11 +4384,13 @@ proc gpuGlyphsExtra(color: uint32)
   ## (gfxgpu's: the glyphs of prepared span `sp` sent to the GPU's atlas now, when it draws --
   ## 0.99.15)
 
-proc prepareTextAhead*(budgetMs = 3.0; mostMs = 8.0): int =
+proc prepareTextAhead*(budgetMs = 3.0; mostMs = 8.0; send = true): int =
   ## (0.99.7; the kit calls it while the app waits for input and nothing moves) The glyphs of the
   ## lines noted a view's height out of sight made, `budgetMs` at most -- the rows that scroll in
   ## next find their letters made (a row's first frame made 65 glyphs: most of its cost). How many
-  ## lines were made.
+  ## lines were made. (0.99.51) Between the frames of a page that moves too, in what a refresh leaves: a line is
+  ## cut short then, not finished late. `send` false: not sent to the GPU, which the frame that draws
+  ## them does.
   if aheadCount == 0: return 0
   let t0 = getMonoTime()
   let (a0, g0, s0) = (arena.len, prepGlyphs.len, prepSpans.len)
@@ -4317,25 +4398,29 @@ proc prepareTextAhead*(budgetMs = 3.0; mostMs = 8.0): int =
   # (0.99.18: never past `mostMs` -- the time to the next frame, when one is due)
   let budget = min(mostMs, if textAhead[aheadFirst].everywhere: max(budgetMs, 8.0) else: budgetMs)
   warmingAhead = true
+  if mostMs < 3.0: aheadUntil = t0 + initDuration(microseconds = int(mostMs * 1000))
   while aheadCount > 0 and float((getMonoTime() - t0).inMicroseconds) < budget * 1000:
     template l: untyped = textAhead[aheadFirst]
+    aheadCut = false
     warmPhases = l.everywhere
     let a = arena.len
     arena.add l.s
     var c = Cmd(kind: ckVText, color: l.color, bold: l.bold, flags: l.flags, size: l.size,
                 r: rect(l.x, l.y, 0, 0), a: int32(a), b: int32(l.s.len))
-    aheadFirst = (aheadFirst + 1) mod TextAheadMost
-    dec aheadCount
     prepVText(c)
     # (0.99.15: on the GPU, sent to its atlas too -- a page's first frame sent 138 of them)
-    if c.mag > 0: gpuGlyphsAhead(c.mag - 1, c.color)
+    if c.mag > 0 and send: gpuGlyphsAhead(c.mag - 1, c.color)
     extraColor = c.color
+    if aheadCut: break                       # (the same line first the next time: its made letters are found then)
+    aheadFirst = (aheadFirst + 1) mod TextAheadMost
+    dec aheadCount
     inc result
   if warmExtra.len > 0:
-    gpuGlyphsExtra(extraColor)
+    if send: gpuGlyphsExtra(extraColor)
     warmExtra.setLen(0)
   warmPhases = false
   warmingAhead = false
+  aheadUntil = MonoTime()
   arena.setLen(a0)
   prepGlyphs.setLen(g0)
   prepSpans.setLen(s0)
@@ -4362,6 +4447,7 @@ proc prepareLetters*(budgetMs = 4.0; color = Color(r: 0, g: 0, b: 0, a: 255)): i
     let grow = int((k shr 44) and 0x3F)
     if size <= 0 or size > 400: continue
     let slot = prepMask(id, uint16(k and 0xFFFF), size, int((k shr 24) and 3), grow)
+    letterSlots[lettersAt - 1] = (slot, frameNo)
     if slot >= 0 and maskAt(slot).w > 0: warmExtra.add (slot, size < 20)
     inc lettersMade
     inc result

@@ -353,8 +353,11 @@ static volatile int barsCalls;
 static volatile uint32_t barsTop, barsBottom;
 #define CHANGING_METHOD ((jmethodID)0x52)
 static volatile int changingConfig;    /* what isChangingConfigurations answers */
+static volatile int methodsAsked;      /* (methods looked up that a keyboard's service has none of) */
 static jmethodID methodId(JNIEnv *env, jclass c, const char *name, const char *sig) {
   (void)env; (void)c; (void)sig;
+  static const char *const own[] = { "systemBars", "minimize", "hasStorage", "askStorage", "openFile", "decodeImage", "pointer", "uirelaysObject" };
+  for (int i = 0; i < 8; i++) if (strcmp(name, own[i]) == 0) methodsAsked++;
   if (strcmp(name, "isChangingConfigurations") == 0) return CHANGING_METHOD;
   if (strcmp(name, "uirelaysCall") == 0) return CALL_METHOD;
   return strcmp(name, "systemBars") == 0 ? BARS_METHOD : NULL;
@@ -449,6 +452,7 @@ static void setUp(void) {
 extern void Java_org_retro_RetroIme_start(JNIEnv *, jclass, jobject, jobject, jstring, jint);
 extern void Java_org_retro_RetroIme_window(JNIEnv *, jclass, jobject);
 extern void Java_org_retro_RetroIme_resized(JNIEnv *, jclass);
+extern void Java_org_retro_RetroIme_moved(JNIEnv *, jclass, jstring);
 
 ANativeWindow *ANativeWindow_fromSurface(JNIEnv *env, jobject s) { (void)env; return (ANativeWindow *)s; }
 void ANativeWindow_release(ANativeWindow *w) { (void)w; }
@@ -486,6 +490,8 @@ int main(void) {
   Java_org_retro_RetroIme_start(E, NULL, (jobject)&service, (jobject)&assets, (jstring)&files, 34);
   ms(200);
   check(nativeNamed("nativeWake") != NULL && nativeNamed("nativeTouch") != NULL, "the service is the program's activity");
+  check(methodsAsked == 0 && !nativeNamed("nativeAccess") && !nativeNamed("nativeKey") && !nativeNamed("nativeWebChanged"),
+        "nothing of an activity's looked for in it: no error in the log for each (0.99.51)");
   ANativeWindow w;
   memset(&w, 0, sizeof w);
   w.w = 640; w.h = 400;
@@ -530,6 +536,11 @@ int main(void) {
   ms(200);
   check(did("enter()\ncommit(a)"), "the service made again: the program goes on in it");
   check(!finished && kbShown == 0, "no activity ended, no keyboard asked for");
+  /* (0.99.51: the phone unlocked: the program's folder is its own again, and it is told) */
+  Java_org_retro_RetroIme_moved(E, NULL, (jstring)&files);
+  hears("unlocked");
+  ms(200);
+  check(strstr(nameNow, "unlocked now") != NULL, "the phone unlocked: told");
   dprintf(realErr, "android mock tests passed\n");
   _exit(0);
 }
@@ -563,7 +574,9 @@ int main(void) {
   check(win.posts > 0, "frames reach the window");
   uint32_t bg = win.px[(size_t)700 * (win.w + 16) + 590];
   check(bg == 0xFFFFFFFFu, "the window is white (Windows 3.1 background)");
-  check(win.format == WINDOW_FORMAT_RGBX_8888, "the window takes RGBX pixels");
+  /* (0.99.51: see-through from its first image where one of the last runs laid a view under it) */
+  if (getenv("MOCK_SEE_THROUGH")) check(win.format == WINDOW_FORMAT_RGBA_8888, "the window is see-through from its first image");
+  else if (!getenv("MOCK_VIEW")) check(win.format == WINDOW_FORMAT_RGBX_8888, "the window takes RGBX pixels");
   /* the button: 2x zoom (320 dpi), under the status bar and the title bar */
   /* (the face: gray at the button's left, beside its label, somewhere
    * below the title bar -- 33 pixels tall at 2x) */

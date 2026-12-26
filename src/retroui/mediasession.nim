@@ -688,13 +688,15 @@ proc mediaSessions*(): seq[MediaSession] =
   else:
     @[]
 
-proc sessionArt*(s: MediaSession): string =
+proc sessionArt*(s: MediaSession; most = 1024): string =
   ## The session's picture, its file's bytes (a PNG or a JPEG: `pictureFromBytes` of
   ## retroui/imaging, 0.99.17); "" when it has none or it is on the web (Linux: `artUrl`, for
   ## the app to fetch). Windows: read from the system each time (keep it while the title is the
-  ## same).
+  ## same). `most` (0.99.51): on Android made no larger than so many pixels a side (512 before) --
+  ## as large as it is shown is enough. Android itself keeps a picture an app hands it at 320 dp
+  ## a side; one it names by its address comes as large as it is.
   when androidApp:
-    systemCall("sessions.art", s.id)
+    systemCall("sessions.art", s.id & "\t" & $clamp(most, 16, 4096))
   elif defined(windows): winArt(s.id)
   elif not (defined(windows) or defined(macosx) or defined(ios) or defined(js) or defined(wasm)):
     if s.artUrl.startsWith("file://"):

@@ -19,6 +19,13 @@
 ## `total`'s; a click, Enter, Left and Right close and open it, and it stays at the top while its rows
 ## go by.
 ##
+## How the user has it is kept as a line of text (0.99.51), read back at the next start:
+##
+## .. code-block:: nim
+##   if ordersView.len > 0: discard v.fromText(ordersView, cols)     # as it was left
+##   ...
+##   ordersView = v.toText(cols)                                     # with the app's settings, as it closes
+##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[algorithm, sets, tables, strutils, math, parseutils]
@@ -105,6 +112,152 @@ proc closeGroups*(v: var TableView; closed = true) =
   ## Closes every group (or opens them).
   v.startClosed = closed
   v.turned.clear()
+  v.touch()
+
+# ---- kept as text (0.99.51) -------------------------------------------------------------------------------
+#
+# "order=Store,Order,Amount;width=120,90,80;sort=-Amount,Store;group=Store;left=Paid:no": a column by its title --
+# columns added, moved or taken away in a later version of the app find their own --, by its number ("#3")
+# where the title is empty or another's too.
+
+proc put(s: var string; w: string) =
+  ## (`w` with what parts the line, and what is no letter, as "%2C")
+  for c in w:
+    if c in {'%', ',', ';', ':', '=', '#', '-'} or c < ' ' or c == '\x7F': s.add "%" & toHex(ord(c), 2)
+    else: s.add c
+
+proc got(w: string): string =
+  var i = 0
+  while i < w.len:
+    var v = 0
+    if w[i] == '%' and i + 2 < w.len and parseHex(w, v, i + 1, 2) == 2:
+      result.add char(v)
+      i += 3
+    else:
+      result.add w[i]
+      inc i
+
+proc nameOf(cols: openArray[Column]; c: int): string =
+  let t = cols[c].title
+  var same = 0
+  for x in cols:
+    if x.title == t: inc same
+  if t.len == 0 or same > 1: "#" & $c
+  else:
+    result.put t
+    result
+
+proc columnOf(cols: openArray[Column]; name: string): int =
+  ## (-1: there is none now)
+  if name.len > 1 and name[0] == '#':
+    var n = -1
+    return (if parseInt(name, n, 1) == name.len - 1 and n in 0 ..< cols.len: n else: -1)
+  let t = got(name)
+  for i, c in cols:
+    if c.title == t: return i
+  -1
+
+proc toText*(v: TableView; cols: openArray[Column]): string =
+  ## (0.99.51) How the user has the table, as one line of text to keep with the app's settings: the columns'
+  ## places, widths and which are hidden, the order of the rows, the groups and which are closed, the values
+  ## left out -- not what is searched for. `fromText` puts it back.
+  template list(name: string; n: int; one: untyped) =
+    if n > 0:
+      if result.len > 0: result.add ';'
+      result.add name & "="
+      for i {.inject.} in 0 ..< n:
+        if i > 0: result.add ','
+        one
+  var order: seq[int]
+  for c in v.order:
+    if c in 0 ..< cols.len and c notin order: order.add c
+  for c in 0 ..< cols.len:
+    if c notin order: order.add c
+  list("order", order.len): result.add nameOf(cols, order[i])
+  list("width", order.len): result.add $cols[order[i]].width
+  var hidden: seq[int]
+  for c in v.hidden:
+    if c in 0 ..< cols.len: hidden.add c
+  list("hidden", hidden.len): result.add nameOf(cols, hidden[i])
+  var sorts: seq[TableSort]
+  for s in v.sorts:
+    if s.col in 0 ..< cols.len: sorts.add s
+  list("sort", sorts.len): result.add (if sorts[i].descending: "-" else: "") & nameOf(cols, sorts[i].col)
+  var groups: seq[int]
+  for c in v.groups:
+    if c in 0 ..< cols.len: groups.add c
+  list("group", groups.len): result.add nameOf(cols, groups[i])
+  if v.startClosed: result.add ";closed=1"
+  if groups.len > 0 and v.turned.len in 1 .. 500:
+    var paths: seq[string]
+    for p in v.turned: paths.add p
+    paths.sort()
+    list("turned", paths.len): result.put paths[i]
+  var left: seq[string]
+  for c, values in v.without:
+    if c notin 0 ..< cols.len: continue
+    for x in values:
+      var one = nameOf(cols, c) & ":"
+      one.put x
+      left.add one
+  left.sort()
+  list("left", min(left.len, 5000)): result.add left[i]
+
+proc fromText*(v: var TableView; text: string; cols: var seq[Column]): bool =
+  ## (0.99.51) Puts back what `toText` gave: the view, and the widths in `cols`. A column that is no longer
+  ## there is left out, a new one comes last. False, and nothing changed, for a text that is none of
+  ## `toText`'s (an empty one).
+  var n = v
+  n.sorts.setLen(0)
+  n.groups.setLen(0)
+  n.hidden.setLen(0)
+  n.order.setLen(0)
+  n.without.clear()
+  n.turned.clear()
+  n.startClosed = false
+  var places: seq[int]                      # (the columns as the text has them, -1 one that is gone)
+  var widths = newSeq[int](cols.len)
+  for part in text.split(';'):
+    let e = part.find('=')
+    if e < 1: return false
+    let items = part[e + 1 .. ^1].split(',')
+    case part[0 ..< e]
+    of "order":
+      for x in items:
+        let c = columnOf(cols, x)
+        places.add c
+        if c >= 0 and c notin n.order: n.order.add c
+      result = true
+    of "width":
+      for i, x in items:
+        var w = 0
+        if i < places.len and places[i] >= 0 and parseInt(x, w) == x.len and w in 1 .. 100_000: widths[places[i]] = w
+    of "hidden":
+      for x in items:
+        let c = columnOf(cols, x)
+        if c >= 0 and c notin n.hidden: n.hidden.add c
+    of "sort":
+      for x in items:
+        let down = x.len > 0 and x[0] == '-'
+        let c = columnOf(cols, if down: x[1 .. ^1] else: x)
+        if c >= 0: n.sorts.add (c, down)
+    of "group":
+      for x in items:
+        let c = columnOf(cols, x)
+        if c >= 0 and c notin n.groups: n.groups.add c
+    of "closed": n.startClosed = items[0] == "1"
+    of "turned":
+      for x in items: n.turned.incl got(x)
+    of "left":
+      for x in items:
+        let k = x.find(':')
+        let c = if k > 0: columnOf(cols, x[0 ..< k]) else: -1
+        if c >= 0: n.without.mgetOrPut(c, initHashSet[string]()).incl got(x[k + 1 .. ^1])
+    else: discard                           # (a later version's)
+  if not result: return
+  v = n
+  for i, w in widths:
+    if w > 0: cols[i].width = w
   v.touch()
 
 proc numberIn(s: string; x: var float): bool =

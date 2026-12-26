@@ -114,6 +114,11 @@ block:
   doAssert a.found and a.name == "Dua Lipa" and a.genre == "Pop" and a.songs.len == 2
   doAssert a.songs[0].year == "2018" and a.songs[1].title == "New Rules"
   doAssert not artistFrom("{}").found
+  let found = """{"results":[
+    {"kind":"song","artistName":"Someone Else","trackName":"New Rules","artworkUrl100":"https://x/no/100x100bb.jpg"},
+    {"kind":"song","artistName":"Dua Lipa","trackName":"New Rules (Live)","artworkUrl100":"https://x/yes/100x100bb.jpg"}]}"""
+  doAssert coverFrom(found, "Dua Lipa", "New Rules [Official Video]") == "https://x/yes/1000x1000bb.jpg"
+  doAssert coverFrom(found, "Dua Lipa", "Levitating") == "" and coverFrom("{}", "a", "b") == ""
 
 # the made-up player: its buttons
 block:

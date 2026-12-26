@@ -26,6 +26,18 @@ public class RetroSystem {
   private static String ttsLang = "";
   private static float ttsRate = 1f;
 
+  static int small = 0;
+
+  /** (0.99.51) The small icon of the app's notifications: the one-color shape retroapk made for it
+   *  (--notify-icon, or --icon-fg's), else its launcher icon. */
+  public static int smallIcon(android.content.Context c) {
+    if (small == 0) {
+      try { small = c.getResources().getIdentifier("retro_notify", "drawable", c.getPackageName()); } catch (Throwable t) { }
+      if (small == 0) small = c.getApplicationInfo().icon;
+    }
+    return small;
+  }
+
   public static String speak(final Activity a, final String text, final String lang, final double rate) {
     ttsLang = lang == null ? "" : lang;
     ttsRate = (float) rate;

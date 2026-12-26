@@ -441,8 +441,11 @@ neither have the examples and the tests), the
 tests, a short fuzz, the Android driver on a fake Android, the tests as
 WebAssembly, the tools, Retro Atelier's Windows .exe (with zig 0.15, and
 with MinGW when it is here: CI builds both on every push, the run's
-Artifacts) -- and ends with the number
-that failed (`quick`: the longer ones left out).
+Artifacts), Vulkan's checks under its validation layer (`sh tests/vulkan.sh`, 0.99.51: alone too;
+`apt install mesa-vulkan-drivers vulkan-validationlayers xvfb`) -- and ends with the number
+that failed (`quick`: the longer ones left out). GitHub's jobs take Nim from `.github/actions/nim`
+(0.99.51): the repository's own cache, else nim-lang.org, asked three times, else its sources on
+GitHub, built. A new version of Nim is one word there, `nim-version`.
 
 **Testing it all**, in a clone: `nimble test` (headless, as many at once
 as there are cores: `sh tests/runall.sh`), `nim c -r tests/audit_desktop.nim`
@@ -836,8 +839,9 @@ it a launcher: it answers Home, `retroui/system`'s `homePressed()` says when
 Home comes with it in front, `installedApps()` lists every app with an icon
 (tests/android/launchercheck.nim checks them on the emulator). `--ime` (0.99.50) makes it a
 keyboard, `--ime:en_US,ar` one that types those languages: a service only the system binds
-(`org.retro.RetroIme`, in a process of its own, `:ime`), its `res/xml/retro_ime.xml` with a
-subtype a language, the app's activity its settings; the program asks `isIme()` which of the two
+(`org.retro.RetroIme`, in a process of its own, `:ime`, there before the phone's first unlock:
+`directBootAware`), its `res/xml/retro_ime.xml` with a subtype a language, the app's activity its settings, and
+`configChanges` (Android 12 on: its view left as it is when the screen turns or its density changes); the program asks `isIme()` which of the two
 it is (`retroui/ime`, examples/keys.nim). `--overlay` lets it
 float its window over the other apps (`retroui/floating`'s
 `setFloatingWindow`; added by itself when the code floats), `--float-only`
@@ -846,7 +850,9 @@ never seen, not in the recent apps), and `--media-sessions` lets it read
 what the other apps play (`mediaSessions`: the listener the user gives
 "Notification access"; added by itself when the code reads them).
 
-The icon on Android 8 and later (0.99): `--icon-fg:front.png --icon-bg:back.png` (or
+The small icon of notifications and services (0.99.51): `--notify-icon:bell.png`, a shape on nothing, drawn by Android
+in one color; without it the shape of `--icon-fg` is made into one, and with neither the status bar shows the
+launcher icon, a square. The icon on Android 8 and later (0.99): `--icon-fg:front.png --icon-bg:back.png` (or
 `--icon-bg:"#203040"`, one color) are its two layers -- 108 dp square, the middle 72 dp always
 seen, the launcher's own shape cut round them --; `--icon` stays the icon before Android 8.
 `--shortcut:"New list=new"` (repeatable) puts a shortcut on the app's icon (a long press on it):

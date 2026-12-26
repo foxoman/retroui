@@ -210,6 +210,12 @@ let page = webView(url, key = "page", engine = weSystem)
 if button("&Clear Data"): webClearData()     # cookies, storage and cache of every view
 ```
 
+The engine holds memory of its own, on Android 100 MB and more. A page behind is put to sleep after
+`webSleepAfter` (ten minutes; set it in milliseconds), and a few seconds after the last one was closed or
+sleeps the engine gives its memory back. `webLetGo()` does both at once, when the user leaves the part of the
+app with pages say; `webPagesHeld()` counts the pages awake. On Android an app's first page has the window
+made anew, once: `viewsSoon()` before it, and every start after knows.
+
 A view takes its start script when it is made: to change it, call
 `webStartScript` again and `webClose` the view, and the next draw makes it
 anew.

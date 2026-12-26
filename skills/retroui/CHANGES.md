@@ -3,6 +3,29 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.51 (Chinese at a tenth of the memory, letters ready as a page glides, colors that keep the look)
+
+- **A slider or a switch in the app's colors**: `sliderStyle = ControlStyle(keepLook: true, selected: paint(accent), knob:
+  paint(c))` -- the look goes on drawing it (Glass's knob swells into glass while held). Without `keepLook` it is drawn flat.
+- **A button of your own** (`control` + `disc` + `ring` by hand): `control(id, r, label = "Like", style = glass)` draws its face
+  and focus; draw the glyph after.
+- `sessionArt(s, 760)`: a cover as large as you show it (1024 without a number; it was 512).
+- `if paneSheetClosed("key"): ...` instead of comparing `open` with the frame before. `paneSheetWide: drawBitmap(...)` from side
+  to side of the card.
+- `tableView`: keep `v.toText(cols)`, give it back with `discard v.fromText(text, cols)` once the columns are there.
+- Android web pages and videos: `viewsSoon()` before the very first one (the kit remembers after that); `webLetGo()` when
+  the user leaves the part with web pages; `webSleepAfter = 30_000` for pages behind.
+- A list that draws only the rows in sight: `warmText(names)` as they arrive; the kit makes the rest ahead by itself.
+- Drop what stood in for these: a command of your own that reads the activity's intent (`takeLink()` has the link),
+  `restTrimMs = 0` in a `pauseHooks` proc, `idlePollers` cut back after `onGlue`, `RETRO_GPU_API=gl` for the emulator, a
+  `<queries>` entry for the voices.
+- `retroapk --notify-icon:bell.png` (white or any color on nothing), or `--icon-fg` alone: its shape is the status bar's.
+- A keyboard (`retroui/ime`): `itGone` says the keyboard was put away (it was `itCancel` with `at` 0) and nothing is
+  said between two fields: drop a guess of your own. `imeField().again`; `imeBefore(80, text)` false for no answer.
+  Move settings to `imeFilesDir()`, read learned words once `imeUnlocked()`.
+- `tableRow` translates its title, subtitle and detail: drop `tr(...)` round them; `lines = 3` for long ones.
+- `avatar(name, 22)` is raw pixels: `avatar(name, dp(22))` (`retrokit check` says so now).
+
 ## 0.99.50 (keyboards that see the text, emoji in color, faint text, an app that is a keyboard)
 
 - Drop what stood in for these: `busyHook = nil` in a keyboard or a service, `beginNoMirror()` round

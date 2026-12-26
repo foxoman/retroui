@@ -140,6 +140,80 @@ public class CheckIme {
     k.told.onReceive(k, new android.content.Intent("x").putExtra("text", "settings"));
     s = ask(k, "heard", "");
     check(s.endsWith("told\tsettings"), "... which it hears", s);
+
+    // (0.99.51) from one field to the next, and put away
+    e.inputType = InputType.TYPE_CLASS_TEXT;
+    e.imeOptions = 0;
+    k.onStartInputView(e, false);
+    ask(k, "heard", "");
+    k.onFinishInputView(false);
+    k.onStartInputView(e, false);
+    android.os.Handler.moment(1000);
+    s = ask(k, "heard", "");
+    check(s.startsWith("field") && !s.contains("hidden"), "from one box to the next: not put away", s);
+    k.onFinishInputView(true);
+    check(ask(k, "heard", "").equals(""), "put away: not said at once", "");
+    android.os.Handler.moment(100);
+    check(ask(k, "heard", "").equals("hidden"), "... but a moment later, once", "");
+    android.os.Handler.moment(1000);
+    check(ask(k, "heard", "").equals(""), "... and no more", "");
+
+    // the screen changes: the view left as it is (Android 12 on), one without a surface made again
+    k.up = true;
+    k.view = null;
+    k.onStartInputView(e, false);
+    ask(k, "heard", "");
+    RetroIme.Pane p = (RetroIme.Pane) k.onCreateInputView();
+    k.surfaceCreated(p.getHolder());
+    int laid = p.laid;
+    k.onConfigurationChanged(k.getResources().getConfiguration());
+    check(p.laid > laid && ask(k, "heard", "").equals(""), "the screen's density changed: laid out again, the field not told", p.laid);
+    android.os.Handler.moment(5000);
+    check(k.view == null, "... with its surface there, no other view", "");
+    k.getResources().getConfiguration().uiMode = 16;
+    k.onConfigurationChanged(k.getResources().getConfiguration());
+    s = ask(k, "heard", "");
+    check(s.startsWith("field\t0\t0\t1\t16\t"), "the phone's light colors: the same field told again", s);
+    k.getResources().getConfiguration().uiMode = 32;
+    k.onConfigurationChanged(k.getResources().getConfiguration());
+    k.surfaceDestroyed(p.getHolder());
+    k.onConfigurationChanged(k.getResources().getConfiguration());
+    android.os.Handler.moment(650);
+    check(k.view != null && k.view != p, "no surface came: the view made again", "");
+    k.surfaceCreated(((RetroIme.Pane) k.view).getHolder());
+    View again = k.view;
+    android.os.Handler.moment(5000);
+    check(k.view == again, "... once, when one came with it", "");
+    k.surfaceDestroyed(((RetroIme.Pane) again).getHolder());
+    int made = 0;
+    for (int i = 0; i < 20; i++) {
+      android.os.Handler.moment(700);
+      if (k.view != again) { made++; again = k.view; }
+    }
+    check(made <= 3, "... and never more than three times", made);
+
+    // before the phone's first unlock after a restart
+    check(ask(k, "open", "").equals("1") && ask(k, "files", "").equals(RetroIme.call(a, "files", new String[]{""})),
+          "one folder for the keyboard and its settings page", ask(k, "files", ""));
+    int listening = android.content.Context.listening;
+    k.onDestroy();
+    android.os.UserManager.one.open = false;
+    RetroIme q = new RetroIme();
+    Natives.take();
+    q.onCreate();
+    s = Natives.take();
+    check(!s.contains("/data/keys") && s.contains("/safe 34") && ask(q, "open", "").equals("0"), "locked: a folder that can be read", s);
+    check(ask(q, "files", "").equals(ask(k, "files", "")), "... the common folder the same", "");
+    RetroIme.Pane w = (RetroIme.Pane) q.onCreateInputView();
+    w.measure(720, 0);
+    check(w.h == 400, "its height kept and read there", w.h);
+    android.os.UserManager.one.open = true;
+    q.opened.onReceive(q, new android.content.Intent("unlocked"));
+    s = Natives.take();
+    check(s.contains("moved /data/keys") && ask(q, "heard", "").equals("unlocked") && ask(q, "open", "").equals("1"),
+          "unlocked: its own folder from now on, the program told", s);
+    q.opened.onReceive(q, new android.content.Intent("unlocked"));
+    check(!Natives.take().contains("moved"), "... once", "");
     System.out.println("android keyboard tests passed (" + passed + ")");
   }
 }

@@ -78,7 +78,8 @@ in the other apps' share sheets (`sharedIn`: Files, Photo, Board, Notepad
 and Podcast are there), `--opens` in a file manager's "Open with" (Retro
 Atelier: pictures, PSD, PDF, AI, IDML), and `notify(..., actions = ["Mark as read"])`
 puts buttons on a notification (`notificationActions`). Retro DNS adds a
-tile to the quick settings with Java of its own (`--java`). `--icon-fg` and `--icon-bg` make
+tile to the quick settings with Java of its own (`--java`). `--notify-icon` is the small icon of its notifications, a
+shape on nothing (without it `--icon-fg`'s own shape). `--icon-fg` and `--icon-bg` make
 the icon Android 8's adaptive one, `--shortcut:"New list=new"` a shortcut on the icon (its
 press: the tag "shortcut"), and `--tv` puts the app on a TV box's home row (`--banner`).
 
@@ -87,7 +88,9 @@ press: the tag "shortcut"), and `--tv` puts the app on a TV box's home row (`--b
 whatever app the user writes in, and opens from its icon as its settings page. A
 page of ordinary buttons is a keyboard already; `imeCommit`, `imeBackspace`,
 `imeEnter` write, `imeField()` says what is written in, `imeFingers` gives each
-finger to keys of your own. It is tried in a window on a computer first
+finger to keys of your own. It is there before the phone's first unlock after a restart, for the
+password: settings both runs need are kept in `imeFilesDir()`, and `imeUnlocked()` says when the rest can be
+read ([the details](../system.md#an-app-that-is-a-keyboard)). It is tried in a window on a computer first
 (`RETRO_IME=1`). [Keys](../../examples/README.md#keys) is one, in English and Arabic.
 
 **Work with no window**: `onBoot` runs after the phone starts (`retroapk --boot`;
@@ -253,6 +256,9 @@ html[data-retro="ready"] .waiting { display: none }     /* `data-retro`: ready, 
 ```js
 document.addEventListener("retroready", () => performance.mark("app"));   // that frame is on the screen
 ```
+
+`retroready` comes with the first frame at the size the page stays at, a few hundredths of a second after it was
+drawn: take your headline away there.
 
 The page installs (a manifest, icons) and works offline (a service worker
 keeps it); the app's files are at `/app`, and what it writes in its home

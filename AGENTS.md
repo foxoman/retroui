@@ -1989,6 +1989,37 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.51 taught** (keep to it):
+  - A font's file is read where it lies: `CffView` and `ttf` map it and make the letter asked for. Whatever makes all of a
+    big font's letters first is felt at the first Chinese word. `glyphPoints` gives a letter's outline whatever the font's
+    way; `fontBytes` alone is the file's.
+  - A step left out at the start had warmed something up: with the GPU's start-up test kept from before, the
+    spare texture was first made in the middle of a pass, and an effect was drawn outside of any. Try a start and
+    the next one (`tests/vulkan.sh` does: one cache folder for all of them).
+  - What is kept between starts (`drawn-right.txt`, `paces.txt`, `views-under`, the letters) names what it was true for
+    -- the driver, the kit's version, the screen's rate --, has an end, and a damaged one is no file.
+  - A bounded list that learns says what it gives up when full: the letters' list was full, and stopped learning.
+  - Work in the time a frame leaves over stops by the clock, in the middle of a line if it must (`aheadUntil`), and is
+    not done while the frame begins late on purpose.
+  - Look at where a file is before what its name has in it: a program in `build/vulkan/` was "the GPU's driver".
+  - What is cut to its ink has lost its width: measure an emoji, a word, before the cut (`EmojiPixels.wide`), against one
+    of its kind.
+  - A control that sizes another asks it (`segmentedWidth`), never a sum of its own.
+  - A style's colors and a style's drawing are two wishes: `keepLook` is the first alone. A control that takes a style asks
+    `styleDraws`, not `styleOn`, before it leaves the look's way.
+  - The GPU's edges are compared with the CPU's (`tests/test_gpubackends.nim`), not looked at alone: "soft" in a doc
+    comment was true of one of them.
+  - A row's words given to the kit are translated by the kit, once: `rowOf` is what a caller that did it already uses, and
+    nothing is copied where there is no language on.
+  - RetroIme runs before the phone is unlocked: nothing there reads the app's own storage without `open`
+    (`safe(context)` is the other one). `tests/android_mock` runs a keyboard's start, its unlock and its end.
+  - What is due and cannot be done where the app is now (a trim while it is away) is done or not due: `max(1, ...)` of a time
+    gone by is a loop that never sleeps. A state that returns early from `endFrame` is tried with `frameWaitMs()`:
+    -1, or a long wait (`tests/test_v09951.nim`: paused, hidden).
+  - A wait in slices cannot tell its end from a wake by the clock: `waitInterrupts()`, `uirelays_wakes()` count them. What
+    posts wakes the loop (`interruptWaitEvent`), and is taken as the frame begins; no poller looks for it.
+  - Two readers of one intent: the one that takes it (`takeShared`) leaves what is another's (`RetroDevice.linkOf`).
+  - One site is no part of a build: the CI's compiler comes from its cache, a site, or its sources, in that order.
 - **What 0.99.50 taught** (keep to it):
   - Whoever holds a lock calls nothing of the app's or the kit's that may draw: `fontsHeld` keeps `busyTick`
     quiet. A hook called "now and then" is called everywhere.

@@ -2161,6 +2161,21 @@ var webSleepAfter* = 10 * 60_000
 
 proc webSuspend*(key: string)
 
+var webRestAt = 0                 # (0.99.51: when the engine gives its memory back, ms; 0: not asked)
+
+proc webPagesHeld*(): int =
+  ## (0.99.51) How many pages hold a view of the system's engine now -- shown or behind --, those put to sleep
+  ## (`webSuspend`) not counted. None: the engine gives its memory back a few seconds later.
+  for w in webs.values:
+    if w.mode != wmKit and not w.suspended and w.drawnAt > 0: inc result
+
+proc webRestSoon() =
+  ## (0.99.51, Ramsa TV's 2: after the last web view 90 MB of its engine's stayed with the program for as long as
+  ## it ran. No page held: a few seconds later -- the user may open another -- it is asked to let go)
+  if webPagesHeld() == 0:
+    webRestAt = max(1, ui.now + 5000)
+    wakeIn(5050)
+
 proc webFrameHook() {.nimcall.} =
   ## Views not drawn in the frame before go away (the system's view is
   ## not part of the kit's drawing: it would stay over the window).
@@ -2187,6 +2202,25 @@ proc webFrameHook() {.nimcall.} =
          ui.now - w.drawnAt > webSleepAfter:
         sleepy.add k
     for k in sleepy: webSuspend(k)
+  if webRestAt > 0 and ui.now >= webRestAt:
+    webRestAt = 0
+    if webPagesHeld() == 0:
+      profiled("system: the web engine told to give its memory back"):
+        if useSystemWebView: discard systemCall("web.rest", "")
+      trimHeapSoon()
+
+proc webLetGo*() =
+  ## (0.99.51) Every page not on the screen put to sleep now (`webSuspend`: its history and place kept, shown
+  ## again as it was) and, when none is left, the engine's memory given back at once -- before something
+  ## large of the app's own. By itself: a page hidden for `webSleepAfter`, the engine a few seconds after the
+  ## last page was closed or put to sleep.
+  var sleepy: seq[string]
+  for k, w in webs:
+    if w.mode != wmKit and not w.suspended and w.drawnAt > 0 and w.drawn < ui.frameNo - 1: sleepy.add k
+  for k in sleepy: webSuspend(k)
+  if webPagesHeld() == 0:
+    webRestAt = max(1, ui.now)
+    ui.redraw = true
 
 proc webStopAll() {.nimcall.} =
   ## The app ends: every system view let go, the engine stopped.
@@ -2362,6 +2396,7 @@ proc webClose*(key = "") =
   of wmNative: w.engOf.close(key)
   of wmKit: discard
   webs.del key
+  if w.mode != wmKit: webRestSoon()
 
 proc jsString(s: string): string =
   ## `s` as a JavaScript string literal.
@@ -2817,6 +2852,7 @@ proc webSuspend*(key: string) =
     elif w.engOf.suspend != nil: w.engOf.suspend(key)
     w.shown = false
   of wmKit: discard
+  if w.mode != wmKit: webRestSoon()
 
 proc webRestore*(key: string) =
   ## (0.99.32) A page let go of (`webSuspend`) brought back now, before it is drawn -- its history
@@ -3242,7 +3278,9 @@ proc webFallback(r: Rect; url: string; ev: var WebEvent) =
   let need = gh + dp(8) + FontH * (2 + min(3, lines.len) + 2) + dp(12) + CtrlH
   var y = r.y + max(dp(6), (r.h - need) div 2)
   if r.h > need:
-    image(r.x + (r.w - gh) div 2, y, glyphIcon(retroOr(pxWeb, nfGlobe), th.text, gh))
+    # (0.99.51: a line globe in the newer looks, not 3.1's page of pixels)
+    let globe = if uiLook in {lookClassic, lookGloss}: retroOr(pxWeb, nfGlobe) else: "\u{F059F}"
+    image(r.x + (r.w - gh) div 2, y, glyphIcon(globe, th.text, gh))
     y += gh + dp(8)
   let head = "This page is on the web"
   drawLabel(r.x + (r.w - textWidth(head, true)) div 2, y, head, th.text, bold = true)
@@ -3258,7 +3296,7 @@ proc webFallback(r: Rect; url: string; ev: var WebEvent) =
     y += FontH
   y += dp(8)
   let label = "&Open in your browser"
-  let bw = max(dp(150), labelWidth(label) + dp(24))
+  let bw = max(dp(150), labelWidth(label) + dp(if uiLook in {lookClassic, lookGloss}: 24 else: 40))
   if y + CtrlH <= r.y + r.h:
     pushFrame(rect(r.x + (r.w - bw) div 2, y, bw, CtrlH))
     if button(label, w = bw):
@@ -3431,8 +3469,12 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
       # page lies under the app's picture, shown here as any)
       if not (w.framed and w.mode == wmNative) and
          (not w.shown or dr != w.rect or w.sent != w.asked or zoom != w.zoomSent):
-        if not w.shown: w.shownAt = ui.now
-        w.engShow(key, dr, w.asked)
+        webRestAt = 0
+        if not w.shown:
+          w.shownAt = ui.now
+          # (0.99.51, Ramsa TV's 4: a frame of 32 ms had no name for most of it)
+          profiled("system: a web view made, or shown again"): w.engShow(key, dr, w.asked)
+        else: w.engShow(key, dr, w.asked)
         w.shown = true
         w.rect = dr
         w.sent = w.asked

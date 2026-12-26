@@ -105,7 +105,7 @@ public class RetroPlayback extends Service {
     } else b = new Notification.Builder(c);
     CharSequence label = c.getApplicationInfo().loadLabel(c.getPackageManager());
     b.setContentTitle(label).setContentText("Playing")
-     .setSmallIcon(c.getApplicationInfo().icon).setOngoing(true);
+     .setSmallIcon(RetroSystem.smallIcon(c)).setOngoing(true);
     Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
     if (open != null)
       b.setContentIntent(PendingIntent.getActivity(c, 0, open, 0x04000000));   // FLAG_IMMUTABLE

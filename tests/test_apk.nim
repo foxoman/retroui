@@ -68,6 +68,9 @@ block sessionsQueries:
            q.kids[2].kids[0].attrs[0].str == "android.media.browse.MediaBrowserService",
            "--media-sessions: the media browser services' apps in <queries>"
   doAssert queriesNode(@[], launchers = false).kids.len == 0
+  # (0.99.51: the voices' services, for `speak`)
+  let v = queriesNode(@[], launchers = false, actions = @["android.intent.action.TTS_SERVICE"])
+  doAssert v.kids.len == 1 and v.kids[0].name == "intent" and v.kids[0].kids[0].name == "action"
 block pictureInView:
   # (a tablet's small floating window, a free window: the system's frame round it -- drawn by
   # the window's own views, which a native activity's surface taken whole left out: the app's
@@ -529,6 +532,13 @@ block adaptiveBannerShortcuts:
   doAssert vals.anyIt(it.typ == 1 and it.entry == 1 and it.density == 0xFFFF), "its layers not scaled"
   doAssert vals.countIt(it.typ == 3 and it.kind == int(TString)) == 2, "the shortcuts' labels: strings"
   doAssert resourceTable("org.retro.t", ResOptions(widget: true)) == resourceTable("org.retro.t", true)
+  # (0.99.51: the notifications' small icon: the last of the pictures, four pixels a dp, the same ids before it)
+  let n = ResOptions(adaptive: true, banner: true, notify: true, shortcuts: @["New tab", "قائمة"])
+  doAssert resId(n, "drawable", "retro_notify") == 0x7f010004 and resId(n, "drawable", "banner") == 0x7f010003
+  let nv = arscValues(resourceTable("org.retro.t", n))
+  doAssert nv.anyIt(it.typ == 1 and it.entry == 4 and it.density == 640), "its density"
+  doAssert "retro_notify" in protoResources("org.retro.t", n).toStr
+  if existsEnv("RETRO_ARSC_OUT"): writeFile(getEnv("RETRO_ARSC_OUT"), resourceTable("org.retro.t", n).toStr)
   # the adaptive icon's layers, the shortcuts' intents
   let ax = adaptiveIconXml(o)
   doAssert ax.name == "adaptive-icon" and ax.kids[0].name == "background" and

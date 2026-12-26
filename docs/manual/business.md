@@ -79,7 +79,9 @@ Numbers sort by their worth (1,250.00, 12%, OMR 40, Arabic digits), words with c
 folded, Item 2 before Item 10, empty cells last; `value(row, col)` gives what to sort by when the text does
 not say it. In code: `v.sortBy(1)`, `v.groups = @[0]`, `v.leaveOut(1, "Cancelled")`, `v.closeGroups()`;
 `refresh(v)` when the rows changed (a cell edited stays where it is until then). `sorts`, `groups`,
-`hidden` and `order` are kept with your settings (`persist`), `tableText(v, cols, cell)` is what is shown as
+`hidden` and `order` are kept with your settings (`persist`), or all of the arrangement as one line of text:
+`v.toText(cols)`, given back with `v.fromText(text, cols)` (the columns' widths too; found by their titles when you
+moved them in your code). `tableText(v, cols, cell)` is what is shown as
 CSV. With `cellRange = true`, Ctrl+C copies the cells chosen, Ctrl+Shift+C with their titles, and what
 Ctrl+V brings from a spreadsheet is in `v.pasted`, each cell with your row and column.
 

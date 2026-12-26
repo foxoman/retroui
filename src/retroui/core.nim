@@ -34,7 +34,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.50"
+const RetroVersion* = "0.99.51"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -6541,6 +6541,8 @@ var
   lateStart* = LateStart()
     ## (0.99.47) A finger's frames begun late (`lateStartOn`): how many, how many too late, `times`
     ## to the glass both ways, `verdict`.
+  rateLags: array[4, tuple[hz, n: int; a: array[64, float32]]]   # (0.99.51: inputs' times to the glass, each of
+                                  # the screen's rates apart: a median of 60 Hz and 120 mixed says nothing of either)
   frameLate = false               # (this frame was begun late)
   frameVsyncNs = 0'i64            # (the refresh before it began, 0 not known)
 
@@ -6558,6 +6560,43 @@ proc glassPaceFact() =
     (if p.least >= 0: "; none waiting takes " & ms1(p.least) & " ms" else: ""))
 
 var lateWhyTold = lwNoGlass
+proc paceHz(): int
+
+# (0.99.51, Ramsa TV's 1: what a screen said of both ways was asked anew at every start, a dozen fingers of it a
+# refresh late. Its verdicts are kept with the GPU's pipelines, for this GPU and this version of the kit, and
+# asked again after two weeks: a system's update may have changed it)
+const PacesDays = 14
+var
+  pacesDue = false                # (a verdict reached and not written down yet)
+  pacesRead = false
+
+proc pacesFile(): string = (if gpuCacheFolder.len > 0: gpuCacheFolder / "paces.txt" else: "")
+
+proc pacesKeep() =
+  if not pacesDue: return
+  pacesDue = false
+  let file = pacesFile()
+  let text = verdictsText(lateStart, glassPace)
+  if file.len == 0 or text.len == 0: return
+  try:
+    createDir(file.parentDir)
+    writeFile(file, "paces " & $(getTime().toUnix div 86400) & " " & gpuKitVersion & " " & gpuDescription() & "\n" & text)
+  except CatchableError: discard
+
+proc pacesFromBefore() =
+  ## (as the first finger comes down: the GPU is known by then)
+  if pacesRead: return
+  pacesRead = true
+  let file = pacesFile()
+  if file.len == 0 or not fileExists(file): return
+  let text = try: readFile(file) except CatchableError: ""
+  let head = text.split('\n', 1)
+  let p = head[0].split(' ', 3)
+  if head.len < 2 or p.len < 4 or p[0] != "paces" or p[2] != gpuKitVersion or p[3] != gpuDescription(): return
+  let day = try: parseInt(p[1]) except ValueError: 0
+  let today = int(getTime().toUnix div 86400)
+  if today - day notin 0 .. PacesDays: return
+  discard verdictsFrom(lateStart, glassPace, head[1])
 
 proc lateStartFact() =
   # (0.99.47: what it brought, by the glass. 0.99.49: and why it is as it is -- "none yet" said nothing)
@@ -6578,7 +6617,38 @@ proc lateStartFact() =
      of lwSooner: "on, sooner here"
      of lwNoSooner: "off, no sooner here") &
     (if lateStart.held > 0: "; " & $lateStart.held & " begun just before the refresh, " & $lateStart.missed &
-                            " a refresh late, the lead " & lead & " ms" else: "") & measured)
+                            " a refresh late, the lead " & lead & " ms" else: "") & measured &
+    # (0.99.51: what was found at the screen's other rates)
+    (block:
+      var more = ""
+      for r in lateStart.rates:
+        if r.verdict != pvTrying and abs(1000 / r.hz * 1000 - 1000 * 1000 / max(1.0, float(paceHz()))) > 500:
+          more.add "; at " & $int(r.hz + 0.5) & " Hz " & (if r.verdict == pvKept: "sooner" else: "no sooner") &
+                   " (" & ms1(r.withIt) & " with it, " & ms1(r.without) & " without)"
+      more))
+
+proc rateLag(hz: int; ms: float) =
+  if hz <= 0: return
+  var at = -1
+  for i in 0 ..< rateLags.len:
+    if rateLags[i].hz == hz: at = i
+  if at < 0:
+    at = 0
+    for i in 0 ..< rateLags.len:
+      if rateLags[i].hz == 0 or (rateLags[at].hz != 0 and rateLags[i].n < rateLags[at].n): at = i
+    rateLags[at].hz = hz
+    rateLags[at].n = 0
+  rateLags[at].a[rateLags[at].n mod rateLags[at].a.len] = float32(ms)
+  inc rateLags[at].n
+
+proc glassByRate*(): seq[tuple[hz, n: int; median: float]] =
+  ## (0.99.51) A finger's inputs to the glass at each of the screen's rates: how many, their median (of the last
+  ## 64), ms. A tablet at 60 Hz at rest and 120 under a finger has two answers.
+  for r in rateLags:
+    if r.hz > 0 and r.n >= 4:
+      var b = r.a[0 ..< min(r.n, r.a.len)]
+      b.sort(proc (x, y: float32): int = cmp(x, y))
+      result.add (r.hz, r.n, float(b[b.len div 2]))
 
 proc screenRefreshHz*(): int
 proc paceHz(): int =
@@ -6633,8 +6703,11 @@ proc glassPoll() =
             if hz > 0:
               let was = lateStart.verdict
               lateStart.onGlass(g, float(ns - w.vsync) / 1e6, 1000 / hz, w.late)
-              if lateStart.verdict != was: lateStartFact()
+              if lateStart.verdict != was:
+                lateStartFact()
+                pacesDue = true
         inc glassLagN
+        rateLag(paceHz(), g)
         if profOn: profCount("input to the glass (ms)", g)
         if glassLagN mod 16 == 0:
           let st = inputToGlassStats()
@@ -6642,11 +6715,14 @@ proc glassPoll() =
           # changed or not, and the frames' wait every frame: their medians do not add up to this)
           let a = lagStats(glassInLags, glassLagN)
           let b = lagStats(glassOutLags, glassLagN)
+          var each = ""
+          for r in glassByRate():
+            each.add (if each.len > 0: ", " else: "; at each of the screen's rates: ") & ms1(r.median) & " at " & $r.hz & " Hz"
           setReportFact("input to the glass", ms1(st.median) & " ms the median, " & ms1(st.p95) &
                         " for 95 in 100, " & ms1(st.most) & " the most (the last " & $min(st.n, 128) &
                         " inputs, as the system says when each frame was on the screen; the same inputs " &
                         "to their frame given to the system " & ms1(a.median) & ", from there to the glass " &
-                        ms1(b.median) & ", the medians)")
+                        ms1(b.median) & ", the medians" & each & ")")
   glassWaitN = keep
 
 # ---- system views under the app's drawing (0.99) ---------------------------------------------------
@@ -6679,16 +6755,67 @@ proc viewsInPicture*(): bool =
   ## and the old ways of laying a view over the drawing, deprecated since 0.99.4, is gone.)
   androidApp
 
+const droid = androidApp or defined(retroAndroidMock)     # (the mock: tests/android_mock)
+
+# (0.99.51, Ramsa TV's 3: the first web page of a run made the window's images again -- 90 ms with nothing drawn.
+# An app that laid a view under its picture in one of its last five runs has a window for it from the first image:
+# RetroActivity.java looks for the same file as it makes the surface)
+const ViewsRuns = 5
+var
+  viewsNoted = false              # (this run laid one: written down)
+  viewsDue = false
+
+  ownCache = ""                   # (the app's folder for caches, once it has started)
+
+proc viewsFile(): string = (if ownCache.len > 0: ownCache / "views-under" else: "")
+
+proc noteViews() =
+  ## (written while nothing moves, or as the app goes to the background)
+  if not viewsDue: return
+  viewsDue = false
+  let file = viewsFile()
+  if file.len == 0: return
+  try:
+    createDir(file.parentDir)
+    writeFile(file, $ViewsRuns)
+  except CatchableError: discard
+
+proc viewsBefore(): bool =
+  ## (as the app starts, before its window: one of the last runs laid a view; one run fewer to go)
+  viewsNoted = false                # (a program may start twice in one process)
+  let file = viewsFile()
+  if file.len == 0 or not fileExists(file): return false
+  let left = try: parseInt(readFile(file).strip) except CatchableError: 0
+  try:
+    if left <= 1: removeFile(file) else: writeFile(file, $(left - 1))
+  except CatchableError: discard
+  left > 0
+
+proc madeSeeThrough() =
+  when droid:
+    if transparentFrame or windowRelays.setTransparent == nil: return
+    profiled("system: the window made see-through for a view under the picture"):
+      if windowRelays.setTransparent(true):
+        transparentFrame = true
+        ui.force = true                  # (every pixel drawn again, with its alpha)
+        ui.redraw = true
+
+proc viewsSoon*() =
+  ## (0.99.51, Android) A web page or a video will be shown soon: the window made ready for it now -- its images are
+  ## made again for a view under the app's picture, a tenth of a second with nothing new on the screen --, as
+  ## a page opens, say, not as its video starts. By itself from an app's second run on: it is remembered for five
+  ## runs that an app shows them. Elsewhere nothing.
+  madeSeeThrough()
+
 proc seeThrough() =
+  if not viewsNoted:
+    viewsNoted = true
+    viewsDue = droid
   if not underOn:
     # (the first: the app's picture see-through from now on, its alpha kept -- the system's
     # side puts the picture in front of its views as it lays the first one under it)
     underOn = true
-    when androidApp:
-      if windowRelays.setTransparent != nil and windowRelays.setTransparent(true):
-        transparentFrame = true
-        ui.force = true                  # (every pixel drawn again, with its alpha)
-        ui.redraw = true
+    madeSeeThrough()
 
 proc viewNode*(key: string; r: Rect) =
   ## (0.99.3) A system view -- a video, a web page, a package's view -- drawn at `r` this frame:
@@ -6941,6 +7068,7 @@ proc applyEvent(e: Event): bool =
     pointerIsFinger = e.fromFinger
     if e.fromFinger: fingersSeen = true
     fingerTrail.clear()                # (0.99.26: a new way)
+    if ui.fingerDown and (lateStartOn or glassPaceOn): pacesFromBefore()
     if lateStartOn and ui.fingerDown:
       lateStart.pressed(glassLagN > 0, (let hz = paceHz(); if hz > 0: 1000 / hz else: 0.0))
       if lateStart.lateWhy != lateWhyTold: lateStartFact()
@@ -7153,6 +7281,7 @@ proc aheadPoll(): bool {.nimcall.} =
 var
   lettersFile = ""                # (0.99.49: the glyphs learnt, kept there; "" not)
   lettersKept = 0                 # (... how many are)
+  lettersHash: Hash               # (... what was written last)
   lettersAskedAt = 0
 
 proc lettersFact() =
@@ -7161,16 +7290,20 @@ proc lettersFact() =
   setReportFact("letters learnt", $l.made & " made while nothing moved, of " & $l.known &
                 " the last run left; " & $l.new & " new")
 
-proc lettersSave() =
-  ## (kept a while after the last new one, while nothing moves -- and as the app goes to the background)
+proc lettersSave(leaving = false) =
+  ## (kept a while after the last new one, while nothing moves -- and, 0.99.51, as the app goes to the background
+  ## or ends (`leaving`): Ramsa TV's were lost when the system ended it there, and which were drawn is known then)
   if lettersFile.len == 0: return
   let l = lettersLearnt()
-  if l.known + l.new <= lettersKept: return
+  if l.known + l.new <= lettersKept and not leaving: return
   lettersKept = l.known + l.new
   let t0 = profBegin("letters: those learnt written")
   try:
+    let text = lettersText()
+    if hash(text) == lettersHash: return
+    lettersHash = hash(text)
     createDir(lettersFile.parentDir)
-    writeFile(lettersFile, lettersText())
+    writeFile(lettersFile, text)
   except CatchableError: lettersFile = ""       # (no room, no folder: not tried again)
   profEnd("letters: those learnt written", t0)
   lettersFact()
@@ -7183,6 +7316,41 @@ proc lettersPoll(): bool {.nimcall.} =
     lettersAskedAt = 0
     lettersSave()
   false
+
+proc leavingNow() {.nimcall.} =
+  ## (0.99.51: the app goes to the background, or ends: what was learnt in this run written down -- the system may
+  ## end it there without another word)
+  lettersSave(leaving = true)
+  pacesKeep()
+  noteViews()
+pauseHooks.add leavingNow
+
+proc keepPoll(): bool {.nimcall.} =
+  # (0.99.51: ... or while nothing moves)
+  if not pageMoving():
+    pacesKeep()
+    noteViews()
+  false
+
+var
+  lastWorkMs = 0.0                # (the last frame's own work, ms)
+
+proc aheadWhileMoving() =
+  ## (0.99.51, Ramsa TV's 5: a page that glides drew 34 letters a frame made nowhere before: its lines were noted a
+  ## view ahead and made only once it was still. Between two of its frames now, in what the refresh leaves after
+  ## the last one's work; a line is cut short, no frame begins late for it)
+  if textAheadWaiting() == 0 or not pageMoving() or ui.paused or (lateStartOn and lateStart.now): return
+  let hz = paceHz()
+  var left = 1000 / float(if hz > 0: hz else: 60) - lastWorkMs - 2
+  when androidApp:
+    # (the time to the next vsync itself, where it is known)
+    let v = uirelaysVsyncLastNs()
+    if v > 0 and hz > 0:
+      let since = float(getMonoTime().ticks - v) / 1e6
+      if since < 100: left = min(left, 1000 / float(hz) - since mod (1000 / float(hz)) - 1)
+  if left < 0.7: return
+  profiled("text made ahead, between a moving page's frames"):
+    discard prepareTextAhead(min(2.5, left), min(2.9, left), send = left > 1.2)
 
 proc pollerOn(p: proc (): bool {.nimcall.}; on: bool) =
   ## (a poller in `idlePollers` only while it has work: with none there, the app's wait for input
@@ -7231,12 +7399,23 @@ proc pollersNow() =
   pollerOn(stillPoll, stillWork.len > 0)
   pollerOn(warmPoll, gpuWarmWanted())
   pollerOn(aheadPoll, textAheadWaiting() > 0 or fontsAheadWaiting() > 0 or lettersWaiting() > 0)
+  pollerOn(keepPoll, pacesDue or viewsDue)
   if learnLetters: pollerOn(lettersPoll, lettersFile.len > 0 and lettersLearnt().known + lettersLearnt().new > lettersKept)
+
+when androidApp:
+  proc uirelaysWakes(): cint {.importc: "uirelays_wakes", cdecl.}
+  proc wakesNow(): int = int(uirelaysWakes())
+else:
+  proc wakesNow(): int = waitInterrupts()
+var wakesSeen = 0
+  ## (0.99.51, Qaws': the wait's wakes taken so far. In slices of 50 ms, for the pollers, a wake in a slice's second
+  ## half looked like its end: a media key pressed with the app away did nothing)
 
 proc pump(waitMs: int) =
   var e: Event
   var t = waitMs
   polledAwake = false
+  defer: wakesSeen = wakesNow()
   if idlePollers.len > 0 and t != 0:
     # (the wait in slices, the pollers asked between them; a driver that
     # does not wait -- a test's, a headless one -- is asked once, and so is
@@ -7263,7 +7442,8 @@ proc pump(waitMs: int) =
         if left != 0 and nextEvent(e, left):
           if takeEvent(e): return
         break
-      if polledAwake or slice < 4 or (getMonoTime() - t0).inMilliseconds < slice div 2: break
+      if polledAwake or slice < 4 or wakesNow() != wakesSeen or
+         (getMonoTime() - t0).inMilliseconds < slice div 2: break
     t = 0
   while nextEvent(e, t):
     t = 0
@@ -7312,6 +7492,7 @@ proc frameWorkDone(shown: bool) =
   let waited = int64(screenWaitMs() * 1e6)
   let workNs = max(0'i64, (now - frameWorkAt).inNanoseconds - waited)
   let workEnd = now.ticks - waited
+  lastWorkMs = float(workNs) / 1e6
   frameWorkAt = MonoTime()
   when androidApp:
     lateTargetNs = uirelaysLateTarget()
@@ -8019,10 +8200,14 @@ proc startApp*(title: string; w, h: int; theme = ui.theme; zoom = 0) =
     # (0.99.26: frames paced to the display's beat while something moves -- the glue's)
     if getEnv("RETRO_FRAME_PACING") == "0": uirelaysPacing(0)
   lowLatencyStart()
+  try: ownCache = cacheFolder(appIdent)
+  except CatchableError: discard
+  when droid: gpuSeeThroughFirst = viewsBefore()
   # (0.99.26: the GPU's device made on a thread of its own meanwhile -- the window, the fonts, the
   # first frame laid out --, where the frames will be drawn with an API that can: Vulkan)
   if gpuStartEarly != nil: gpuStartEarly()
   let l = createWindow(w * max(1, ui.zoomWanted), h * max(1, ui.zoomWanted), icon = windowIcon)
+  if gpuSeeThroughFirst: madeSeeThrough()
   setWindowTitle(title)
   if maxKept and resizableWanted: maximizeWindow(true)
   # (what brings the program down written down, for the next start to tell)
@@ -8306,6 +8491,20 @@ proc trimAtRest() =
     profiled("rest: the app's own (onRest)"):
       for p in restHooks: p()
       for p in restLastHooks: p()
+
+proc restAway() =
+  ## (0.99.51, Qaws': the app paused, its window hidden: what it lets go of at rest let go of there too, each part
+  ## once. It was left due, `restDueMs` said "in a millisecond" for as long as the app was away, and one that plays
+  ## or serves meanwhile kept a core busy)
+  if restTrimMs <= 0 or ui.lastPresent <= 0: return
+  let since = getTicks() - ui.lastPresent
+  if not restTrimmed:
+    if since >= restTrimMs:
+      restTrimmed = true
+      trimAtRest()
+  elif not restDeep and since >= restDeepMs:
+    restDeep = true
+    profiled("rest: the kit's caches let go of, deep"): trimDrawingAtRest(true)
 
 proc restDueMs(): int =
   ## (how long until the rest's trim, -1 none: the loop wakes for it once -- not a frame the app
@@ -9381,6 +9580,8 @@ proc beginFrame*(): bool =
         glassPace.held(getMonoTime())
         glassPaceFact()
       elif glassPace.verdict != was: glassPaceFact()
+      if glassPace.verdict != was: pacesDue = true
+  aheadWhileMoving()
   profWaitBegin()
   pump(if preEvents > 0: 0 else: waitMs)
   frameEvents += preEvents
@@ -10364,6 +10565,7 @@ proc endFrame*() =
     if hiddenAt == 0: hiddenAt = max(1, getTicks())
     elif getTicks() - hiddenAt >= 1000: dropFrame()
     if not ui.paused and getTicks() - hiddenAt < 1000: wakeIn(1000 - (getTicks() - hiddenAt))
+    restAway()
     return
   hiddenAt = 0
   let tShow = profBegin("present")
@@ -10676,6 +10878,7 @@ var stopAppHooks*: seq[proc () {.nimcall.}]
   ## Run first in `stopApp`, while the window is still there: what a module
   ## must end before the app does (a thread of its own, windows of the
   ## system's inside the app's).
+stopAppHooks.add leavingNow
 
 # ---- windows besides the program's own ----------------------------------------------------------
 #

@@ -149,7 +149,7 @@ public final class RetroSession {
         b = c.newInstance(a, CHANNEL);
       } catch (Throwable t) { b = new Notification.Builder(a); }
     } else b = new Notification.Builder(a);
-    b.setSmallIcon(a.getApplicationInfo().icon)
+    b.setSmallIcon(RetroSystem.smallIcon(a))
      .setContentTitle(title)
      .setContentText(artist)
      .setOngoing(playing)

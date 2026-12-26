@@ -118,14 +118,21 @@ proc roundedOf*(square: Bitmap; corner = 0.23): Bitmap =
   if square == nil or square.w <= 0 or square.w != square.h: return nil
   let n = square.w
   result = newBitmap(n, n)
-  let rad = float(n) * corner
+  # (two clear pixels round it: the GPU's turned picture has no soft edge of its own -- the
+  # picture's own edge is the soft one, straight sides and corners both)
+  const Margin = 2.0
+  let half = float(n) / 2
+  let rad = min(float(n) * corner, half - Margin)
+  let inner = half - Margin - rad
   for y in 0 ..< n:
-    let dy = max(0.0, max(rad - (float(y) + 0.5), (float(y) + 0.5) - (float(n) - rad)))
+    let qy = abs(float(y) + 0.5 - half) - inner
     for x in 0 ..< n:
-      let dx = max(0.0, max(rad - (float(x) + 0.5), (float(x) + 0.5) - (float(n) - rad)))
-      let cover = if dx > 0 and dy > 0: clamp(rad - hypot(dx, dy) + 0.5, 0.0, 1.0) else: 1.0
-      result.px[y * n + x] = (square.px[y * n + x] and 0x00ffffff'u32) or
-                             (uint32(cover * 255 + 0.5) shl 24)
+      let qx = abs(float(x) + 0.5 - half) - inner
+      let d = hypot(max(qx, 0.0), max(qy, 0.0)) + min(max(qx, qy), 0.0) - rad
+      let cover = clamp(0.5 - d, 0.0, 1.0)
+      result.px[y * n + x] = if cover <= 0: 0'u32
+                             else: (square.px[y * n + x] and 0x00ffffff'u32) or
+                                   (uint32(cover * 255 + 0.5) shl 24)
   result.opaque = false
   result.changed()
 

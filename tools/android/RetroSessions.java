@@ -132,7 +132,9 @@ public final class RetroSessions {
     return png(bm, most);
   }
 
-  static byte[] png(Bitmap bm, int most) {
+  static byte[] png(Bitmap bm, int most) { return picture(bm, most, Bitmap.CompressFormat.PNG); }
+
+  static byte[] picture(Bitmap bm, int most, Bitmap.CompressFormat as) {
     if (bm == null) return new byte[0];
     if (bm.getWidth() > most || bm.getHeight() > most) {
       float k = (float) most / Math.max(bm.getWidth(), bm.getHeight());
@@ -140,7 +142,7 @@ public final class RetroSessions {
                                      Math.max(1, Math.round(bm.getHeight() * k)), true);
     }
     ByteArrayOutputStream o = new ByteArrayOutputStream();
-    bm.compress(Bitmap.CompressFormat.PNG, 100, o);
+    bm.compress(as, as == Bitmap.CompressFormat.JPEG ? 95 : 100, o);
     return o.toByteArray();
   }
 
@@ -322,8 +324,13 @@ public final class RetroSessions {
     return Math.max(0, p);
   }
 
-  /** The session's picture as PNG bytes (none: empty). */
-  public static byte[] art(Context c, String pkg) {
+  /** The session's picture, its file's bytes (none: empty): `pkg`, and after a TAB the most pixels a side
+   *  (0.99.51: 512 always before). A PNG where it has clear parts, a JPEG else (made and read sooner). */
+  public static byte[] art(Context c, String arg) {
+    String[] a = arg.split("\t", 2);
+    String pkg = a[0];
+    int most = 1024;
+    try { if (a.length > 1) most = Math.max(16, Math.min(4096, Integer.parseInt(a[1]))); } catch (Throwable t) { }
     try {
       for (MediaController mc : sessions(c)) {
         if (!mc.getPackageName().equals(pkg)) continue;
@@ -360,20 +367,13 @@ public final class RetroSessions {
               Object big = n.getNotification().extras.get(android.app.Notification.EXTRA_LARGE_ICON);
               if (big instanceof Bitmap) bm = (Bitmap) big;
               else if (big instanceof android.graphics.drawable.Icon)
-                return png(((android.graphics.drawable.Icon) big).loadDrawable(c), 512);
+                return png(((android.graphics.drawable.Icon) big).loadDrawable(c), most);
               if (bm != null) break;
             }
           } catch (Throwable t) { }
         }
         if (bm == null) return new byte[0];
-        if (bm.getWidth() > 512 || bm.getHeight() > 512) {
-          float k = 512f / Math.max(bm.getWidth(), bm.getHeight());
-          bm = Bitmap.createScaledBitmap(bm, Math.max(1, Math.round(bm.getWidth() * k)),
-                                         Math.max(1, Math.round(bm.getHeight() * k)), true);
-        }
-        ByteArrayOutputStream o = new ByteArrayOutputStream();
-        bm.compress(Bitmap.CompressFormat.PNG, 100, o);
-        return o.toByteArray();
+        return picture(bm, most, bm.hasAlpha() ? Bitmap.CompressFormat.PNG : Bitmap.CompressFormat.JPEG);
       }
     } catch (Throwable t) { }
     return new byte[0];

@@ -52,6 +52,36 @@ check at(0, 0) == 0xFF00FF00'u32 and at(7, 7) == 0xFF00FF00'u32, "the second wri
 check at(15, 15) == 0xFF0000FF'u32, "the third: blue " & at(15, 15).int.toHex
 check at(8, 8) == 0xFFFF0000'u32 and at(N - 1, 0) == 0xFFFF0000'u32, "the first where the others did not go: red " &
       at(8, 8).int.toHex
+
+# (0.99.51) letters sent one after another: one copy of as many parts, whatever comes after it; a part over
+# another of the same copy goes after it
+proc filled(n: int; c: uint32): seq[uint32] =
+  result = newSeq[uint32](n)
+  for p in result.mitems: p = c
+be.target(Tex(0), true)
+let sheet = be.newTexture(64, 64, tkTarget, nil)
+let made0 = vulkanCopiesMade
+for i in 0 ..< 64:
+  var one = filled(64, 0xFF000000'u32 or uint32(i * 3 + 1))
+  be.updateTexture(sheet, tkTarget, (i mod 8) * 8, (i div 8) * 8, 8, 8, addr one[0])
+be.clear(0x333333'u32, 255)
+check vulkanCopiesMade - made0 == 1, "sixty-four letters sent: one copy (" & $(vulkanCopiesMade - made0) & ")"
+var over = filled(16, 0xFF0000FF'u32)
+var last = filled(16, 0xFF00FF00'u32)
+be.updateTexture(sheet, tkTarget, 2, 2, 4, 4, addr over[0])
+be.updateTexture(sheet, tkTarget, 4, 4, 4, 4, addr last[0])
+be.target(sheet, false)
+var seen: seq[uint32]
+be.readBack(rect(0, 0, 64, 64), seen)
+proc sheetAt(x, y: int): uint32 = seen[(63 - y) * 64 + x]
+var right = true
+for i in 1 ..< 64:
+  # (read back as 0xAARRGGBB: the first byte written is the red one)
+  if sheetAt((i mod 8) * 8 + 4, (i div 8) * 8 + 4) != (0xFF000000'u32 or (uint32(i * 3 + 1) shl 16)): right = false
+check right, "... each in its place"
+check sheetAt(2, 2) == 0xFFFF0000'u32 and sheetAt(5, 5) == 0xFF00FF00'u32 and sheetAt(7, 7) == 0xFF00FF00'u32,
+      "one over another: the later one on it"
+check vulkanCopiesInPass == 0, "none inside a render pass"
 be.target(Tex(0), true)
 be.stop()
 echo "test_vkupload: ", passed, " checks passed"

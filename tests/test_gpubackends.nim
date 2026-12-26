@@ -153,6 +153,47 @@ if real.len > 0:
   run(60)
   check drawnWithGpu() and gpuApi() == real[0], "60 frames of type in 96 sizes and faces drawn: " &
         gpuDescription()
+  # (0.99.51: its first drawing looked at once for a driver and a version of the kit, the pass kept)
+  let kept = cache / "drawn-right.txt"
+  check fileExists(kept) and ($real[0] & "\n") in readFile(kept), "the start-up test's pass kept: " &
+        readFile(kept).replace("\n", " | ")
+  proc again() =
+    let was = gpuMode()
+    setGpuMode(gmCpu)
+    run(2)
+    setGpuMode(was)
+    run(3)
+  again()
+  check drawnWithGpu() and gpuApi() == real[0], "started again without it: draws as before"
+  writeFile(kept, "another driver's")
+  again()
+  check drawnWithGpu() and readFile(kept) != "another driver's", "another driver's pass: looked at again"
+  # (0.99.51, Now Playing's: a picture turned or at half pixels, its pixels opaque to its border: its edges as soft
+  # as the CPU's -- they were cut, in steps; one in several textures without a seam)
+  let small = newBitmap(64, 64)
+  for i in 0 ..< 64 * 64: small.px[i] = 0xFF00003C'u32 or uint32(200 - (i mod 64) * 2) shl 16
+  small.opaque = true
+  changed(small)
+  let big = newBitmap(700, 700)
+  for p in big.px.mitems: p = 0xFF2060C0'u32
+  changed(big)
+  view = proc () =
+    fill(rect(0, 0, W, H), color(255, 255, 255))
+    drawBitmapTurned(small, 80, 80, 90, 90, 0.2)
+    drawBitmapTurned(big, 250, 130, 180.6, 180.6, 0.06, 200)
+    drawBitmapTurned(small, 80.3, 220.4, 70.5, 70.5)
+  run(3)
+  let onGpu = gpuSnapshot()
+  setGpuMode(gmCpu)
+  run(3)
+  doAssert not drawnWithGpu()
+  var far, faded = 0
+  for i in 0 ..< W * H:
+    for k in 0 .. 2:
+      far = max(far, abs(int((onGpu[i] shr (8 * k)) and 255) - int((pixels[i] shr (8 * k)) and 255)))
+    if (onGpu[i] and 255) in 0xD0'u32 .. 0xF8'u32: inc faded
+  check far <= 6 and faded > 300, "a turned picture's edges as soft as the CPU's (" & $far & " apart at most, " &
+        $faded & " pixels between it and the page)"
 setGpuApis([])
 removeDir(cache)
 echo "gpubackends: ", passed, " checks passed"

@@ -76,7 +76,8 @@ rebuild on 0.99.24 (its version, its build's code 32). Now Playing 2.10.1, its o
 repository's 2.8.0 to 2.10.1 taken whole: the Card style (small, and tall with its cover), lyrics
 and the artist's songs (looked up on the web only once turned on: `online.nim`), the glass's lip,
 a new track's cover asked for again, the card's cover alive, Motion, Sleep, Source and the time
-left (its build's code 38).
+left (its build's code 38). Now Playing 2.12.2, taken whole again: every control of the card a small
+pane of glass, covers as large as a tablet shows them, low latency.
 
 At rest (no dialog open either: `nodialog`; Ramsa TV's start checked so in CI): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
 Retro Mail, Native APIs, Retro Podcast, Communicator, Tasks, Grow, Retro Music, the site, Retro DNS,
@@ -1489,6 +1490,8 @@ retroapk examples/reel.nim --name:"Reel" --id:net.foxoman.reel
 
 `ramsatv/` is an IPTV player for Android phones, tablets and TV boxes, for your own playlists:
 an M3U link or file, an Xtream Codes account, a Stalker portal. It comes with no channels.
+Ramsa TV 2.14.5 is its first public release: free, for Android 7.0 and later (arm64), GPL-3.0; this
+folder is an earlier one of it, to read and to build.
 Live channels in groups, films and series as a film service lays them out (posters the finger
 slides, a title's card, its page), the guide, catch-up, recordings, your channels, a search
 everywhere, picture in picture, a TV's remote. It is a whole app of many pages:
@@ -1513,13 +1516,14 @@ retroapk examples/ramsatv/ramsatv.nim --name:"Ramsa TV" --id:net.foxoman.ramsatv
 
 ## Now Playing
 
-![Now Playing: the player of glass in its four looks -- dark, warm, light and white -- a record that turns, the track, its slider and buttons, the artwork, and the drawer of its look, size and glass](../docs/examples/nowplaying.png)
+![Now Playing's tall card four times: the cover across its top, the lyrics as they are sung, the artist's songs, and on glass over the wallpaper; under each the track, its slider and its buttons of glass](nowplaying/preview.png)
 
 `nowplaying/` shows what any app on the device plays -- music or a video -- read from the
 system's media sessions (`retroui/mediasession`): the title, the artist, the artwork, where it
 is; its buttons, its slider and the volume sent back to the app that plays. Given Android's
 two permissions it is a small window that floats over the other apps (`retroui/floating`), of
-the kit's glass (`glassMaterial`) over the wallpaper, blurred (`wallpaperPicture`). The record
+the kit's glass (`glassMaterial`) over the wallpaper, blurred (`wallpaperPicture`): a card that
+grows tall when its cover is pressed, with the lyrics and the artist's songs, or a pill with a record. The record
 and the artwork are drawn with the kit's shapes and turned pictures, on the GPU where frames are;
 nothing is made again each frame. On a Linux desktop it shows the MPRIS players, on Windows the
 system's media sessions. (The kit's 0.99.39) The slider's two times are written in place: on a

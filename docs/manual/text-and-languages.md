@@ -169,8 +169,8 @@ Lateef (SIL's naskh faces, for Arabic, Persian, Urdu, Pashto, Sindhi) and
 Markazi Text, Regular and Bold each.
 
 **Crisp at every scale.** Glyphs are drawn by the kit's own TrueType
-engine (`retroui/ttf`; .otf fonts' PostScript outlines -- CFF, and CFF2
-at its default instance -- made TrueType as they are read: `retroui/cff`),
+engine (`retroui/ttf`; .otf and .ttc fonts' PostScript outlines, as most Chinese, Japanese and
+Korean ones have -- CFF, and CFF2 at its default instance -- read from the file a letter at a time: `retroui/cff`),
 at the screen's own resolution, on the CPU and the
 same masks on the GPU: the coverage of each pixel computed exactly, in
 gray, the baseline, x-height, cap height and ascender set on whole pixels

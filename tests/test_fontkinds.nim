@@ -143,8 +143,13 @@ block mappedFromTheDisk:
     check same, n & ": mapped from the disk, the very glyphs of the whole file read"
   let woff = openFace(dir / "ArabicNoLayout-Test.woff")
   check not woff.fontMapped and woff.numGlyphs > 0, "a WOFF font: read and made TrueType, not mapped"
-  let cffFace = openFace(dir / "NotoSansArabic-Subset-CFF.otf")
-  check not cffFace.fontMapped and cffFace.glyphOf(0x0628) != 0, "PostScript outlines: made TrueType"
+  # (0.99.51: PostScript outlines too -- read letter by letter from the mapped file, none made TrueType whole)
+  let cff = "NotoSansArabic-Subset-CFF.otf"
+  let cffFace = openFace(dir / cff)
+  let cffWhole = parseFace(readFile(dir / cff))
+  let beh = cffFace.glyphOf(0x0628)
+  check cffFace.fontMapped and beh != 0 and beh == cffWhole.glyphOf(0x0628) and
+        cffFace.render(beh, 24).a == cffWhole.render(beh, 24).a, "PostScript outlines: mapped, the very glyphs"
   var refused = false
   try: discard openFace(dir / "no-such-font.ttf")
   except IOError: refused = true

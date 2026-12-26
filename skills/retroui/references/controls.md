@@ -1,6 +1,6 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.49 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.51 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
@@ -57,7 +57,8 @@ if h.held: openPopupMenu("reply", ui.mx, ui.my)
 
 - A page over one pane: `paneSheet(webOpen, "web"):` the pane's own page, `do:` what is in the card;
   the other pane stays in use.
-  A `webView` in it once `paneSheetAt() >= 1` (it has stopped moving).
+  A `webView` in it once `paneSheetAt() >= 1` (it has stopped moving). `if paneSheetClosed("web"): ...` the frame the user
+  closed it; `paneSheetWide: drawBitmap(...)` for a picture from side to side of the card.
 - `feedRow(id, unread = true): ...`: a dot before it. `toolButton("Bold", checked = bold)`: on.
 - `badge` and `statusPill` keep their own width in a `field` or a fixed cell; a `button` fills it --
   put it in a `row:` to keep its own.
@@ -542,7 +543,8 @@ app "Staff", 520, 420:
 
 - Controls of your own: `let hit = control(idOf("dial"), r, arSlider, "Volume", $vol)` --
   the pointer, a click or a tap, the focus (Tab reaches it), Space and Enter (Enter its own
-  while focused: a default button leaves it), a screen reader's node; draw it after by what `hit` says, `focusDots` round it with the focus, its own keys
+  while focused: a default button leaves it), a screen reader's node; `style = aControlStyle` has its face and
+  focus drawn as a button's (0.99.51); draw it, or what is on it, after by what `hit` says, `focusDots` round it with the focus, its own keys
   with `keyHit` while `hit.focused`. Never write `interact` + `accessNode` by hand for this.
 
 - `appeared(r, key = item.id)`: true the frame a box comes into sight (load a
@@ -791,6 +793,7 @@ if ev.activated: editPerson(people[ev.row])
 if changedElsewhere: v.refresh()                          # sorted, filtered again (a new row is seen by itself)
 ```
 
+`let kept = v.toText(cols)` and `discard v.fromText(kept, cols)`: the arrangement with its widths, as text (0.99.51).
 `searchBox(v.find)` above it; `v.sortBy(1, descending = true)`, `v.leaveOut(col, "Cancelled")`, `v.closeGroups()`;
 `tableText(v, cols, cell)`: what is shown as CSV. `cellRange = true`: `v.pasted` after Ctrl+V.
 
@@ -877,6 +880,7 @@ costs what its visible rows cost.
   under them; or a navigation rail, `navRail(["Home", "Search"], place, [nfHome,
   nfSearch], badges = ["", "3"])` in a `row([84, -1])` beside the page), and rows in
   groups as a phone's settings:
+  a row's words are in the interface's language where the app's tables have them, `lines = 3` lets long ones go on;
   `tableGroup(header, footer): tableRow(title, detail, taChevron, glyph, subtitle,
   picture = cover, tint = color, selected = shownBeside)` (a `TableHit`: `clicked`, `info`), `tableSwitch`,
   `tableButton`. A phone app with its own bars: `appNavBars = true` (no 3.1 caption in

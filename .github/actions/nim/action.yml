@@ -1,0 +1,28 @@
+# Nim for a job (0.99.51): from this repository's own cache, else from nim-lang.org, else built from its sources
+# on GitHub. Every job of 0.99.50 but Windows' stopped at its second step: the action used before took what
+# nim-lang.org sent for an archive, and it was a page saying to come back later.
+name: Nim
+description: Nim, from the cache, from nim-lang.org or built from its sources
+
+inputs:
+  nim-version:
+    description: The version, as 2.4.4
+    default: "2.4.4"
+
+runs:
+  using: composite
+  steps:
+    - id: kept
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.retro-nim
+        key: retro-nim-${{ inputs.nim-version }}-${{ runner.os }}-${{ runner.arch }}-1
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install.sh" "${{ inputs.nim-version }}"
+    # (kept at once, not at the job's end: a job that fails later keeps it too)
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      continue-on-error: true            # (two jobs at once: the first one's is kept)
+      with:
+        path: ~/.retro-nim
+        key: retro-nim-${{ inputs.nim-version }}-${{ runner.os }}-${{ runner.arch }}-1

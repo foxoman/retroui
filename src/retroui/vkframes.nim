@@ -350,6 +350,9 @@ var
     ## (0.99.6, for tests; 0.99.4's `vkglCopiesInPass`) Copies into a texture recorded inside a render
     ## pass -- never: Vulkan does not allow it (Mali drew them in pieces); `tests/test_vkupload.nim`
     ## holds it at 0.
+  vulkanCopiesMade* = 0
+    ## (0.99.51, for tests) The copies into textures recorded so far: letters sent one after another are
+    ## one.
   gSlotsMade = false                     ## (the render pass, the pools, the slots: made)
   gW, gH = 0
   gTurn = 0                              ## (0.99.25: the window's images turned -- `vulkanTurn`)
@@ -448,7 +451,27 @@ proc layoutStage(layout: int32; src: bool): tuple[access, stage: uint32] =
   of LayoutShared: (0x1000'u32, 0x1000'u32)      # (0.99.29: only ever copied into)
   else: (0'u32, 0x10000'u32)
 
+# (0.99.51, Ramsa TV's 5: letters sent to the atlas one after another -- 101 in a frame of a page that
+# glides -- are one copy of as many regions, recorded once something needs them: a hundred commands were
+# most of what sending them took a tile-based GPU's driver)
+var
+  gCopyTex = 0                           ## (the texture the regions waiting are for: an index + 1)
+  gCopyBuf: VkObj
+  gCopyRegions: seq[VkBufferImageCopy]
+
+proc sendCopies() =
+  ## (the regions waiting recorded: before a barrier, a pass, another copy, the commands' end)
+  if gCopyRegions.len == 0: return
+  let n = gCopyRegions.len
+  if gTexes[gCopyTex - 1].img != 0:
+    gf.cmdCopyBufferToImage(gSlots[gSlot].cmd, gCopyBuf, gTexes[gCopyTex - 1].img, LayoutDst, uint32(n),
+                            addr gCopyRegions[0])
+    inc vulkanCopiesMade
+    if profOn: profCount("GPU copies recorded", 1)
+  gCopyRegions.setLen(0)
+
 proc barrier(img: VkObj; old, new: int32) =
+  sendCopies()
   let (sa, ss) = layoutStage(old, true)
   let (da, ds) = layoutStage(new, false)
   var b = VkImageBarrier(sType: 45, srcAccessMask: sa, dstAccessMask: da, oldLayout: old, newLayout: new,
@@ -584,6 +607,7 @@ proc ensureCmd(): bool =
 proc submit(wait, signal: VkObj; waitStage: uint32): bool =
   ## (the commands so far sent; the slot's fence says when they are done)
   template s: untyped = gSlots[gSlot]
+  sendCopies()
   endPass()
   gRecording = false
   if vk.f.endCommandBuffer(s.cmd) != 0: return false
@@ -627,6 +651,7 @@ proc flushWait(): bool =
 # ---- textures ---------------------------------------------------------------------------------------------
 
 proc dropTex(t: var GTex) =
+  if gCopyRegions.len > 0 and addr(t) == addr(gTexes[gCopyTex - 1]): sendCopies()
   if t.img != 0 or t.mem.mem != 0:
     # (0.99.3: by the commands sent next -- what is being recorded now may use it; a frame's
     # number freed it with them in flight once a read back mid-frame had waited for that frame)
@@ -687,9 +712,20 @@ proc upload(t: int; x, y, w, h: int; data: pointer) =
   endPass()
   toLayout(t, LayoutDst)
   if gInPass: inc vulkanCopiesInPass
-  var region = VkBufferImageCopy(bufferOffset: uint64(off), aspectMask: 1, layerCount: 1, x: int32(x), y: int32(y),
-                                 w: uint32(w), h: uint32(h), d: 1)
-  gf.cmdCopyBufferToImage(gSlots[gSlot].cmd, buf, x0.img, LayoutDst, 1, addr region)
+  # (with those waiting for the same texture, from the same buffer: none may lie on another of one copy)
+  var joins = gCopyRegions.len in 1 .. 255 and gCopyTex == t and gCopyBuf == buf
+  if joins:
+    for r in gCopyRegions:
+      if x < int(r.x) + int(r.w) and int(r.x) < x + w and y < int(r.y) + int(r.h) and int(r.y) < y + h:
+        barrier(x0.img, LayoutDst, LayoutDst)          # (those first, then this one over them)
+        joins = false
+        break
+  if not joins:
+    sendCopies()
+    gCopyTex = t
+    gCopyBuf = buf
+  gCopyRegions.add VkBufferImageCopy(bufferOffset: uint64(off), aspectMask: 1, layerCount: 1, x: int32(x), y: int32(y),
+                                     w: uint32(w), h: uint32(h), d: 1)
 
 # ---- the stand-in a draw samples with none -------------------------------------------------------------
 
@@ -798,6 +834,7 @@ proc ownImage(w, h: int): bool =
   toLayout(gOwn, LayoutColor)
   var info = VkRenderPassBeginInfo(sType: 43, renderPass: gPass, framebuffer: gTexes[gOwn - 1].fb,
                                    renderArea: VkRect2(w: uint32(iw), h: uint32(ih)))
+  sendCopies()
   gf.cmdBeginRenderPass(gSlots[gSlot].cmd, addr info, 0)
   gInPass = true
   gPassTex = gOwn
@@ -1109,6 +1146,7 @@ proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
   let ready = vulkanReady()
   profEnd("screen: Vulkan's device", tDev)
   if not ready: return glFail("no Vulkan: " & vulkanError())
+  if gpuSeeThroughFirst: gSeeThrough = true        # (0.99.51: its first images so, not made twice)
   if not vk.graphics: return glFail("the device does not draw (no graphics queue)")
   gWindowed = kind.len > 0
   if gWindowed and not vk.swapchainOk: return glFail("the device shows no windows")
@@ -1223,6 +1261,7 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
                            srcOffsets: [VkOffset3(), VkOffset3(x: ow, y: oh, z: 1)],
                            dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
                            dstOffsets: [VkOffset3(y: (if up: 0'i32 else: oh)), VkOffset3(x: ow, y: (if up: oh else: 0'i32), z: 1)])
+    sendCopies()
     gf.cmdBlitImage(s.cmd, gTexes[gOwn - 1].img, LayoutSrc, gTexes[t - 1].img,
                     (if gShared: LayoutShared else: LayoutDst), 1, addr blit, 0)
   else:

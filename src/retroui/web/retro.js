@@ -1337,17 +1337,23 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
       }
     }
   }
-  // (0.99.49, the website's 6) The first frame that stands -- the program asks for no other at once, no
-  // font on its way; a program that never rests, half a second after its first --: said to the page, which
-  // may have shown a headline of its own until now. `<html data-retro="ready">` for its style sheet, an
-  // event `retroready` of the document for its scripts, `Retro.boot({ onReady })`.
+  // (0.99.49, the website's 6) The first frame that stands: said to the page, which may have shown a
+  // headline of its own until now. `<html data-retro="ready">` for its style sheet, an event `retroready` of
+  // the document for its scripts, `Retro.boot({ onReady })`.
+  // 0.99.51: the first one laid at its final size -- one that asks for the next at once (`wait` 0) measured
+  // something, four of those at most. What moves in it, a font that comes later for a letter further down
+  // -- nothing is waited for but the interface's own first font, half a second at most: the page's headline stood
+  // 0.6 s over an app that was there.
   settled(wait) {
     const now = performance.now();
     if (!this.firstAt) this.firstAt = now;
-    const moves = wait >= 0 && wait <= 20 || this.events.length;
-    const waits = (this.rt.opts.kit || []).some(([url]) => { const f = this.rt.fs.nodes.get("/" + url); return f && f.told && !f.came; });
-    if ((moves || waits) && now - this.firstAt < 500) {
-      if (!moves && !this.readyTimer) this.readyTimer = setTimeout(() => { this.readyTimer = 0; if (!this.ready) this.settled(-1); }, 500);
+    const lays = wait === 0 && (this.laid = (this.laid || 0) + 1) < 4;
+    const waits = (this.rt.opts.kit || []).some(([url]) => {
+      const f = /(^|\/)FreeSans\.ttf/.test(url) && this.rt.fs.nodes.get("/" + url);
+      return f && f.told && !f.came;
+    });
+    if ((lays || waits) && now - this.firstAt < 500) {
+      if (waits && !this.readyTimer) this.readyTimer = setTimeout(() => { this.readyTimer = 0; if (!this.ready) this.settled(-1); }, 500);
       return;
     }
     this.ready = true;

@@ -24,8 +24,11 @@
 ##
 ## A keyboard that follows each finger itself -- holds, flicks, two keys at once -- reads `imeFingers`.
 ## `imeField` says what is being written in (a number, an address, a password: then nothing is to be
-## learned) and what Enter does there. Settings: kept by the app as any app keeps them (both processes have
-## the same files), then `tellIme`; the keyboard reads them again when `imeTold` has something.
+## learned) and what Enter does there. Settings: kept in `imeFilesDir` (both processes read it, and before the
+## phone is unlocked too), then `tellIme`; the keyboard reads them again when `imeTold` has something.
+##
+## After a restart the keyboard types the phone's password (0.99.51): `imeUnlocked` is false until then, and the
+## app's own files -- `dataDir`, learned words -- cannot be read; `imeUnlockedNow` says when they can.
 ##
 ## On a computer the same page runs in a window and writes in a field of its own (`imeTried`): a keyboard is
 ## made and tried there, then built for the phone. `RETRO_IME=1` starts it as the keyboard.
@@ -37,7 +40,8 @@ import std/unicode except strip
 import core, gfx
 import uirelays/[input, services, target]
 
-when not androidApp and not defined(retroAndroidMock): from std/os import getEnv
+when androidApp or defined(retroAndroidMock): from std/os import createDir
+else: from std/os import getEnv, createDir, `/`
 
 const service = (androidApp or defined(retroAndroidMock)) and defined(retroIme)   # (the mock: tests/android_mock)
 
@@ -52,12 +56,15 @@ type
     private*: bool             ## nothing typed there is to be learned (a private browser window)
     plain*: bool               ## no suggestions wanted
     dark*: bool                ## the phone is in its dark colors
+    again*: bool               ## (0.99.51) the same box told again -- its kind, the colors or the screen changed --, not
+                               ## another one
     app*: string               ## the app it is in (its package)
     hint*: string              ## the box's gray words
     caret*, anchor*: int       ## where the caret is, and the other end of what is chosen (UTF-16's count)
 
   ImeTouch* = enum
-    itDown, itMove, itUp, itCancel    ## a finger comes down, moves, is lifted; all let go of (a system gesture)
+    itDown, itMove, itUp, itCancel,   ## a finger comes down, moves, is lifted; all let go of (a system gesture)
+    itGone                            ## (0.99.51) the keyboard was put away: none is down any more
 
   ImeFinger* = object
     ## What one finger did (`imeFingers`).
@@ -89,6 +96,8 @@ var
   fingers: seq[ImeFinger]
   words: seq[string]               # (what the app's other process told)
   asked: JavaAsked
+  locked = false                   # (the phone not unlocked yet since it started)
+  opened = false                   # (unlocked, this frame)
   toShow = 0                       # (2: its window waits for a picture; 1: this frame draws it)
   imeTried*: string                ## The field on a computer: what the keyboard has written.
   imeTriedAt*: int                 ## ... and its caret (bytes)
@@ -117,7 +126,7 @@ proc take(s: string) =
                      enter: KeyboardEnter(clamp(num(p[2]), 0, ord(high(KeyboardEnter)))),
                      caps: KeyboardCaps(clamp(num(p[3]), 0, ord(high(KeyboardCaps)))),
                      lines: flag(f, 1), secret: flag(f, 2), private: flag(f, 4), plain: flag(f, 8), dark: flag(f, 32),
-                     caret: num(p[6]), anchor: num(p[5]), app: p[7], hint: p[8])
+                     again: flag(f, 16), caret: num(p[6]), anchor: num(p[5]), app: p[7], hint: p[8])
     fresh = true
     ui.redraw = true
   of "caret":
@@ -133,7 +142,13 @@ proc take(s: string) =
   of "told": words.add p[^1]
   of "draw": toShow = 2
   of "hidden":
-    fingers.add ImeFinger(kind: itCancel, id: -1)
+    # (0.99.51: said once no other field follows; before, at each change of field, and as `itCancel`)
+    fingers.add ImeFinger(kind: itGone, id: -1)
+    ui.redraw = true
+  of "unlocked":
+    locked = false
+    opened = true
+    ui.redraw = true
   else: discard
 
 proc imeHear*(said: string) =
@@ -145,6 +160,7 @@ if asIme:
   setBareWindow(true)                   # (its window is the keys alone: no title bar)
   beginFrameHooks.add proc () {.nimcall.} =
     fresh = false
+    opened = false
     fingers.setLen(0)
     when service:
       if toShow == 1:
@@ -155,7 +171,9 @@ if asIme:
         toShow = 1
         ui.redraw = true
 when service:
-  if asIme: setGpuApis([gaGl])          # (Android's own views have OpenGL in the process: no second driver)
+  if asIme:
+    setGpuApis([gaGl])                  # (Android's own views have OpenGL in the process: no second driver)
+    locked = call("open") == "0"
 
 # ---- the keyboard's side ----
 
@@ -163,7 +181,15 @@ proc imeField*(): ImeField = field
   ## What the keyboard writes in now.
 
 proc imeChanged*(): bool = fresh
-  ## Another field, this frame: a page of digits left, a word begun forgotten.
+  ## Another field, this frame: a page of digits left, a word begun forgotten. (`imeField().again`: the same
+  ## one told again.)
+
+proc imeUnlocked*(): bool = not locked
+  ## (0.99.51) The phone was unlocked since it started. False: the keyboard is typing its password or PIN after a
+  ## restart, and only `imeFilesDir` can be read -- `dataDir` is an empty folder until then.
+
+proc imeUnlockedNow*(): bool = opened
+  ## (0.99.51) ... it was just now, this frame: what is in `dataDir` (learned words) can be read.
 
 iterator imeFingers*(): ImeFinger =
   ## What each finger did since the last frame, in order -- for keys of one's own; the kit's buttons
@@ -241,20 +267,40 @@ proc imeEnter*() =
   when service: call("enter")
   else: imeText(0, 0, "\n")
 
-proc imeBefore*(letters = 100): string =
-  ## The text before the caret, at most so many letters of it. Asked of the app, which may take its time:
+proc imeBefore*(letters: int; text: var string): bool =
+  ## (0.99.51) The text before the caret, at most so many letters of it, in `text`; false when the app gave no
+  ## answer -- `text` is empty then, and says nothing of the box. Asked of the app, which may take its time:
   ## when a word begins or the caret was moved, not at each key.
+  result = true
   when service:
-    result = call("before", $letters)
-    if result == "\0": result = ""
-  else: result = imeTried[0 ..< imeTriedAt].runeSubStr(-min(letters, imeTried[0 ..< imeTriedAt].runeLen))
+    text = call("before", $letters)
+    if text == "\0":
+      text = ""
+      result = false
+  else:
+    text = imeTried[0 ..< imeTriedAt]
+    let n = text.runeLen
+    if n > letters: text = text[text.runeOffset(n - max(0, letters)) .. ^1]
+
+proc imeAfter*(letters: int; text: var string): bool =
+  ## (0.99.51) ... and after it.
+  result = true
+  when service:
+    text = call("after", $letters)
+    if text == "\0":
+      text = ""
+      result = false
+  else:
+    text = imeTried[imeTriedAt .. ^1]
+    if text.runeLen > letters: text.setLen(text.runeOffset(max(0, letters)))
+
+proc imeBefore*(letters = 100): string =
+  ## The text before the caret, at most so many letters of it; "" too when the app gives no answer.
+  discard imeBefore(letters, result)
 
 proc imeAfter*(letters = 100): string =
   ## ... and after it.
-  when service:
-    result = call("after", $letters)
-    if result == "\0": result = ""
-  else: result = imeTried[imeTriedAt .. ^1].runeSubStr(0, letters)
+  discard imeAfter(letters, result)
 
 proc imeCapital*(): bool =
   ## A capital comes next, as the field asks (`ImeField.caps`): a sentence's start, a name's word.
@@ -292,6 +338,17 @@ proc imeTold*(): seq[string] =
   ## What the app told its keyboard since the last look (`tellIme`).
   result = words
   words.setLen(0)
+
+proc imeFilesDir*(): string =
+  ## (0.99.51) A folder both runs of the app read and write -- the keyboard's and its settings page's --, before the
+  ## phone is unlocked too: the look of the keys, the languages. Never what the user wrote: it is not under
+  ## the phone's lock. (On a computer a folder in the app's own.)
+  when androidApp or defined(retroAndroidMock): result = systemCall("ime.files", "")
+  else: result = dataDir(appIdent) / "ime"
+  if result == "\0": result = ""
+  if result.len > 0:
+    try: createDir(result)
+    except OSError, IOError: discard
 
 # ---- the app's side ----
 
