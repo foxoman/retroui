@@ -707,7 +707,9 @@ proc windowMaximized*(): bool =
 var fullScreenOn: bool
 proc fullScreenWindow*(on = true) =
   ## The window fills its screen without a frame (true), or is put back as
-  ## it was. Where the driver cannot, it is maximized instead.
+  ## it was. Where the driver cannot, it is maximized instead. On Android and iOS
+  ## (0.99.52) the system's bars go away, for a film or a game; on Android a swipe from the
+  ## edge they are at shows them for a moment.
   if on == fullScreenOn: return
   fullScreenOn = on
   if frameRelays.setFullScreen != nil: frameRelays.setFullScreen(on)

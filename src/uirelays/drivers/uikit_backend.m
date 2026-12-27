@@ -116,6 +116,7 @@ static int composeCaret;           /* ... its caret, in characters */
 static struct { int x, y, w, h; } textCaret = {0, 0, 1, 16};   /* the box's caret (pixels) */
 @class UrViewController;
 static UrViewController *gController;
+static BOOL fullScreenOn = NO;         /* (`fullScreenWindow`) */
 
 static void ensureShadow(void) {
   if (framePx && shW == winW && shH == winH) return;
@@ -721,7 +722,7 @@ static BOOL typesText(long usage) {
   self.view = gView;
   gController = self;
 }
-- (BOOL)prefersStatusBarHidden { return NO; }
+- (BOOL)prefersStatusBarHidden { return fullScreenOn; }
 - (UIStatusBarStyle)preferredStatusBarStyle {
   /* the app's own background is under the status bar, not the system's */
   if (@available(iOS 13.0, *))
@@ -731,8 +732,16 @@ static BOOL typesText(long usage) {
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
   return UIInterfaceOrientationMaskAll;
 }
-- (BOOL)prefersHomeIndicatorAutoHidden { return NO; }
+- (BOOL)prefersHomeIndicatorAutoHidden { return fullScreenOn; }
 @end
+
+/* The status bar away, the line at the foot once nothing is touched for a moment (`on`), or back. */
+void uirelays_full_screen(int on) {
+  if (fullScreenOn == (on != 0)) return;
+  fullScreenOn = on != 0;
+  [gController setNeedsStatusBarAppearanceUpdate];
+  if (@available(iOS 11.0, *)) [gController setNeedsUpdateOfHomeIndicatorAutoHidden];
+}
 
 @interface UrAppDelegate : UIResponder <UIApplicationDelegate>
 @property (strong, nonatomic) UIWindow *window;

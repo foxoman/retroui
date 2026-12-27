@@ -80,7 +80,10 @@ proc urGlGen(): cint {.importc: "uirelays_gl_gen", cdecl.}
 proc urGlProc(name: cstring): pointer {.importc: "uirelays_gl_proc", cdecl.}
 proc urSetAlpha(on: cint): cint {.importc: "uirelays_set_alpha", cdecl.}
 proc urPointer(kind: cint) {.importc: "uirelays_pointer", cdecl.}
+proc urFullScreen(on: cint) {.importc: "uirelays_full_screen", cdecl.}
 proc urKeysAway(on: cint) {.importc: "uirelays_keys_away", cdecl.}
+proc urPassZones(zones: ptr cint; n: cint; holes: ptr cint; m: cint): cint {.importc: "uirelays_pass_zones", cdecl.}
+proc urPassPressed(): cint {.importc: "uirelays_pass_pressed", cdecl.}
 proc urNativeWindow(): pointer {.importc: "uirelays_native_window", cdecl.}
 proc urFingers(xy: ptr float32): cint {.importc: "uirelays_fingers", cdecl.}
 proc urLockSurface(w, h: cint): ptr UncheckedArray[uint32] {.importc: "uirelays_lock_surface", cdecl.}
@@ -174,6 +177,23 @@ proc initAndroidDriver*() =
   # a window that shows what is behind it: its buffers and the GPU's context with alpha
   windowRelays.setTransparent = proc (on: bool): bool = urSetAlpha(cint(ord(on))) != 0
   windowRelays.keysAway = proc (on: bool) = urKeysAway(cint(ord(on)))
+  windowRelays.passZones = proc (zones, holes: openArray[Rect]): bool =
+    const Zones = 8
+    const Holes = 64
+    var z: array[Zones * 4, cint]
+    var h: array[Holes * 4, cint]
+    if zones.len > Zones or holes.len > Holes:
+      discard urPassZones(nil, 0, nil, 0)
+      return false
+    template put(a: var openArray[cint]; i: int; r: Rect) =
+      a[i * 4] = cint(r.x)
+      a[i * 4 + 1] = cint(r.y)
+      a[i * 4 + 2] = cint(r.w)
+      a[i * 4 + 3] = cint(r.h)
+    for i, r in zones: z.put(i, r)
+    for i, r in holes: h.put(i, r)
+    urPassZones(addr z[0], cint(zones.len), addr h[0], cint(holes.len)) == cint(zones.len)
+  windowRelays.passPressed = proc (): int = int(urPassPressed())
   windowRelays.fingers = proc (xy: var array[4, float32]): int = int(urFingers(addr xy[0]))
   # (0.99.2) the window, for Vulkan (none while the app is in the background)
   windowRelays.nativeWindow = proc (): tuple[kind: string; a, b: pointer] =
@@ -182,6 +202,8 @@ proc initAndroidDriver*() =
   # the mouse's pointer (a mouse or a touchpad on a tablet, DeX, a desktop window): the
   # activity's `pointer`, Android 7 on
   windowRelays.setCursor = proc (c: CursorKind) = urPointer(cint(ord(c)))
+  # the system's bars away, and back (`fullScreenWindow`)
+  frameRelays.setFullScreen = proc (on: bool) = urFullScreen(cint(ord(on)))
   # (0.99.1) the frame drawn on the CPU straight in the driver's buffer: one copy to the screen
   surfaceRelays = SurfaceRelays(
     lockSurface: proc (w, h: int): ptr UncheckedArray[uint32] = urLockSurface(cint(w), cint(h)),

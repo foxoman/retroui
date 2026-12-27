@@ -88,6 +88,7 @@ static struct {
   AConfiguration *config;
   int running, finished, destroyRequested;
   int density, winW, winH;
+  int toldDensity;            /* (as the activity was told of a change: `nativeDensity`; 0 not since it came) */
   /* events for Nim */
   UrEvent q[QN];
   int qHead, qLen;
@@ -121,7 +122,7 @@ static struct {
   jmethodID keyEventInit, getUnicodeChar, keyboardMethod, keyboardKindMethod;
   int kbKind, kbEnter;     /* the keyboard a field wants (uirelays_keyboard_kind) */
   /* UiRelaysActivity's services */
-  jmethodID barsMethod, minimizeMethod, hasStorageMethod, askStorageMethod,
+  jmethodID fullMethod, barsMethod, minimizeMethod, hasStorageMethod, askStorageMethod,
             openFileMethod, decodeImageMethod, callMethod, pointerMethod, objectMethod;
   uint32_t barTop, barBottom;
   int barsKnown;
@@ -585,6 +586,14 @@ static void JNICALL nativeInsets(JNIEnv *env, jclass cls, jint top, jint left,
   writeCmd(CMD_RECT);
 }
 
+/* RetroActivity.nativeDensity, on the UI thread, just before onConfigurationChanged: how fine the screen is
+ * now, dots an inch. The asset manager the activity began with is not renewed when only that changes -- a folding
+ * phone's other screen, "Display size" in the settings --: read from it, it stayed as it had been. */
+static void JNICALL nativeDensity(JNIEnv *env, jclass cls, jint d) {
+  (void)env; (void)cls;
+  if (d > 0) __atomic_store_n(&g.toldDensity, (int)d, __ATOMIC_RELEASE);
+}
+
 /* RetroActivity.nativeSurfaceAt, on the UI thread: where the app's picture is in its window
  * (the insets it sends are the picture's already) */
 static void JNICALL nativeSurfaceAt(JNIEnv *env, jclass cls, jint x, jint y) {
@@ -802,6 +811,10 @@ static void registerNatives(JNIEnv *env, jobject activity) {
     if (have) (*env)->CallStaticVoidMethod(env, cls, have);
   }
   jniFailed(env);
+  JNINativeMethod md[] = {
+    { "nativeDensity", "(I)V", (void *)nativeDensity },
+  };
+  if (!service && (*env)->RegisterNatives(env, cls, md, 1) != 0) jniFailed(env);   /* (an activity without it) */
   JNINativeMethod ms1[] = {
     { "nativeSaid", "()I", (void *)nativeSaid },
   };
@@ -812,6 +825,7 @@ static void registerNatives(JNIEnv *env, jobject activity) {
   if (!g.keyboardKindMethod) jniFailed(env);   /* (an activity without it: letters always) */
   struct { jmethodID *m; const char *name, *sig; } ms[] = {
     { &g.barsMethod, "systemBars", "(II)V" },
+    { &g.fullMethod, "fullScreen", "(Z)V" },
     { &g.minimizeMethod, "minimize", "()V" },
     { &g.hasStorageMethod, "hasStorage", "()Z" },
     { &g.askStorageMethod, "askStorage", "()V" },
@@ -968,6 +982,15 @@ void uirelays_pointer(int kind) {
   ANativeActivity *act = liveActivity(0);
   if (!g.env || !g.pointerMethod || !act) return;
   (*g.env)->CallVoidMethod(g.env, act->clazz, g.pointerMethod, (jint)kind);
+  jniFailed(g.env);
+}
+
+/* The system's bars away, the picture over all of the screen (`on`), or back (an activity with
+ * `fullScreen(boolean)`). */
+void uirelays_full_screen(int on) {
+  ANativeActivity *act = liveActivity(1);
+  if (!g.env || !g.fullMethod || !act) return;
+  (*g.env)->CallVoidMethod(g.env, act->clazz, g.fullMethod, (jboolean)(on != 0));
   jniFailed(g.env);
 }
 
@@ -1498,7 +1521,8 @@ static void readDensity(void) {
   if (!act) return;
   if (!g.config) g.config = AConfiguration_new();
   AConfiguration_fromAssetManager(g.config, act->assetManager);
-  int d = AConfiguration_getDensity(g.config);
+  int d = __atomic_load_n(&g.toldDensity, __ATOMIC_ACQUIRE);
+  if (d <= 0) d = AConfiguration_getDensity(g.config);
   g.density = (d <= 0 || d == ACONFIGURATION_DENSITY_ANY ||
                d == ACONFIGURATION_DENSITY_NONE) ? 160 : d;
 }
@@ -2047,6 +2071,43 @@ static int besidePicture(const AInputEvent *ev) {
   return 0;
 }
 
+/* The parts of the picture that are a system view's under it -- a web page, a map --, and in them the
+ * places of what the app draws on it that takes presses (its picture's pixels: x, y, w, h). A touch, a
+ * wheel's turn, a hover there goes straight on to the window's views, as Android made it: no frame of the
+ * app's is waited for, none drawn. The app says them as a frame ends, on this thread. */
+#define UR_ZONES 8
+#define UR_HOLES 64
+static struct { int n, m, z[UR_ZONES * 4], h[UR_HOLES * 4]; } g_pass;
+static int g_passPressed = -1, g_passHover;
+
+int uirelays_pass_zones(const int *zones, int n, const int *holes, int m) {
+  if (n > UR_ZONES || m > UR_HOLES) n = m = 0;           /* (too many: the app hands them on itself) */
+  g_pass.n = n;
+  g_pass.m = m;
+  if (n) memcpy(g_pass.z, zones, sizeof(int) * 4 * n);
+  if (m) memcpy(g_pass.h, holes, sizeof(int) * 4 * m);
+  return n;
+}
+
+/* The zone a press went to since it was last asked, -1 none. */
+int uirelays_pass_pressed(void) {
+  int p = g_passPressed;
+  g_passPressed = -1;
+  return p;
+}
+
+static int inBox(const int *r, int x, int y) {
+  return x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3];
+}
+
+static int passZone(const AInputEvent *ev) {
+  if (!g_pass.n) return -1;
+  int x = (int)evX(ev, 0), y = (int)evY(ev, 0);
+  for (int i = 0; i < g_pass.m; i++) if (inBox(g_pass.h + i * 4, x, y)) return -1;
+  for (int i = g_pass.n - 1; i >= 0; i--) if (inBox(g_pass.z + i * 4, x, y)) return i;
+  return -1;
+}
+
 /* A mouse's or a pen's hover, the app's and the window's views' too when the activity shows the
  * app's pointer (uirelays_pointer): Android shows the pointer of the view under it, and finds it
  * as the moves go through them. A finger's hover (a screen reader's exploring) stays the app's. */
@@ -2151,6 +2212,23 @@ static int translate(AInputEvent *ev) {
     }
     if ((a == AMOTION_EVENT_ACTION_HOVER_MOVE || a == AMOTION_EVENT_ACTION_HOVER_ENTER ||
          a == AMOTION_EVENT_ACTION_SCROLL) && besidePicture(ev)) return 0;
+    /* (a system view's place under the picture: the same, straight on to it) */
+    if (a == AMOTION_EVENT_ACTION_DOWN && !g.g2) {
+      int z = passZone(ev);
+      if (z >= 0) {
+        g.beside = 1;
+        g_passPressed = z;
+        uirelays_wake();                           /* (the app told: the keys are the page's now) */
+        return 0;
+      }
+    }
+    if (a == AMOTION_EVENT_ACTION_HOVER_MOVE || a == AMOTION_EVENT_ACTION_HOVER_ENTER ||
+        a == AMOTION_EVENT_ACTION_SCROLL) {
+      int in = passZone(ev) >= 0;
+      if (in && !g_passHover && a != AMOTION_EVENT_ACTION_SCROLL) pushMove(-100000, -100000);
+      g_passHover = in;
+      if (in) return 0;
+    }
     int src = AInputEvent_getSource(ev);
     int tool = AMotionEvent_getToolType(ev, 0);
     /* a mouse, a touchpad or a pen: hovers, clicks, no drag-to-scroll */
@@ -3201,6 +3279,7 @@ void ANativeActivity_onCreate(ANativeActivity *activity, void *savedState,
   if (relaunched) {
     LOGI("the activity made again: the app goes on in it");
     setCallbacks(activity);
+    __atomic_store_n(&g.toldDensity, 0, __ATOMIC_RELEASE);     /* (its own assets are as the screen is) */
     if (g.goneObj) (*activity->env)->DeleteGlobalRef(activity->env, g.goneObj);
     g.goneObj = NULL;
     /* (g.goneData stays: the app may hold the path it gave) */
