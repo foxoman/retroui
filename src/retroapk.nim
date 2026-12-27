@@ -31,7 +31,7 @@
 
 import std/[os, osproc, strutils, parseopt, algorithm, sequtils, tables, streams]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
-import std/[xmltree, xmlparser, strtabs]
+import std/[xmltree, xmlparser, strtabs, sets]
 import retroui/[appicon, androiddex, rsa, zip, codec, parallel, buildjobs, gluemarks, symbolize, apkinfo, tinybuild, pgolearn]
 from retroui/apkinfo import xmlElements
 from retroui/sign import jarSign, SignError
@@ -251,7 +251,9 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
   ## them, or Android refuses before asking.
   var files: seq[string]
   for c in caches:
-    for f in walkFiles(c / "*.c"): files.add f
+    let now = builtFrom(c)
+    for f in walkFiles(c / "*.c"):
+      if now.len == 0 or f.extractFilename in now: files.add f
   var texts: Table[string, string]
   proc code(module: string): string =
     ## (the C of one of the kit's modules, "" when the app does not use it)
@@ -499,7 +501,9 @@ proc bAttr(name: string; id: uint32; v: bool): XAttr =
 # manifest.txt: one element a line, its name and then its attributes as
 # name=value (no spaces in a value); two more spaces of indent put an element
 # inside the one above; # starts a comment. uses-permission, uses-feature,
-# permission and queries go in <manifest>, the rest in <application>:
+# permission and queries go in <manifest>, the rest in <application>, whose own
+# attributes a line `application android:allowBackup=false` gives (0.99.53). A
+# value of Android's words is written as Android's: mediaPlayback|specialUse:
 #
 #   service android:name=org.me.MyVpn android:permission=android.permission.BIND_VPN_SERVICE android:exported=false
 #     intent-filter
@@ -516,8 +520,48 @@ const ManifestAttrIds = [
   ("directBootAware", 0x01010505'u32), ("foregroundServiceType", 0x01010599'u32),
   # (0.99.40: a launcher's -- Kaff's activity entries)
   ("clearTaskOnLaunch", 0x01010015'u32), ("stateNotNeeded", 0x01010016'u32),
-  ("excludeFromRecents", 0x01010017'u32), ("targetActivity", 0x01010202'u32)]
+  ("excludeFromRecents", 0x01010017'u32), ("targetActivity", 0x01010202'u32),
+  # (0.99.53, Qaws': <application>'s own, an activity's, a provider's, a link's)
+  ("allowBackup", 0x01010280'u32), ("fullBackupOnly", 0x01010473'u32), ("backupAgent", 0x0101027f'u32),
+  ("hasFragileUserData", 0x0101059a'u32), ("largeHeap", 0x0101035a'u32), ("supportsRtl", 0x010103af'u32),
+  ("usesCleartextTraffic", 0x010104ec'u32), ("requestLegacyExternalStorage", 0x01010603'u32),
+  ("hardwareAccelerated", 0x010102d3'u32), ("isGame", 0x010103f4'u32), ("extractNativeLibs", 0x010104ea'u32),
+  ("allowAudioPlaybackCapture", 0x01010601'u32), ("allowNativeHeapPointerTagging", 0x01010612'u32),
+  ("enableOnBackInvokedCallback", 0x0101066c'u32), ("resizeableActivity", 0x010104f6'u32),
+  ("supportsPictureInPicture", 0x010104f7'u32), ("taskAffinity", 0x01010012'u32),
+  ("allowTaskReparenting", 0x01010204'u32), ("noHistory", 0x0101022d'u32), ("immersive", 0x010102c0'u32),
+  ("showWhenLocked", 0x01010569'u32), ("turnScreenOn", 0x0101056a'u32), ("launchMode", 0x0101001d'u32),
+  ("screenOrientation", 0x0101001e'u32), ("configChanges", 0x0101001f'u32),
+  ("windowSoftInputMode", 0x0101022b'u32), ("documentLaunchMode", 0x01010445'u32), ("colorMode", 0x0101054a'u32),
+  ("alwaysRetainTaskState", 0x01010203'u32), ("finishOnTaskLaunch", 0x01010014'u32),
+  ("isolatedProcess", 0x010103a9'u32), ("externalService", 0x0101050e'u32), ("multiprocess", 0x01010013'u32),
+  ("syncable", 0x01010019'u32), ("initOrder", 0x0101001a'u32), ("readPermission", 0x01010007'u32),
+  ("writePermission", 0x01010008'u32), ("protectionLevel", 0x01010009'u32), ("scheme", 0x01010027'u32),
+  ("host", 0x01010028'u32), ("port", 0x01010029'u32), ("path", 0x0101002a'u32), ("pathPrefix", 0x0101002b'u32),
+  ("pathPattern", 0x0101002c'u32), ("mimeType", 0x01010026'u32), ("autoVerify", 0x010104ee'u32),
+  ("minSdkVersion", 0x0101020c'u32), ("glEsVersion", 0x01010281'u32), ("usesPermissionFlags", 0x01010644'u32)]
   ## (the android: attributes manifest.txt may use, with their resource ids)
+
+const ManifestWords = {          # (0.99.53: the attributes whose values are words, one or several (`a|b`))
+  "foregroundServiceType": @{"dataSync": 1, "mediaPlayback": 2, "phoneCall": 4, "location": 8, "connectedDevice": 0x10,
+    "mediaProjection": 0x20, "camera": 0x40, "microphone": 0x80, "health": 0x100, "remoteMessaging": 0x200,
+    "systemExempted": 0x400, "shortService": 0x800, "mediaProcessing": 0x2000, "specialUse": 0x40000000},
+  "configChanges": @{"mcc": 1, "mnc": 2, "locale": 4, "touchscreen": 8, "keyboard": 0x10, "keyboardHidden": 0x20,
+    "navigation": 0x40, "orientation": 0x80, "screenLayout": 0x100, "uiMode": 0x200, "screenSize": 0x400,
+    "smallestScreenSize": 0x800, "density": 0x1000, "layoutDirection": 0x2000, "colorMode": 0x4000,
+    "grammaticalGender": 0x8000, "fontScale": 0x40000000, "fontWeightAdjustment": 0x10000000},
+  "windowSoftInputMode": @{"stateUnspecified": 0, "stateUnchanged": 1, "stateHidden": 2, "stateAlwaysHidden": 3,
+    "stateVisible": 4, "stateAlwaysVisible": 5, "adjustUnspecified": 0, "adjustResize": 0x10, "adjustPan": 0x20,
+    "adjustNothing": 0x30},
+  "launchMode": @{"standard": 0, "singleTop": 1, "singleTask": 2, "singleInstance": 3, "singleInstancePerTask": 4},
+  "documentLaunchMode": @{"none": 0, "intoExisting": 1, "always": 2, "never": 3},
+  "colorMode": @{"default": 0, "wideColorGamut": 1, "hdr": 2},
+  "screenOrientation": @{"unspecified": -1, "landscape": 0, "portrait": 1, "user": 2, "behind": 3, "sensor": 4,
+    "nosensor": 5, "sensorLandscape": 6, "sensorPortrait": 7, "reverseLandscape": 8, "reversePortrait": 9,
+    "fullSensor": 10, "userLandscape": 11, "userPortrait": 12, "fullUser": 13, "locked": 14},
+  "protectionLevel": @{"normal": 0, "dangerous": 1, "signature": 2, "privileged": 0x10, "development": 0x20,
+    "appop": 0x40, "runtime": 0x2000, "knownSigner": 0x8000000},
+  "usesPermissionFlags": @{"neverForLocation": 0x10000}}
 
 const InManifest = ["uses-permission", "uses-feature", "permission", "queries"]
   ## (the entries that go in <manifest>; the rest go in <application>)
@@ -533,6 +577,20 @@ proc entryAttr(name, v: string; android: bool): XAttr =
     if n == name: id = i
   if id == 0:
     raise newException(ValueError, "android:" & name & " is not an attribute retroapk knows")
+  for (n, words) in ManifestWords:
+    if n != name or (v.len > 0 and v[0] in Digits and '|' notin v): continue
+    var all = 0
+    for w in v.split('|'):
+      var at = -1
+      for i, (word, _) in words:
+        if word == w: at = i
+      if at >= 0: all = all or words[at][1]
+      elif w.startsWith("0x") and w.len in 3 .. 10 and w[2 .. ^1].allCharsInSet(HexDigits): all = all or parseHexInt(w)
+      else:
+        raise newException(ValueError, "android:" & name & " knows no " & w & " (it has " &
+                                       words.mapIt(it[0]).join(", ") & ")")
+    return iAttr(name, id, all, if name in ["launchMode", "documentLaunchMode", "colorMode", "screenOrientation"]: TDec
+                                else: THex)
   if v == "true" or v == "false": bAttr(name, id, v == "true")
   elif v.startsWith("@0x") and v.len > 3 and v[3 .. ^1].allCharsInSet(HexDigits):
     iAttr(name, id, parseHexInt(v[1 .. ^1]), TRef)
@@ -651,6 +709,18 @@ proc mergeEntries*(manifest: var XNode; entries: openArray[XNode]): int =
   for i, k in manifest.kids:
     if k.name == "application": app = i
   for e in entries:
+    if e.name == "application" and app >= 0:
+      # (0.99.53, Qaws': its attributes -- android:allowBackup=false --, over retroapk's own; what is inside it in)
+      for a in e.attrs:
+        if not a.android: continue
+        var have = -1
+        for i, b in manifest.kids[app].attrs:
+          if b.android and b.name == a.name: have = i
+        if have < 0: manifest.kids[app].attrs.add a
+        else: manifest.kids[app].attrs[have] = a
+      if e.kids.len > 0: inc result, mergeEntries(manifest, e.kids)
+      inc result
+      continue
     let inRoot = e.name in InManifest or app < 0
     proc mergedIn(list: var seq[XNode]; e: XNode): bool =
       for i in 0 ..< list.len:
@@ -2138,7 +2208,7 @@ proc linkAars(aars: seq[Aar]; res: ResOptions; id: string; minSdk, targetSdk: in
 # services) and Maven Central, with what each needs -- the POMs read, a library asked for in two
 # versions taken at the newer, as Gradle does --, kept in a cache folder; each is then an --aar
 # (or a plain .jar, whose classes go in as dex). $RETRO_MAVEN_REPOS: other repositories instead
-# (space separated; file:// ones too). --maven-repo:URL or a folder (0.99.3, repeatable): one
+# (space separated; file:// ones too); Maven Central's mirror where Central does not answer (0.99.53). --maven-repo:URL or a folder (0.99.3, repeatable): one
 # more, asked first -- a company's, a folder of what the others lack (kotlin-stdlib, a library
 # not published).
 
@@ -2151,6 +2221,11 @@ var mavenOffline* = false
 var mavenUsed: seq[string]
   ## (every file of the repositories the libraries took, its path in a repository: --maven-mirror)
 
+var mavenCentral* = ["https://repo1.maven.org/maven2", "https://maven-central.storage-download.googleapis.com/maven2"]
+  ## (0.99.53: Maven Central, and Google's mirror of it, taken from the first time Central does not answer as it should --
+  ## it turns away an address that asks much, a CI's: a 429)
+var centralBusy = false
+
 proc mavenRepos(): seq[string] =
   for r in mavenRepoArgs:
     let t = r.strip(chars = {'/'}, leading = false)
@@ -2162,7 +2237,7 @@ proc mavenRepos(): seq[string] =
     result.add strutils.splitWhitespace(e).mapIt(it.strip(chars = {'/'}, leading = false))
   else:
     result.add "https://dl.google.com/android/maven2"
-    result.add "https://repo1.maven.org/maven2"
+    result.add mavenCentral[ord(centralBusy)]
   if mavenOffline:
     result.keepItIf(not (it.startsWith("http://") or it.startsWith("https://")))
 
@@ -2217,6 +2292,10 @@ proc mavenFile(m: MavenId; ext: string): string =
       echo "  maven: ", r & "/" & rel
       if rel notin mavenUsed: mavenUsed.add rel
       return
+  if not centralBusy and mavenTrouble.anyIt(it.startsWith(mavenCentral[0])):
+    centralBusy = true
+    echo "  maven: ", mavenCentral[0], " does not answer: from its mirror"
+    return mavenFile(m, ext)
   result = ""
 
 proc notFound(m: MavenId): string =

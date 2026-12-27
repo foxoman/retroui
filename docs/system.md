@@ -874,7 +874,8 @@ if filePicker(saving, savePath, fmSave, ["*.pdf"]): writeFile(savePath, pdf)
 discard printPdf("report.pdf")                  # CUPS, the PDF reader, Android's or the browser's dialog
 ```
 
-In a web page Open is the browser's file chooser, and Save As writes in
+On a phone the system's own pickers show the kinds asked for alone (a pattern whose kind the
+system has no name for: every file). In a web page Open is the browser's file chooser, and Save As writes in
 `/downloads`, which the page hands to the user (the browser's Save As, or
 a download).
 

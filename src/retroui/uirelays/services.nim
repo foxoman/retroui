@@ -709,13 +709,17 @@ proc fullScreenWindow*(on = true) =
   ## The window fills its screen without a frame (true), or is put back as
   ## it was. Where the driver cannot, it is maximized instead. On Android and iOS
   ## (0.99.52) the system's bars go away, for a film or a game; on Android a swipe from the
-  ## edge they are at shows them for a moment.
+  ## edge they are at shows them for a moment. In a browser (0.99.53) the app's part of the page
+  ## fills the screen: a browser gives it to a press alone, so asked for outside one it comes with
+  ## the next; where it gives none (a phone's browser may not) `windowFullScreen` says false.
   if on == fullScreenOn: return
   fullScreenOn = on
   if frameRelays.setFullScreen != nil: frameRelays.setFullScreen(on)
   else: maximizeWindow(on)
 proc windowFullScreen*(): bool = fullScreenOn
-  ## `fullScreenWindow` asked for the screen, and has not put it back.
+  ## `fullScreenWindow` asked for the screen, and has not put it back -- nor the user, in a browser (Esc).
+proc fullScreenIs*(on: bool) = fullScreenOn = on
+  ## (0.99.53) For a driver: the window fills the screen now, or no more -- the user left it, the system gave none.
 proc windowActive*(): bool =
   ## The window is the one in front (true where the driver cannot tell).
   frameRelays.active == nil or frameRelays.active()

@@ -1,6 +1,6 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.52 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.53 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
@@ -288,7 +288,7 @@ memory's own: `memInfo`, `swaps`, `swappiness`, `zramSize` / `zramStored` / `zra
 `sspAppDetails`...) opens the system's settings there. An Android app's
 own Java (a service, a receiver, a VPN): `retroapk --java:DIR` puts
 DIR/classes.dex in as classes2.dex and DIR/manifest.txt's entries in the
-manifest; call it by reflection (`retroui/native`). examples/retrodns.nim
+manifest (Android's words, `a|b`, a line `application android:allowBackup=false`: 0.99.53); call it by reflection (`retroui/native`). examples/retrodns.nim
 does both.
 
 **The hardware, the desktop's shell, the user's own data** (0.87, docs/system.md): each part

@@ -999,6 +999,10 @@ public class RetroActivity extends NativeActivity {
   // another app to it stopped. Android 15's and 16's emulators took the window's focus before)
   boolean started;
   @Override protected void onStart() { started = true; super.onStart(); }
+  @Override protected void onPause() {
+    try { RetroInput.settle(this); } catch (Throwable t) { }
+    super.onPause();
+  }
   @Override protected void onStop() { started = false; super.onStop(); }
 
   @Override protected void onNewIntent(Intent i) {

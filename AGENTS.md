@@ -1471,7 +1471,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   both): a fade to see-through is drawn a line at a time. Smooth corners (0.89: `smooth`,
   `smoothCorners`) are the same command with `PathSmooth`: the corner's coverage measured
   as the squircle's (|x|^4 + |y|^4, `squircleReach`, the glass material's), its points
-  (`roundPoints(smooth = true)`) on that curve, and the GPU's corner masks kept apart by it.
+  (`roundPath(..., smooth = true)`) on that curve, and the GPU's corner masks kept apart by it.
 - **The looks are four** (`uiLook`: Classic, Glass, Gloss, and since 0.90 the flat Harmony; Matte
   went in 0.87, its names in 0.99.20 -- and a kept look or a scheme's number of before maps to
   Glass's: `keptScheme`).
@@ -1989,6 +1989,27 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.53 taught** (keep to it):
+  - `int` has 32 bits in a browser and on old phones: `int(h)` of a hash is a RangeDefect there. Mask first, then make it an
+    `int` (`int(h and uint32(last))`). `sh tests/run32.sh` and a page (`tests/web/run.sh`) after a change to ids or hashes.
+  - **What is out of sight costs nothing but the look at its place**: a new shape or text is tested against `curClip` before anything is
+    worked out for it (`roundPath`, `textWith`). `tests/bench_table.nim` has 3,000 rows out of sight; run it before and after a change
+    to what records a frame, `tests/test_golden.nim` after.
+  - A table with a fixed number of places has a page that is longer: the ids' was 512 (`moreIds`).
+  - A system view under the app (a web page, a video) takes its own presses: what closes on "a press beside" asks `pressedBeside`,
+    and a bar over it says `keepsKeys`, or the page loses the keyboard and what was chosen in it.
+  - A press on a phone is often long. `holdToo` for what only presses; without it for what has a menu of its own on a long press.
+  - Whatever opens over the page ends at `popupFoot()`, not at `ui.h`.
+  - Android refuses a frame that comes at the size before ("rejecting buffer" in the log, nothing said to the app): `sizedLately`
+    draws again when the size stands.
+  - A browser gives the whole screen to a press alone, and the user takes it back without asking: a driver says what is so with
+    `fullScreenIs`.
+  - **The CI leans on no site twice**: `sh tools/retry.sh` before what fetches, `actions/cache` for what is fetched each time, a test
+    that asks a real site says so when that site is busy, and passes.
+  - A check in the emulator that found no results file passed: `cat` says "No such file" on the same line there. A script asks for a
+    line that says PASS, not for a file with something in it.
+  - A runner that stops for 140 ms now and then does so in every scene: `tools/bench.py` holds a scene's slowest frames to what
+    the scenes had as a rule.
 - **What 0.99.52 taught** (keep to it):
   - Qaws, Ramsa TV, Now Playing and Jamra have repositories of their own: the kit links them, and keeps no copy. What
     one of them had to make for itself (Qaws' engine) comes into the kit or a package, with a check of its own.

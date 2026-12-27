@@ -238,7 +238,7 @@ proc union*(a, b: Rect): Rect =
   let y0 = min(a.y, b.y)
   rect(x0, y0, max(a.x + a.w, b.x + b.w) - x0, max(a.y + a.h, b.y + b.h) - y0)
 
-proc intersect*(a, b: Rect): Rect =
+proc intersect*(a, b: Rect): Rect {.inline.} =
   ## The part of `a` that is also in `b` (0 wide or high when they do not
   ## meet).
   let x0 = max(a.x, b.x)
@@ -476,12 +476,14 @@ proc mirrorCmd(c: var Cmd) =
   else: mirrorRect(c.r)
   if c.kind notin {ckFill, ckHole} and c.clip.w > 0: mirrorRect(c.clip)
 
-proc add(c: Cmd) =
-  var c = c
-  if mirrorW > 0: mirrorCmd(c)
-  c.h = cmdHash(c)
-  mix(frameHash, c.h xor (uint64(curLayer) shl 61))
-  layers[curLayer].add c
+proc add(c: sink Cmd) =
+  # (0.99.53: hashed where it is kept, not copied for it)
+  let l = addr layers[curLayer]
+  l[].add c
+  let p = addr l[][^1]
+  if mirrorW > 0: mirrorCmd(p[])
+  p.h = cmdHash(p[])
+  mix(frameHash, p.h xor (uint64(curLayer) shl 61))
 
 # ---- a part of the frame recorded, drawn again as it was (`memo`, 0.97) ---------------------------
 
@@ -880,15 +882,15 @@ proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect())
 proc polygon*(pts: openArray[(float, float)]; c: Color)
   ## A filled polygon (any shape; where it crosses itself, it is filled).
 
+proc seeThroughFill(r: Rect; c: Color)
+
 proc fill*(r: Rect; c: Color) =
   ## A solid rectangle (see-through when the color's alpha is not 0 or
   ## 255: a selection's highlight over a picture).
   if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   let rr = intersect(r, curClip)
   if rr.w > 0 and rr.h > 0:
-    if c.a != 0 and c.a != 255:
-      polygon([(rr.x.float, rr.y.float), ((rr.x + rr.w).float, rr.y.float),
-               ((rr.x + rr.w).float, (rr.y + rr.h).float), (rr.x.float, (rr.y + rr.h).float)], c)
+    if c.a != 0 and c.a != 255: seeThroughFill(rr, c)
     else:
       add Cmd(kind: ckFill, color: pack(c), r: rr)
 
@@ -1718,6 +1720,10 @@ proc iconTextWidth(s: string; st: TextStyle): int =
 proc textWidth*(s: string; st: TextStyle): int =
   ## Width of `s` in logical pixels.
   if s.len == 0: return 0
+  if plainAscii(s) and not st.rtl:
+    # (0.99.53: most texts, once through them: no icon, no letter another font has to give)
+    let f = faceOf(st)
+    return int(ceil(asciiWidthEm(s, f) * emOf(st, f) - 0.01))
   if hasPixIcons(s): return iconTextWidth(s, st)
   let f = faceOf(st)
   if not plainAscii(s) and not kitDraws(s, f):
@@ -1976,16 +1982,36 @@ when defined(retroInkCheck):
   var inkPaint*: Color
     ## (... all drawn in this color: those of which nothing shows are under something)
 
+proc wordsHash(s: string): uint64 {.inline.} =
+  ## (a text's hash, eight letters at a time: 0.99.53)
+  result = 0xcbf29ce484222325'u64 xor uint64(s.len)
+  var i = 0
+  while i + 8 <= s.len:
+    var v: uint64
+    copyMem(addr v, unsafeAddr s[i], 8)
+    result = (result xor v) * 0x9E3779B97F4A7C15'u64
+    result = result xor (result shr 32)
+    i += 8
+  if i < s.len:
+    var v = 0'u64
+    copyMem(addr v, unsafeAddr s[i], s.len - i)
+    result = (result xor v) * 0x9E3779B97F4A7C15'u64
+    result = result xor (result shr 29)
+
 proc textWith(x, y: int; s: string; c: Color; st: TextStyle; outline = 0): bool =
   ## (`text`; `outline` > 0: its letters' outline that many logical pixels thick, drawn as one --
   ## false when `s` is not the kit's own vector text: the caller draws it another way)
   if c.a == 1: return true                 # (withAlpha(c, 0): nothing, 0.99)
   if s.len == 0: return true
-  if hasPixIcons(s):
+  # (0.99.53: a line two views down or more is nothing's, whatever is in it)
+  if y - outline >= curClip.y + 2 * curClip.h and curClip.h > 0 and outline == 0: return true
+  let h = lineHeight(st)
+  if y + h < curClip.y - curClip.h and curClip.h > 0 and outline == 0: return true
+  let plain = plainAscii(s)
+  if not plain and hasPixIcons(s):
     if outline > 0: return false
     iconText(x, y, s, c, st)
     return true
-  let h = lineHeight(st)
   # (a line above or below the clip draws nothing: not measured, not kept --
   # the rows of a long page out of view; 0.99.7: one within a view's height of it is noted, its
   # glyphs made while nothing moves -- `prepareTextAhead` --, ready when it scrolls in)
@@ -2001,16 +2027,14 @@ proc textWith(x, y: int; s: string; c: Color; st: TextStyle; outline = 0): bool 
       wordsSeen.add (rect(x, y, w, h), s)
     if inkHidden: return true
     let c = if inkPaint.a != 0: inkPaint else: c
-  let kind = if plainAscii(s) or kitDraws(s, faceOf(st)): ckVText else: ckSysText
+  let kind = if plain or kitDraws(s, faceOf(st)): ckVText else: ckSysText
   if outline > 0 and kind != ckVText: return false
   let a = arena.len
   arena.add s
   add Cmd(kind: kind, color: packText(c), bold: st.bold, flags: flagsOf(st) or uint16(outline shl OutlineShift),
           size: sizeOf(st), r: rect(x, y, w, h), clip: curClip,
           a: a.int32, b: s.len.int32)
-  var th = 0xcbf29ce484222325'u64
-  for ch in s: th = (th xor ord(ch).uint64) * 0x100000001B3'u64
-  mixLast(th + uint64(outline))
+  mixLast(wordsHash(s) + uint64(outline))
   true
 
 proc text*(x, y: int; s: string; c: Color; st: TextStyle) =
@@ -2220,12 +2244,9 @@ proc anchorOf(x, y: float64; box: Rect): uint64 {.inline.} =
   ## (where a path's first point is in its box, to the bit: a whole pixel moved, the same)
   cast[uint64](x - float64(box.x)) xor (cast[uint64](y - float64(box.y)) shl 1)
 
-proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smooth = false;
-             soft = 0.0; hollow = false; fade = false; circle = 0.0; hole = 0.0; kind = 0'u8) =
-  ## (`bottom`'s alpha not 0: the shape shaded from `c` at its top to `bottom` at its foot;
-  ## `round` >= 0: the points are a rectangle with corners rounded that much -- and with
-  ## `frameW` its outline that thick, or with `soft` its edge fading out over that many pixels --
-  ## drawn by spans, not as any shape)
+proc endPath(a: int; c: Color; bottom = Color(); circle = 0.0; hole = 0.0; kind = 0'u8) =
+  ## (`bottom`'s alpha not 0: the shape shaded from `c` at its top to `bottom` at its foot. A
+  ## rectangle, its corners rounded or not: `roundPath`)
   let n = pathArena.len - a
   if n < 6:
     pathArena.setLen(a)
@@ -2251,40 +2272,25 @@ proc endPath(a: int; c: Color; bottom = Color(); round = -1.0; frameW = 0.0; smo
       ph = (ph xor cast[uint64](float64(x) - fx0)) * 0x100000001B3'u64
       ph = (ph xor cast[uint64](float64(pathArena[min(i + 1, hi)]) - fy0)) * 0x100000001B3'u64
     i += 2
-  var bb = rect(int(floor(x0)), int(floor(y0)), int(ceil(x1)) - int(floor(x0)) + 1,
+  let bb = rect(int(floor(x0)), int(floor(y0)), int(ceil(x1)) - int(floor(x0)) + 1,
                 int(ceil(y1)) - int(floor(y0)) + 1)
-  if soft > 0 and round >= 0: bb = inset(bb, -(int(ceil(soft / 2)) + 1))   # (its fade outside it)
   if intersect(bb, curClip).w == 0:
     pathArena.setLen(a)
     return
   # (a color's alpha, when it is not 0 or 255: the shape see-through)
-  let al = if c.a == 0 or c.a == 255 or fade: 0'u32 else: uint32(c.a)
+  let al = if c.a == 0 or c.a == 255: 0'u32 else: uint32(c.a)
   var fl = 0'u16
   var mag = 0'i32
   if bottom.a != 0:
     fl = PathShaded
     mag = cast[int32](pack(bottom))
-    if fade:
-      # (its alphas: the top's in the flags' high byte, the foot's in `mag`'s)
-      fl = fl or PathFade or (uint16(c.a) shl 8)
-      mag = cast[int32](pack(bottom) or (uint32(if bottom.a == 1: 0'u8 else: bottom.a) shl 24))
-  if circle > 0 and bottom.a == 0 and round < 0 and circle * float(pxScale) < 4000:
+  if circle > 0 and bottom.a == 0 and circle * float(pxScale) < 4000:
     fl = fl or PathCircle
     mag = int32(hole * 256)
   fl = fl or kind                  # (0.99.11: a line's, an arc's)
-  if round >= 0:
-    fl = fl or PathRound
-    if smooth: fl = fl or PathSmooth
-    if frameW > 0 and bottom.a == 0:
-      fl = fl or PathFrame
-      mag = int32(frameW * 256)
-    elif soft > 0 and bottom.a == 0:
-      fl = fl or PathSoft
-      if hollow: fl = fl or PathHollow
-      mag = int32(soft * 256)
   add Cmd(kind: ckPath, color: pack(c) or (al shl 24), r: bb, clip: curClip, a: a.int32,
           b: n.int32, flags: fl, mag: mag,
-          size: float32(if (fl and PathCircle) != 0: circle else: max(0.0, round)))
+          size: float32(if (fl and PathCircle) != 0: circle else: 0.0))
   if not fused:
     ph = 0x84222325'u64
     let (mx0, my0) = firstPoint(a)
@@ -2541,45 +2547,45 @@ proc thickLine*(x1, y1, x2, y2, width: float; c: Color) =
   closeContour()
   endPath(a, c, kind = PathLine)
 
-var quarterArcs: array[41, seq[(float, float)]]
-  ## (a quarter of a circle in `n` steps -- its cosines and sines -- worked out once: the rounded
-  ## shapes of every frame take them from here)
+proc roundPath(r: Rect; rad: float; c: Color; bottom = Color(); frameW = 0.0; smooth = false; soft = 0.0;
+               hollow = false; fade = false): bool {.discardable.} =
+  ## (a rectangle with corners rounded `rad` recorded: `endPath`'s for these. 0.99.53: from its two corners alone --
+  ## its spans, its shader and its mask are worked out from those and the radius, and an outline of 4 x 13 points was made
+  ## and hashed for each, those out of the clip too: half of what a page of 3,000 rows took. False: out of the clip)
+  var bb = rect(r.x, r.y, r.w + 1, r.h + 1)
+  if soft > 0: bb = inset(bb, -(int(ceil(soft / 2)) + 1))    # (its fade outside it)
+  if bb.x >= curClip.x + curClip.w or bb.y >= curClip.y + curClip.h or bb.x + bb.w <= curClip.x or
+     bb.y + bb.h <= curClip.y or curClip.w <= 0 or curClip.h <= 0: return false
+  let al = if c.a == 0 or c.a == 255 or fade: 0'u32 else: uint32(c.a)
+  var fl = uint16(PathRound) or (if smooth: uint16(PathSmooth) else: 0'u16)
+  var mag = 0'i32
+  if bottom.a != 0:
+    fl = fl or PathShaded
+    mag = cast[int32](pack(bottom))
+    if fade:
+      # (its alphas: the top's in the flags' high byte, the foot's in `mag`'s)
+      fl = fl or PathFade or (uint16(c.a) shl 8)
+      mag = cast[int32](pack(bottom) or (uint32(if bottom.a == 1: 0'u8 else: bottom.a) shl 24))
+  elif frameW > 0:
+    fl = fl or PathFrame
+    mag = int32(frameW * 256)
+  elif soft > 0:
+    fl = fl or PathSoft or (if hollow: uint16(PathHollow) else: 0'u16)
+    mag = int32(soft * 256)
+  let a = pathArena.len
+  pathArena.setLen(a + 4)
+  pathArena[a] = float32(r.x)
+  pathArena[a + 1] = float32(r.y)
+  pathArena[a + 2] = float32(r.x + r.w)
+  pathArena[a + 3] = float32(r.y + r.h)
+  add Cmd(kind: ckPath, color: pack(c) or (al shl 24), r: bb, clip: curClip, a: a.int32, b: 4, flags: fl, mag: mag,
+          size: float32(max(0.0, rad)))
+  mixLast(0x84222325'u64 xor uint64(r.w) xor (uint64(r.h) shl 32))
+  true
 
-proc roundPoints(x0, y0, x1, y1, rad: float; back = false; smooth = false) =
-  ## (a rectangle's outline with its corners rounded `rad`, clockwise -- `back`: the other way,
-  ## a hole -- into the path being made, closed; `smooth`: a squircle's corners)
-  let n = clamp(int(rad * float(pxScale) * 0.5) + 3, 3, 40)
-  if quarterArcs[n].len != n + 1:
-    var q = newSeq[(float, float)](n + 1)
-    for i in 0 .. n:
-      let t = PI / 2 * float(i) / float(n)
-      q[i] = (cos(t), sin(t))
-    quarterArcs[n] = q
-  let o = pathArena.len
-  let k = 4 * (n + 1)
-  pathArena.setLen(o + 2 * k + 2)
-  let q = addr quarterArcs[n]
-  # (the corners from the top right on, each from where the last ended: -90, 0, 90, 180 degrees)
-  let cs = [(x1 - rad, y0 + rad), (x1 - rad, y1 - rad), (x0 + rad, y1 - rad), (x0 + rad, y0 + rad)]
-  var j = 0
-  for c in 0 .. 3:
-    let (cx, cy) = cs[c]
-    for i in 0 .. n:
-      var (co, si) = q[][i]
-      # (a squircle's: (sqrt cos, sqrt sin), on |x|^4 + |y|^4 = 1)
-      if smooth: (co, si) = (sqrt(abs(co)), sqrt(abs(si)))
-      # (rotated by the corner's quarter: (cos, sin) of a0 + t)
-      let (ux, uy) = case c
-        of 0: (si, -co)
-        of 1: (co, si)
-        of 2: (-si, co)
-        else: (-co, -si)
-      let at = if back: o + 2 * (k - 1 - j) else: o + 2 * j
-      pathArena[at] = float32(cx + rad * ux)
-      pathArena[at + 1] = float32(cy + rad * uy)
-      inc j
-  pathArena[o + 2 * k] = NaN
-  pathArena[o + 2 * k + 1] = NaN
+proc seeThroughFill(r: Rect; c: Color) = roundPath(r, 0, c)
+  ## (`fill` in a see-through color. 0.99.53: a rectangle, its two corners -- it was a path of four points, a mask
+  ## made of it and sent to the GPU)
 
 proc roundRect*(r: Rect; radius: float; c: Color; smooth = smoothCorners) =
   ## A filled rectangle with rounded corners (`smooth`: a squircle's, `smoothCorners`).
@@ -2590,9 +2596,7 @@ proc roundRect*(r: Rect; radius: float; c: Color; smooth = smoothCorners) =
     return
   when defined(retroInkCheck):
     if c.a == 0 or c.a >= 8: faceSeen.add (r, rad, inkSeen.len)
-  let a = beginPath()
-  roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad, smooth = smooth)
-  endPath(a, c, round = rad, smooth = smooth)
+  roundPath(r, rad, c, smooth = smooth)
 
 proc patchRoundRect*(i: int; r: Rect; radius: float; c: Color; width = 0.0; smooth = smoothCorners) =
   ## The fill `i` from `reserveFill` made a rectangle with rounded corners: a card whose size is
@@ -2604,11 +2608,8 @@ proc patchRoundRect*(i: int; r: Rect; radius: float; c: Color; width = 0.0; smoo
     layers[curLayer][i] = Cmd(kind: ckFill)
     return
   let a = pathArena.len
-  let (x0, y0, x1, y1) = (float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h))
-  roundPoints(x0, y0, x1, y1, rad, smooth = smooth)
+  pathArena.add [float32(r.x), float32(r.y), float32(r.x + r.w), float32(r.y + r.h)]    # (as `roundPath`)
   let band = width > 0 and r.w.float > 2 * width and r.h.float > 2 * width
-  if band: roundPoints(x0 + width, y0 + width, x1 - width, y1 - width, max(0.0, rad - width), back = true,
-                       smooth = smooth)
   let al = if c.a == 0 or c.a == 255: 0'u32 else: uint32(c.a)
   var cmd = Cmd(kind: ckPath, color: pack(c) or (al shl 24), r: rect(r.x, r.y, r.w + 1, r.h + 1),
                 clip: curClip, a: a.int32, b: int32(pathArena.len - a),
@@ -2625,14 +2626,8 @@ proc roundRectShaded*(r: Rect; radius: float; top, bottom: Color; smooth = smoot
   ## A rectangle with rounded corners shaded from `top` at its top to `bottom` at its foot
   ## (`top`'s alpha for both: see-through when it is not 255; `smooth`: a squircle's corners).
   let rad = min(radius, min(r.w, r.h) / 2)
-  let a = beginPath()
-  if rad <= 0.5:
-    pt(float(r.x), float(r.y)); pt(float(r.x + r.w), float(r.y))
-    pt(float(r.x + r.w), float(r.y + r.h)); pt(float(r.x), float(r.y + r.h))
-    closeContour()
-  else: roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad, smooth = smooth)
-  endPath(a, top, Color(r: bottom.r, g: bottom.g, b: bottom.b, a: 255), round = max(0.0, rad),
-          smooth = smooth)
+  roundPath(r, (if rad <= 0.5: max(0.0, rad) else: rad), top, Color(r: bottom.r, g: bottom.g, b: bottom.b, a: 255),
+            smooth = smooth)
 
 proc gradientFill*(r: Rect; top, bottom: Color; radius = 0.0; smooth = smoothCorners) =
   ## `r` filled from `top` at its top to `bottom` at its foot, their colors and their alphas
@@ -2645,15 +2640,8 @@ proc gradientFill*(r: Rect; top, bottom: Color; radius = 0.0; smooth = smoothCor
   let a1 = alphaOf(bottom)
   if a0 == 0 and a1 == 0: return
   let rad = min(radius, min(r.w, r.h) / 2)
-  let a = beginPath()
-  if rad <= 0.5:
-    pt(float(r.x), float(r.y)); pt(float(r.x + r.w), float(r.y))
-    pt(float(r.x + r.w), float(r.y + r.h)); pt(float(r.x), float(r.y + r.h))
-    closeContour()
-  else: roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad, smooth = smooth)
-  endPath(a, Color(r: top.r, g: top.g, b: top.b, a: a0),
-          Color(r: bottom.r, g: bottom.g, b: bottom.b, a: max(1'u8, a1)), round = max(0.0, rad),
-          smooth = smooth, fade = true)
+  roundPath(r, rad, Color(r: top.r, g: top.g, b: top.b, a: a0),
+            Color(r: bottom.r, g: bottom.g, b: bottom.b, a: max(1'u8, a1)), smooth = smooth, fade = true)
 
 proc softRoundRect*(r: Rect; radius, blur: float; c: Color; hollow = false) =
   ## A shadow: a rectangle with rounded corners whose edge fades out over `blur` pixels -- half of
@@ -2667,9 +2655,7 @@ proc softRoundRect*(r: Rect; radius, blur: float; c: Color; hollow = false) =
     roundRect(r, radius, c, smooth = false)
     return
   let rad = max(0.0, min(radius, min(r.w, r.h) / 2))
-  let a = beginPath()
-  roundPoints(float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h), rad)
-  endPath(a, c, round = rad, soft = blur, hollow = hollow)
+  roundPath(r, rad, c, soft = blur, hollow = hollow)
 
 proc patchSoftRect*(i: int; r: Rect; radius, blur: float; c: Color) =
   ## The fill `i` from `reserveFill` made a shadow (`softRoundRect`, hollow) in the clip of now: one
@@ -2685,14 +2671,8 @@ proc roundFrame*(r: Rect; radius, width: float; c: Color; smooth = smoothCorners
   if c.a == 1: return                      # (withAlpha(c, 0): nothing, 0.99)
   let rad = min(radius, min(r.w, r.h) / 2)
   if r.w <= 0 or r.h <= 0: return
-  let a = beginPath()
-  let (x0, y0, x1, y1) = (float(r.x), float(r.y), float(r.x + r.w), float(r.y + r.h))
-  roundPoints(x0, y0, x1, y1, max(0.0, rad), smooth = smooth)
-  if r.w.float > 2 * width and r.h.float > 2 * width:
-    roundPoints(x0 + width, y0 + width, x1 - width, y1 - width, max(0.0, rad - width), back = true,
-                smooth = smooth)
-    endPath(a, c, round = max(0.0, rad), frameW = width, smooth = smooth)
-  else: endPath(a, c, round = max(0.0, rad), smooth = smooth)
+  let hollow = r.w.float > 2 * width and r.h.float > 2 * width
+  roundPath(r, max(0.0, rad), c, frameW = (if hollow: width else: 0.0), smooth = smooth)
 
 proc pieSlice*(cx, cy, r, a0, a1: float; c: Color) =
   ## A slice of a disc from angle `a0` to `a1` (radians, clockwise from
@@ -7432,8 +7412,9 @@ proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap =
   ## picture of the window, device pixels, held by the GPU alone: no pixel made by the processor, none
   ## sent. Drawn like any other bitmap (`drawBitmap`, `drawBitmapMesh`: `tex` in device pixels): a page
   ## that curls as it turns, a view that shrinks into its card, a still page drawn as one picture while
-  ## something moves over it. nil where frames are not drawn with the GPU, or it cannot (OpenGL ES 2):
-  ## `pictureOf` then -- nor in the first frame after the window's size changed. `into`: one made before, drawn again in its place, its texture used again.
+  ## something moves over it. Any app, wherever the GPU draws (0.99.53: Metal, Direct3D, WebGPU, WebGL and OpenGL
+  ## ES 2 too). nil while the processor draws -- `pictureOf` then --, and in the first frame after the window's size
+  ## changed. `into`: one made before, drawn again in its place, its texture used again.
   ##
   ## It is gone when the GPU's memory is short, the GPU was lost, or it was not drawn for some 120
   ## frames: `gpuHolds(b)` says; make it again then. Done with one, `gpuLetGo(b)`.

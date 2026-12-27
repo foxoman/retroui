@@ -60,6 +60,11 @@ if ! works; then
 fi
 "$dir/bin/nim" --version | head -1
 
+# (0.99.53: the kit needs no package but Nim, and nimble fetched the list of all of them before each task: a 404 of
+# that page kept two programs out of a release. An empty list is one it has)
+mkdir -p "$HOME/.nimble"
+[ -f "$HOME/.nimble/packages_official.json" ] || echo '[]' > "$HOME/.nimble/packages_official.json"
+
 if [ -n "${GITHUB_PATH:-}" ]; then
   mkdir -p "$HOME/.nimble/bin"
   case $system in

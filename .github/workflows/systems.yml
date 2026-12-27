@@ -215,7 +215,7 @@ jobs:
           sh tools/apt.sh clang lld
           # (0.99.8: Playwright, so Chromium, held at the one the kit is checked with -- 159's SwiftShader
           # lost WebGPU's instance under a mapAsync, a page's and the test's alike; raised by hand)
-          npm install --no-save playwright@1.63.0
+          sh tools/retry.sh npm install --no-save playwright@1.63.0
           # (its own apt-get inside: tried again as tools/apt.sh does)
           for try in 1 2 3; do npx playwright install --with-deps chromium && break; [ $try = 3 ] && exit 1; sleep 60; done
       - name: An app as a web page in a real browser (100 % and 200 %)
@@ -290,7 +290,7 @@ jobs:
           export RETRO_D3D_WARP=1
           failed=""
           for api in d3d12 d3d11; do
-            for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_under test_canvasgpu test_gpubackends test_gpuwindow test_mesh test_effects; do
+            for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_under test_canvasgpu test_gpubackends test_gpuwindow test_mesh test_effects test_gpupicture; do
               echo "::group::$t on $api"
               RETRO_TEST_GPU_API=$api nim c -r --hints:off tests/$t.nim > d3d-$api-$t.log 2>&1 || failed="$failed $api/$t"
               cat d3d-$api-$t.log
@@ -374,7 +374,7 @@ jobs:
         run: |
           export MTL_DEBUG_LAYER=1 MTL_DEBUG_LAYER_ERROR_MODE=assert
           failed=""
-          for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_under test_canvasgpu test_gpubackends test_mesh test_effects; do
+          for t in test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911 test_v09912 test_under test_canvasgpu test_gpubackends test_mesh test_effects test_gpupicture; do
             echo "::group::$t on Metal"
             RETRO_TEST_GPU_API=metal nim c -r --hints:off tests/$t.nim || { echo "::error::$t failed on Metal"; failed="$failed $t"; }
             echo "::endgroup::"
@@ -488,6 +488,16 @@ jobs:
       - uses: ./.github/actions/nim
         with:
           nim-version: ${{ env.NIM_VERSION }}
+      # (0.99.53: the libraries from Maven kept from run to run, a week's at a time -- Maven Central turned a job away
+      # with a 429 --; not GeckoView, a hundred megabytes and new each month)
+      - run: echo "RETRO_WEEK=$(date +%G-%V)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/retroui/maven
+            !~/.cache/retroui/maven/org/mozilla
+          key: retro-maven-${{ env.RETRO_WEEK }}-${{ matrix.api }}
+          restore-keys: retro-maven-
       - name: The live check's APK (x86_64, for the emulator)
         run: |
           nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
@@ -527,8 +537,8 @@ jobs:
         # makes the AC-3 film the check plays)
         run: |
           sh tools/apt.sh ffmpeg
-          git clone -q --depth 1 --branch n6.0 https://github.com/FFmpeg/FFmpeg.git build/ffsrc
-          git clone -q --depth 1 --branch 1.11.1 --filter=blob:none --sparse https://github.com/androidx/media.git build/media3
+          sh tools/retry.sh git clone -q --depth 1 --branch n6.0 https://github.com/FFmpeg/FFmpeg.git build/ffsrc
+          sh tools/retry.sh git clone -q --depth 1 --branch 1.11.1 --filter=blob:none --sparse https://github.com/androidx/media.git build/media3
           git -C build/media3 sparse-checkout set libraries/decoder_ffmpeg/src/main/jni
           NDK=$ANDROID_NDK_LATEST_HOME FF=$PWD/build/ffsrc MEDIA=$PWD/build/media3 OUT=$PWD/build/ffout ABIS=x86_64 \
             bash packages/retro_exoplayer/ffmpeg/build-ffmpeg.sh
@@ -551,7 +561,7 @@ jobs:
           # no Java and no .nims of its own)
           build/retroapk examples/dhakira.nim --name:Dhakira --id:net.foxoman.dhakira --orientation:portrait \
             --boot --tile:"Swap=swap" --abi:x86_64 --debuggable --nim:--path:src -o:build/dhakira.apk
-          GECKOVIEW=$(curl -sfL https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml |
+          GECKOVIEW=$(curl -sfL --retry 6 https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml |
                       sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
           echo "GeckoView $GECKOVIEW"
           GECKOVIEW=$GECKOVIEW sh packages/retro_geckoview/src/android/build-dex.sh

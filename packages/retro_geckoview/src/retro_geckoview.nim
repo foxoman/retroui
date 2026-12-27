@@ -755,7 +755,7 @@ proc drawAsk(p: GeckoPrompt) =
   if p.kind == gpFile and hasSystemFiles():
     # (the system's own picker, over the app)
     var path = ""
-    if systemFileDialog(fileOpen, path, false, "gecko-file:" & $id): geckoAnswer(id, files = ["file://" & path])
+    if systemFileDialog(fileOpen, path, false, "gecko-file:" & $id, p.accept.split(',')): geckoAnswer(id, files = ["file://" & path])
     elif not fileOpen: geckoAnswer(id, ok = false)
     return
   if p.kind == gpShare:

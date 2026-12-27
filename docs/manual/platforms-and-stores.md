@@ -177,6 +177,13 @@ service android:name=org.me.MyVpn android:permission=android.permission.BIND_VPN
     action android:name=android.net.VpnService
 ```
 
+What Android has words for is written in them, several joined by a bar
+(`android:foregroundServiceType=mediaPlayback|microphone`,
+`android:launchMode=singleTop`); a line `application
+android:allowBackup=false` sets the app's own attributes, over those
+`retroapk` gives. Permissions are asked for by the modules that are in
+the program, whatever was built in the same folder before.
+
 For Google Play, `--aab` (or `retrokit aab`) writes an Android App Bundle
 instead: the manifest and resources in aapt2's proto formats, the
 libraries of each ABI, signed with your upload key (`--key`, `--cert`);
@@ -189,6 +196,11 @@ soft keyboard while a text field has the focus, Back as Esc, pause and
 resume. A folding phone's other screen, or "Display size" changed in the settings, changes
 the app's sizes while it runs. `fullScreenWindow(true)`, for a film or a game, takes the
 system's bars away (a swipe from their edge shows them for a moment); on iOS the status bar.
+
+A dialog is a page of the app on a phone and a box over it on a tablet: `dialogPages` (`dpAuto`)
+goes by the window, under 600 across or under 480 down. Menus, drop-down lists, calendars
+and dialogs stay above the on-screen keyboard, a web page's too; for a card of your own,
+`popupFoot()` is how far down there is room.
 
 ## iOS
 
@@ -271,6 +283,9 @@ products beside WebGL 2. Retro Atelier runs as a page (`retrokit web
 examples/photo.nim --memory:2048`): a 132 MB PSD dropped on it opens in
 seconds. Input is the
 browser's: input methods, dead keys, paste, the pen, touch, the wheel;
+`fullScreenWindow(true)` in answer to a press fills the screen with the
+app's part of the page (asked for at another time, with the next press;
+the user leaves with Esc: `windowFullScreen()`);
 drops land in `/tmp/dropped`; sound plays through an AudioWorklet, video
 through the browser's own; `httpRequest` reaches the page's own site with
 a short address, other sites when they allow the page (CORS). A web view

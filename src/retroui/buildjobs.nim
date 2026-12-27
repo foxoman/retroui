@@ -20,7 +20,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, cpuinfo]
+import std/[os, strutils, cpuinfo, json, sets, times]
 
 proc inTermux*(): bool =
   ## Running in Termux (Android's terminal), or another Android shell.
@@ -85,3 +85,21 @@ proc cutNote*(jobs: int): string =
                "this one runs " & $jobs & " compiler" & (if jobs == 1: "" else: "s") &
                " at once (--jobs:1 for fewer); keep Termux in front while it builds, or " &
                "turn the limit off (BUILDING.md, \"Building on a phone or tablet\")"
+
+proc builtFrom*(cache: string): HashSet[string] =
+  ## (0.99.53, Qaws') The C files the last build in Nim's cache `cache` was made of, as Nim wrote them down
+  ## beside them (<app>.json): the cache keeps those of modules the app no longer imports, and their permissions
+  ## went into the next APK. Empty: not known.
+  var list = ""
+  var at: Time
+  for _, f in walkDir(cache):
+    if not f.endsWith(".json"): continue
+    let t = try: getLastModificationTime(f) except OSError: continue
+    if list.len == 0 or t > at: (list, at) = (f, t)
+  if list.len == 0: return
+  try:
+    for o in parseFile(list){"link"}.getElems:
+      let name = o.getStr.replace('\\', '/').rsplit('/', 1)[^1]
+      if name.endsWith(".o"): result.incl name[0 .. ^3]
+      elif name.endsWith(".obj"): result.incl name[0 .. ^5]
+  except CatchableError: result.clear()

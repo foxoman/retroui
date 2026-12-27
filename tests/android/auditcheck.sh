@@ -148,6 +148,7 @@ a exec-out screencap -p > "$dir/end.png" 2>/dev/null
 a exec-out run-as $pkg cat files/results.txt > "$dir/results.txt" 2>/dev/null
 a logcat -d 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|$pkg|retro *:|uirelays" | tail -80 > "$dir/logcat.txt"
 a shell am force-stop $pkg
-[ -s "$dir/results.txt" ] || { echo "FAIL no results from the audit check (phase $(phase))"; exit 1; }
+# (0.99.53: "no such file" is what Android 11's `cat` answers on the same line: that was taken for a pass)
+grep -q '^PASS' "$dir/results.txt" || { echo "FAIL no results from the audit check (phase $(phase))"; exit 1; }
 cat "$dir/results.txt"
 ! grep -q '^FAIL' "$dir/results.txt"

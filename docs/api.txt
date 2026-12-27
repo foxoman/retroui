@@ -1068,6 +1068,7 @@ module retroui/core
   proc beginGroup(title: string)
   proc beginInert(): InertState
   proc beginKeepSides(area: Rect)
+  proc beginKeepsKeys()
   proc beginRow(widths: openArray[int] = []; rowH = CtrlH)
   proc beginRowPx(widths: openArray[int] = []; rowH = CtrlH; scaled = false)
   proc beginWindow(open: var bool; title: string; w: int; h: int; key = ""): bool
@@ -1118,6 +1119,7 @@ module retroui/core
   proc endFrame()
   proc endInert(s: var InertState)
   proc endKeepSides()
+  proc endKeepsKeys()
   proc endRow()
   proc endWindow(): bool
   proc endWindowBox(s: var WindowBoxState)
@@ -1185,7 +1187,7 @@ module retroui/core
   proc inputToGlassStats(): tuple[n: int, median, p95, most: float]
   proc inputToScreenMs(): tuple[last, lately: float]
   proc inputToScreenStats(): tuple[n, fromSystem: int, median, p95, most: float]
-  proc interact(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false; whole = false; drags = false; sideways = false): Hit
+  proc interact(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false; whole = false; drags = false; sideways = false; holdToo = false): Hit
   proc invalidate()
   proc isCompact(): bool
   proc judderStats(): tuple[n: int, median, p95, most: float]
@@ -1284,7 +1286,9 @@ module retroui/core
   proc pluralForm(lang: string; n: int): int
   proc popFrame(): int
   proc popId()
+  proc popupFoot(): int
   proc pressWarningsSaid(): seq[string]
+  proc pressedBeside(r: Rect): bool
   proc pseudoText(s: string): string
   proc pushFrame(r: Rect; reserve = 0; inPage = false; filled = false)
   proc pushId(key: int)
@@ -1447,6 +1451,7 @@ module retroui/core
   template covering(body: untyped): untyped
   template guarded(where: string; body: untyped)
   template inert(body: untyped)
+  template keepsKeys(body: untyped)
   template keptText(key: typed; body: untyped): untyped
   template lateHeld(): int
   template lateMissed(): int
@@ -3012,6 +3017,7 @@ module retroui/gfx
   var gpuPathCover
   var gpuPathsCovered
   var gpuPathsKept
+  var gpuPictureAside
   var gpuReadBacks
   var gpuRendererRelays
   var gpuScreenAges
@@ -8717,16 +8723,17 @@ module retroui/systemfiles
   proc flushSystemFolders()
   proc hasSystemFiles(): bool
   proc hasSystemFolders(): bool
+  proc kindsAsked(patterns: openArray[string]): seq[string]
   proc pumpSystemFiles()
   proc setSystemFilesBackend(b: SystemFilesBackend)
-  proc systemFileDialog(open: var bool; path: var string; save: bool; key: string): bool
+  proc systemFileDialog(open: var bool; path: var string; save: bool; key: string; patterns: openArray[string] = []): bool
   proc systemFiles(on: bool)
   proc systemFilesNote(): string
   proc systemFilesOn(): bool
   proc systemFolderDialog(open: var bool; path: var string; key: string): bool
   proc systemFoldersOn(): bool
   type SharedFolder enum: sfPictures sfDownloads sfDocuments sfMusic sfVideos
-  type SystemFilesBackend fields: askOpen opened askSave saveTo write hand cache askFolder folderPicked putInto
+  type SystemFilesBackend fields: askOpen opened askSave saveTo write hand cache askFolder folderPicked putInto askOpenOf
 
 module retroui/systemimage
   const systemImageExts
@@ -9296,6 +9303,8 @@ module retroui/typeset
   proc ascentFactor(): float32
   proc ascentFactor(id: FaceId; withGap = false): float32
   proc asciiCarry(em: var float32; prev: var int; s: openArray[char]; base = fSans)
+  proc asciiWidthEm(s: string; base: FaceId): float32
+  proc askSystemAgain(): bool
   proc bidiInfo(s: string; rtl = -1): tuple[cps: seq[int], levels: seq[int8], rtlPara: bool]
   proc builtinFace(id: FaceId): bool
   proc carried(id: FaceId): bool
@@ -9344,6 +9353,7 @@ module retroui/typeset
   proc systemFontBytes(): int64
   proc systemFontsUsed(): seq[string]
   proc systemGlyph(cp: int; bold = false; italic = false): (FaceId, int)
+  proc systemLetterMisses(): int
   proc systemLettersDrawn(): int
   proc systemLookBusy(): bool
   proc systemLookTake(): bool
@@ -9757,6 +9767,7 @@ module retroui/uirelays/services
   proc filesOfUriList(text: string): seq[string]
   proc folderName(name: string): string
   proc frameMenuItemChosen(): bool
+  proc fullScreenIs(on: bool)
   proc fullScreenWindow(on = true)
   proc hdropOfFiles(paths: openArray[string]): string
   proc keepWindowPlace(x: int; y: int; w: int; h: int; askedW: int; askedH: int)

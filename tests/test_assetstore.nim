@@ -504,6 +504,12 @@ block network:
     let lost = fetchAsync(base & "no-such-file-here.json", group = 9)
     let got = waitFor(5, 90)
     doAssert got.len == 5, $got.len
+    # (0.99.53: a site that is busy says nothing of the kit)
+    for r in got:
+      for said in ["429", "500", "502", "503", "504", "(6)", "(7)", "(28)", "(35)", "(56)"]:
+        if said in r.error:
+          echo "GitHub is busy (", r.error, "): its downloads are not tested"
+          break network
     for r in got:
       if r.ticket == lost:
         doAssert r.path == "" and "404" in r.error, r.error

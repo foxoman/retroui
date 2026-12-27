@@ -1,9 +1,9 @@
 ## Unit checks of the APK builder's own SHA-256, CRC-32 and PNG writer, and
 ## of the Android sysroot it carries (APKs without the NDK).
 
-import std/[strutils, os, osproc, algorithm, sequtils]
+import std/[strutils, os, osproc, algorithm, sequtils, sets]
 import ../src/retroapk {.all.}
-import retroui/[appicon, rsa, zip, androiddex]
+import retroui/[appicon, rsa, zip, androiddex, buildjobs]
 from retroui/sign import jarSign
 from retroui/sha2 import sha256Hex
 import retroui/symbolize
@@ -486,8 +486,49 @@ block permissionsFromCode:
   for (p, why) in permissionsOfCode([dir]): names.add p.replace("android.permission.", "")
   doAssert "RECORD_AUDIO" in names and "POST_NOTIFICATIONS" in names and "CAMERA" notin names,
            "what the app asks for: " & $names
+  # (0.99.53, Qaws': a module the app no longer imports, its C still in Nim's cache: not the program's, as Nim's
+  # own list of what it linked says)
+  writeFile(dir / "@pretroui@sservice.nim.c", "void startService_u7__OOZsrcZretrouiZservice(void) {}\n")
+  writeFile(dir / "app.json", """{"link": ["/x/nimcache/@pretroui@sallow.nim.c.o", "C:\\\\x\\\\@mapp.nim.c.obj"]}""")
+  doAssert "@pretroui@sallow.nim.c" in builtFrom(dir) and "@mapp.nim.c" in builtFrom(dir), $builtFrom(dir)
+  names.setLen(0)
+  for (p, why) in permissionsOfCode([dir]): names.add p.replace("android.permission.", "")
+  doAssert "RECORD_AUDIO" in names and not names.anyIt(it.startsWith("FOREGROUND_SERVICE")),
+           "an old module's permissions are not the app's: " & $names
+  writeFile(dir / "app.json", """{"link": ["/x/@pretroui@sservice.nim.c.o"]}""")
+  names.setLen(0)
+  for (p, why) in permissionsOfCode([dir]): names.add p.replace("android.permission.", "")
+  doAssert names.anyIt(it.startsWith("FOREGROUND_SERVICE")) and "RECORD_AUDIO" notin names, $names
   removeDir(dir)
 echo "apk: permissions from the code ok"
+
+block manifestWords:
+  # (0.99.53, Qaws': flags as Android writes them, and <application>'s own attributes)
+  let e = parseManifestEntries("""
+application android:allowBackup=false android:label=Mine
+service android:name=org.me.Play android:foregroundServiceType=mediaPlayback|specialUse
+activity android:name=org.me.Second android:launchMode=singleTask android:screenOrientation=sensorLandscape android:configChanges=orientation|screenSize|0x1000 android:windowSoftInputMode=stateHidden|adjustResize
+""")
+  proc attr(n: XNode; name: string): XAttr =
+    for a in n.attrs:
+      if a.name == name: return a
+    doAssert false, "no " & name
+  doAssert e[1].attr("foregroundServiceType").data == 0x40000002'u32
+  doAssert e[2].attr("launchMode").data == 2 and e[2].attr("screenOrientation").data == 6
+  doAssert e[2].attr("configChanges").data == 0x1480 and e[2].attr("windowSoftInputMode").data == 0x12
+  var m = XNode(name: "manifest", kids: @[XNode(name: "application", attrs: @[
+    XAttr(name: "label", android: true, resId: 0x01010001'u32, kind: TString, str: "App")])])
+  doAssert m.mergeEntries(e) == 3
+  doAssert m.kids.len == 1 and m.kids[0].kids.len == 2, "the service and the activity in it, no second <application>"
+  doAssert m.kids[0].attr("label").str == "Mine" and m.kids[0].attr("allowBackup").data == 0, "over retroapk's own"
+  doAssert axml(m).len > 200
+  for (bad, why) in [("service android:name=a android:foregroundServiceType=music", "knows no music"),
+                     ("activity android:name=a android:launchMode=singleTsk", "singleTask")]:
+    try:
+      discard parseManifestEntries(bad)
+      doAssert false, bad
+    except ValueError as x: doAssert why in x.msg, x.msg
+echo "apk: flags and <application>'s attributes ok"
 
 # ---- the adaptive icon, a TV's banner, the launcher's shortcuts (0.99) ---------------------------
 
@@ -730,6 +771,13 @@ service android:name=org.lib.Sync
   let got3 = resolveMaven(@["org.t:app:1.0"])
   doAssert got3.mapIt(it[0].artifact & ":" & it[0].version).sorted == @["app:1.0", "dep:1.10", "mid:3.1"]
   mavenOffline = false
+  # (0.99.53: Maven Central that does not answer -- no one at that port --: its mirror)
+  putEnv("RETRO_MAVEN_CACHE", dir / "cache5")
+  let central = mavenCentral
+  mavenCentral = ["http://127.0.0.1:9/maven2", "file://" & repo]
+  mavenRepoArgs = @[dir / "none"]
+  doAssert mavenFile(("org.t", "mid", "3.1"), "jar").endsWith("mid-3.1.jar") and mavenRepos()[^1] == "file://" & repo
+  mavenCentral = central
   mavenRepoArgs.setLen(0)
   delEnv("RETRO_MAVEN_REPOS")
   delEnv("RETRO_MAVEN_CACHE")

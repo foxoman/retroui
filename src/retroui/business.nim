@@ -231,9 +231,9 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
                else: rect(prev.x + prev.w + 2, head.y, next.x - prev.x - prev.w - 4, head.h)
   if enabled:
     # the month arrows (a click or a tap), the wheel over the month; the title: the months, the years
-    if interact(id + 1, prev, focusable = false).clicked: st.scrollX -= step
-    if interact(id + 2, next, focusable = false).clicked: st.scrollX += step
-    if interact(id + 4, titleR, focusable = false).clicked and view < 2: st.aux = view + 1
+    if interact(id + 1, prev, focusable = false, holdToo = true).clicked: st.scrollX -= step
+    if interact(id + 2, next, focusable = false, holdToo = true).clicked: st.scrollX += step
+    if interact(id + 4, titleR, focusable = false, holdToo = true).clicked and view < 2: st.aux = view + 1
     if canInput() and mouseIn(r) and wheeled() and not ui.wheelUsed:
       ui.wheelUsed = true
       st.scrollX -= ui.wheel * step
@@ -588,7 +588,7 @@ proc datePicker*(d: var Date; w = 0; enabled = true): bool {.discardable.} =
   if ui.popup == popId:
     let (cw, chh, _, _) = calendarSize()
     var pr = rect(r.x, r.y + r.h - 1, cw, chh)
-    if pr.y + pr.h > ui.h: pr.y = r.y - chh + 1
+    if pr.y + pr.h > popupFoot(): pr.y = max(0, r.y - chh + 1)
     if pr.x + pr.w > ui.w: pr.x = max(0, ui.w - pr.w)
     pushLayer(LayerPopup)
     ui.popupRectNow = pr
@@ -3032,7 +3032,7 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
   if accessOn: accessBegin(arToolBar, "", r, takesLabel = true)
   if first > 0:
     let br = rect(x, r.y + 2, textWidth("<<") + 2 * pad, r.h - 4)
-    let hit = interact(id + 99, br, focusable = false, enabled = enabled)
+    let hit = interact(id + 99, br, focusable = false, enabled = enabled, holdToo = true)
     if hit.showsHover or hit.down:
       fill(br, th.face)
       if hit.down: sunken(br) else: raised(br, 1)
@@ -3045,7 +3045,7 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
     x += sepW
   for i in first .. parts.high:
     let br = rect(x, r.y + 2, widths[i], r.h - 4)
-    let hit = interact(id + uint32(i), br, focusable = false, enabled = enabled)
+    let hit = interact(id + uint32(i), br, focusable = false, enabled = enabled, holdToo = true)
     let lastOne = i == parts.high
     if hit.showsHover or hit.down:
       fill(br, th.face)
@@ -4073,7 +4073,7 @@ proc link*(caption: string; enabled = true; url = ""): bool {.discardable.} =
   let tw = if ls: textWidth(caption, st) else: textWidth(caption)
   let r = place(tw + 2, (if ls: lineHeight(st) else: FontH) + 2)
   let id = idOf(caption)
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     if hit.hover and canHover(): ui.cursor = curHand
     spaceKey(id, hit)
@@ -4355,7 +4355,11 @@ proc fileDialog*(open: var bool; path: var string; mode = fmOpen;
   else:
     # (a phone, when the app asked for it: the system's own picker)
     if mode != fmFolder and systemFilesOn():
-      return systemFileDialog(open, path, mode == fmSave, "fileDialog:" & title)
+      if not open: return systemFileDialog(open, path, mode == fmSave, "fileDialog:" & title)
+      var pats: seq[string]
+      for f in filters:
+        for p in patternsOf(f): pats.add p
+      return systemFileDialog(open, path, mode == fmSave, "fileDialog:" & title, pats)
     if mode == fmFolder and systemFoldersOn():
       return systemFolderDialog(open, path, "fileDialog:" & title)
     pumpSystemFiles()

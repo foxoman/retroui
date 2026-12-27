@@ -162,6 +162,7 @@ A push button; true when clicked. `isDefault` = Enter clicks it.
 `accent`: in the scheme's accent colours -- the button that matters
 most, one a window. `style`: its label's (`style(bold = true, size =
 1.3)`): the button grows with it; `h`: its height, else by its text.
+`w`: as wide as its words (0), `w` pixels, or the rest of its line (-1, 0.99.53).
 
 ```nim
 proc button*(label: string; pic: ButtonPic; look = blTextBeside; isDefault = false;

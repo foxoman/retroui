@@ -1,5 +1,74 @@
 # Changes
 
+## 0.99.53
+
+A large page is laid out and recorded seven times faster, what Qaws 1.3 found is in the kit, `pictureOnGpu` works
+on every system, full screen in the browser too.
+
+**Faster**
+
+After reading [BloodUI](https://github.com/Mail-0/BloodUI), whose table of 3,000 rows is GPUI's dashboard: the same
+table made with the kit's controls, every row laid out, none left out (`tests/bench_table.nim`, one core of my build machine).
+
+| A frame made from nothing | 0.99.52 | 0.99.53 |
+|---|---|---|
+| 3,000 rows | 4.2 ms | 0.6 ms |
+| 300 rows | 0.36 ms | 0.09 ms |
+| 30 rows | 0.045 ms | 0.02 ms |
+
+A usual page (a menu, tabs, fields, a list) takes a third to a half less in Glass, about a quarter less in Lumen, a fifth less in Harmony, a little
+less in Classic. It is time a phone does not spend at each frame of a scrolled page.
+
+- **What cannot be seen is let go of first**: a round shape or a line of text outside the clip is no longer worked out before it is
+  dropped.
+- **A round shape is recorded by two corners**; its curve was made of forty points, for each button, card and shadow, and the GPU used none of
+  them. A see-through rectangle is one now too.
+- **The table of a frame's ids grows.** It had 512 places for good: on a longer page two controls of one name could have one id --
+  a press on one was a press on the other -- and each new id was looked for in all of them.
+- A text is read once, eight letters at a time, where it was read four times letter by letter.
+
+**From Qaws 1.3**
+
+- **A tablet's dialogs are boxes again.** They filled the screen on every phone and tablet; now only where the window is as narrow
+  as a phone's (under 600) or less than 480 high. `dialogPages = dpPages` keeps the old way.
+- **Menus, lists, calendars and dialogs stay above the keyboard**, a web page's keyboard too. `popupFoot()`: how far down there is room.
+- **`keepsKeys: ...`**: the controls in it -- a bar of tools over a page, a find bar's arrows -- leave the keyboard and the focus where they are.
+- **A button held half a second still presses when it is let go of**, as every phone's does: it counted as a long press and nothing
+  came of it. Buttons, check boxes, switches, links, chips, a phone's tabs. Not when a menu opened from it. `interact(id, r, holdToo = true)`
+  for a control of your own.
+- `pressedBeside(r)`: a press that is not on `r`, one on a web page or a video under the app too -- to close something of your own.
+- What floats (`beginFloating`) takes the presses on all of its place: one between two of its buttons went to the page under it.
+- **`button("Open", w = -1)`** fills the rest of its line; picture buttons and glass ones as well.
+- `pointerIsFinger` is true for a finger on a phone and a tablet from the first touch.
+- **A window drawn at a new size could stay stretched or empty** until something moved: Android refuses a frame of the size before,
+  and says so only in its log. The window is drawn again a moment after its size stands.
+- A letter looked for while the size changes, and not found, is looked for once more.
+- **What was typed is there as the app is paused**: the word still being composed is in its box before the app is told.
+- **The system's own file pickers show the kinds you asked for** (`fileDialog`, `filePicker` with `["*.pdf", "*.png"]`), and
+  a page's `accept` in GeckoView too.
+- `retroapk`: `manifest.txt` takes Android's words (`android:launchMode=singleTask`, `android:configChanges=orientation|screenSize`) and many more
+  attributes; a line `application android:allowBackup=false` is put over retroapk's own.
+- The permissions of an APK come from the modules that are in the program. A build in a used cache folder could ask for the camera of an app
+  built there before.
+
+**`pictureOnGpu` on every system**
+
+- It gave `nil` with Metal, Direct3D, WebGPU, WebGL and OpenGL ES 2, so a page that curls (Daftar's) was drawn the slow way
+  there. Where the system's API cannot read the window back, the picture is drawn aside and kept. The same pixels.
+
+**Full screen in the browser**
+
+- **`fullScreenWindow(true)` fills the screen with the app's part of the page.** A browser gives the screen to a press alone: asked
+  outside one, it comes with the next. The user leaves with Esc, and `windowFullScreen()` knows it.
+
+**Builds**
+
+- `retroapk --maven`: when Maven Central turns a computer away (a CI asks much), its mirror is asked.
+- My CI does not fail for a site that is away for a minute: the libraries are kept from run to run, fetches are tried again, nimble
+  asks for no list of packages the kit does not need. Two programs of 0.99.52's release were missing for that.
+- The Mac's performance check called a scene worse for the runner's own stops, in a scene that had become twice as fast. It knows
+  them now.
+
 ## 0.99.52
 
 GeckoView's pages with all Qaws has, tried in an emulator; my four apps out of the kit's examples and into the

@@ -42,6 +42,13 @@ setSystemFilesBackend SystemFilesBackend(
   cache: (proc (): string = dir))
 doAssert hasSystemFiles() and systemFilesOn()
 
+# ---- only some kinds (0.99.53)
+doAssert kindsAsked(["*.png", "*.JPG", "*.jpeg"]) == @["image/png", "image/jpeg"]
+doAssert kindsAsked(["image/*", ".pdf"]) == @["image/*", "application/pdf"], "a web page's own words for them"
+doAssert kindsAsked(["*.png", "*.*"]).len == 0 and kindsAsked(["*"]).len == 0 and kindsAsked(["*/*"]).len == 0, "any"
+doAssert kindsAsked(["*.m3u"]).len == 0, "one phones have no one name for: any, or it could not be picked"
+doAssert kindsAsked([]).len == 0
+
 block opening:
   let copy = dir / "letter.txt"
   writeFile(copy, "dear")
@@ -184,6 +191,21 @@ block folders:
   doAssert not systemFolderDialog(open, path, "pkg2")
   folderAnswer = "\1"
   doAssert not systemFolderDialog(open, path, "pkg2") and not open
+
+# ---- a picker that can show some kinds only (0.99.53: Android's, iOS's) is asked so
+block someKinds:
+  var got: seq[string]
+  setSystemFilesBackend SystemFilesBackend(
+    askOpen: (proc (): bool = (got = @["any"]; true)), opened: (proc (): string = ""),
+    askOpenOf: (proc (kinds: seq[string]): bool = (got = kinds; true)),
+    askSave: (proc (name, mime: string): bool = true), saveTo: (proc (): string = ""),
+    write: (proc (origin, path: string): bool = true), cache: (proc (): string = dir))
+  var path = ""
+  for (key, pats, want) in [("a", @["*.png"], @["image/png"]), ("b", @[], @["any"]), ("c", @["image/*"], @["image/*"]),
+                            ("d", @["*.png", "*.xyz"], @["any"])]:
+    var open = true
+    discard systemFileDialog(open, path, false, key, pats)
+    doAssert got == want, key & ": " & $got
 
 removeDir(dir)
 echo "test_systemfiles: ok"

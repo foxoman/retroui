@@ -212,6 +212,23 @@ Drawn by: GPU: llvmpipe (LLVM 20.1.2, 256 bits) (OpenGL). Start to the first fra
 | lottie | 16.2 ms | 17.1 ms | 4.03 ms | 9 | 200 | 480000 (0.99.24: 0) | 117.5 MB |
 | turned | 33.1 ms | 47.8 ms | 1.89 ms | 1 | 12000 | 0 | 113.6 MB |
 
+## A table of 3,000 rows (0.99.53)
+
+The table GPUI measures itself with, made with the kit's controls: an order's number, a round of initials, a name, a status in a pill,
+a bar, an amount; 1280 x 800, everything laid out and recorded in each frame, rows out of sight too (`nim c -r -d:release tests/bench_table.nim`; one core of the
+machine above, no pixel drawn).
+
+| Rows | 0.99.52 | 0.99.53 |
+|---|---|---|
+| 30 | 0.045 ms | 0.02 ms |
+| 300 | 0.36 ms | 0.09 ms |
+| 3,000 | 4.2 ms | 0.6 ms |
+
+[BloodUI](https://github.com/Mail-0/BloodUI), a toolkit in a language of its own with no window and no pixels yet, gives 0.073 and 4.9 ms for 30 and
+3,000 rows, and 0.95 and 78 ms for GPUI -- on its author's machine, so not to be set beside these line by line. What reading it gave:
+let go of what is out of sight before anything is worked out for it, and hash and measure a text in one go. A list that knows its rows' height
+draws only those in sight (`visibleRows`, `grid`), and its length costs nothing.
+
 ## On your devices (0.99.5)
 
 The tables above are this machine's: Mesa's Vulkan and OpenGL drawn by the processor (lavapipe,

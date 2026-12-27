@@ -64,6 +64,9 @@ type
       ## The file at `path` written into the folder `folder` of `tree` as `name` (over the one so
       ## named there); `path` "": a folder made there (or the one so named). Its document ("":
       ## it could not be).
+    askOpenOf*: proc (kinds: seq[string]): bool
+      ## (0.99.53) As `askOpen`, only documents of these kinds -- MIME types, "image/*" -- shown; nil: the system
+      ## cannot be asked so, every kind is shown.
   WatchedFolder = object
     path, tree, root: string
     sent: seq[(string, (int64, Time))]   # (each file as it was last handed over)
@@ -133,6 +136,33 @@ proc mimeOf(name: string): string =
   of ".json": "application/json"
   of ".zip": "application/zip"
   else: "application/octet-stream"
+
+proc kindsAsked*(patterns: openArray[string]): seq[string] =
+  ## (0.99.53, Qaws') The kinds of document the system's picker shows for a dialog's `patterns`: "*.png" is image/png,
+  ## and a MIME type ("image/*", what a web page's file button gives) is itself. None: any kind -- what "*.*" says,
+  ## and an extension phones have no one name for (a playlist, a CSV): shown by a wrong name it could not be picked.
+  for p in patterns:
+    let p = p.strip.toLowerAscii
+    var kind = ""
+    if '/' in p and not p.startsWith("*") and p.count('/') == 1 and p[^1] != '/': kind = p
+    else:
+      kind = case (if p.startsWith(".") and p.count('.') == 1: p else: p.splitFile.ext)     # (".pdf" too, as a page says it)
+        of ".png": "image/png"
+        of ".jpg", ".jpeg": "image/jpeg"
+        of ".gif": "image/gif"
+        of ".webp": "image/webp"
+        of ".heic": "image/heic"
+        of ".heif": "image/heif"
+        of ".pdf": "application/pdf"
+        of ".mp3": "audio/mpeg"
+        of ".mp4": "video/mp4"
+        of ".webm": "video/webm"
+        of ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        of ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        of ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        else: ""
+    if kind.len == 0: return @[]
+    if kind notin result: result.add kind
 
 proc watch(path, origin: string; fresh: bool) =
   for i in countdown(watched.high, 0):
@@ -234,11 +264,13 @@ proc pumpSystemFiles*() =
       ok = backend.hand(w.path)
     if not ok: note = "Could not save \"" & w.path.extractFilename & "\" where it came from."
 
-proc systemFileDialog*(open: var bool; path: var string; save: bool; key: string): bool =
+proc systemFileDialog*(open: var bool; path: var string; save: bool; key: string;
+                       patterns: openArray[string] = []): bool =
   ## An Open or Save As through the system's picker while `open`: true
   ## once, with `path` set to a file of the app's own to read or to write
   ## (`fileDialog` and `filePicker` call it when `systemFilesOn`). `key`
-  ## tells one dialog of an app from another.
+  ## tells one dialog of an app from another. (0.99.53) `patterns`: only these files offered to open, `["*.png"]` or
+  ## `["image/*"]` (`kindsAsked`).
   pumpSystemFiles()
   if not open:
     if picking == key: picking = ""
@@ -249,7 +281,8 @@ proc systemFileDialog*(open: var bool; path: var string; save: bool; key: string
   if not save:
     if picking != key:
       picking = key
-      if not backend.askOpen():
+      let kinds = if backend.askOpenOf != nil: kindsAsked(patterns) else: @[]
+      if not (if kinds.len > 0: backend.askOpenOf(kinds) else: backend.askOpen()):
         picking = ""
         open = false
       return false
@@ -344,6 +377,7 @@ when androidApp:
   proc gave(r: string): string = (if r == "\0": "\1" else: r)
 
   proc droidAskOpen(): bool = systemCall("pickOpen", "0") == "1"
+  proc droidAskOpenOf(kinds: seq[string]): bool = systemCall("pickOpen", "0\t" & kinds.join("\t")) == "1"
   proc droidOpened(): string = gave(systemCall("picked", ""))
   proc droidAskSave(name, mime: string): bool =
     systemCall("pickSave", name.multiReplace(("\t", " "), ("\n", " ")) & "\t" & mime) == "1"
@@ -386,7 +420,7 @@ when androidApp:
   setSystemFilesBackend SystemFilesBackend(askOpen: droidAskOpen, opened: droidOpened, askSave: droidAskSave,
                                            saveTo: droidSaveTo, write: droidWrite, cache: droidCache,
                                            askFolder: droidAskFolder, folderPicked: droidFolderPicked,
-                                           putInto: droidPutInto)
+                                           putInto: droidPutInto, askOpenOf: droidAskOpenOf)
 
 # ---- iOS -------------------------------------------------------------------------------
 
@@ -442,14 +476,34 @@ when defined(ios):
     objcSend(void, root, "presentViewController:animated:completion:", vc, true, nil)
     true
 
-  proc iosAskOpen(): bool =
-    # (any kind of document, given as a copy the app may read)
-    let kinds = objcSend(ObjcId, objcClass("NSArray"), "arrayWithObject:", nsString("public.item"))
+  proc iosAskOf(types: seq[string]): bool =
+    # (given as a copy the app may read)
+    let kinds = objcSend(ObjcId, objcClass("NSMutableArray"), "array")
+    for t in types: objcSend(void, kinds, "addObject:", nsString(t))
     let cls = objcClass("UIDocumentPickerViewController")
     if cls == nil: return false
     iosOpened = ""
     iosExporting = false
     present(objcSend(ObjcId, objcSend(ObjcId, cls, "alloc"), "initWithDocumentTypes:inMode:", kinds, 0))
+
+  proc iosAskOpen(): bool = iosAskOf(@["public.item"])      # (any kind of document)
+
+  proc iosAskOpenOf(kinds: seq[string]): bool =
+    var types: seq[string]
+    let utt = objcClass("UTType")                           # (iOS 14 on)
+    for k in kinds:
+      var t = case k
+        of "image/*": "public.image"
+        of "video/*": "public.movie"
+        of "audio/*": "public.audio"
+        of "text/*": "public.text"
+        else: ""
+      if t.len == 0 and utt != nil:
+        let u = objcSend(ObjcId, utt, "typeWithMIMEType:", nsString(k))
+        if u != nil: t = toNim(objcSend(ObjcId, u, "identifier"))
+      if t.len == 0: return iosAskOpen()
+      types.add t
+    iosAskOf(types)
 
   proc iosTaken(): string =
     result = iosOpened
@@ -465,7 +519,8 @@ when defined(ios):
 
   proc iosCache(): string = getTempDir()
 
-  setSystemFilesBackend SystemFilesBackend(askOpen: iosAskOpen, opened: iosTaken, hand: iosHand, cache: iosCache)
+  setSystemFilesBackend SystemFilesBackend(askOpen: iosAskOpen, opened: iosTaken, hand: iosHand, cache: iosCache,
+                                           askOpenOf: iosAskOpenOf)
 
 # ---- a copy where the user finds it ---------------------------------------------------
 

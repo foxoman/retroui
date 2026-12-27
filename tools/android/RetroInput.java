@@ -172,6 +172,15 @@ public class RetroInput extends View {
     return null;
   }
 
+  /** (0.99.53, Qaws') The app goes away -- the home screen, another app, the system may end it there --: the word the
+   *  keyboard still composes is settled into its box now, or it is lost with the app (on the UI thread). */
+  static void settle(Activity a) {
+    if (view == null || last == null || view.composing.length() == 0) return;
+    last.finishComposingText();
+    InputMethodManager imm = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
+    if (imm != null) imm.restartInput(view);       // (it no longer composes that word when one comes back)
+  }
+
   /** The keyboard the field wants now: shown so from now on (on the UI thread). */
   static void setKind(Activity a, int k, int e) {
     if (k == kind && e == enter) return;

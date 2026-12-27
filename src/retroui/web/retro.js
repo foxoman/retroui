@@ -664,7 +664,8 @@ class Retro {
 const CURSORS = ["default", "default", "text", "wait", "crosshair", "pointer", "ns-resize",
                  "ew-resize", "nwse-resize", "nesw-resize", "move"];
 const EV = { move: 1, down: 2, up: 3, wheel: 4, keyDown: 5, keyUp: 6, text: 7, resize: 8,
-             focus: 9, blur: 10, hide: 11, show: 12, compose: 13, leave: 14, close: 15, drop: 16 };
+             focus: 9, blur: 10, hide: 11, show: 12, compose: 13, leave: 14, close: 15, drop: 16,
+             full: 17 };
 
 class RetroWeb {
   constructor(root) {
@@ -720,6 +721,29 @@ class RetroWeb {
     this.askedAt = performance.now();
     this.events.push(e);
     this.schedule();
+    if (this.wantFull && (e.kind === EV.up || e.kind === EV.keyDown)) this.fullScreen(true);
+  }
+  // (0.99.53) The whole screen for the app's part of the page, and back (`fullScreenWindow`). A browser gives it
+  // to a press alone: asked for outside one, it is taken with the next. "0": there is none here.
+  fullScreen(on) {
+    const root = this.root, ask = root.requestFullscreen || root.webkitRequestFullscreen;
+    const isOn = () => (document.fullscreenElement || document.webkitFullscreenElement) === root;
+    const told = () => this.push({ kind: EV.full, x: isOn() ? 1 : 0 });
+    if (!this.fullHeard) {
+      this.fullHeard = true;
+      for (const n of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(n, told);
+    }
+    this.wantFull = false;
+    if (!on) {
+      if (isOn()) Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {});
+      return "1";
+    }
+    if (!ask || document.fullscreenEnabled === false) return "0";
+    if (isOn()) return "1";
+    const act = navigator.userActivation;
+    if (act && !act.isActive) { this.wantFull = true; return "1"; }
+    Promise.resolve(ask.call(root, { navigationUI: "hide" })).catch(told);
+    return "1";
   }
   mods(e) {
     let m = 0;
@@ -2009,9 +2033,7 @@ registerProcessor("retro-sound", RetroSound);`;
       return r;
     }
     case "fullscreen":
-      if (arg === "1") { if (this.root.requestFullscreen) this.root.requestFullscreen().catch(() => {}); }
-      else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      return "1";
+      return this.fullScreen(arg === "1");
     case "beep": {
       if (typeof AudioContext === "undefined") return "0";
       const c = st.beepCtx = st.beepCtx || new AudioContext();

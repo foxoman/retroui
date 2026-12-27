@@ -9,8 +9,8 @@
 ##
 ## Run `retroios --help` for every option.
 
-import std/[os, osproc, strutils, parseopt]
-import retroui/[appicon, applewhy]
+import std/[os, osproc, strutils, parseopt, sets]
+import retroui/[appicon, applewhy, buildjobs]
 from retroui/macapp import ipaOf, MacError
 
 const Usage = """
@@ -239,18 +239,22 @@ proc main() =
   # proc's C name its own followed by "_": Nim 2.0's "audioView__..." and 2.4's "audioView_u12__..."
   # alike, 0.99.12)
   var audio = false
+  let now = builtFrom(work / "nimcache")       # (0.99.53: not those of a module no longer imported)
+  template isNow(f: string): bool = now.len == 0 or f.extractFilename in now
   for f in walkFiles(work / "nimcache" / "*media.nim.c"):
+    if not isNow(f): continue
     let c = readFile(f)
     if "audioView_" in c or "audioPlayer_" in c: audio = true
   # (0.99.12: the app goes into the small window -- pictureInPicture, setAutoPip --: it plays on
   # in the background, as iOS asks of an app with one)
   for f in walkFiles(work / "nimcache" / "*apple_ios.nim.c"):
+    if not isNow(f): continue
     let c = readFile(f)
     if "iosPipStart_" in c or "iosPipAuto_" in c: audio = true
   # (the app schedules a background check: its task in the Info.plist, else iOS stops the app)
   var bgcheck = false
   for f in walkFiles(work / "nimcache" / "*bgcheck.nim.c"):
-    if "submitTask_" in readFile(f): bgcheck = true
+    if isNow(f) and "submitTask_" in readFile(f): bgcheck = true
   writeFile(outDir / "Info.plist",
             infoPlist(name, id, exe, version, code, minIos, simulator, audio, cleartext, links, bgcheck, why))
   writeFile(outDir / "PkgInfo", "APPL????")

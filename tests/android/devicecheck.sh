@@ -187,7 +187,7 @@ adb logcat -d < /dev/null 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|
   | tail -80 > "$dir/logcat.txt"
 if grep -q "FATAL EXCEPTION" "$dir/logcat.txt"; then extra="$extra
 FAIL the system says the app stopped (logcat.txt)"; fi
-[ -s "$dir/results.txt" ] || { echo "no results from the device check"; printf '%s\n' "$extra"; exit 1; }
+grep -q "^PASS" "$dir/results.txt" || { echo "no results from the device check"; printf '%s\n' "$extra"; exit 1; }
 printf '%s\n' "$extra" | sed '/^$/d' >> "$dir/results.txt"
 cat "$dir/results.txt"
 ! grep -q '^FAIL' "$dir/results.txt"

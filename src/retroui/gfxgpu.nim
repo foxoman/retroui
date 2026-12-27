@@ -3325,11 +3325,15 @@ proc gpuOverlay(r: Rect) =
   lastBatches = keepB
   screenStale = true
 
+var gpuPictureAside* = false
+  ## (0.99.53, for tests) `pictureOnGpu` made by way of a texture aside, as where the GPU's API cannot read a
+  ## picture's colors in another order, on one that can.
+
 proc gpuDrawnInto(b: Bitmap): bool =
   ## (`pictureOnGpu`) What was just recorded -- the window's layers -- drawn into `b`'s own texture,
   ## as big as the window, made here the first time; false where the GPU cannot.
   when tinyNoGpu: return false
-  if not gpuOn or be.asPicture == nil or gpuGen < 0 or not gpuCaps.targets or fbW > maxTex or fbH > maxTex: return false
+  if not gpuOn or gpuGen < 0 or not gpuCaps.targets or fbW > maxTex or fbH > maxTex: return false
   if not be.ready() or be.generation() != gpuGen or maskAtlas.tex == Tex(0): return false
   let key = cast[pointer](b)
   var t = Tex(0)
@@ -3339,9 +3343,14 @@ proc gpuDrawnInto(b: Bitmap): bool =
     gpuLetGo(b)
     t = newTex(fbW, fbH, tkTarget, nil)
     if t == Tex(0): return false
-    if not be.asPicture(t):
-      be.freeTexture(t)
-      return false
+  # (0.99.53: the renderer writes red first, a picture is read blue first. OpenGL and Vulkan are told to read this
+  # one so; where there is no such thing -- Metal, Direct3D, WebGPU, WebGL, OpenGL ES 2 -- it is drawn into a texture
+  # aside, and that one drawn as a picture into `t`: the two change places on the way, no shader of its own)
+  let aside = be.asPicture == nil or gpuPictureAside or not be.asPicture(t)
+  let into = if aside: fxTexture(fbW, fbH, tkTarget) else: t
+  if into == Tex(0):
+    be.freeTexture(t)
+    return false
   let wasDirect = directPart
   directPart = true                      # (not the screen's frame: `gpuOverlay` draws none of it again)
   verts.setLen(0)
@@ -3349,12 +3358,19 @@ proc gpuDrawnInto(b: Bitmap): bool =
   batches.setLen(0)
   bandClip = rect(0, 0, fbW, fbH)
   partScissor = Rect()
-  be.target(t, true)
+  be.target(into, true)
   be.clip(Rect())
   be.clear(clearColor and 0xFFFFFF'u32, 255'u8)
   for l in 0 ..< MaxLayers:
     for c in layers[l]: gpuCmd(c)
   flushDraw()
+  if aside:
+    be.target(t, true)
+    be.clip(Rect())
+    be.clear(0'u32, 255'u8)
+    quad(0, 0, float32(fbW), float32(fbH), 0, 1, 1, 0, 0'u32, 255, ModeBitmap, bandClip, tex = into)
+    flushDraw()
+    fxGiveBack(into, fbW, fbH, tkTarget)
   be.target(Tex(0), true)
   directPart = wasDirect
   b.w = fbW

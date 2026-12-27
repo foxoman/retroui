@@ -889,6 +889,7 @@ dl.google.com/android/maven2 in one folder). It needs the Android SDK's tools: a
 (repeatable) fetches the library and what it needs from Google's Maven and Maven Central -- the
 POMs read, a library two ask for in two versions taken at the newer, as Gradle takes it -- into a
 cache (`$RETRO_MAVEN_CACHE`, else the user's cache folder) and puts each in as `--aar` does;
+Maven Central's mirror is asked where Central itself does not answer (0.99.53);
 `$RETRO_MAVEN_REPOS` names other repositories instead (space separated, `file://` ones too);
 `--maven-repo:URL` or `--maven-repo:FOLDER` (0.99.3, repeatable) one more, asked first -- a
 company's repository, a folder laid out as a Maven repository with what the others lack (a

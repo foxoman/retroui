@@ -30,7 +30,7 @@ mkdir -p "$work/jars" "$work/rules" "$work/stub/org/retro" "$work/stubc" "$work/
 # ExifInterface they use
 aar() {  # group artifact version
   path=$(echo "$1" | tr . /)/$2/$3/$2-$3.aar
-  curl -sfL -o "$work/$2.aar" "$google/$path" || { echo "cannot get $2 $3"; exit 1; }
+  curl -sfL --retry 6 -o "$work/$2.aar" "$google/$path" || { echo "cannot get $2 $3"; exit 1; }
   unzip -q -o "$work/$2.aar" classes.jar -d "$work/$2" && mv "$work/$2/classes.jar" "$work/jars/$2.jar"
   unzip -q -o "$work/$2.aar" proguard.txt -d "$work/$2" 2>/dev/null &&
     mv "$work/$2/proguard.txt" "$work/rules/$2.pro" || true
@@ -40,17 +40,17 @@ for a in common container datasource decoder extractor database exoplayer exopla
 done
 aar androidx.exifinterface exifinterface 1.3.6
 # (androidx.annotation's, compiled against only: the FFmpeg extension's @Nullable)
-curl -sfL -o "$work/annotation.jar" "$google/androidx/annotation/annotation/1.5.0/annotation-1.5.0.jar" ||
+curl -sfL --retry 6 -o "$work/annotation.jar" "$google/androidx/annotation/annotation/1.5.0/annotation-1.5.0.jar" ||
   { echo "cannot get androidx.annotation"; exit 1; }
 if [ -n "$GUAVA_JAR" ]; then
   cp "$GUAVA_JAR" "$work/jars/guava.jar"
   [ -n "$FAILUREACCESS_JAR" ] && cp "$FAILUREACCESS_JAR" "$work/jars/failureaccess.jar"
 else
-  curl -sfL -o "$work/jars/guava.jar" "$central/com/google/guava/guava/$GUAVA/guava-$GUAVA.jar"
-  curl -sfL -o "$work/jars/failureaccess.jar" "$central/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar"
+  curl -sfL --retry 6 -o "$work/jars/guava.jar" "$central/com/google/guava/guava/$GUAVA/guava-$GUAVA.jar"
+  curl -sfL --retry 6 -o "$work/jars/failureaccess.jar" "$central/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar"
 fi
 if [ -n "$R8_JAR" ]; then cp "$R8_JAR" "$work/r8.jar"
-else curl -sfL -o "$work/r8.jar" "$google/com/android/tools/r8/$R8/r8-$R8.jar"; fi
+else curl -sfL --retry 6 -o "$work/r8.jar" "$google/com/android/tools/r8/$R8/r8-$R8.jar"; fi
 
 # the kit's RetroGlue and RetroMedia, compiled against only (every retro APK has them)
 cat > "$work/stub/org/retro/RetroGlue.java" <<'JAVA'

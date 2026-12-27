@@ -34,7 +34,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.52"
+const RetroVersion* = "0.99.53"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -865,6 +865,8 @@ type Ctx* = object
   longFired, panning, backPending: bool
   lift, lifted: bool           # a held finger moved: a touch drag starts
   longX, longY: int
+  holdId: Id                     # (0.99.53: the control a finger has held half a second: `interact`'s `holdToo`)
+  holdNew: bool                  # (... since this frame)
   byBack, byBackNow: bool        ## the close request came from Back
   hovering: bool                 ## a mouse (not a finger) is over the window
   fingerDown: bool               ## the press now is a finger's (drags scroll)
@@ -972,7 +974,8 @@ type Ctx* = object
   spaceDown*: bool               ## Space is holding a button down
   # ids
   idStack: seq[uint32]
-  occ: array[512, tuple[k, gen: uint32; n: uint16]]
+  occ: seq[tuple[k, gen: uint32; n: uint16]]     # (0.99.53: as many places as a frame's ids need, a power of two)
+  occN: int                      # (... taken this frame)
   gen: uint32
   # layout
   frames: seq[LFrame]
@@ -1291,31 +1294,49 @@ proc makeId*(seed: uint32): Id =
     memoKeys.add h0
     memoIds.add result
 
+proc moreIds() =
+  ## (the frame's ids in twice as many places. They were 512 for good: past them two controls of one name had one id,
+  ## and each id of a page of 3,000 rows was looked for in all 512 -- a sixth of the frame)
+  let was = move ui.occ
+  ui.occ = newSeq[tuple[k, gen: uint32; n: uint16]](max(512, 2 * was.len))
+  let last = ui.occ.high
+  for e in was:
+    if e.gen != ui.gen or e.n == 0: continue
+    var slot = int(e.k and uint32(last))
+    while ui.occ[slot].n != 0: slot = (slot + 1) and last
+    ui.occ[slot] = e
+
 proc idFromKey(h0: uint32): Id =
   var h = h0
-  var slot = int(h and 511)
-  for _ in 0 ..< 512:
-    if ui.occ[slot].gen != ui.gen:
-      ui.occ[slot] = (h, ui.gen, 1'u16)
+  if ui.occN * 4 >= ui.occ.len * 3: moreIds()
+  let last = ui.occ.high
+  var slot = int(h and uint32(last))
+  while true:
+    let e = addr ui.occ[slot]
+    if e.gen != ui.gen or e.n == 0:
+      e[] = (h, ui.gen, 1'u16)
+      inc ui.occN
       break
-    if ui.occ[slot].k == h:
-      inc ui.occ[slot].n
-      h = mixId(h, ui.occ[slot].n.uint32)
+    if e.k == h:
+      inc e.n
+      h = mixId(h, e.n.uint32)
       break
-    slot = (slot + 1) and 511
+    slot = (slot + 1) and last
   result = if h == 0: 1 else: h
 
 proc peekId*(seed: uint32): Id =
   ## The id `makeId(seed)` would give now, without taking it (the widget
   ## drawn next with this seed gets it).
   var h = mixId(seed, if ui.idStack.len > 0: ui.idStack[^1] else: 0)
-  var slot = int(h and 511)
-  for _ in 0 ..< 512:
-    if ui.occ[slot].gen != ui.gen: break
+  if ui.occ.len == 0: moreIds()
+  let last = ui.occ.high
+  var slot = int(h and uint32(last))
+  while slot <= last:
+    if ui.occ[slot].gen != ui.gen or ui.occ[slot].n == 0: break
     if ui.occ[slot].k == h:
       h = mixId(h, uint32(ui.occ[slot].n + 1))
       break
-    slot = (slot + 1) and 511
+    slot = (slot + 1) and last
   if h == 0: 1 else: h
 
 proc firstId*(seed: uint32): Id =
@@ -1748,6 +1769,54 @@ proc longPressed*(): bool = ui.longFired
   ## The press now (or the last one) was held long enough to become a right
   ## click (a menu): its release is not a click.
 
+var keysKept = 0                      # (inside `keepsKeys`)
+var keepers, keepersNow: seq[Rect]    # (... the controls there, last frame's and this one's)
+var menuKeeps, menuKeepsNow: bool     # (... a menu one of them opened)
+var keptPopup: Rect
+
+proc beginKeepsKeys*() =
+  ## `keepsKeys` in two halves.
+  if keysKept == 0: keptPopup = ui.popupRectNow
+  inc keysKept
+
+proc endKeepsKeys*() =
+  ## `keepsKeys` in two halves.
+  keysKept = max(0, keysKept - 1)
+  if keysKept == 0 and ui.popupRectNow != keptPopup: menuKeepsNow = true
+
+template keepsKeys*(body: untyped) =
+  ## (0.99.53) The controls in `body` leave the keyboard where it is as they are pressed: in a web page's box under
+  ## the app, whose chosen words stay chosen (`underHasKeys`), or in the app's own text box. For a bar of buttons
+  ## that does something with what is chosen -- Copy, Bold, Translate --; a menu opened in `body` too. Without it a
+  ## press on any control of the app's takes the keyboard from the page.
+  ##
+  ## .. code-block:: nim
+  ##   keepsKeys:
+  ##     if button("Translate"): translate(chosenWords)
+  beginKeepsKeys()
+  body
+  endKeepsKeys()
+
+proc keepsKeysAt(x, y: int): bool =
+  ## (a press at `x`, `y` leaves the keyboard with the page under the app)
+  if menuKeeps and ui.popup != 0: return true
+  for r in keepers:
+    if r.contains(point(x, y)): return true
+
+var pressedUnder: bool                # (a press went to a system view under the app's picture: `pressedBeside`)
+
+proc pressedBeside*(r: Rect): bool =
+  ## (0.99.53) A press this frame beside `r`, wherever it went: on the app's page, or on a web page, a map, a video of
+  ## the system's, which take their presses themselves -- what a card that floats over them (`beginFloating`) is
+  ## closed by. The press does what it does there as well. Not while a menu or a dialog is over the app: that press
+  ## is theirs.
+  ##
+  ## .. code-block:: nim
+  ##   floatCard(open, card): ...
+  ##   if pressedBeside(card): open = false
+  if ui.inertDepth != 0 or ui.popup != 0 or ui.popupBefore != 0 or ui.dialogTop != 0: return false
+  pressedUnder or (ui.pressed and not r.contains(point(ui.mx, ui.my)))
+
 proc takeHold*(r: Rect): bool =
   ## (0.99.46) A press held on `r` this frame -- a finger half a second still, a right click --,
   ## taken: true for the first that asks, and nobody under it gets it (a word chosen in a row's
@@ -1873,6 +1942,12 @@ proc hasKeys*(): bool = ui.lastId != 0 and ui.focus == ui.lastId
   ## a text box, a list. Ramsa TV's 8: `idOf(v, "search")` asked a second time in a frame is
   ## another id, and an app could not ask whether the search bar it drew had them.
 
+var underOn = false
+  ## (a system view was laid under the app's drawing, 0.99: see-through, and where the controls
+  ## are kept -- a press on one is the app's, not the view's)
+
+var underFocused = ""                      # (the view with the keyboard, 0.99.1: `underFocus`)
+
 proc keyboardWanted*(): bool = ui.prevTakesText
   ## The focused control takes typing: the window asks for the on-screen
   ## keyboard (a phone, a tablet), and lets it go when this turns false.
@@ -1880,14 +1955,18 @@ proc keyboardWanted*(): bool = ui.prevTakesText
 proc keyboardUp*(): bool =
   ## The on-screen keyboard is up (a phone, a tablet): a text box has the focus and the bottom
   ## of the window is taken by it -- the bars along the bottom (`bottomNav`, `actionBar`) are
-  ## left out meanwhile, as phone apps leave them.
-  ui.touch and ui.prevTakesText and ui.layoutSafe.bottom > dp(120)
+  ## left out meanwhile, as phone apps leave them. (0.99.53: a web page's keyboard counts too)
+  ui.touch and (ui.prevTakesText or underFocused.len > 0) and ui.layoutSafe.bottom > dp(120)
 
 proc keyboardRect*(): Rect =
   ## (0.99.9) The part of the window the on-screen keyboard covers now (with the system's bar under
   ## it); empty when it is not up -- what is drawn on its own (a sheet, a bar of your own) moved
   ## above it.
   if keyboardUp(): rect(0, ui.h - ui.layoutSafe.bottom, ui.w, ui.layoutSafe.bottom) else: Rect()
+
+proc popupFoot*(): int = ui.h - keyboardRect().h
+  ## (0.99.53) How far down a menu, a drop-down list, a card of your own may reach: the window's foot, or the
+  ## top of the on-screen keyboard while it is up. (The kit's menus and lists stay over it.)
 
 proc upright*(): bool = ui.h > ui.w
   ## (0.99.9) The window is taller than it is wide: a phone or a tablet held upright.
@@ -1938,8 +2017,8 @@ proc keyboardFlags(): set[InputFlag] =
   of keSend: result.incl EnterSend
 
 var pointerIsFinger* = false
-  ## (0.99.45) The last press or move was a finger's on a desktop's touch screen
-  ## (`Event.fromFinger`): no hover until the mouse moves again.
+  ## (0.99.45) The last press or move was a finger's, on a phone's or a tablet's screen (0.99.53, Qaws': it was
+  ## false there) or a desktop's touch screen: no hover until the mouse moves again.
 
 proc canHover*(): bool = not pointerIsFinger and (ui.hovering or not ui.touch)
   ## A mouse is over the window (hover effects make sense); false on a
@@ -1956,8 +2035,9 @@ proc hovered*(r: Rect): bool =
 proc color*(r, g, b: int; a = 255): Color {.inline.} =
   ## (0.99.31) A color from numbers a calculation made -- `color(base + k * 3, 40, 255 - k)` --:
   ## each kept to 0 .. 255 (the `uint8` one takes no `int` that is not a literal).
-  Color(r: uint8(clamp(r, 0, 255)), g: uint8(clamp(g, 0, 255)), b: uint8(clamp(b, 0, 255)),
-        a: uint8(clamp(a, 0, 255)))
+  # (0.99.53: written out, so a color of plain numbers is worked out as the program is compiled)
+  template byteOf(v: int): uint8 = (if v < 0: 0'u8 elif v > 255: 255'u8 else: cast[uint8](v))
+  Color(r: byteOf(r), g: byteOf(g), b: byteOf(b), a: byteOf(a))
 
 proc markDouble*(id: Id) =
   ## Widget `id` got a double click (or Enter) this frame.
@@ -4263,6 +4343,8 @@ proc beginFloating*(r: Rect) =
   ## no pointer, press or drag there. A menu or a dialog over it takes the input as over the
   ## page. One at a time (not one inside another); `floatCard` draws a card so.
   floatsNow.add r
+  if (ui.touch or underOn) and ui.inertDepth == 0:
+    ui.targetsNow.add (r, false)      # (0.99.53: its bare face too is no press of the page's under it)
   pushLayer(LayerDialog)
   floatInputWas = inputAs
   inputAs = LayerBase
@@ -4529,10 +4611,6 @@ proc drawFocusRing() =
   popClip()
   popLayer()
 
-var underOn = false
-  ## (a system view was laid under the app's drawing, 0.99: see-through, and where the controls
-  ## are kept -- a press on one is the app's, not the view's)
-
 var sideNow: tuple[id: Id; x, y, mode: int]
   ## (the press that `interact(..., sideways = true)` follows: its control, where it began, and
   ## whether it went across (1) or down (2) -- 0 not yet)
@@ -4550,7 +4628,7 @@ proc passClick*() =
   if ui.released: passedClick = (ui.frameNo, point(ui.mx, ui.my))
 
 proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false;
-               whole = false; drags = false; sideways = false): Hit =
+               whole = false; drags = false; sideways = false; holdToo = false): Hit =
   ## Mouse and focus handling shared by every clickable widget. `backdrop`: it lies under other
   ## controls and takes the presses they leave (a feed's row): a finger's press beside a small
   ## control on it is still the small control's (0.97). A press goes to the control drawn last
@@ -4565,6 +4643,9 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
   ## backdrop is asked after what lies on it, as a `whole` is: a control on it of any size takes
   ## its own presses (a feed row's selectable text), and a click one lets go (`passClick`) is the
   ## backdrop's.
+  ## `holdToo` (0.99.53): a finger that rested on it half a second and more still presses it as it is let go, as a
+  ## phone's buttons are pressed -- unless something took the hold: a menu it opened, `takeHold`, a drag. The kit's
+  ## buttons, check boxes and switches have it; without it a long press is no click (a row with a menu of its own).
   ui.lastId = id
   ui.lastRect = r
   if accessOn: accessAtInteract = accessTree.len
@@ -4607,7 +4688,7 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
     if pressIsFor(id, r) and takeAnyPress():
       ui.active = id
       ui.spaceDown = false
-      if focusable:
+      if focusable and keysKept == 0:
         ui.focus = id
         ui.focusByKeys = false
         ui.focusCues = false               # (a click: the focus without its ring)
@@ -4622,6 +4703,12 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
       # (0.99.31: held, the finger is the control's -- set in the frame it went down, before the
       # next frame's touch code would start a pan past the slop)
       if drags and ui.mouseDown: ui.dragsActive = true
+  elif holdToo and ui.holdId == id and ui.longFired and not ui.drag.active:
+    if ui.released: result.clicked = over
+    else: result.down = over and ui.mouseDown
+  if keysKept > 0:
+    let k = intersect(r, clipRect())
+    if k.w > 0 and k.h > 0: keepersNow.add k
   result.hover = over
   if backdrop and ui.released and passedClick.frame == ui.frameNo and r.contains(passedClick.p):
     passedClick.frame = -1                   # (0.99.45: a click a control on it let go of)
@@ -5660,9 +5747,10 @@ proc offscreenIn(w, h: int; body: proc ()): Bitmap =
   let r = rect(0, 0, w, h)
   let was = ui.redraw
   let occ = ui.occ                  # (the second time its controls get the same ids)
+  let occN = ui.occN
   for pass in 0 .. 1:
     # (drawn again once when what it laid out changed: a card's height is known a frame later)
-    if pass > 0: ui.occ = occ
+    if pass > 0: (ui.occ, ui.occN) = (occ, occN)
     ui.redraw = false
     result = pictureOf(r, proc () =
       pushFrame(r)
@@ -6764,7 +6852,6 @@ var
                                          # targets placed before each -- those after are over it)
   underHeld = ""                         # (the view a press went to: its moves and its end too)
   underPinch = false                     # (... and a second finger came: the gesture is its too)
-  underFocused = ""                      # (the view with the keyboard, 0.99.1)
   # (0.99.52, Qaws': the places whose touches the system's side hands straight to the view, as last told: a page
   # scrolled a frame of the app's behind the finger, and the app drew every one of them for nothing)
   passKeys: seq[tuple[key: string; keys: bool]]
@@ -6960,6 +7047,7 @@ proc underTake(e: Event): bool =
     underHeld = u.key
     underPinch = false
     send(u.key, 0)
+    pressedUnder = true
     if u.keys or u.key.startsWith("web:"): underFocus(u.key)   # (a page's box takes the typing)
     return true
   false
@@ -7005,7 +7093,28 @@ proc passedPress(): bool =
   if i notin 0 ..< passKeys.len: return
   if passKeys[i].keys: underFocus(passKeys[i].key)
   elif underFocused.len > 0: underFocus("")
+  pressedUnder = true
   result = true
+
+# (0.99.53, Qaws') After the window's size changed while it is open the app draws again a few times, at rest too.
+# Android's compositor throws a frame away whose size is not its surface's at that moment ("rejecting buffer"),
+# and as the user drags a window's edge the last one is as likely to go as any: an app at rest drew no other, and its
+# window stayed as it had been, in a corner of the new one. And a letter no font was found for meanwhile is
+# looked for once more.
+const sizedAgain = [120, 450, 1300]              # (ms after the last change)
+var sizedAt, sizedMisses: int
+var sizedStep = sizedAgain.len
+
+proc sizedLately() =
+  if sizedStep >= sizedAgain.len: return
+  let gone = getTicks() - sizedAt
+  if gone < sizedAgain[sizedStep]:
+    wakeIn(sizedAgain[sizedStep] - gone)
+    return
+  inc sizedStep
+  when androidApp: ui.force = true
+  if sizedStep < sizedAgain.len: wakeIn(max(1, sizedAgain[sizedStep] - gone))
+  elif typeset.systemLetterMisses() != sizedMisses and typeset.askSystemAgain(): ui.force = true
 
 var frameTookOther = false   # (0.99.28: this frame's input had something but moves -- a press, a key)
 
@@ -7021,7 +7130,8 @@ proc applyEvent(e: Event): bool =
   if underFocused.len > 0:
     # (the keyboard back to the app: a press on its own controls, or Back -- that Back is only
     # this, not the app's too)
-    if e.kind == MouseDownEvent: underFocus("")
+    if e.kind == MouseDownEvent:
+      if not keepsKeysAt(mirroredX(e.x div zoom), e.y div zoom): underFocus("")
     elif e.kind == KeyDownEvent and e.key == KeyEsc:
       underFocus("")
       # (0.99.52: with a dialog or a menu of the app's over the page it is theirs: a page's list, asked in
@@ -7058,7 +7168,7 @@ proc applyEvent(e: Event): bool =
       fingerTimed = e.moveUs > 0 and nowUs - e.moveUs in 0'i64 .. 2_000_000'i64
       let us = if fingerTimed: e.moveUs else: nowUs
       fingerTrail.add(us, float(ui.rawMx), float(ui.rawMy))
-    pointerIsFinger = e.fromFinger
+    pointerIsFinger = e.fromFinger or (ui.touch and not e.fromMouse)
     # moving with no button down: a mouse or a pen, not a finger
     if not ui.mouseDown and (e.fromMouse or not ui.touch) and not e.fromFinger: ui.hovering = true
   of WindowFocusGainedEvent, WindowFocusLostEvent:
@@ -7112,7 +7222,12 @@ proc applyEvent(e: Event): bool =
     if e.kind == WindowMetricsEvent:
       l.scaleX = e.scaleX
       l.uiScale = e.uiScale
+    let was = (ui.devW, ui.devH, ui.density, pxScale)
     applyLayout(l)
+    if was != (ui.devW, ui.devH, ui.density, pxScale):
+      if sizedStep == sizedAgain.len: sizedMisses = typeset.systemLetterMisses()
+      sizedAt = getTicks()
+      sizedStep = 0
   of AppPauseEvent:
     ui.paused = true
     ui.keysHeld = {}
@@ -7151,7 +7266,7 @@ proc applyEvent(e: Event): bool =
     # (0.99.45, Jamra: a finger by the press, not by the system -- a desktop's touch screen's
     # press pans, is held for a right click and has a finger's room, as a phone's)
     ui.fingerDown = (ui.touch and not e.fromMouse) or e.fromFinger
-    pointerIsFinger = e.fromFinger
+    pointerIsFinger = ui.fingerDown
     if e.fromFinger: fingersSeen = true
     fingerTrail.clear()                # (0.99.26: a new way)
     if ui.fingerDown and (lateStartOn or glassPaceOn): pacesFromBefore()
@@ -7178,6 +7293,7 @@ proc applyEvent(e: Event): bool =
       ui.pressX = ui.mx
       ui.pressY = ui.my
       ui.longFired = false
+      ui.holdId = Id(0)
       ui.panning = false
       ui.dragsActive = false
       ui.dragBy = Id(0)
@@ -7468,6 +7584,9 @@ proc waitsForText(e: Event): bool =
   of KeyDownEvent:
     e.key in {KeyF1 .. KeyEnter, KeyEsc .. KeyEnd, KeyMenu} or
       e.mods * {CtrlPressed, GuiPressed, AltPressed} != {}
+  of AppPauseEvent: true
+    # (0.99.53, Qaws': the word the keyboard still composed, settled as the app went away: in the box before the
+    # app's pause hooks keep its text)
   else: false
 
 proc takeEvent(e: Event): bool =
@@ -9006,9 +9125,14 @@ proc applyIconStyle() =
 
 proc frameReset() =
   ## (the input of the frame before forgotten)
+  pressedUnder = false
   joinAt = 31                     # (`joinText`'s from its first each frame: each call its own, warm at once)
   ui.pressed = false
   ui.released = false
+  if ui.holdNew:
+    # (held, and something took that: a menu, `takeHold`)
+    ui.holdNew = false
+    if not ui.rpressed or ui.popup != 0: ui.holdId = Id(0)
   ui.rpressed = false
   ui.mpressed = false
   ui.navBack = false
@@ -9156,6 +9280,7 @@ proc frameSetup(main: bool) =
   # again with the letter; frames go on while one is looked for)
   if typeset.systemLookTake(): ui.force = true
   if typeset.pageFontsTake(): ui.force = true
+  if main: sizedLately()
   if typeset.systemLookBusy(): wakeIn(16)
   # A sideways wheel (a tilted one, a touch pad's fingers, macOS's Shift +
   # the wheel) is Shift + the wheel, as Windows and X11 send that: what
@@ -9264,6 +9389,11 @@ proc frameSetup(main: bool) =
     if was and not still: underFocus("")
   swap(underLast, underNow)
   underNow.setLen(0)
+  if keepers.len + keepersNow.len > 0:
+    swap(keepers, keepersNow)
+    keepersNow.setLen(0)
+  menuKeeps = menuKeepsNow
+  menuKeepsNow = false
   overNow.setLen(0)
   if ui.pressed and ui.fingerDown: snapPress()
   elif not ui.mouseDown and not ui.released: ui.snapOn = false
@@ -9356,6 +9486,8 @@ proc frameSetup(main: bool) =
         ui.longFired = true
         ui.rpressed = true
         if touchFeel != nil: touchFeel(1)     # (felt, as a phone's long press is)
+        ui.holdId = ui.active
+        ui.holdNew = true
         ui.active = 0
         ui.longX = ui.mx
         ui.longY = ui.my
@@ -9376,6 +9508,7 @@ proc frameSetup(main: bool) =
     hangUp()                            # (past its start: a window that stops answering is told)
     when androidApp: retroHangUp()
   inc ui.gen
+  ui.occN = 0
   ui.popupOpened = false
   ui.inputLayer =
     if ui.popup != 0: LayerPopup

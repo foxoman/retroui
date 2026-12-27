@@ -114,6 +114,25 @@ const { chromium } = require("playwright");
     const keys = await page.evaluate(() => keys.splice(0));
     say(keys.includes("F12 free") && keys.includes("F11 taken") && keys.includes("F5 free") && keys.includes("KeyP free"),
         "F12, F5 and Ctrl+P are the browser's, a key the program took is not " + JSON.stringify(keys));
+    // the whole screen (0.99.53): with a press, left by the user, asked for outside a press: with the next one
+    const isFull = () => page.evaluate(() => !!document.fullscreenElement);
+    await page.keyboard.press("F8");
+    await page.waitForTimeout(500);
+    say(await isFull() && last("FULL ").startsWith("true"), "full screen with a press (" + last("FULL ") + ")");
+    await page.evaluate(() => document.exitFullscreen());
+    await page.waitForTimeout(500);
+    say(last("FULL ").startsWith("false"), "left by the user, the program knows (" + last("FULL ") + ")");
+    await page.evaluate(() => Object.defineProperty(navigator.userActivation, "isActive", { value: false, configurable: true }));
+    await page.keyboard.press("F8");
+    await page.waitForTimeout(300);
+    const held = !(await isFull());
+    await page.evaluate(() => { delete navigator.userActivation.isActive; });
+    await page.keyboard.press("F9");
+    await page.waitForTimeout(500);
+    say(held && await isFull(), "asked for outside a press: it comes with the next");
+    await page.keyboard.press("F8");
+    await page.waitForTimeout(500);
+    say(!(await isFull()) && last("FULL ").startsWith("false"), "and put back (" + last("FULL ") + ")");
     // a page in the app, a list opened over it: the page still there, open where the list is
     const frame = (x, y) => page.evaluate(([x, y]) => {
       const f = document.querySelector("iframe"), e = document.elementFromPoint(x, y);

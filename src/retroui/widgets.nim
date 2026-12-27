@@ -4591,11 +4591,12 @@ proc pushButton(label: string; isDefault, enabled: bool; w, h, uiFontH: int): bo
   let id = idOf(label)
   let sty = buttonStyle
   let bw = if w > 0: w
+           elif w < 0: available()
            elif sty.styleOn: max(buttonWidth(label), labelWidth(label, sty.text) + dp(28))
            else: buttonWidth(label)
   let r = place(bw, styledH(h, max(CtrlH, if sty.styleOn: lineHeight(sty.text) + dp(10) else: 0), uiFontH))
   if dlgLast.on and r.y >= dlgLast.y: (dlgLast.y, dlgLast.h) = (r.y, r.h)   # (0.99.46: a dialog's lowest)
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if hit.focused:
@@ -4643,6 +4644,7 @@ proc button*(label: string; isDefault = false; enabled = true;
   ## `accent`: in the scheme's accent colours -- the button that matters
   ## most, one a window. `style`: its label's (`style(bold = true, size =
   ## 1.3)`): the button grows with it; `h`: its height, else by its text.
+  ## `w`: as wide as its words (0), `w` pixels, or the rest of its line (-1, 0.99.53).
   let uiFontH = FontH
   # (0.99.52: one that cannot be pressed is not in the accent: Glass, Harmony and 3.1 kept its full bright face; Windows 11 has a gray one of its own for it)
   dressed(accent and (enabled or lumenLook()), style):
@@ -4671,9 +4673,9 @@ proc glassButton*(label: string; prominent = false; clear = false; glyph = ""; w
   let lw = if label.len > 0: labelWidth(label) else: 0
   let h = if fingers(): CtrlH else: max(CtrlH + dp(4), dp(30))
   let natural = if lw == 0: max(h, gw + dp(26)) else: gw + (if gw > 0: dp(8) else: 0) + lw + dp(26)
-  let r = place(if w > 0: w else: natural, h)
+  let r = place(if w > 0: w elif w < 0: available() else: natural, h)
   let id = idOfLabel("glassbtn:", label, glyph)
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if mnemonicHit(label): hit.clicked = true
@@ -4701,7 +4703,7 @@ proc buttonAt*(key: string; r: Rect; label: string; st = TextStyle(); enabled = 
                down = false): bool {.discardable.} =
   ## A push button at `r` (for bars and overlays laid out by hand); true
   ## when clicked. `down` draws it held in (a toggle that is on).
-  let hit = interact(idOfLabel("btnat:", key), r, focusable = false, enabled = enabled)
+  let hit = interact(idOfLabel("btnat:", key), r, focusable = false, enabled = enabled, holdToo = true)
   if accessOn:
     accessNode(if down: arToggleButton else: arButton, label,
                states = (if down: {asPressed} else: {}) + offWhen(enabled))
@@ -4766,7 +4768,7 @@ proc checkbox*(label: string; v: var bool; enabled = true): bool {.discardable.}
   let tw = labelWidth(label)
   let bs = checkSize()
   let r = place(bs + checkGap() + tw + 2, max(boxH, bs))
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if mnemonicHit(label): hit.clicked = true
@@ -4804,7 +4806,7 @@ proc checkbox*(label: string; v: var CheckState; enabled = true): bool {.discard
   let tw = labelWidth(label)
   let bs = checkSize()
   let r = place(bs + checkGap() + tw + 2, max(boxH, bs))
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if mnemonicHit(label): hit.clicked = true
@@ -4889,7 +4891,7 @@ proc radio*(label: string; v: var int; value: int;
   # (the disc and the label: in the box, a little in from its left)
   let r = if boxed: rect(whole.x + dp(9), whole.y + (whole.h - max(boxH, d)) div 2, whole.w - dp(12), max(boxH, d))
           else: whole
-  var hit = interact(id, whole, enabled = enabled)
+  var hit = interact(id, whole, enabled = enabled, holdToo = true)
   let gi = radioGroup(gk)
   if enabled:
     radioGroups.groups[gi].ids.add id
@@ -7120,7 +7122,7 @@ proc combo*(items: openArray[string]; sel: var int; w = 0;
     let gap = if glossLook(): glossMenuEdge() + max(6, dp(9)) + dp(2) elif glassLook(): dp(3) else: 0
     var pr = rect(r.x, r.y + r.h - 1 + gap, r.w, vis * ItemH + 2)
     var up = true
-    if pr.y + pr.h + glossMenuEdge() > ui.h:
+    if pr.y + pr.h + glossMenuEdge() > popupFoot():
       pr.y = r.y - pr.h + 1 - gap
       up = false
     if lumenLook():
@@ -7128,7 +7130,7 @@ proc combo*(items: openArray[string]; sel: var int; w = 0;
       let rows = min(items.len, 12)
       let ph = rows * comboRowH() + 2 * dp(4)
       pr = rect(r.x, r.y + r.h div 2 - dp(4) - (comboRowH() + 1) div 2 - comboRowH() * clamp(sel, 0, max(0, rows - 1)), r.w, ph)
-      pr.y = clamp(pr.y, dp(4), max(dp(4), ui.h - ph - dp(4)))
+      pr.y = clamp(pr.y, dp(4), max(dp(4), popupFoot() - ph - dp(4)))
       if not open: comboPress = (id + 17, ui.mx, ui.my)
     if popupList(id + 17, pr, items, sel, preview, if glossLook(): r.x + r.w div 2 else: -1, up):
       result = true
@@ -7818,7 +7820,7 @@ proc popupSlider*(v: var int; lo, hi: int; w = 0; unit = "%";
     var pr = rect(r.x + r.w - pw, r.y + r.h - 1, pw, ph)
     if pr.x < 0: pr.x = 0
     if pr.x + pr.w > ui.w: pr.x = max(0, ui.w - pr.w)
-    if pr.y + pr.h > ui.h: pr.y = r.y - ph + 1
+    if pr.y + pr.h > popupFoot(): pr.y = r.y - ph + 1
     let tw = if fingers(): dp(16) else: dp(9)
     let chan = rect(pr.x + dp(8) + tw div 2, pr.y + ph div 2 - dp(2), pr.w - dp(16) - tw, dp(4))
     let span = max(1, hi - lo)
@@ -9665,7 +9667,7 @@ template menubar*(body: untyped) =
 proc menuCols(st: WState; y: int; fixedTop: bool): int =
   ## (how many columns a menu opened at `y` takes, by last frame: one unless
   ## it is taller than the room it has)
-  let room = if fixedTop: ui.h - dp(6) - y else: ui.h - dp(8)
+  let room = if fixedTop: popupFoot() - dp(6) - y else: popupFoot() - dp(8)
   if st.caret == 0 or st.caret <= room: 1 else: max(1, st.anchor)
 
 var menuSeen: Table[Id, tuple[frame, at: int]]   # (menus drawn: the frame last, when they opened)
@@ -9689,7 +9691,7 @@ proc beginPopupMenu(id: Id; x, y: int; level = 0; fixedTop = false; arrowAt = -1
   # whole screen -- or a menu bar's, which stays under its title -- goes on
   # in columns beside.
   let top = dp(2)
-  let bottom = ui.h - dp(6)
+  let bottom = popupFoot() - dp(6)           # (0.99.53, Qaws': over the keyboard, not behind it)
   let nh = st.caret
   var y = y0
   if menuBeside.id == id and id != 0 and level == 0:
@@ -11049,7 +11051,7 @@ proc toolButton*(ic: Icon; tip = ""; down = false;
   let r = place(CtrlH + 1, if tbar.on: tbar.h - 6 else: CtrlH - 1)
   let id = idOfLabel("tool:", tip)
   let lit = toolRun(id, r, enabled)
-  var hit = interact(id, r, focusable = false, enabled = enabled)
+  var hit = interact(id, r, focusable = false, enabled = enabled, holdToo = true)
   if lit: runKeys(id, hit)
   runClicked(hit)
   if accessOn:
@@ -11091,7 +11093,7 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
   let r = place(need, if tbar.on: tbar.h - 6 else: CtrlH - 1)
   let id = idOfLabel("tool:", caption, tip)
   let lit = toolRun(id, r, enabled)
-  var hit = interact(id, r, focusable = false, enabled = enabled)
+  var hit = interact(id, r, focusable = false, enabled = enabled, holdToo = true)
   if lit: runKeys(id, hit)
   runClicked(hit)
   if accessOn:
@@ -11227,9 +11229,9 @@ proc picButton(label: string; pic: ButtonPic; look: ButtonLook; isDefault, enabl
   # a style of its own, `withTextStyle`'s, keeps that)
   let st = if buttonStyle.styleOn: buttonStyle.text else: TextStyle()
   let (nw, nh) = labeledSize(pic, label, lk, st = st)
-  let r = place(if w > 0: w else: max(nw, if lk == blTextOnly: buttonWidth(label) else: 0),
+  let r = place(if w > 0: w elif w < 0: available() else: max(nw, if lk == blTextOnly: buttonWidth(label) else: 0),
                 if h > 0: h else: nh)
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if accessOn:
     accessNode(arButton, label, states = offWhen(enabled) + (if isDefault: {asDefault} else: {}))
   if enabled:
@@ -11290,7 +11292,7 @@ proc barButton*(pic: ButtonPic; label: string; tip = ""; down = false; enabled =
   let r = place(bw, rowH)
   let id = idOfLabel("bar:", label, tip)
   let lit = toolRun(id, r, enabled)
-  var hit = interact(id, r, focusable = false, enabled = enabled)
+  var hit = interact(id, r, focusable = false, enabled = enabled, holdToo = true)
   if lit: runKeys(id, hit)
   runClicked(hit)
   if accessOn:
@@ -11311,7 +11313,7 @@ proc barButton*(pic: ButtonPic; label: string; tip = ""; down = false; enabled =
 proc buttonAt*(key: string; r: Rect; label: string; pic: ButtonPic; look = blTextBeside;
                enabled = true; down = false): bool {.discardable.} =
   ## `buttonAt` with a picture, the `look` way.
-  let hit = interact(idOfLabel("btnat:", key), r, focusable = false, enabled = enabled)
+  let hit = interact(idOfLabel("btnat:", key), r, focusable = false, enabled = enabled, holdToo = true)
   if accessOn:
     accessNode(if down: arToggleButton else: arButton, label,
                states = (if down: {asPressed} else: {}) + offWhen(enabled))
@@ -11503,7 +11505,8 @@ proc afterDialog*(draw: proc () {.closure.}) =
 
 type DialogPages* = enum
   ## How dialogs open (`dialogPages`).
-  dpAuto,      ## as pages of the app in the Glass and Gloss looks on Android and iOS; else over it
+  dpAuto,      ## as pages of the app on a phone -- Android and iOS, in the looks made for them (`phoneLook`), a
+               ## window under 600 across or 480 down --; else over it (0.99.53: on a tablet too)
   dpPages,     ## always as pages of the app
   dpWindows    ## always as windows over the app
 
@@ -11526,7 +11529,7 @@ proc dialogsAsPages*(): bool =
   case dialogPages
   of dpPages: true
   of dpWindows: false
-  of dpAuto: (defined(android) or defined(ios)) and phoneLook()
+  of dpAuto: (defined(android) or defined(ios)) and phoneLook() and (isCompact() or ui.h < dp(480))
 
 var pageDialogsOpen: Table[Id, tuple[opened, frame: int]]
 
@@ -11662,7 +11665,8 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
     state(id) = st
     return
   let w = min(dp(width), ui.w - 8)
-  let room = ui.h - ui.winY             # (the window's height: a box's in a `windowBox`)
+  # (the window's height, a box's in a `windowBox`; 0.99.53: over the keyboard, a tablet's dialog)
+  let room = ui.h - ui.winY - keyboardRect().h
   # (0.99.46, Lumen: WinUI's measures -- 24 all round, a title of 20 in 28)
   let lumen = lumenLook()
   let TitleH = if lumen: dp(39) else: TitleH

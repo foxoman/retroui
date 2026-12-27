@@ -292,7 +292,13 @@ def report(res, ref, system, time_noise=0.0, frame_floor=False, say=True):
     (0.99.18: an emulator's one run a scene moves 10 % from one run to the next). `frame_floor`
     (0.99.31, a phone's and a page's frames, each at the screen's beat): the slowest frames
     worse only when later by more than one frame -- one missed beat, 16.7 -> 33.3 ms, came and
-    went from scene to scene, push to push, on the emulator and in headless Chromium."""
+    went from scene to scene, push to push, on the emulator and in headless Chromium. Where the
+    machine itself stops now and then (0.99.53: a rented Mac's slowest frames 140 ms in nearly every
+    scene, their work 2 to 9), a scene's slowest frames are its own only past what the scenes before
+    had as a rule: one that was spared once, 101 ms, then not, 136, was called worse while its frames
+    took less than half the time."""
+    stops = [v for v in (med(res["base"], s, "p99Ms") for s in SCENES) if v == v]
+    stops = statistics.median(stops) if stops else 0.0
     rows = ["| Scene | | %s | this tree | |" % ref, "|---|---|---|---|---|"]
     worse = []
     for s in SCENES:
@@ -307,6 +313,8 @@ def report(res, ref, system, time_noise=0.0, frame_floor=False, say=True):
                 floor = max(floor, spread(res["base"], s, key), spread(res["head"], s, key))
                 if frame_floor and key == "p99Ms":
                     floor = max(floor, 1.1 * med(res["head"], s, "medianMs"))
+                if key == "p99Ms" and stops > 10 * med(res["head"], s, "cpuMsPerFrame"):
+                    floor = max(floor, stops * (1 + rel) - b)
             mark = ""
             if b == b and key in [g[0] for g in GATES] and h > b * (1 + rel) and h - b > floor:
                 mark = "worse"

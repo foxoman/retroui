@@ -677,8 +677,9 @@ proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap
 picture of the window, device pixels, held by the GPU alone: no pixel made by the processor, none
 sent. Drawn like any other bitmap (`drawBitmap`, `drawBitmapMesh`: `tex` in device pixels): a page
 that curls as it turns, a view that shrinks into its card, a still page drawn as one picture while
-something moves over it. nil where frames are not drawn with the GPU, or it cannot (OpenGL ES 2):
-`pictureOf` then -- nor in the first frame after the window's size changed. `into`: one made before, drawn again in its place, its texture used again.
+something moves over it. Any app, wherever the GPU draws (0.99.53: Metal, Direct3D, WebGPU, WebGL and OpenGL
+ES 2 too). nil while the processor draws -- `pictureOf` then --, and in the first frame after the window's size
+changed. `into`: one made before, drawn again in its place, its texture used again.
 
 It is gone when the GPU's memory is short, the GPU was lost, or it was not drawn for some 120
 frames: `gpuHolds(b)` says; make it again then. Done with one, `gpuLetGo(b)`.

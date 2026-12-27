@@ -14,7 +14,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 maven=https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview
 if [ -z "$GECKOVIEW" ] && [ -z "$GECKOVIEW_AAR" ]; then
-  GECKOVIEW=$(curl -sfL "$maven/maven-metadata.xml" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
+  GECKOVIEW=$(curl -sfL --retry 6 "$maven/maven-metadata.xml" | sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
 fi
 [ -n "$GECKOVIEW$GECKOVIEW_AAR" ] || { echo "cannot read GeckoView's newest release: set GECKOVIEW"; exit 1; }
 jar=${ANDROID_JAR:-$(ls "${ANDROID_HOME:-$HOME/Android/Sdk}"/platforms/*/android.jar | sort -V | tail -1)}
@@ -25,14 +25,14 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/stub/org/retro" "$work/stubc" "$work/classes" "$work/out"
 if [ -n "$GECKOVIEW_AAR" ]; then cp "$GECKOVIEW_AAR" "$work/geckoview.aar"
-else curl -sfL -o "$work/geckoview.aar" "$maven/$GECKOVIEW/geckoview-$GECKOVIEW.aar" ||
+else curl -sfL --retry 6 -o "$work/geckoview.aar" "$maven/$GECKOVIEW/geckoview-$GECKOVIEW.aar" ||
   { echo "cannot get GeckoView $GECKOVIEW"; exit 1; }
 fi
 unzip -q -o "$work/geckoview.aar" classes.jar -d "$work"
 # (what GeckoView's classes name of androidx: read only)
 google=https://dl.google.com/android/maven2/androidx
-curl -sfL -o "$work/annotation.jar" "$google/annotation/annotation/1.5.0/annotation-1.5.0.jar"
-curl -sfL -o "$work/core.aar" "$google/core/core/1.15.0/core-1.15.0.aar"
+curl -sfL --retry 6 -o "$work/annotation.jar" "$google/annotation/annotation/1.5.0/annotation-1.5.0.jar"
+curl -sfL --retry 6 -o "$work/core.aar" "$google/core/core/1.15.0/core-1.15.0.aar"
 mkdir -p "$work/core"
 unzip -q -o "$work/core.aar" classes.jar -d "$work/core"
 # the kit's RetroGlue, compiled against only (every retro APK has it)

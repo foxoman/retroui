@@ -125,7 +125,7 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
     popClip()
   if cw > 0:
     let cr = rect(r.x + r.w - cw, r.y, cw, r.h)
-    let hit = interact(id + 5, cr, focusable = false, enabled = enabled)
+    let hit = interact(id + 5, cr, focusable = false, enabled = enabled, holdToo = true)
     if accessOn: accessNode(arButton, "Clear", id = id + 5, r = cr, states = accessStates(enabled))
     let xw = textWidth(nfTimesCircle)
     text(cr.x + (cw - xw) div 2, cr.y + (cr.h - FontH) div 2, nfTimesCircle,
@@ -669,7 +669,7 @@ proc toggle*(label: string; v: var bool; enabled = true): bool {.discardable.} =
   let lw = labelWidth(label)
   let gap = if label.len > 0: dp(if lumenLook(): 12 else: 8) else: 0
   let r = place(sw + gap + lw, if fingers() or lumenLook(): max(CtrlH, sh + 4) else: max(sh + 4, FontH))
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if mnemonicHit(label): hit.clicked = true
@@ -739,7 +739,7 @@ proc segmentedImpl(options: openArray[string]; bits: var uint64; many: bool; id:
     for i in 0 ..< widths.len:
       widths[i] = if i == widths.high: r.w - given else: widths[i] * r.w div total
       given += widths[i]
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if accessPress != 0 and enabled:
     # (a screen reader picked one)
     for i in 0 ..< options.len:
@@ -939,7 +939,7 @@ proc lumenExpander(label: string; open: var bool): bool =
   let headH = max(dp(48), FontH + dp(16))
   let cell = beginCell(0, fill = true)
   let r = rect(cell.x, cell.y, cell.w, headH)
-  var hit = interact(id, r)
+  var hit = interact(id, r, holdToo = true)
   spaceKey(id, hit)
   if hit.clicked or mnemonicHit(label): open = not open
   if hit.focused and canInput():
@@ -975,7 +975,7 @@ proc beginExpander*(label: string; open: var bool): bool =
   if lumenLook(): return lumenExpander(label, open)
   let id = idOf(open, label)
   let r = place(0, ItemH + dp(4), fill = true)
-  var hit = interact(id, r)
+  var hit = interact(id, r, holdToo = true)
   spaceKey(id, hit)
   if hit.clicked or mnemonicHit(label): open = not open
   if hit.focused and canInput():
@@ -1248,7 +1248,7 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
     let r = place(tw + dp(20) + xw, h)
     area = if area.w == 0: r else: union(area, r)
     let id = makeId(fnv(i, fnv(s, static(fnv("chip:")))))   # (idOf of them glued, not glued: 0.99.16)
-    let hit = interact(id, r, focusable = false, enabled = enabled)
+    let hit = interact(id, r, focusable = false, enabled = enabled, holdToo = true)
     if hit.down and ui.pressed:
       ui.focus = gid
       st.caret = i
@@ -1381,7 +1381,7 @@ proc copyButton*(text: string; tip = "Copy"; key = ""): bool {.discardable.} =
   ## clicked.
   let id = makeId(fnv(if key.len > 0: key else: text, static(fnv("copyButton:"))))
   let r = place(CtrlH, CtrlH)
-  var hit = interact(id, r)
+  var hit = interact(id, r, holdToo = true)
   spaceKey(id, hit)
   if hit.focused: ui.takesEnter = true
   if hit.focused and keyHit(KeyEnter): hit.clicked = true
@@ -2146,7 +2146,7 @@ proc colorWell*(c: var Color; key: string; w = 0; title = "Color"; enabled = tru
   # (one id for the well, its keys and its node: a label's second `idOf` in
   # a frame is another id)
   let wid = idOfLabel("colorwell:", key)
-  var hit = interact(wid, r, enabled = enabled)
+  var hit = interact(wid, r, enabled = enabled, holdToo = true)
   if enabled: spaceKey(wid, hit)
   if hit.focused: ui.takesEnter = true     # (as a button: a default button leaves Enter to it)
   if hit.focused and keyHit(KeyEnter): hit.clicked = true
@@ -2727,7 +2727,7 @@ proc banner*(msg: string; kind = bkInfo; actions: openArray[string] = [];
   if closable:
     let xr = rect(r.x + r.w - xw, r.y + dp(4), xw, CtrlH)
     let id = idOfLabel("banner-x:", msg)
-    var hit = interact(id, xr)
+    var hit = interact(id, xr, holdToo = true)
     spaceKey(id, hit)
     text(xr.x + (xw - textWidth(nfTimes)) div 2, xr.y + (CtrlH - FontH) div 2, nfTimes,
          if hit.showsHover or hit.focused: th.text else: secondaryText())
@@ -2977,7 +2977,7 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int;
     # page under it, so a press there is its own, 0.99.3)
     setLayer(drawLayer)
     inputAs = LayerBase
-    let hit = interact(id, cell, focusable = false)
+    let hit = interact(id, cell, focusable = false, holdToo = true)
     inputAs = -1
     if hit.down and ui.pressed: ui.focus = gid
     if hit.clicked and small and i != searchAt:
@@ -3463,7 +3463,7 @@ proc fab*(glyph: string; tip = ""; color = Color()): bool =
   # content under it), but is drawn over them
   let id = idOfLabel("fab:", glyph, tip)
   ui.overlayOwner = true
-  var hit = interact(id, r)
+  var hit = interact(id, r, holdToo = true)
   ui.overlayOwner = false
   if canInput() and ui.overlayNow.w == 0:
     ui.overlayNow = r

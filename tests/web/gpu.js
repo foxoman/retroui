@@ -28,14 +28,18 @@ const { chromium } = require("playwright");
       return { w: c.width, h: c.height, data: Array.from(x.getImageData(0, 0, c.width, c.height).data) };
     });
     const gpuLines = lines.filter((l) => l.startsWith("[gpu]"));
+    const picture = lines.find((l) => l.startsWith("PICTURE ")) || "";
     await page.close();
-    return { said, px, gpuLines };
+    return { said, px, gpuLines, picture };
   };
   try {
     const gpu = await shot("?gpu=1");
     const cpu = await shot("");
     if (gpu.said.startsWith("GPU yes")) console.log("PASS asked, the GPU drew: " + gpu.said);
     else { console.log("FAIL asked, the GPU did not draw: " + gpu.said + " " + gpu.gpuLines.join(" | ")); failures++; }
+    // (0.99.53: `pictureOnGpu` by WebGL 2 -- its colors and rows are the comparison's below)
+    if (gpu.picture === "PICTURE gpu" && cpu.picture === "PICTURE cpu") console.log("PASS a picture of the page made by the GPU, by the CPU without it");
+    else { console.log("FAIL the page's picture: " + gpu.picture + " with the GPU, " + cpu.picture + " without"); failures++; }
     if (cpu.said.startsWith("GPU no")) console.log("PASS not asked, the CPU drew: " + cpu.said);
     else { console.log("FAIL not asked: " + cpu.said); failures++; }
     if (gpu.px.w !== cpu.px.w || gpu.px.h !== cpu.px.h) {

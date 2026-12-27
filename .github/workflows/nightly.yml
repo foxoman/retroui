@@ -154,7 +154,7 @@ jobs:
           nim-version: ${{ env.NIM_VERSION }}
       - name: Nimony, built
         run: |
-          git clone --depth 1 https://github.com/nim-lang/nimony build/nimony
+          sh tools/retry.sh git clone --depth 1 https://github.com/nim-lang/nimony build/nimony
           cd build/nimony && nim c -r src/hastur/hastur build all   # (its README's, 0.99.16)
           echo "Nimony at $(git rev-parse --short HEAD)" | tee -a $GITHUB_STEP_SUMMARY
       - name: The kit's pure modules through `nimony c`

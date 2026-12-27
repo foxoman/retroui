@@ -1651,6 +1651,43 @@ proc installSystemFont(hit: SystemFontHit; data: FontBytes; f: Face): int =
   if evicted and facesChanged != nil: facesChanged()
   k
 
+var sysMisses = 0                  # (0.99.53: how many letters were said to be in none of the system's fonts)
+
+proc noSystemFont(cp: int) =
+  ## (the system has no font with letter `cp`: not asked again, nor for its block after two)
+  inc sysMisses
+  sysAsked[int32(cp)] = 0
+  let blk = int32(cp shr 7)
+  if sysBlocks.getOrDefault(blk) >= 0: sysBlocks[blk] = sysBlocks.getOrDefault(blk) + 1
+
+proc openWith(hit: SystemFontHit; cp: int): int =
+  ## (0.99.53: the family of `hit` open already -- since the letter was asked for --, when it has letter `cp`; else
+  ## -1: the letter was "in no font" for as long as the app ran)
+  let key = hit.regular & "#" & $hit.index
+  for k in 0 .. 7:
+    if sysFile[k] == key and glyphIn(FaceId(ord(fSys1) + 4 * k), cp) != 0: return k
+  -1
+
+proc systemLetterMisses*(): int = sysMisses
+  ## (0.99.53) How many letters the system was asked for and had no font with, so far.
+
+proc askSystemAgain*(): bool =
+  ## (0.99.53, Qaws') The letters no font was found for are asked for once more, the texts with them laid out again:
+  ## the window's size or the screen's fineness changed as they were asked for. False: there are none.
+  var gone: seq[int32]
+  for c, v in sysAsked:
+    if v == 0: gone.add c
+  if gone.len == 0: return false
+  for c in gone:
+    sysAsked.del c
+    if sysBlocks.getOrDefault(c shr 7) > 0: sysBlocks.del(c shr 7)
+  for id in FaceId:
+    runCache[id].clear()
+    rtlCache[id].clear()
+    for c in picCache.mitems: c[id].clear()
+  if facesChanged != nil: facesChanged()
+  true
+
 when compileOption("threads"):
   # (0.99.44, Ramsa TV's 3: the system's font for a letter found, mapped and read on a thread of
   # its own -- 21.5 ms of a first frame, Noto Sans Symbols' --; the letter drawn the frame after,
@@ -1700,10 +1737,9 @@ proc systemLookTake*(): bool =
     let f = move sysLookFace
     let data = move sysLookData
     let blk = int32(cp shr 7)
-    let k = if f != nil: installSystemFont(hit, data, f) else: -1
-    if k < 0:
-      sysAsked[int32(cp)] = 0
-      if sysBlocks.getOrDefault(blk) >= 0: sysBlocks[blk] = sysBlocks.getOrDefault(blk) + 1
+    var k = if f != nil: installSystemFont(hit, data, f) else: -1
+    if k < 0: k = openWith(hit, cp)
+    if k < 0: noSystemFont(cp)
     else:
       sysBlocks[blk] = -1
       let r = FaceId(ord(fSys1) + 4 * k)
@@ -1744,10 +1780,10 @@ proc askSystem(base: FaceId; cp: int): (FaceId, int) =
       return (base, 0)
   let t0 = getMonoTime()
   let hit = systemFontFor(cp)
-  let k = if hit.regular.len > 0: openSystemFont(hit, cp) else: -1
+  var k = if hit.regular.len > 0: openSystemFont(hit, cp) else: -1
+  if k < 0: k = openWith(hit, cp)
   if k < 0:
-    sysAsked[int32(cp)] = 0
-    if sysBlocks.getOrDefault(blk) >= 0: sysBlocks[blk] = sysBlocks.getOrDefault(blk) + 1
+    noSystemFont(cp)
     return (base, 0)
   sysBlocks[blk] = -1
   let us = int((getMonoTime() - t0).inMicroseconds)
@@ -1846,10 +1882,23 @@ proc pick(base: FaceId; cp: int): (FaceId, int) =
     inc k
   (base, 0)
 
-proc isAscii(s: string): bool =
-  for c in s:
-    if ord(c) < 32 or ord(c) > 126: return false
+proc plainBytes(p: ptr UncheckedArray[char]; n: int): bool {.inline.} =
+  ## (`n` characters all printable ASCII, 32 .. 126: looked at eight at a time, 0.99.53)
+  const High = 0x8080808080808080'u64
+  var i = 0
+  while i + 8 <= n:
+    var v: uint64
+    copyMem(addr v, addr p[i], 8)
+    # (a high bit where a byte is past 127, under 32 -- it borrows --, or 127)
+    if ((v or (v - 0x2020202020202020'u64) or (v + 0x0101010101010101'u64)) and High) != 0: return false
+    i += 8
+  while i < n:
+    if ord(p[i]) < 32 or ord(p[i]) > 126: return false
+    inc i
   true
+
+proc isAscii(s: string): bool {.inline.} =
+  s.len == 0 or plainBytes(cast[ptr UncheckedArray[char]](unsafeAddr s[0]), s.len)
 
 proc em(id: FaceId): float32 {.inline.} = float32(face(id).unitsPerEm)
 
@@ -2359,9 +2408,11 @@ iterator asciiGlyphs*(s: openArray[char]; base: FaceId): PGlyph =
 
 proc plainAscii*(s: openArray[char]): bool =
   ## Every character of `s` is printable ASCII (no control characters).
-  for c in s:
-    if ord(c) < 32 or ord(c) > 126: return false
-  true
+  s.len == 0 or plainBytes(cast[ptr UncheckedArray[char]](unsafeAddr s[0]), s.len)
+
+proc asciiWidthEm*(s: string; base: FaceId): float32 {.inline.} =
+  ## (0.99.53) `widthEm` of a text known to be plain ASCII (`plainAscii`), left to right: not looked through again.
+  asciiWidth(s, base)
 
 proc hasGlyphs*(s: string; base = fSans; pictures = false): bool =
   ## Whether the built-in faces draw every character of `s` (`pictures`: the system its emoji).

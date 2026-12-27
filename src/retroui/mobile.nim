@@ -134,7 +134,7 @@ proc navButton(id: Id; r: Rect; label: string; back, primary: bool; bg: Color; e
   ## (a bar's button: 3.1's raised one; Glass its label alone in the highlight;
   ## Gloss a bordered one darker than the bar, Back with a
   ## point, its label white)
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if hit.focused:
@@ -294,7 +294,7 @@ proc navBar*(title: string; back = ""; action = ""; enabled = true; done = false
     let mr = if modernGlass(): rect(r.x + edge, r.y + (h - glassPill) div 2, glassPill, glassPill)
              else: rect(r.x + edge, by, leftW, bh)
     let mid = idOfLabel("navbar:", title, ":menu")
-    var mh = interact(mid, mr, enabled = enabled)
+    var mh = interact(mid, mr, enabled = enabled, holdToo = true)
     if enabled: spaceKey(mid, mh)
     var ink = fg
     if gloss: glossBarButton(mr, mh.down)
@@ -1899,7 +1899,7 @@ proc liquidPlatter(open: var bool; sid: Id; title, message: string; labels: open
     let br = if side: rect(pair.x + i * ((pair.w - dp(8)) div 2 + dp(8)), pair.y, (pair.w - dp(8)) div 2, bh)
              else: place(0, bh, fill = true)
     let bid = sid + Id(1 + i)
-    var hit = interact(bid, br)
+    var hit = interact(bid, br, holdToo = true)
     spaceKey(bid, hit)
     if hit.focused:
       focusedAt = i
@@ -2008,7 +2008,7 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
     # (Gloss: iOS 6's buttons 20 in from the sheet's sides)
     let r = if gloss and r0.w > dp(120): rect(r0.x + dp(12), r0.y, r0.w - dp(24), r0.h) else: r0
     let aid = sid + Id(1 + i)
-    var hit = interact(aid, r)
+    var hit = interact(aid, r, holdToo = true)
     spaceKey(aid, hit)
     if hit.focused:
       focusedAt = i
@@ -2598,7 +2598,7 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
   let h = if lumenLook(): dp(40) - (if fingers(): 0 else: Gap) elif fingers(): dp(44) else: FontH + dp(16)
   let r = place(0, h, fill = true)
   let id = makeId(if key.len > 0: fnv(key, static(fnv("sidemenuitem:"))) else: fnv(title, static(fnv("sidemenuitem:"))))
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if hit.focused:
@@ -2703,7 +2703,7 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
   for i, lab in labels:
     let ir = rect(full.x, y, rw, itemH)
     let id = accessSubId(railId, i)
-    var hit = interact(id, ir)
+    var hit = interact(id, ir, holdToo = true)
     spaceKey(id, hit)
     if hit.focused:
       ui.takesEnter = true
@@ -2869,7 +2869,7 @@ proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[s
                            (pairR.w - between) div 2, bh)
              else: place(0, bh, fill = true)
     let bid = sid + Id(1 + i)
-    var hit = interact(bid, br)
+    var hit = interact(bid, br, holdToo = true)
     spaceKey(bid, hit)
     if hit.focused:
       ui.takesEnter = true
@@ -3899,7 +3899,7 @@ proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
   let id = Id(mixId(uint32(gid), fnv(title, static(fnv("tableswitch:")))))
   let pad = tableRowPad()
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if mnemonicHit(title): hit.clicked = true
@@ -3930,7 +3930,7 @@ proc tableButton*(title: string; destructive = false; enabled = true): bool =
   let r = place(0, tableRowH(false), fill = true)
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
   let id = Id(mixId(uint32(gid), fnv(title, static(fnv("tablebutton:")))))
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if hit.focused:
@@ -4043,7 +4043,7 @@ proc settingToggle*(title: string; v: var bool; detail = "";
   # (known by its title, as `settingCombo`: the same row from frame to frame when `v` is a local
   # filled from the app's settings each frame)
   let id = idOfLabel("settingtoggle:", title)
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if mnemonicHit(title): hit.clicked = true
@@ -4719,7 +4719,7 @@ proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool 
     let bh = if gloss: min(h - dp(12), if fingers(): dp(30) else: CtrlH) else: EditH
     let cr = rect(r.x + r.w - side - cw, r.y + (h - bh) div 2, cw, bh)
     let cid = boxId + 9
-    var ch = interact(cid, cr, focusable = false)
+    var ch = interact(cid, cr, focusable = false, holdToo = true)
     var ink = accentText()
     if gloss:
       glossBarButton(cr, ch.down, onSearch = not onDarkWindow())
@@ -4800,7 +4800,7 @@ proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1)
     let br = if gloss: rect(inner.x + dp(5), inner.y + (h - gbh) div 2, bw, gbh)
              else: rect(inner.x, inner.y, bw, h)
     let bid = idOfLabel("actionbar:back:", back)
-    var bh = interact(bid, br)
+    var bh = interact(bid, br, holdToo = true)
     spaceKey(bid, bh)
     if bh.focused:
       ui.takesEnter = true
@@ -4830,7 +4830,7 @@ proc actionBar*(actions: openArray[(string, string)]; back = ""; signature = -1)
   for i, (glyph, label) in actions:
     let cell = rect(x0 + slot * i, inner.y, slot, h)
     let aid = makeId(fnv(label, fnv(":", fnv(i, static(fnv("actionbar:"))))))   # (idOf of them glued, not glued: 0.99.16)
-    var hit = interact(aid, cell)
+    var hit = interact(aid, cell, holdToo = true)
     spaceKey(aid, hit)
     if hit.focused:
       ui.takesEnter = true
@@ -4907,7 +4907,7 @@ proc roundButton*(kind: RoundKind; label = ""; enabled = true): bool =
   let r = place(d + dp(4), d + dp(4))
   let name = if label.len > 0: label else: ["Add", "Remove", "More", "About"][ord(kind)]
   let id = makeId(fnv(name, fnv(":", fnv(ord(kind), static(fnv("roundbutton:"))))))
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if hit.focused:
@@ -5572,7 +5572,7 @@ proc bigButton*(label: string; tone = btGray; enabled = true; key = ""): bool =
   let h = if fingers(): dp(52) else: max(dp(40), FontH + dp(18))
   let r = place(0, h, fill = true)
   let id = makeId(if key.len > 0: fnv(key, static(fnv("bigbutton:"))) else: fnv(label, static(fnv("bigbutton:"))))
-  var hit = interact(id, r, enabled = enabled)
+  var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
     if hit.focused:

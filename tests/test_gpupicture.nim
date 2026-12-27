@@ -87,34 +87,39 @@ proc far(a, b: seq[uint32]): tuple[most, n: int] =
     result.most = max(result.most, d)
     if d > near: inc result.n
 
-kept = pictureOnGpu(scene)
-check kept != nil and kept.w == W and kept.h == H and kept.px.len == 0, "made, held by the GPU alone"
-check gpuHolds(kept), "the GPU holds it"
-for way in 1 .. 2:
-  shown = way
+# (0.99.53: by way of a texture aside too, as Metal, Direct3D, WebGPU and OpenGL ES 2 make it)
+for aside in [false, true]:
+  gpuPictureAside = aside
+  hue = 0
+  echo (if aside: "a texture aside:" else: "straight:")
+  kept = pictureOnGpu(scene)
+  check kept != nil and kept.w == W and kept.h == H and kept.px.len == 0, "made, held by the GPU alone"
+  check gpuHolds(kept), "the GPU holds it"
+  for way in 1 .. 2:
+    shown = way
+    invalidate()
+    run()
+    let f = far(live, gpuSnapshot())
+    check f.n == 0, (if way == 1: "drawn as a bitmap" else: "drawn over a mesh") & ": the live frame's pixels (" & $f.n &
+          " apart, " & $f.most & " at most)"
+  hue = 180
+  let first = kept
+  kept = pictureOnGpu(scene, kept)
+  check kept == first and gpuHolds(kept), "drawn again in its place"
   invalidate()
   run()
-  let f = far(live, gpuSnapshot())
-  check f.n == 0, (if way == 1: "drawn as a bitmap" else: "drawn over a mesh") & ": the live frame's pixels (" & $f.n &
-        " apart, " & $f.most & " at most)"
-hue = 180
-let first = kept
-kept = pictureOnGpu(scene, kept)
-check kept == first and gpuHolds(kept), "drawn again in its place"
-invalidate()
-run()
-check far(live, gpuSnapshot()).n > 40, "the words' new colour in it"
-shown = 0
-invalidate()
-run()
-let again = gpuSnapshot()
-shown = 2
-invalidate()
-run()
-check far(again, gpuSnapshot()).n == 0, "... and only that"
-gpuLetGo(kept)
-check not gpuHolds(kept), "let go of"
-invalidate()
-run()
-check (gpuSnapshot()[W * H div 2] and 0xFFFFFF) == 0, "drawn no more"
+  check far(live, gpuSnapshot()).n > 40, "the words' new colour in it"
+  shown = 0
+  invalidate()
+  run()
+  let again = gpuSnapshot()
+  shown = 2
+  invalidate()
+  run()
+  check far(again, gpuSnapshot()).n == 0, "... and only that"
+  gpuLetGo(kept)
+  check not gpuHolds(kept), "let go of"
+  invalidate()
+  run()
+  check (gpuSnapshot()[W * H div 2] and 0xFFFFFF) == 0, "drawn no more"
 echo "test_gpupicture ok (", passed, " checks)"

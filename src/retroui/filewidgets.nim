@@ -3142,7 +3142,7 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
     if mode != fmFolder: return webFileDialog(open, path, mode, patterns, key)
   else:
     # (a phone, when the app asked for it: the system's own picker)
-    if mode != fmFolder and systemFilesOn(): return systemFileDialog(open, path, mode == fmSave, key)
+    if mode != fmFolder and systemFilesOn(): return systemFileDialog(open, path, mode == fmSave, key, patterns)
     if mode == fmFolder and systemFoldersOn(): return systemFolderDialog(open, path, key)
     pumpSystemFiles()
   if not open:

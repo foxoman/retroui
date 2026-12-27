@@ -1,10 +1,18 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.52 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.53 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.53
+
+- `keepsKeys: if button("Translate"): ...`: controls that leave the keyboard, the focus and what is chosen where they are --
+  in a text box, in a web page under the app; a menu opened in it too.
+- `pressedBeside(r)`: a press anywhere but on `r`, on a web page under the app too. `popupFoot()`: the lowest a card may reach.
+- `button(..., w = -1)`: up to the line's end. `interact(id, r, holdToo = true)`: a press held long still counts.
+- Dialogs: a page of the app on a phone, a box on a tablet (`dialogPages`: `dpAuto`, `dpPages`, `dpWindows`).
 
 ## New in 0.99.49
 
@@ -724,7 +732,7 @@ where there is no X server.
 blocker's list (`WebEvent.kept` counts it on WebView2 and Android);
 `webScrollBars(key)` (before the first draw) makes the page's scroll bars the
 kit's own, beside the view; `WebEvent.fullscreen` is true while a video of the page is full screen (then
-`fullScreenWindow(true)` and hide the app's bars); `webSnapshot(key)` is the
+`fullScreenWindow(true)` and hide the app's bars; in a browser as a press is answered, 0.99.53); `webSnapshot(key)` is the
 page's last picture (`webSnapshotNow` asks for one). The app's own pages call
 its procs typed: `import retroui/webbind`, `webBind addNote` (the page:
 `await retro.call("addNote", n)`; `webClientTs()` its TypeScript), events with

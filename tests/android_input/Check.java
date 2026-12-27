@@ -112,6 +112,17 @@ public class Check {
     RetroInput.call(app, "reset", new String[]{""});
     check(c.getTextBeforeCursor(9, 0).toString().endsWith("5"), "the app settled the word itself: the keyboard's part of it dropped");
 
+    // (0.99.53) the app goes away with a word composed: it is settled into the box, and not composed any more
+    int had = box.length();
+    c.setComposingText("soon", 1);
+    RetroInput.settle(app);
+    RetroActivity.frame(app);
+    check(box.toString().contains("soon") && box.length() == had + 4 && RetroActivity.composing.length() == 0,
+          "sent away with a word composed: it stays in the box");
+    RetroInput.settle(app);
+    RetroActivity.frame(app);
+    check(box.length() == had + 4, "... once");
+
     // the kinds
     RetroInput.setKind(app, 6, 0);
     RetroInput.view.onCreateInputConnection(out = new EditorInfo());

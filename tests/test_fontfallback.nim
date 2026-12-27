@@ -10,6 +10,7 @@ import std/[os, strutils, unicode]
 import retroui
 import retroui/[typeset, platform, memwatch, ttf, unpacking, dastkhatdata]
 from retroui/fontconv import emptyTtf
+from retroui/uirelays/input import Event, WindowResizeEvent
 import harness
 
 const retroFonts {.strdefine.} = "all"
@@ -157,6 +158,27 @@ when compileOption("threads"):
         $textWidth(dashes) & ")"
   check ran == 2 and first.w == textWidth(dashes) and second.x >= first.x + first.w, "what stands beside it in a part kept is put after it"
   systemFontsAsync = false
+
+# 5c. (0.99.53, Qaws') a letter asked for while the window's size changed and not found: looked for once more when it
+# stands, not missing for as long as the app runs
+block:
+  let f = dir / "YiLate.ttf"
+  writeFile(f, emptyTtf([0xA0F0, 0xA0F1]))
+  answer = (regular: dir / "gone.ttf", index: 0, bold: "", boldIndex: 0, variable: false)     # (cannot be read now)
+  view = proc () = label $Rune(0xA0F0) & $Rune(0xA0F1)
+  let misses = systemLetterMisses()
+  queue.add Event(kind: WindowResizeEvent, x: W - 40, y: H)
+  run(3)
+  check shape($Rune(0xA0F0), fUser).missing and systemLetterMisses() > misses, "a letter whose font cannot be read now: missing"
+  answer = (regular: f, index: 0, bold: "", boldIndex: 0, variable: false)
+  run(3)
+  check shape($Rune(0xA0F0), fUser).missing, "... known to be, not asked at each frame"
+  let until = ticks + 1500
+  while ticks < until: run()
+  check not shape($Rune(0xA0F0), fUser).missing, "once the window stands it is looked for again"
+  queue.add Event(kind: WindowResizeEvent, x: W, y: H)
+  run(2)
+  view = proc () = discard
 
 # 6. Android's fallback list: the family of the letter's script, its bold
 let xml = """<familyset>

@@ -6,4 +6,4 @@ description   = "retro_geckoview: GeckoView pages in Retro Nim UI apps on Androi
 license       = "MIT"
 srcDir        = "src"
 
-requires "nim >= 2.4.4", "retroui >= 0.99.52"
+requires "nim >= 2.4.4", "retroui >= 0.99.53"

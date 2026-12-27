@@ -1,7 +1,7 @@
 ## A page that acts as a page (0.99.48, tests/web/page.js): words chosen with the mouse and copied,
 ## a right click where the program has a menu and where it has none, a text box's right click, a link,
 ## the browser's keys left to it, a touch pad's fingers followed, a page in the app alive under a list
-## that opens over it.
+## that opens over it, the whole screen and back.
 ##
 ##   sh tests/web/run.sh
 ##
@@ -16,6 +16,7 @@ var
   menuChosen = 0
   f5 = 0
   picked = 0
+  full = (false, 0)
   rows: seq[tuple[what: string; r: Rect]]
 
 app "pagecheck", 700, 660:
@@ -37,6 +38,10 @@ app "pagecheck", 700, 660:
     if menuItem("Chosen"): inc menuChosen
   if ui.key == KeyF11: ui.keyUsed = true        # (the program's own: not the browser's)
   if ui.key == KeyF5: inc f5
+  if ui.key == KeyF8: fullScreenWindow(not windowFullScreen())
+  if (windowFullScreen(), ui.w) != full:
+    full = (windowFullScreen(), ui.w)
+    echo "FULL ", full[0], " ", full[1]
   markdown("Read [the manual](https://github.com/foxoman/retroui) *first*.")
   discard combo(["One", "Two", "Three", "Four"], picked, w = 120)
   rows.add ("combo", ui.lastRect)

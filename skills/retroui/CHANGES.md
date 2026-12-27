@@ -3,6 +3,25 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.53 (bars that leave the keyboard, dialogs on tablets, pictures of the GPU's everywhere)
+
+- **A tablet's dialogs are boxes over the app**, a phone's pages of it. `dialogPages = dpPages` for pages on a tablet too.
+- **A bar over a web page or beside a text box** -- Copy, Bold, Translate, a find bar's arrows --: `keepsKeys: ...` round it.
+  Drop code of your own that gives the focus back.
+- **A press held on a button** presses it as it is let go of. Drop "clicked or held" of your own; on a control of your own
+  `interact(id, r, holdToo = true)` -- not where a long press does something else.
+- `if pressedBeside(card): open = false`: a press on a web page or a video under the app counts too. What floats (`beginFloating`)
+  takes the presses on all of its place: drop the clear button under it.
+- `popupFoot()`: how far down a card of your own may reach, above the keyboard. The kit's menus, lists and dialogs do so.
+- `button("Open", w = -1)`: the rest of the line.
+- **`pictureOnGpu` works wherever the GPU draws** (Metal, Direct3D, WebGPU, WebGL, OpenGL ES 2 as well). `nil` still means the
+  processor draws, or the first frame of a new size: `pictureOf` then.
+- **`fullScreenWindow(true)` in a browser**: call it as a press is answered. Read `windowFullScreen()` each frame: the user may leave.
+- `fileDialog`, `filePicker` with patterns: the phone's own picker shows those kinds.
+- `retroapk --java:DIR`'s `manifest.txt`: Android's words (`android:launchMode=singleTop`, `a|b`), and `application android:allowBackup=false`.
+- A long page drawn whole costs a seventh of what it did; `visibleRows` for thousands is still the way.
+- `tableRow("Title", subtitle = ..., lines = 2)` is the two-line row (since 0.99.51).
+
 ## 0.99.52 (a page's own fingers and keyboard, sliders that go back, GeckoView as a browser needs it)
 
 - **`usual = 50`** in `slider`, `vslider`, `knob`, `settingSlider`: two quick presses bring it back. Give it wherever there
