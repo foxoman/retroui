@@ -475,6 +475,11 @@ when defined(linux) and not defined(android):
       if g notin kept: kept.add g
     kept.join(",")
 
+proc softDevice*(name: string): bool =
+  ## (0.99.52) A Vulkan device drawn by the processor, by its name, whatever kind it says it is.
+  for soft in ["swiftshader", "llvmpipe", "lavapipe"]:
+    if soft in name.toLowerAscii: return true
+
 proc open(globs: string): bool =
   ## (the library, an instance, the best device with compute, the matrices' pipeline; `globs` the
   ## drivers the loader was told to load -- $VK_LOADER_DRIVERS_SELECT set by the caller)
@@ -558,7 +563,9 @@ proc open(globs: string): bool =
   var props: array[1024, byte]               # (VkPhysicalDeviceProperties: what is read of it)
   for i, d in devs:
     vk.f.getPhysicalDeviceProperties(d, addr props[0])
-    let kind = cast[ptr uint32](addr props[16])[]
+    var kind = cast[ptr uint32](addr props[16])[]
+    # (0.99.52: Android 11's emulator passes the computer's SwiftShader on as a virtual GPU: known by its name)
+    if softDevice($cast[cstring](addr props[20])): kind = 4
     var fams = 0'u32
     vk.f.getPhysicalDeviceQueueFamilyProperties(d, addr fams, nil)
     if fams == 0: continue

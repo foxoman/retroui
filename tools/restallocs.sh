@@ -6,9 +6,9 @@
 #
 #   xvfb-run -a -s "-screen 0 1280x800x24" sh tools/restallocs.sh hello notepad
 #
-# (0.99.51, `--undef:retroLean`: an app built lean by its own config.nims -- Now Playing -- with the script
+# (0.99.51, `--undef:retroLean`: an app built lean by its own config.nims with the script
 # driver in it here)
-# (no names: the ones CI looks at -- 0.99.31: twenty-nine; 0.99.37: Dial's Stopwatch and World pages too). The builds go to a folder of their own,
+# (no names: the ones CI looks at -- 0.99.52: twenty-nine with Dhakira; 0.99.37: Dial's Stopwatch and World pages too). The builds go to a folder of their own,
 # deleted after. The system's look is not asked meanwhile (RETRO_SYSTEM_DARK=0: on Linux a
 # program started every 5 seconds). (0.99.17) NAME@CONTROL: the example's page that clicking
 # CONTROL opens, at rest -- "podcast@Queue", "grow@See_my_plan" (a space written "_") --; each
@@ -19,14 +19,14 @@
 # Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 set -u
 cd "$(dirname "$0")/.."
-# (0.99.39: with a session bus, as CI's runners and a desktop have -- Now Playing's player read over
-# D-Bus wrote its times anew each frame there, eight strings, and nowhere without one)
+# (0.99.39: with a session bus, as CI's runners and a desktop have: a media player
+# read over D-Bus can write its times anew each frame there, and nowhere without one)
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -z "${RESTALLOCS_BUS:-}" ] && command -v dbus-run-session > /dev/null; then
   RESTALLOCS_BUS=1 exec dbus-run-session -- sh "$0" "$@"
 fi
 # (0.99.31: mail@Cancel, higdesk@OK -- their first start's wizard and tip closed: a fresh home opens
 # them, as for a user; CI said "a dialog is open" of both since 0.99.23)
-names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail@Cancel native podcast communicator tasks grow music site retrodns gallery higdesk@OK higphone starcatch nowplaying dial dial@Stopwatch dial@World reel dhakira retroboard photo~20 filemanager taskman}"
+names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapis mail@Cancel native podcast communicator tasks grow music site retrodns gallery higdesk@OK higphone starcatch dial dial@Stopwatch dial@World reel dhakira retroboard photo~20 filemanager taskman}"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 failed=0

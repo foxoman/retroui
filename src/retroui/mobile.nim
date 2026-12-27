@@ -4187,10 +4187,46 @@ proc settingCombo*(title: string; options: openArray[string]; v: var int;
   discard popFrame()
   ui.lastRect = c.r
 
+var rowTyped: tuple[id: Id; was, frame: int; begun: bool]   # (the slider row whose value is being typed)
+
+proc rowValueTyped(id: Id; v: var int; lo, hi: int; r: Rect; enabled: bool): bool =
+  ## (0.99.52: a slider row's value, drawn at `r` -- a press on it: typed. While it is, a number field there:
+  ## true when it changed `v`)
+  if rowTyped.id != id or rowTyped.frame < ui.frameNo - 1:
+    let hit = interact(id, r, enabled = enabled, focusable = false)
+    if hit.hover: ui.cursor = curIBeam
+    if hit.clicked:
+      rowTyped = (id, v, ui.frameNo, false)
+      ui.redraw = true
+    return
+  rowTyped.frame = ui.frameNo
+  let h = max(r.h, EditH)
+  pushFrame(rect(r.x, r.y + (r.h - h) div 2, r.w, 0))
+  result = typeNumber(id + 1, v, r.w, lo, hi, start = not rowTyped.begun)
+  let done = entered()
+  discard popFrame()
+  rowTyped.begun = true
+  let mine = ui.focus == id + 32
+  if mine and ui.key == KeyEsc and not ui.keyUsed:
+    result = result or v != rowTyped.was
+    v = rowTyped.was
+  elif mine and not done: return
+  # (over: Enter took the number -- not a default button's --, Esc left it, or a press went elsewhere)
+  if mine:
+    ui.keyUsed = true
+    ui.focus = 0
+  rowTyped.id = 0
+  ui.redraw = true
+
+proc typesRowValue(id: Id): bool = rowTyped.id == id and rowTyped.frame >= ui.frameNo - 1
+
 proc settingSlider*(title: string; v: var int; lo, hi: int; detail = "";
-                    suffix = ""; enabled = true): bool {.discardable.} =
-  ## A settings row with a slider and its value ("120%").
+                    suffix = ""; enabled = true; usual = low(int)): bool {.discardable.} =
+  ## A settings row with a slider and its value ("120%"). (0.99.52) A press on the value types it -- Enter
+  ## or a press elsewhere takes it, Esc leaves it as it was --; `usual`: what two quick presses on the
+  ## slider bring back.
   var stack = false
+  let vid = idOfLabel("slidervalue:", title)
   let vw = textWidth($hi & suffix) + dp(8)
   if modernGlass() and fingers() and tableGroups.len > 0:
     # (0.99.46, as iOS's: the title and its value, gray, in one line, the bar under them from side to
@@ -4198,21 +4234,28 @@ proc settingSlider*(title: string; v: var int; lo, hi: int; detail = "";
     let c = settingRow(title, detail, layoutWidth(), stack, ctlH = dp(28), enabled = enabled)
     let n = settingCopy("slider", title, v)
     pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
-    result = slider(n[], lo, hi, w = c.ctl.w, ticks = 0, enabled = enabled)
+    result = slider(n[], lo, hi, w = c.ctl.w, ticks = 0, enabled = enabled, usual = usual)
     discard popFrame()
     if result: v = n[]
     let t = keptText(makeId(fnv(v, fnv(suffix, fnv(title, static(fnv("settingvalue:")))))), $v & suffix)
     let ty = c.r.y + dp(14)
-    text(c.ctl.x + c.ctl.w - textWidth(t), ty, t, secondaryText())
+    let tw = max(textWidth(t), textWidth($hi & suffix))
+    if not typesRowValue(vid): text(c.ctl.x + c.ctl.w - textWidth(t), ty, t, secondaryText())
+    if rowValueTyped(vid, v, lo, hi, rect(c.ctl.x + c.ctl.w - tw, ty, tw, FontH), enabled): result = true
     ui.lastRect = c.r
     return
   let c = settingRow(title, detail, dp(200) + vw, stack)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
   row:
     let n = settingCopy("slider", title, v)
-    result = slider(n[], lo, hi, w = c.ctl.w - vw - Gap, ticks = 0, enabled = enabled)
+    result = slider(n[], lo, hi, w = c.ctl.w - vw - Gap, ticks = 0, enabled = enabled, usual = usual)
     if result: v = n[]
-    label $v & suffix
+    var at: Rect
+    if typesRowValue(vid): at = place(vw, EditH)
+    else:
+      label $v & suffix
+      at = ui.lastRect
+    if rowValueTyped(vid, v, lo, hi, rect(at.x, at.y, vw, at.h), enabled): result = true
   discard popFrame()
   ui.lastRect = c.r
 
@@ -5440,9 +5483,9 @@ proc slideToConfirm*(label: string; key = ""; enabled = true): bool =
       st.grab = ui.mx - int(st.x)
     if st.grab >= 0:
       if ui.mouseDown and ui.active == id:
-        ui.dragsActive = true
-        st.x = clamp(float(ui.mx - st.grab), 0, travel)
-        wakeIn(16)
+        if hit.dragsAlong(id):
+          st.x = clamp(float(ui.mx - st.grab), 0, travel)
+          wakeIn(16)
       else:
         # let go: at the end -- or nearly -- it is done; else it slides back
         if st.x >= travel * 0.92:
@@ -5605,12 +5648,14 @@ proc bigButton*(label: string; tone = btGray; enabled = true; key = ""): bool =
 
 # ---- a slider standing up: an equalizer's band, a mixer's channel -------------------------------------
 
-proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true): bool {.discardable.} =
+proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true;
+              usual = low(int)): bool {.discardable.} =
   ## A slider standing up, bound to `v` in `lo..hi` -- `hi` at its top: an equalizer's band, a
   ## mixer's channel; `label` under it (a band's "125"). Drag its knob, or click along it; Up,
   ## Down, Page Up, Page Down, Home, End with the focus; the wheel while it has it. `h`: its
   ## height (0: 8 lines). Gloss: iOS 6's -- a track cut in, blue from its foot up to a round
-  ## knob, gray to white above it; Glass and Classic their sliders' faces, standing.
+  ## knob, gray to white above it; Glass and Classic their sliders' faces, standing. `usual`: what
+  ## two quick presses on it bring back (an equalizer's 0, 0.99.52).
   ## True when `v` changed.
   let kd = if fingers(): dp(23) else: dp(17)
   let lst = style(size = 0.85)
@@ -5623,8 +5668,8 @@ proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true): bool 
   let span = max(1, hi - lo)
   var nv = v
   if enabled:
-    if ui.active == id and ui.mouseDown:
-      ui.dragsActive = true
+    if usual in lo .. hi and pressedTwice(id): nv = usual
+    elif hit.dragsAlong(id, dwUpDown):
       nv = lo + ((track.y + track.h - ui.my) * span + track.h div 2) div max(1, track.h)
     if hit.focused and canInput() and mouseIn(r) and ui.wheel != 0 and not ui.wheelUsed:
       ui.wheelUsed = true
@@ -5734,10 +5779,11 @@ proc ratingStars*(v: var int; stars = 5; size = 0; enabled = true): bool {.disca
   var nv = v
   if enabled:
     let k = clamp((ui.mx - r.x) div max(1, d) + 1, 1, stars)
+    let drags = hit.dragsAlong(id)
     if ui.active == id and ui.mouseDown:
       if starsPress.id != id:
         starsPress = (id, ui.mx, v, false)
-      elif abs(ui.mx - starsPress.x) > dp(4):
+      elif drags and abs(ui.mx - starsPress.x) > dp(4):
         starsPress.dragged = true
       if starsPress.dragged: nv = k
     if hit.clicked:
@@ -6127,16 +6173,16 @@ proc coverFlow*(covers: openArray[Bitmap]; sel: var int; titles: openArray[strin
   fs.t = ui.now
   # the finger, the mouse: dragged along, flicked; a tap at a side, the cover there
   if hit.down and ui.mouseDown and ui.active == id:
+    let mine = hit.dragsAlong(id)
     if not fs.grabbing:
       fs.grabbing = true
       fs.grabX = ui.mx
       fs.grabAt = fs.at
       fs.vel = 0
-    else:
+    elif mine:
       let prev = fs.at
       fs.at = clamp(fs.grabAt - float(ui.mx - fs.grabX) / float(step), -0.4, float(n - 1) + 0.4)
       if dt > 0: fs.vel = fs.vel * 0.5 + 0.5 * (fs.at - prev) / dt
-    ui.dragsActive = true
   elif fs.grabbing:
     fs.grabbing = false
     if abs(fs.at - fs.grabAt) > 0.15:

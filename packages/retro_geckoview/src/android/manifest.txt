@@ -1,0 +1,6 @@
+# (GeckoStart: the engine begun with the app's process where the last run showed a page at once)
+provider android:name=org.retro.gecko.GeckoStart android:authorities=${applicationId}.retro.gecko android:exported=false
+# (the engine's crash helper: a process of its own, 20 MB, that writes down for Mozilla how the engine fell over.
+# Its crash reporter is off -- RetroGecko.java, startFile --: not started. An app that wants it says so in an entry of
+# its own, android:enabled=true)
+service android:name=org.mozilla.gecko.crashhelper.CrashHelper android:enabled=false tools:replace=android:enabled

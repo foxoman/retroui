@@ -26,7 +26,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[monotimes, times, os, strutils, locks, exitprocs, algorithm]
+import std/[monotimes, times, os, strutils, locks, exitprocs, algorithm, atomics]
 import uirelays/services
 when defined(posix) and not (defined(wasm) or defined(emscripten)):
   import std/posix
@@ -137,7 +137,9 @@ const KeptFrames* = 120        ## the frames `lastFrames` keeps
 when defined(retroTiny):
   const profOn* = false        # (0.99.48: no profiler in a tiny program: what asks for it is left out)
 else:
-  var profOn* = false          ## the profiler is taking spans (`startTrace`)
+  var profiling: Atomic[bool]  # (0.99.52: read by every thread that has a span to give)
+  template profOn*(): bool = profiling.load(moRelaxed)
+    ## The profiler is taking spans (`startTrace`).
 
 var
   profLock: Lock
@@ -203,14 +205,14 @@ proc startTrace*(path = "") =
         except IOError: traceOpen = false
         emit("{\"name\":\"process_name\",\"ph\":\"M\",\"pid\":1,\"args\":{\"name\":" &
              jsonStr(getAppFilename().extractFilename) & "}}")
-    when not defined(retroTiny): profOn = true
+    when not defined(retroTiny): profiling.store(true, moRelaxed)
     frameStart = getMonoTime()
 
 proc stopTrace*() =
   ## The profiler off; the trace file finished and closed.
   when defined(retroTiny): return
   withLock profLock:
-    when not defined(retroTiny): profOn = false
+    when not defined(retroTiny): profiling.store(false, moRelaxed)
     if traceOpen:
       try: traceFile.write "\n]\n"
       except IOError: discard
@@ -411,7 +413,7 @@ proc startFrameReport*(slowestKept = 8) =
     rateChanges.setLen(0)
     rateTold = false
     lastGuess = 0
-    when not defined(retroTiny): profOn = true
+    when not defined(retroTiny): profiling.store(true, moRelaxed)
     frameStart = getMonoTime()
 
 proc frameReportOn*(): bool =
@@ -425,7 +427,7 @@ proc stopFrameReport*() =
   withLock profLock:
     reportOn = false
     when not defined(retroTiny):
-      if not traceOpen: profOn = false
+      if not traceOpen: profiling.store(false, moRelaxed)
 
 proc frameReport*(): seq[PageReport] =
   ## (0.99.7) The report so far: each page's frames, in the order the pages were first seen.

@@ -1742,9 +1742,15 @@ type
     security*: WebSecurity   ## ... how safely it came (https, http, a certificate wrong)
     windows*: seq[string]    ## ... addresses it asked to open in a new window this frame: the
                              ## app opens them (a new tab) or not -- the engine opens none
+    windowKeys*: seq[string] ## (0.99.52) ... beside each: the key of the page the engine has made for it, its
+                             ## `window.opener` the page that asked (a sign-in window needs it): the tab's
+                             ## `webView(url, key = ...)` with that key is that page. "" where it made none: a
+                             ## key of the app's own. One not shown in a minute is let go of (GeckoView)
     menu*: WebMenu       ## ... a long press or a right click in it this frame (`menu.shown`)
     findCurrent*, findTotal*: int  ## ... find in page (`webFind`): the match shown (1 the
                                    ## first), how many there are; 0 none
+    alone*: tuple[w, h: int] ## (0.99.52) the size of the page's video that fills it now (`webVideoAlone`);
+                             ## 0, 0: none, the page as it is
   WebEngineProcs* = object
     ## (0.99.18) An engine a `webView` is shown by, besides the kit's own: what the kit asks of it,
     ## each for the view `key` -- `registerWebEngine` names it, `webView(..., engineName =
@@ -1797,6 +1803,9 @@ type
     sleep*: proc (key: string) {.nimcall.}
       ## (0.99.33) the page let go of, its history and place kept (`webSuspend`) -- its memory given
       ## back; shown again, it comes back. nil: `setting(key, "sleep", "1")`, else `suspend`
+    alone*: proc (key: string; on: bool) {.nimcall.}
+      ## (0.99.52) the page's best video over all of it, or back (`webVideoAlone`): said in `take`'s
+      ## `alone`. nil: a script does it, in the page and its frames of the same site
     cut*: proc (key: string; w, h: int; holes: openArray[Rect]): bool {.nimcall.}
       ## (0.99.48) its view, `w` x `h` pixels, with `holes` (its own pixels) left open: a menu of the
       ## app's over the page shows there, the page alive round it; none: whole again. false (or nil):
@@ -1814,6 +1823,7 @@ type
     cur: string          ## shown now
     history: seq[string]
     drawn: int           ## the frame it was last drawn in
+    newsAt: int          ## (0.99.52) ... `webEvents` last asked in
     mode: WebMode        ## who shows it
     eng: int             ## (0.99.18) ... with wmNative: which registered engine (0: the system's)
     shown: bool          ## the system's view is on screen
@@ -1872,7 +1882,8 @@ type
     fullscreen: bool     ## the page has an element in full screen
     favicon: string      ## (0.99.32) its icon, how safely it came, the windows it asked for,
     security: WebSecurity  ## its menu, find in page's matches
-    windows: seq[string]
+    windows, windowKeys: seq[string]
+    alone: tuple[w, h: int]
     menu: WebMenu
     findCurrent, findTotal: int
     suspended: bool      ## ... let go of by `webSuspend`: brought back when shown
@@ -2027,7 +2038,17 @@ proc webInfoState*(info: string): WebNativeState =
         result.fileMultiple = u[0] == "1"
         result.fileAccept = if u.len > 1: u[1] else: ""
       of 'S': result.security = WebSecurity(clamp((try: parseInt(n[1 .. ^1]) except ValueError: 0), 0, 3))
-      of 'N': result.windows.add n[1 .. ^1]
+      of 'N':
+        # (0.99.52: and the key of the page made for it)
+        let w = n[1 .. ^1].split('\3')
+        result.windows.add w[0]
+        result.windowKeys.add (if w.len > 1: w[1] else: "")
+      of 'A':
+        # (0.99.52: a video alone in the page, its size -- 0, 0: none)
+        let a = n[1 .. ^1].split('\3')
+        if a.len >= 2:
+          result.alone = ((try: parseInt(a[0]) except ValueError: 0), (try: parseInt(a[1]) except ValueError: 0))
+          result.aloneTold = true
       of 'C':
         let c = n[1 .. ^1].split('\3')
         if c.len >= 5:
@@ -2996,6 +3017,10 @@ proc takeNote(w: WebState; key, n: string) =
   if n.len > 2 and n[0] == '\1':
     # (a script's answer: "\1id\1" and {"ok": value} or {"error": text})
     let k = n.find('\1', 1)
+    if n.startsWith("\1alone\1"):       # (0.99.52: `webVideoAlone`'s script: its size)
+      let a = n[k + 1 .. ^1].split(' ')
+      if a.len == 2: w.alone = ((try: parseInt(a[0]) except ValueError: 0), (try: parseInt(a[1]) except ValueError: 0))
+      return
     if k > 1:
       var res = WebResult(id: (try: parseInt(n[1 ..< k]) except ValueError: 0))
       let body = n[k + 1 .. ^1]
@@ -3313,9 +3338,8 @@ template roundedIf(r: Rect; radius: float; body: untyped) =
     masked(r, radius): body
   else: body
 
-proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: string;
-               engine: WebEngine; under: bool; engineName: string; inFrame: bool; radius = 0.0) =
-  ## (`webView`'s work, its event `w.ev`: the frame's parts emptied, the texts kept)
+proc emptied(wev: var WebEvent) =
+  ## (a kept event at a frame's start: what happens in one frame emptied, the texts kept)
   wev.progress = 0
   wev.loading = false
   wev.canGoBack = false
@@ -3333,7 +3357,108 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
   wev.fullscreen = false
   wev.ready = false
   wev.windows.setLen(0)
+  wev.windowKeys.setLen(0)
   wev.menu.shown = false
+
+proc takeState(w: WebState; key: string) =
+  ## (what the engine says of the page since it was last asked, into `w`)
+  let st = w.engTake(key)
+  if (st.url.len > 0 and st.url != w.cur) or
+     ((st.url.len > 0 or st.title.len > 0) and st.title != w.title) or
+     st.progress != w.progress or st.notes.len > 0:
+    w.changedAt = ui.now
+  if st.url.len > 0 and st.url != w.cur:
+    w.cur = st.url
+    w.alone = (0, 0)                   # (another page: its video with it)
+    inc w.pageGen                      # (the calls of the page before: closed)
+  # (0.99.21: an engine may give its address and title only after they changed -- both ""
+  # while they stay: WebKitGTK's)
+  if (st.url.len > 0 or st.title.len > 0) and st.title != w.title: w.title = st.title
+  w.progress = st.progress
+  w.canBack = st.canBack
+  w.canForward = st.canForward
+  if st.backOut: w.backOut = true
+  w.kept += st.kept
+  w.fullscreen = st.fullscreen
+  if st.gone:
+    # (its engine went, the app stayed: the page made afresh -- shown, allowed, framed again;
+    # not a fourth time within a minute: an engine that crashes as it starts -- the
+    # emulator's, every 35 seconds -- is let be)
+    w.goneTimes = if ui.now - w.goneAt < 60_000: w.goneTimes + 1 else: 1
+    w.goneAt = ui.now
+    if w.goneTimes <= 3:
+      w.shown = false
+      w.hostsSent = false
+      w.permitSent = false
+      w.frameSent = false
+      w.zoomSent = 0
+      ui.redraw = true
+  for n in st.notes: w.takeNote(key, n)
+  for b in st.blocked:
+    let l = b.toLowerAscii
+    if l.startsWith("http:") or l.startsWith("https:"): w.blocked.add b
+    elif openLink(b): discard         # (mail, phone, maps: their apps; nothing else)
+  for p in st.asked:
+    if p notin w.refused: w.refused.add p
+  for d in st.downloads: w.downloads.add d
+  # (0.99.33: the app's shortcuts the page kept for it: pressed as if the app had the keys)
+  for k in st.appKeys:
+    let (key, mods) = webAppKeyAt(k)
+    if key != KeyNone:
+      feedEvent(Event(kind: KeyDownEvent, key: key, mods: mods))
+      feedEvent(Event(kind: KeyUpEvent, key: key, mods: mods))
+  if st.snapshot != nil: w.snapshot = st.snapshot
+  # (0.99.32: what a browser needs to know)
+  if st.favicon.len > 0 and st.favicon != w.favicon: w.favicon = st.favicon
+  if st.security != wsUnknown: w.security = st.security
+  for i, u in st.windows:
+    w.windows.add u
+    w.windowKeys.add (if i < st.windowKeys.len: st.windowKeys[i] else: "")
+  if st.aloneTold: w.alone = st.alone
+  if st.menu.shown: w.menu = st.menu
+  if st.findTotal != 0 or st.findCurrent != 0: (w.findCurrent, w.findTotal) = (st.findCurrent, st.findTotal)
+
+proc giveEvent(w: WebState; key: string; wev: var WebEvent) =
+  ## (what the page did since it was last given, into the event the app reads)
+  keepSet(wev.url, w.cur)
+  keepSet(wev.title, w.title)
+  wev.progress = w.progress
+  wev.loading = w.progress < 100
+  wev.canGoBack = w.canBack
+  wev.canGoForward = w.canForward
+  wev.back = w.backOut
+  wev.native = true
+  swap(wev.messages, w.messages)
+  swap(wev.results, w.results)
+  swap(wev.blocked, w.blocked)
+  swap(wev.asked, w.refused)
+  swap(wev.downloads, w.downloads)
+  wev.kept = w.kept
+  w.kept = 0
+  wev.fullscreen = w.fullscreen
+  keepSet(wev.favicon, w.favicon)
+  wev.security = w.security
+  swap(wev.windows, w.windows)
+  swap(wev.windowKeys, w.windowKeys)
+  wev.alone = w.alone
+  wev.menu = w.menu
+  w.menu.shown = false
+  wev.findCurrent = w.findCurrent
+  wev.findTotal = w.findTotal
+  w.backOut = false
+  if not wev.loading and w.cur.len > 0 and w.cur != w.readyFor:
+    # (a page loaded: said once; a muted view's new page muted again)
+    w.readyFor = w.cur
+    wev.ready = true
+    if w.muted != 0:
+      if not useSystemWebView and w.mode == wmNative and w.engOf.mute != nil:
+        discard w.engOf.mute(key, w.muted == 1)
+      discard webRun(key, muteScript(w.muted == 1))
+
+proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: string;
+               engine: WebEngine; under: bool; engineName: string; inFrame: bool; radius = 0.0) =
+  ## (`webView`'s work, its event `w.ev`: the frame's parts emptied, the texts kept)
+  wev.emptied()
   let r = place(0, if height < 0: fillH() else: height, fill = true)
   # who shows it
   # (0.99.18: `engineName`, a registered engine's -- `registerWebEngine` -- where it can show one)
@@ -3400,9 +3525,14 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
     let vis = intersect(page, clipRect())
     # (0.99.3: over the app's drawing on Android, laid under its picture all the same -- its place
     # left clear, what a menu or a dialog draws over it shown: it stays, never hidden for them)
-    let inPic = viewsInPicture() and w.mode == wmRelay
-    if w.mode == wmNative and w.engOf.place != nil: w.engOf.place(key, vis, under)   # (0.99.32)
-    if w.framed and w.mode == wmNative: w.framedView(key, page, vis)
+    # (0.99.52: an engine's whose view the kit lays out -- GeckoView's -- the same, and with `under` nothing drawn
+    # where it is: its place was filled over the hole it is seen through, and hidden for a menu or a dialog)
+    let laid = w.mode == wmNative and w.engOf.place != nil          # (0.99.32)
+    let inPic = viewsInPicture() and (w.mode == wmRelay or laid)
+    if laid:
+      if not (under and inPic): webPlaceholder(page, w)
+      w.engOf.place(key, vis, under)
+    elif w.framed and w.mode == wmNative: w.framedView(key, page, vis)
     elif w.under:
       underView(keptText(key, "web:" & key), vis)
       if w.framed: w.relayPicture(key, page, vis)
@@ -3503,7 +3633,7 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
       # (0.99.33: an engine that tells: when it did something only -- one asked every 10 seconds
       # took a picture of a page at rest)
       let told = w.engTold()
-      if w.mode == wmNative and not w.framed and w.progress >= 100 and ui.now - w.shownAt >= 300 and
+      if w.mode == wmNative and not w.framed and not inPic and w.progress >= 100 and ui.now - w.shownAt >= 300 and
          ((ui.now - w.snapAt > 2000 and w.changedAt > w.snapAt) or
           (told < 0 and ui.now - w.snapAt > 10000)):
         w.engSnap(key)
@@ -3522,93 +3652,12 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
       if (told >= 0 and told != w.toldSeen) or ui.now - w.polledAt >= every or ui.now < w.polledAt:
         w.polledAt = ui.now
         w.toldSeen = told
-        let st = w.engTake(key)
-        if (st.url.len > 0 and st.url != w.cur) or
-           ((st.url.len > 0 or st.title.len > 0) and st.title != w.title) or
-           st.progress != w.progress or st.notes.len > 0:
-          w.changedAt = ui.now
-        if st.url.len > 0 and st.url != w.cur:
-          w.cur = st.url
-          inc w.pageGen                      # (the calls of the page before: closed)
-        # (0.99.21: an engine may give its address and title only after they changed -- both ""
-        # while they stay: WebKitGTK's)
-        if (st.url.len > 0 or st.title.len > 0) and st.title != w.title: w.title = st.title
-        w.progress = st.progress
-        w.canBack = st.canBack
-        w.canForward = st.canForward
-        if st.backOut: w.backOut = true
-        w.kept += st.kept
-        w.fullscreen = st.fullscreen
-        if st.gone:
-          # (its engine went, the app stayed: the page made afresh -- shown, allowed, framed again;
-          # not a fourth time within a minute: an engine that crashes as it starts -- the
-          # emulator's, every 35 seconds -- is let be)
-          w.goneTimes = if ui.now - w.goneAt < 60_000: w.goneTimes + 1 else: 1
-          w.goneAt = ui.now
-          if w.goneTimes <= 3:
-            w.shown = false
-            w.hostsSent = false
-            w.permitSent = false
-            w.frameSent = false
-            w.zoomSent = 0
-            ui.redraw = true
-        for n in st.notes: w.takeNote(key, n)
-        for b in st.blocked:
-          let l = b.toLowerAscii
-          if l.startsWith("http:") or l.startsWith("https:"): w.blocked.add b
-          elif openLink(b): discard         # (mail, phone, maps: their apps; nothing else)
-        for p in st.asked:
-          if p notin w.refused: w.refused.add p
-        for d in st.downloads: w.downloads.add d
-        # (0.99.33: the app's shortcuts the page kept for it: pressed as if the app had the keys)
-        for k in st.appKeys:
-          let (key, mods) = webAppKeyAt(k)
-          if key != KeyNone:
-            feedEvent(Event(kind: KeyDownEvent, key: key, mods: mods))
-            feedEvent(Event(kind: KeyUpEvent, key: key, mods: mods))
-        if st.snapshot != nil: w.snapshot = st.snapshot
-        # (0.99.32: what a browser needs to know)
-        if st.favicon.len > 0 and st.favicon != w.favicon: w.favicon = st.favicon
-        if st.security != wsUnknown: w.security = st.security
-        for u in st.windows: w.windows.add u
-        if st.menu.shown: w.menu = st.menu
-        if st.findTotal != 0 or st.findCurrent != 0: (w.findCurrent, w.findTotal) = (st.findCurrent, st.findTotal)
+        w.takeState(key)
       # (what the engine says is looked at often while the page moves, then
       # once a second: a page at rest costs a frame a second, not four)
       # (0.99.33: one that tells wakes the app itself; 5 seconds the most it waits)
       wakeIn(every)
-    keepSet(wev.url, w.cur)
-    keepSet(wev.title, w.title)
-    wev.progress = w.progress
-    wev.loading = w.progress < 100
-    wev.canGoBack = w.canBack
-    wev.canGoForward = w.canForward
-    wev.back = w.backOut
-    wev.native = true
-    swap(wev.messages, w.messages)
-    swap(wev.results, w.results)
-    swap(wev.blocked, w.blocked)
-    swap(wev.asked, w.refused)
-    swap(wev.downloads, w.downloads)
-    wev.kept = w.kept
-    w.kept = 0
-    wev.fullscreen = w.fullscreen
-    keepSet(wev.favicon, w.favicon)
-    wev.security = w.security
-    swap(wev.windows, w.windows)
-    wev.menu = w.menu
-    w.menu.shown = false
-    wev.findCurrent = w.findCurrent
-    wev.findTotal = w.findTotal
-    w.backOut = false
-    if not wev.loading and w.cur.len > 0 and w.cur != w.readyFor:
-      # (a page loaded: said once; a muted view's new page muted again)
-      w.readyFor = w.cur
-      wev.ready = true
-      if w.muted != 0:
-        if not useSystemWebView and w.mode == wmNative and w.engOf.mute != nil:
-          discard w.engOf.mute(key, w.muted == 1)
-        discard webRun(key, muteScript(w.muted == 1))
+    w.giveEvent(key, wev)
     ui.lastRect = r
     return
   # the kit shows it itself (it runs no scripts): a `webRun` waiting is answered now, an error that
@@ -3744,3 +3793,65 @@ proc webView*(url: string; height = -1; key = ""; engine = webEngine;
   w.drawnAt = ui.now
   webViewIn(w, w.ev, url, height, key, engine, under, engineName, inFrame, radius)
   w.ev
+
+proc webEvents*(key: string): lent WebEvent {.discardable.} =
+  ## (0.99.52) What happened in the page of the `webView` with `key`, one not drawn this frame -- a tab behind
+  ## the one shown: its title, the sound it plays, a window it asked for, a download that goes on. Asked
+  ## each frame, as `webView` is drawn; drawn too, this is what `webView` gave. An engine that says when a
+  ## page changed (Android's, GeckoView, WebKitGTK) wakes the app for it; the others are looked at once a
+  ## second.
+  ##
+  ## .. code-block:: nim
+  ##   for tab in tabs:
+  ##     if tab.key != shown:
+  ##       let ev {.cursor.} = webEvents(tab.key)
+  ##       for i, url in ev.windows: openTab(url, key = ev.windowKeys[i])
+  let w = webOf(key)
+  if w.drawn != ui.frameNo and w.newsAt != ui.frameNo:
+    w.newsAt = ui.frameNo
+    w.ev.emptied()
+    if w.mode != wmKit and (w.cur.len > 0 or w.asked.len > 0) and not w.suspended:
+      let told = w.engTold()
+      let every = if w.downloading(): 250 elif told >= 0: 5000 else: 1000
+      if (told >= 0 and told != w.toldSeen) or ui.now - w.polledAt >= every or ui.now < w.polledAt:
+        w.polledAt = ui.now
+        w.toldSeen = told
+        w.takeState(key)
+      wakeIn(every)
+      w.giveEvent(key, w.ev)
+  w.ev
+
+const aloneScript = """(function(on){
+var S=window.__retroAlone||(window.__retroAlone={up:[]});
+var css={display:'block',visibility:'visible',opacity:'1',position:'fixed',inset:'0',width:'100%',height:'100%',
+'min-width':'0','min-height':'0','max-width':'none','max-height':'none',margin:'0',padding:'0',border:'0',
+'border-radius':'0',transform:'none',translate:'none',scale:'none',rotate:'none','clip-path':'none',filter:'none',
+transition:'none',animation:'none','object-fit':'contain',background:'#000','z-index':'2147483647'};
+function back(){while(S.up.length){var u=S.up.pop(),e=u[0];try{e.hidePopover()}catch(x){}
+if(u[1]===null)e.removeAttribute('style');else e.setAttribute('style',u[1]);
+if(u[2]===null)e.removeAttribute('popover');else e.setAttribute('popover',u[2])}}
+function lone(e){S.up.push([e,e.getAttribute('style'),e.getAttribute('popover')]);
+for(var k in css)e.style.setProperty(k,css[k],'important');
+if(e.showPopover){e.setAttribute('popover','manual');try{e.showPopover()}catch(x){e.removeAttribute('popover')}}}
+var best=null,most=0,way=[];
+function look(w,over){var d;try{d=w.document}catch(x){return}if(!d)return;
+d.querySelectorAll('video').forEach(function(v){var r=v.getBoundingClientRect();if(v.readyState<1||r.width<60)return;
+var n=r.width*r.height*(v.paused||v.ended?1:10);if(n>most){most=n;best=v;way=over}});
+d.querySelectorAll('iframe').forEach(function(f){try{if(f.contentDocument)look(f.contentWindow,over.concat([f]))}catch(x){}})}
+back();if(on){look(window,[]);if(best){way.forEach(lone);lone(best)}}
+window.retro&&window.retro.post('\u0001alone\u0001'+(on&&best?best.videoWidth+' '+best.videoHeight:'0 0'));
+})"""
+
+proc webVideoAlone*(key: string; on = true) =
+  ## (0.99.52) The page's video alone, over all of its `webView` -- the one that plays, the largest -- and the
+  ## page as it was again (`on` false): for the app's small window (`pictureInPicture`), or a video that
+  ## goes on in a corner of the app when its tab is left. Draw that `webView` small, and it is the video that
+  ## is small. Its size comes in `WebEvent.alone` (0, 0: the page has none, or it is back). The page's full
+  ## screen is not used: no press is needed, and what holds the video cannot cut it. GeckoView shows one in a
+  ## frame of any site; the others in the page's own and in its frames of the same site.
+  let w = webOf(key)
+  if w.mode == wmNative and w.engOf.alone != nil:
+    w.engOf.alone(key, on)
+    return
+  webRun(key, aloneScript & "(" & (if on: "true" else: "false") & ")")
+

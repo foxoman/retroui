@@ -124,9 +124,18 @@ copy from; the ones marked • come ready with
 | **Office** | [Ledger](examples/README.md#ledger), [Invoice](examples/README.md#invoice), [HR Book](examples/README.md#hr-book), [Retro Mail](examples/README.md#retro-mail) •, [Notepad](examples/README.md#notepad), [Chart Viewer](examples/README.md#chart-viewer) |
 | **Pictures and pages** | [Retro Atelier](examples/README.md#retro-atelier) •, an image editor that also lays out books, [Retro Board](examples/README.md#retro-board) •, a whiteboard |
 | **The computer** | [Retro Files](examples/README.md#retro-files) •, [Retro Task Manager](examples/README.md#retro-task-manager), [Retro DNS](examples/README.md#retro-dns) •, [Dhakira](examples/README.md#dhakira) |
-| **Sound, video, the web** | [Ramsa TV](examples/README.md#ramsa-tv) •, [Retro Podcast](examples/README.md#retro-podcast) •, [Retro Music](examples/README.md#retro-music) •, [Now Playing](examples/README.md#now-playing), [Retro Navigator](examples/README.md#retro-navigator) •, [Retro Communicator](examples/README.md#retro-communicator) |
+| **Sound, video, the web** | [Retro Podcast](examples/README.md#retro-podcast) •, [Retro Music](examples/README.md#retro-music) •, [Retro Navigator](examples/README.md#retro-navigator) •, [Retro Communicator](examples/README.md#retro-communicator) |
 | **On a phone** | [Dial](examples/README.md#dial) •, [Retro Tasks](examples/README.md#retro-tasks), [Grow](examples/README.md#grow), [Reel](examples/README.md#reel), [Keys](examples/README.md#keys), a keyboard |
 | **To learn from** | [Hello](examples/README.md#hello), [7GUIs](examples/README.md#7guis), [the Control Gallery](examples/README.md#control-gallery) •, [the system's calls](examples/README.md#native) |
+
+Four more of my apps are made with the kit, each in a repository of its own with its releases:
+
+| | |
+|---|---|
+| [Qaws](https://github.com/foxoman/qaws) قوس | A browser for Android tablets: tabs down a sidebar, spaces, pages side by side, on Firefox's engine |
+| [Ramsa TV](https://github.com/foxoman/ramsa) رمسة | A player for your own TV playlists: phones, tablets and TV boxes |
+| [Now Playing](https://github.com/foxoman/nowplaying) | What any app plays, in a small glass window that floats over the others |
+| [Jamra](https://github.com/foxoman/Jamra) جمرة | A Hacker News reader for the desktop, Android and [the browser](https://foxoman.github.io/Jamra/) |
 
 ## Where it runs
 
@@ -168,11 +177,7 @@ The look follows Windows 3.1 as recreated by the Win31 project of
 Wiesław Šoltés (MIT); no Microsoft code, fonts or pictures are included,
 and the pixel icons are original, drawn in the manner of the period.
 
-One example is not MIT: `examples/ramsatv/` (Ramsa TV) is GNU GPL v3 -- its
-`LICENSE` -- because it carries FFmpeg's sound decoders, built for it (the
-script and the sources they are built from are in its folder). Read it for
-how a whole app is made; copy from it only into a GPL app. The nimble package
-carries no example.
+The kit, its packages and every example here are MIT.
 
 ## Developer
 

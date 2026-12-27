@@ -76,7 +76,9 @@ On this page: [Safety](#safety) · [Tests](#tests)
 - **Threads:** work on worker threads never shares state with the UI
   thread except through a locked queue; results are handed over at the
   start of a frame. A file that changes or shrinks while it is shown (a
-  log rotated) is read safely.
+  log rotated) is read safely. What a thread made and gives to another is
+  off its own list of possible cycles first (`handOver`): `sh tests/orccheck.sh`
+  runs the tests on a copy of Nim's library that finds one that is not, every night.
 - **Updates only from you:** `retroui/update` installs nothing that your
   key did not sign (Ed25519), and only the download whose SHA-256 was signed.
 - **Files written safely:** settings, PDFs and pictures are written to a
@@ -202,7 +204,9 @@ its pictures read off the screen), the 3D view on the GPU against the CPU
 headless tests as 32-bit programs (`tests/run32.sh`: an `int` as small as
 WebAssembly's), a newcomer's first five minutes on Linux, Windows and macOS
 (`tests/first/run.sh`: nimble's install, `retrokit new`, each kind of app built, used, checked and
-the first made tiny), the tiny APKs opened in Android's emulator (`tests/android/tiny.sh`), and the store packages with the tools of others and the
+the first made tiny), the tiny APKs opened in Android's emulator (`tests/android/tiny.sh`), Firefox's engine in an app there
+(`tests/android/gecko.sh`, 0.99.52: two pages with one over the other, what a page asks, its video,
+a download, an add-on's words, an error page, links), and the store packages with the tools of others and the
 systems themselves (`tests/store`).
 
 Every night (`.github/workflows/nightly.yml`) the headless tests run under
@@ -446,6 +450,9 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09949` | a picture changed in part drawn again however it is drawn (12 ways, the CPU and the GPU); nothing lit before the pointer comes; letters underlined while Alt is held; a table's titles over their words and its corners cut in the color it is on, in every look, light and dark; scroll bars in their frames; right to left; low latency's trial on a screen that changes its rate; letters learnt; an ended job's leavings; five minutes of a spinner in the same memory; text with no key before it; a screen reader's tree while a page moves; a bare window's first frame |
 | `test_v09950` | a font unpacked with nothing of the busy box drawn; a picture's part and a turned one in a mirrored window; what a phone's keyboard sees of each kind of box, which keys it asks for; a word being composed laid in the text; letters, then a key or a press that came with them; faint text, Arabic no darker where its letters join; emoji in their colors: joined, with a tone, a flag, faint, after Arabic |
 | `test_v09951` | a card over a pane closed by Back, Esc and a press beside it from its first frame, and saying so; a cut name where the others are; a table's arrangement as text and back, its columns moved; a setting's choice as wide as its segments; a table's row translated and on several lines; a wide emoji in color, an unjoined pair refused; a keyboard's fields that follow each other; the screen's verdicts kept, trials that end; letters learnt with their ages; letters made between the frames of a page that glides, background callbacks spread over them; the web engine's rest; a slider and a switch in a style's colors drawn by every look; `control` with a face; the words of a button with an icon that is off, drawn once; an app away, paused or minimized, at rest once and then asleep; a wake late in a slice of the wait; a package's events taken with the frame they wake; a phone's menu row that opens another; a status bar's icon made from an app's |
+| `test_v09952` | 0.99.52: a Photoshop document that was not changed saved as the very file it was, one part no program here knows included, and written anew once it is changed; a slider, a knob and a setting's slider put back by two presses, the setting's number typed; a row of a table that has fewer rows than before; an accent button that is off with an icon, plain gray; the names of a graphics card that is a program; a finger's swipe begun on each control that is dragged one way, in every look: the page scrolls and the value stays, across it is the control's, a tap sets it, the finger that stops a flying page sets nothing |
+| `test_gpupicture` | 0.99.52 (from Daftar): a picture of the window made by the GPU: the very pixels of the frame, drawn as a bitmap and over a mesh, its rows and colors the right way round, drawn again in its place, let go of; OpenGL and Vulkan, upright and turned |
+| `test_gecko` | the package's GeckoView with the engine's part made up: what a page asks (a word, a choice, a date, a sign-in) shown with the kit's dialogs and answered, a new window with its opener's key, what a page plays, the add-ons' buttons and their popup, passwords, a page over another one |
 | `test_tableview` | the table the user arranges: sorted as people read, by several columns, grouped with counts and totals, closed by the mouse and the keys, filtered by values and words, its columns moved, hidden and fitted, copied with titles, pasted from a spreadsheet; its events of the app's rows; 100,000 rows timed |
 | `test_pdfoutline` | a PDF's outline: the kit's own files', every form others write a place in, titles in three encodings, a turned page, a file that points back at itself, damaged ones |
 | `test_pgolearn` | the kit's own profile: made for the Clang that is there, its names those of a phone build's functions, for an app beside the kit, elsewhere, or with the kit as a nimble package |

@@ -538,7 +538,8 @@ proc vdFirstPipes(): seq[tuple[p: VdProg; b: VdBlend; rgba: bool]] =
 proc vdPassed(): bool =
   ## (0.99.51, Qaws': Android's emulator gives Vulkan on the processor -- SwiftShader, which ended an app as its
   ## shaders were made on Android 11 -- beside an OpenGL of the computer's own GPU: OpenGL there, unless
-  ## $RETRO_GPU_API asks for Vulkan)
+  ## $RETRO_GPU_API asks for Vulkan. 0.99.52: seen on that emulator -- it calls itself a virtual GPU, and was not
+  ## passed over)
   when defined(android): vk.ok and vk.kind == 4 and getEnv("RETRO_GPU_API").len == 0 else: false
 
 proc vdEarly() {.gcsafe.} =
@@ -897,11 +898,21 @@ proc vdBeginFrame(w, h: int; seeThrough: bool): bool {.nimcall.} =
     # changing, into the frame's own image this once)
     gW = max(1, w)
     gH = max(1, h)
-    if gSwapStale: discard makeGlSwapchain()
-    if gDirect and gSwap != 0 and vgAcquire():
+    for again in 0 .. 1:
+      if gSwapStale: discard makeGlSwapchain()
+      if not (gDirect and gSwap != 0 and vgAcquire()): break
       let t = gSwapTex[gHeld]
-      if gTexes[t - 1].w == w and gTexes[t - 1].h == h: gFrame = t
-      else: gSwapStale = true
+      # (its size as the frame lies on it: an image turned a quarter is as high as the frame is wide)
+      if texSize(gTexes[t - 1]) == (w, h):
+        gFrame = t
+        break
+      gSwapStale = true                  # (the window's size changed: its images made again, once, now)
+  elif gWindowed and gSwap != 0 and gSwapTex.len > 0 and texSize(gTexes[gSwapTex[0] - 1]) != (max(1, w), max(1, h)):
+    # (0.99.52: the frame's own image, put on the window's: those of the window's size first -- it was cut to the
+    # size before, and stayed so in a window at rest)
+    gW = max(1, w)
+    gH = max(1, h)
+    discard makeGlSwapchain("the window's size changed")
   if gFrame == 0:
     if not ownImage(max(1, w), max(1, h)): return false
     gFrame = gOwn
@@ -947,6 +958,21 @@ proc vdNewTexture(w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.} =
   gTexes[found].bpp = bpp
   result = Tex(uint32(found + 1))
   if data != nil: vdUpdate(result, kind, 0, 0, w, h, data)
+
+proc vdAsPicture(t: Tex): bool {.nimcall.} =
+  ## (0.99.52) A target read as the bitmaps are, blue first: another view of it for that; the one it
+  ## is drawn into through stays its framebuffer's.
+  let i = int(uint32(t))
+  if i <= 0 or i > gTexes.len or gTexes[i - 1].img == 0 or not gTexes[i - 1].attach: return false
+  if gTexes[i - 1].fbView != 0: return true
+  var vinfo = VkImageViewCreateInfo(sType: 15, image: gTexes[i - 1].img, viewType: 1, format: gTexes[i - 1].format,
+                                    components: VkComponents(r: 5, g: 4, b: 3, a: 6),
+                                    subresourceRange: VkSubRange(aspectMask: 1, levelCount: 1, layerCount: 1))
+  var view: VkObj
+  if gf.createImageView(vk.dev, addr vinfo, nil, addr view) != 0: return false
+  gTexes[i - 1].fbView = gTexes[i - 1].view
+  gTexes[i - 1].view = view
+  true
 
 proc vdFreeTexture(t: Tex) {.nimcall.} =
   let i = int(uint32(t))
@@ -1510,7 +1536,7 @@ proc vulkanBackend*(): GpuBackend {.nimcall.} =
              bufferAge: vdBufferAge, begin: vdBeginFrame, newTexture: vdNewTexture, updateTexture: vdUpdate,
              freeTexture: vdFreeTexture, target: vdSetTarget, clip: vdSetClip, clear: vdClear, draw: vdDraw,
              drawInst: vdDrawInst,
-             copyOut: vdCopyOut, fx: vdFx, effect: vdEffect, canPass: vdCanPass, readBack: vdReadBack, present: vdPresent,
+             copyOut: vdCopyOut, fx: vdFx, effect: vdEffect, asPicture: vdAsPicture, canPass: vdCanPass, readBack: vdReadBack, present: vdPresent,
              trim: vdTrim, drawCalls: proc (): int {.nimcall.} = vdCalls, warm: vdWarm, video: vdVideo)
 
 proc vulkanBackendOffscreen*(w, h: int) =

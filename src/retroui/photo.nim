@@ -1278,7 +1278,11 @@ type
     name*: string                  ## "Untitled-1"
     path*: string                  ## its file ("" not saved yet)
     format*: string                ## the file's format ("rpd", "png", "jpg"...)
-    modified*: bool                ## changed since saved
+    changed: bool                  # (`modified`)
+    historyHeld: bool              # (`holdHistory`)
+    source*: tuple[path: string; size: int64; time: Time]
+                                   ## (0.99.52) the Photoshop file it was opened from, while nothing of it
+                                   ## has changed: saved so, it is that file again, byte for byte
     info*: ImageInfo               ## its File Info
     undoSteps*, redoSteps*: seq[Step]  ## the steps to undo (the last made last) and to redo
     stepsMade*: int                ## how many steps have been made so far
@@ -1775,6 +1779,16 @@ iterator pixelLayers*(d: Doc): Layer =
   for L in d.layers:
     if not L.group: yield L
     if L.mask != nil: yield L.mask
+
+proc modified*(d: Doc): bool {.inline.} = d.changed
+  ## Changed since it was opened or saved.
+proc `modified=`*(d: Doc; on: bool) =
+  ## Changed, or -- saved -- not any more.
+  if d.changed and not on: d.source.path = ""       # (what was saved is not the file it was opened from)
+  d.changed = on
+proc stillModified*(d: Doc; was: bool) {.inline.} = d.changed = was
+  ## (0.99.52) `modified` as it was before something that is no change of the user's: a style drawn, a frame
+  ## looked at, a page's picture made.
 
 proc clip*(d: Doc; r: Rect): Rect = intersect(r, d.bounds)
   ## The part of `r` inside the image.
@@ -4415,7 +4429,7 @@ proc updateComposite*(d: Doc) =
       if before.r.w > 0: d.markDirty(before.r)
       L.fxCache = nil
       L.fxKey = ""
-  d.modified = wasModified
+  d.stillModified(wasModified)
   if d.dirty.w <= 0 or d.dirty.h <= 0: return
   if gpuCompositeHook == nil or not gpuCompositeHook(d, d.dirty):
     if not d.compositeOverBelow(d.dirty):
@@ -5241,6 +5255,7 @@ proc historyInMemory*(d: Doc): float =
   if total <= 0: 1.0 else: clamp(ram / total, 0.0, 1.0)
 
 proc trimHistory(d: Doc) =
+  if d.historyHeld: return
   var total = 0
   for s in d.undoSteps: total += s.bytes
   let room = if scratchBroken: min(d.maxUndoBytes, undoRamBudget * 2) else: d.maxUndoBytes
@@ -5248,6 +5263,12 @@ proc trimHistory(d: Doc) =
     total -= d.undoSteps[0].bytes
     d.undoSteps.delete(0)
     d.historyCut = true
+
+proc holdHistory*(d: Doc; on: bool) =
+  ## (0.99.52) No step is forgotten while `on`, however many: a run of steps that may have to be taken back whole
+  ## (`goToHistory` to where it was). Off again: the oldest past the limits go.
+  d.historyHeld = on
+  if not on: d.trimHistory()
 
 proc beginStep*(d: Doc; name: string) =
   ## Starts an undoable change named `name` ("Paintbrush", "Fill"): what it
@@ -5544,7 +5565,7 @@ proc cancelStep*(d: Doc) =
   if s.pathsSaved:
     d.paths = s.paths
     d.curPath = if s.curPath < d.paths.len: s.curPath else: -1
-  d.modified = s.wasModified
+  d.stillModified(s.wasModified)
   d.redoSteps = move(d.parkedRedo)
   d.rewrap()          # (text that flowed round a layer as it moved: round it where it is again)
 
@@ -8138,6 +8159,27 @@ proc resample*(px: seq[uint32]; w, h, nw, nh: int; how = rsBicubic): seq[uint32]
     return res
   if fx > 1.5 or fy > 1.5:
     # shrinking a lot: the average of the pixels under each new one
+    if w == 2 * nw and h == 2 * nh:
+      # (0.99.52: to a half, the size asked for most: four pixels clear or four solid -- most of most
+      # layers -- need no weighing by how clear each is, and no division)
+      parallelRows(nh, y):
+        let a = cast[ptr UncheckedArray[uint32]](addr sp[2 * y * w])
+        let b = cast[ptr UncheckedArray[uint32]](addr sp[(2 * y + 1) * w])
+        for x in 0 ..< nw:
+          let (p0, p1, p2, p3) = (a[2 * x], a[2 * x + 1], b[2 * x], b[2 * x + 1])
+          dp[y * nw + x] =
+            if ((p0 or p1 or p2 or p3) shr 24) == 0: 0'u32
+            elif ((p0 and p1 and p2 and p3) shr 24) == 255:
+              let rb = (p0 and 0xFF00FF'u32) + (p1 and 0xFF00FF'u32) + (p2 and 0xFF00FF'u32) + (p3 and 0xFF00FF'u32)
+              let g = (p0 and 0xFF00'u32) + (p1 and 0xFF00'u32) + (p2 and 0xFF00'u32) + (p3 and 0xFF00'u32)
+              0xFF000000'u32 or ((rb shr 2) and 0xFF00FF'u32) or ((g shr 2) and 0xFF00'u32)
+            else:
+              var sa, sr, sg, sb = 0
+              for p in [p0, p1, p2, p3]:
+                let k = aOf(p)
+                sa += k; sr += rOf(p) * k; sg += gOf(p) * k; sb += bOf(p) * k
+              argb(sa div 4, sr div sa, sg div sa, sb div sa)
+      return res
     parallelRows(nh, y):
       let y0 = int(y.float * fy)
       let y1 = max(y0 + 1, int((y + 1).float * fy))

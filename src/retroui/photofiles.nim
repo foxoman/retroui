@@ -1140,6 +1140,25 @@ proc loadPsd*(path: string): Doc =
   result.path = path
   result.format = "psd"
   result.useProfile(icc)
+  try: result.source = (path, getFileSize(path).int64, getLastModificationTime(path))
+  except OSError: discard
+
+proc sameFile*(d: Doc): string =
+  ## (0.99.52) The Photoshop file `d` was opened from, "" none: nothing of it has changed since, nor has the file
+  ## -- saved as a Photoshop document, it is that file again, with all that is in it and not shown here (another
+  ## program's own data, layers of a kind the kit does not know).
+  if d.modified or d.source.path.len == 0: return
+  try:
+    if getFileSize(d.source.path).int64 == d.source.size and
+       getLastModificationTime(d.source.path) == d.source.time: result = d.source.path
+  except OSError: discard
+
+proc copyWhole*(source, path: string) =
+  ## (`source`'s bytes as `path`; the same file: left as it is)
+  if fileExists(path) and os.sameFile(source, path): return
+  let tmp = path & ".part"
+  copyFile(source, tmp)
+  moveFile(tmp, path)
 
 # ---- Photoshop documents out ---------------------------------------------------------------------------
 
@@ -1421,7 +1440,12 @@ proc psdOf*(d: Doc; composite = true): PsdDoc =
     for p in result.composite.mitems: p = 0xFFFFFFFF'u32
 
 proc savePsd*(d: Doc; path: string) =
-  ## Saves the document as a Photoshop document (with its layers).
+  ## Saves the document as a Photoshop document (with its layers). (0.99.52) One opened from a Photoshop
+  ## document and not changed is saved as that file is, byte for byte.
+  let same = d.sameFile()
+  if same.len > 0 and same.splitFile.ext.toLowerAscii == path.splitFile.ext.toLowerAscii:
+    copyWhole(same, path)
+    return
   let tmp = path & ".part"
   writeFile(tmp, writePsd(psdOf(d)))
   moveFile(tmp, path)

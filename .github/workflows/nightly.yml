@@ -89,6 +89,27 @@ jobs:
             (cd build/tsan && ./$t) || { echo "$t: ThreadSanitizer found a race (or the test failed)"; exit 1; }
           done
 
+  # (0.99.52, Qaws': a `ref` made on one thread and let go of on another, still on the first one's list of
+  # possible cycles: the tests on a copy of Nim's library that looks at each place)
+  other-threads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/nim
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+      - name: Libraries the tests load
+        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0
+      - name: The tests, each cell's place on its thread's list looked at (part ${{ matrix.part }} of 4)
+        env:
+          RETRO_SHARD: ${{ matrix.part }}/4
+        run: sh tests/orccheck.sh
+
   memory:
     runs-on: ubuntu-latest
     timeout-minutes: 150

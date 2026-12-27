@@ -7,8 +7,10 @@
 ## deleted; search by meaning (an index made, kept, read again only for what changed, a question's
 ## nearest); the store's window and the AI Connector's form drawn.
 
-import std/[os, strutils, json, times]
+import std/[atomics, os, strutils, json, times]
 import retroui, retroui/[headless, aichat, assistant, devicemodel, modelstore, sha2, fetch, meaning, jobs, zip]
+
+deviceModelRest.store(1)            # (a model goes after a second with no question: seen below)
 
 var failures = 0
 template check(cond: bool; what: string) =
@@ -220,6 +222,14 @@ block meaningIndex:
     sleep(5)
   check ended and j.value == 3 and ix.len == 3, "three texts made vectors"
   let direct = deviceEmbed(tiny, ["Hello, world!"])
+  # (0.99.52: let go of once nobody has asked for `deviceModelRest` seconds; asked again it is loaded again)
+  doAssert deviceModelsHeld() >= 1
+  doAssert deviceEmbed(tiny, ["Hello, world!"]) == direct
+  for i in 0 ..< 100:
+    if deviceModelsHeld() == 0: break
+    sleep(100)
+  doAssert deviceModelsHeld() == 0, "a model with no question goes"
+  doAssert deviceEmbed(tiny, ["Hello, world!"]) == direct and deviceModelsHeld() == 1, "and comes back when it is asked"
   check abs(similarity(ix.vecs[1], direct[0]) - 1) < 1e-5, "  the model's own vectors"
   check not ix.needs("a", "1") and ix.needs("a", "2") and ix.needs("z", "1"), "what is new or changed"
   let back = openMeaningIndex(dir / "m.idx", tiny)

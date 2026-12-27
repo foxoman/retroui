@@ -623,15 +623,14 @@ proc switchAt*(id: Id; track: Rect; v: var bool; hit: var Hit;
   let hi = inner.x + inner.w - tw
   var thumbX = -1
   if enabled and canInput():
-    # a press on the slot: the switch takes the drag (not the page)
+    # a press on the slot: the switch takes the drag that goes across (up or down the page has it: 0.99.52)
     if ui.pressed and ui.active == id and mouseIn(track):
-      ui.dragsActive = true
       st.aux = 1                                   # pressed on the slot
       st.aux2 = ui.mx
       let cur = if v: hi else: lo
       st.scrollX = if ui.mx >= cur and ui.mx < cur + tw: ui.mx - cur else: tw div 2
       st.anchor = 0                                # not slid yet
-    if st.aux == 1 and ui.active == id and ui.mouseDown:
+    if st.aux == 1 and hit.dragsAlong(id) and ui.mouseDown:
       if abs(ui.mx - st.aux2) > dp(3): st.anchor = 1
       if st.anchor == 1: thumbX = clamp(ui.mx - st.scrollX, lo, hi)
     if st.aux == 1 and ui.released:
@@ -1468,7 +1467,7 @@ proc descriptionList*(items: openArray[(string, string)]; columns = 2; bordered 
   let colW = max(dp(40), width div n)
   let labelW = if bordered: max(dp(60), colW * 2 div 5) else: 0
   # (laid out once for these items at this width, kept: nothing made a frame)
-  var key = hash(width) !& hash(n) !& hash(bordered) !& hash(FontH)
+  var key = hash(width) !& hash(n) !& hash(bordered) !& hash(FontH) !& hash(fontsSerial())
   for (l, v) in items: key = key !& hash(l) !& hash(v)
   for sp in spans: key = key !& hash(sp)
   key = !$key
@@ -2432,7 +2431,7 @@ var factsMemo = initLru[Hash, FactsLaid](16)
 proc factsLaid(w: int; facts: openArray[(string, string)]): ptr FactsLaid =
   ## (`facts` laid out `w` wide: kept while they are the same)
   let ts = textStyleNow()             # (the text's style now: part of the key)
-  var h = hash(w) !& hashF(ts.size) !& hash(ts.bold) !& hash(ts.mono) !& hash(FontH)
+  var h = hash(w) !& hashF(ts.size) !& hash(ts.bold) !& hash(ts.mono) !& hash(FontH) !& hash(fontsSerial())
   for i in 0 ..< facts.len: h = h !& hash(facts[i][0]) !& hash(facts[i][1])   # (read in place, not copied)
   let key = !$h
   var e = factsMemo.lookup(key)

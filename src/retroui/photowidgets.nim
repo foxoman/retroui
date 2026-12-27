@@ -1981,7 +1981,6 @@ proc levelSlider*(vals: var seq[int]; w: int; colors: openArray[Color] = []): in
   defer: endKeepSides()
   let id = idOf(vals, "levelslider")
   let hit = interact(id, r, focusable = false)
-  if hit.down or ui.active == id: ui.dragsActive = true
   var st = state(id)
   proc xOf(v: int): int = r.x + v * (r.w - 1) div 255
   if hit.down and ui.pressed:
@@ -1993,7 +1992,7 @@ proc levelSlider*(vals: var seq[int]; w: int; colors: openArray[Color] = []): in
         bd = dd
         best = i
     st.aux = best
-  if ui.active == id and ui.mouseDown and st.aux >= 0 and st.aux < vals.len:
+  if hit.dragsAlong(id) and st.aux >= 0 and st.aux < vals.len:
     let v = clamp((ui.mx - r.x) * 255 div max(1, r.w - 1), 0, 255)
     let lo = if st.aux > 0: vals[st.aux - 1] + 2 else: 0
     let hi = if st.aux < vals.high: vals[st.aux + 1] - 2 else: 255
@@ -2030,9 +2029,8 @@ proc gradientSlider*(v: var int; hi: int; w: int; colorAt: proc (t: float): uint
   defer: endKeepSides()
   let id = idOf(v, "gradslider")
   let hit = interact(id, r, focusable = false)
-  if hit.down or ui.active == id: ui.dragsActive = true
   let bar = rect(r.x + dp(4), r.y, r.w - dp(8), barH)
-  if ui.active == id and ui.mouseDown:
+  if hit.dragsAlong(id):
     let nv = clamp(int(round((ui.mx - bar.x).float / max(1, bar.w - 1).float * hi.float)), 0, hi)
     if nv != v:
       v = nv
@@ -2065,7 +2063,6 @@ proc blendRange*(key: string; v: var array[4, int]; w: int; tint = (0'u32, 0xFFF
   defer: endKeepSides()
   let id = idOfLabel("blendrange:", key)
   let hit = interact(id, r, focusable = false)
-  if hit.down or ui.active == id: ui.dragsActive = true
   let bar = rect(r.x + dp(6), r.y + lineHeight() + 1, r.w - dp(12), barH)
   template xOf(val: int): int = bar.x + val * (bar.w - 1) div 255
   var st = state(id)
@@ -2079,7 +2076,7 @@ proc blendRange*(key: string; v: var array[4, int]; w: int; tint = (0'u32, 0xFFF
         bd = dd
         best = i
     st.aux = best + 1
-  if ui.active == id and ui.mouseDown and st.aux > 0:
+  if hit.dragsAlong(id) and st.aux > 0:
     let i = st.aux - 1
     let nv = clamp(int(round((ui.mx - bar.x).float / max(1, bar.w - 1).float * 255)), 0, 255)
     let pair = if i < 2: [0, 1] else: [2, 3]

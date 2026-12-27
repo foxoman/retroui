@@ -131,6 +131,33 @@ check serif & "#0" notin systemFontsUsed() and dir / "Yi8.ttf#0" in systemFontsU
       "the one drawn from least lately gave its place to the ninth"
 check forgot > forgot0, "its glyphs let go of (" & $(forgot - forgot0) & ")"
 
+# 5b. (0.99.52, Qaws') a part of the window kept, `memo`: what stands beside a letter was put where the box of a
+# letter that is missing ended, and lay on the letter once its font had come
+when compileOption("threads"):
+  let sans = dir / "Sans.ttf"
+  writeFile(sans, unpackBytes(readFile("src/retroui/fonts/FreeSans.ttf.z")))
+  answer = (regular: sans, index: 0, bold: "", boldIndex: 0, variable: false)
+  systemFontsAsync = true
+  const dashes = "┄┄┄"
+  let serial = fontsSerial()
+  var first, second: Rect
+  var ran, atFirst = 0
+  view = proc () =
+    if atFirst == 0: atFirst = textWidth(dashes)
+    sleep(20)
+    memo("beside", 1):
+      inc ran
+      row:
+        label dashes
+        first = ui.lastRect
+        label "x"
+        second = ui.lastRect
+  run(10)
+  check atFirst != textWidth(dashes) and fontsSerial() != serial, "its font came later, and it is another width then (" & $atFirst & ", " &
+        $textWidth(dashes) & ")"
+  check ran == 2 and first.w == textWidth(dashes) and second.x >= first.x + first.w, "what stands beside it in a part kept is put after it"
+  systemFontsAsync = false
+
 # 6. Android's fallback list: the family of the letter's script, its bold
 let xml = """<familyset>
 <family name="sans-serif"><font weight="400" style="normal">Roboto.ttf</font></family>

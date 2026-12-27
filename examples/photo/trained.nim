@@ -6,16 +6,25 @@
 # Type > Text in Picture with PaddleOCR's readers (English and Chinese, Arabic).
 
 var
-  netCache: seq[(string, Net)]          ## (models loaded: kept while the program runs)
+  netCache: seq[(string, Net)]          ## (models loaded: kept until two minutes after the last use)
+  netUsed = 0                           ## (when one was used last)
   readDlg: tuple[open: bool; job: Job[seq[TextLine]]; lines: seq[TextLine]; text: string; model: int;
                  err: string; doc: Doc; area: Rect]
 
 proc netOf(path: string): Net =
   ## (the model in `path`, loaded once)
+  netUsed = ui.now
   for (p, n) in netCache:
     if p == path: return n
   result = loadNet(path)
   netCache.add (path, result)
+
+proc restNets() {.nimcall.} =
+  ## (0.99.52: tens of MB to hundreds each: not held for the day because one subject was selected once)
+  if netCache.len == 0: return
+  let left = netUsed + 120_000 - ui.now
+  if left > 0: wakeIn(left) else: netCache.setLen(0)
+beginFrameHooks.add restNets
 
 proc installedOf(use: ModelUse): seq[StoreModel] =
   ## (the store's models of `use` on this device, the larger first: finer)

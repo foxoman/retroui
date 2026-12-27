@@ -64,6 +64,8 @@ public class RetroActivity extends NativeActivity {
   static native int nativeSaid();
   /** Where the app's picture is in its window (a free window's title bar over it). */
   static native void nativeSurfaceAt(int x, int y);
+  /** (0.99.52) How fine the screen is now, dots an inch: told before onConfigurationChanged goes on. */
+  static native void nativeDensity(int dpi);
   /** A finger on a window of the app's besides this one (RetroFloat): 0 down, 1 moved, 2 up,
    *  3 cancelled, at `x`, `y` in its picture's pixels. */
   static native void nativeTouch(int kind, int x, int y);
@@ -482,7 +484,9 @@ public class RetroActivity extends NativeActivity {
       View d = getWindow().getDecorView();
       int bits = 0x100 | 0x200 | 0x400;        // LAYOUT_STABLE, _HIDE_NAVIGATION, _FULLSCREEN
       int f = d.getSystemUiVisibility();
-      d.setSystemUiVisibility(on ? (f | bits) : (f & ~bits));
+      f = on ? (f | bits) : (f & ~bits);
+      if (fullOn) f &= ~0x100;                 // (`fullScreen`)
+      d.setSystemUiVisibility(f);
     } catch (Throwable t) { }
   }
 
@@ -516,6 +520,9 @@ public class RetroActivity extends NativeActivity {
 
   @Override
   public void onConfigurationChanged(android.content.res.Configuration c) {
+    try {
+      nativeDensity(c.densityDpi);               // (as it is handed over: the window's own resources may be the old ones)
+    } catch (UnsatisfiedLinkError e) { }
     super.onConfigurationChanged(c);
     underBars(!inMultiWindow());                 // (into split screen or a small window, or out)
     // (0.99.43: the night mode among what changed -- the native side woken to ask, an app at rest
@@ -582,6 +589,55 @@ public class RetroActivity extends NativeActivity {
         }
       }
     });
+  }
+
+  /** (0.99.52) The app over all of the screen (`fullScreenWindow`): the system's bars away, drawn in for a
+   *  moment by a swipe from the edge they are at, and the picture beside a camera's hole too -- what the app
+   *  keeps clear of it, `ui.safe`, is told as ever. */
+  public void fullScreen(final boolean on) {
+    runOnUiThread(new Runnable() {
+      public void run() {
+        fullOn = on;
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT >= 28) FullScreen.besideHole(w, on);
+        View d = w.getDecorView();
+        int f = d.getSystemUiVisibility();
+        // (LAYOUT_STABLE keeps the margins of bars that are away: not then)
+        if (on) f &= ~0x100;
+        else if (underBarsNow == 1) f |= 0x100;
+        if (Build.VERSION.SDK_INT < 30) {
+          int bits = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+          f = on ? (f | bits) : (f & ~bits);
+        }
+        d.setSystemUiVisibility(f);
+        if (Build.VERSION.SDK_INT >= 30) FullScreen.bars(d, on);
+        d.requestApplyInsets();
+      }
+    });
+  }
+  private boolean fullOn;
+
+  /** (a class of its own: older Androids know nothing of these) */
+  static final class FullScreen {
+    private static int holeWas = -1;
+    static void besideHole(Window w, boolean on) {
+      android.view.WindowManager.LayoutParams p = w.getAttributes();
+      int to = on ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                  : holeWas >= 0 ? holeWas : p.layoutInDisplayCutoutMode;
+      if (on && holeWas < 0) holeWas = p.layoutInDisplayCutoutMode;
+      if (!on) holeWas = -1;
+      if (p.layoutInDisplayCutoutMode == to) return;
+      p.layoutInDisplayCutoutMode = to;
+      w.setAttributes(p);
+    }
+    static void bars(View d, boolean on) {
+      android.view.WindowInsetsController c = d.getWindowInsetsController();
+      if (c == null) return;
+      if (on) {
+        c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        c.hide(WindowInsets.Type.systemBars());
+      } else c.show(WindowInsets.Type.systemBars());
+    }
   }
 
   private int pointerNow = -1;
@@ -987,7 +1043,7 @@ public class RetroActivity extends NativeActivity {
   }
 
   void takeAction(Intent i) {
-    if (i == null) return;
+    if (i == null || RetroDevice.fromRecents(i)) return;
     // (a shortcut on the app's icon -- retroapk --shortcut --: "shortcut\taction"; nothing a
     // launcher could not start anyway, so no key)
     String sc = i.getStringExtra(ShortcutExtra);
@@ -1068,7 +1124,7 @@ public class RetroActivity extends NativeActivity {
   }
 
   void takeShared(Intent i) {
-    if (i == null) return;
+    if (i == null || RetroDevice.fromRecents(i)) return;
     String act = i.getAction();
     // ("Open with" in a file manager: VIEW or EDIT, its document in the data -- an APK made
     // with retroapk --opens)

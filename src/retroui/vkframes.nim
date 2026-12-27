@@ -283,6 +283,8 @@ type
   GTex = object
     used: bool
     img, view, fb: VkObj
+    fbView: VkObj                        ## (0.99.52: the view `fb` was made of, where `view` is another --
+                                         ## a target read as the bitmaps are, blue first: `vdAsPicture`)
     mem: VkPiece                         ## (0.99.26: a piece of a block of images', or its own)
     w, h, bpp: int
     format: int32
@@ -656,6 +658,8 @@ proc dropTex(t: var GTex) =
     # (0.99.3: by the commands sent next -- what is being recorded now may use it; a frame's
     # number freed it with them in flight once a read back mid-frame had waited for that frame)
     gGraveyard.add (gSent + 1, t.img, t.mem, t.view, t.fb)
+    if t.fbView != 0: gGraveyard.add (gSent + 1, VkObj(0), VkPiece(blk: -1), t.fbView, VkObj(0))
+  t.fbView = 0
   t.img = 0
   t.mem = VkPiece(blk: -1)
   t.view = 0
@@ -1254,11 +1258,13 @@ proc vgSwap(damage: openArray[Rect] = []): bool =
     else:
       gTexes[t - 1].layout = LayoutUndef     # (all of it written again: nothing of it kept)
       toLayout(t, LayoutDst)
-    let ow = int32(gTexes[gOwn - 1].w)
-    let oh = int32(gTexes[gOwn - 1].h)
+    # (no more than both hold: the window's image may be of the size before)
+    let ow = int32(min(gTexes[gOwn - 1].w, gTexes[t - 1].w))
+    let oh = int32(min(gTexes[gOwn - 1].h, gTexes[t - 1].h))
     let up = gTexes[gOwn - 1].upright
+    let top = if up: 0'i32 else: int32(gTexes[gOwn - 1].h) - oh
     var blit = VkImageBlit(srcSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
-                           srcOffsets: [VkOffset3(), VkOffset3(x: ow, y: oh, z: 1)],
+                           srcOffsets: [VkOffset3(y: top), VkOffset3(x: ow, y: top + oh, z: 1)],
                            dstSub: VkImageSubLayers(aspectMask: 1, layerCount: 1),
                            dstOffsets: [VkOffset3(y: (if up: 0'i32 else: oh)), VkOffset3(x: ow, y: (if up: oh else: 0'i32), z: 1)])
     sendCopies()

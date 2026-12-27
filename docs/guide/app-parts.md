@@ -602,10 +602,12 @@ title when the row is narrow.
 
 ```nim
 proc settingSlider*(title: string; v: var int; lo, hi: int; detail = "";
-                    suffix = ""; enabled = true): bool {.discardable.}
+                    suffix = ""; enabled = true; usual = low(int)): bool {.discardable.}
 ```
 
-A settings row with a slider and its value ("120%").
+A settings row with a slider and its value ("120%"). (0.99.52) A press on the value types it -- Enter
+or a press elsewhere takes it, Esc leaves it as it was --; `usual`: what two quick presses on the
+slider bring back.
 
 ```nim
 proc settingButtons*(title: string; buttons: openArray[string]; detail = "";

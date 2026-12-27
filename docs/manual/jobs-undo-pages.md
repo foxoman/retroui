@@ -109,7 +109,10 @@ app "Notes", 420, 300:
   draws the conversation beside the app's work, a copilot; `uiTools()`
   lets it work the app's own controls by their names. `publishTools`
   offers the tools to agents outside the app, which `retrokit mcp PORT`
-  serves over MCP -- any app worked by an AI agent. What an agent must
+  serves over MCP -- any app worked by an AI agent. A tool that answers
+  `"data:image/png;base64,..."` shows that agent a picture; arguments may be
+  an `"object"` or an `"array"` of them, so one tool can do several things at
+  once, all or none, as Retro Atelier's `do_steps` does. What an agent must
   not do alone is the app's to mark: `agentConfirm("Deletes the
   message")` before a control -- its click waits for the person
   (`agentAllow`) or is refused --, `agentSecret()` a value it fills and

@@ -38,6 +38,7 @@ LAYOUT = ["row", "col", "spring", "space", "adaptive", "responsive", "isCompact"
 NOT_CONTROLS = {
     "widgets": {
         "setDialogPages",  # (0.99.37: how dialogs open, a setting -- `dialogPages`'s setter)
+        "pressedTwice",  # (0.99.52: a question of a press, for a dragged control of one's own)
         # the 3.1 look's drawing helpers, used by controls and custom drawing
         "raised", "sunken", "outline", "mixColor", "hoverColor", "hotFace", "solidOver", "lookTinted",
         "lumaOfColor", "contrastInk", "softLight", "raisedFace", "buttonFace",
@@ -113,6 +114,8 @@ NOT_CONTROLS = {
         "formatNumber", "parseNumber", "addNumber", "downloadsDir",
         # the dots `grid`'s `badges` draw (shown with the file list's tags)
         "badgeDots", "badgeDotsW",
+        # (0.99.52) the field a control's number is typed in: a part of `settingSlider`
+        "typeNumber",
     },
     "extras": {
         # the switch's drawing (toggle and switchAt are shown)

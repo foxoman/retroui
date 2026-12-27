@@ -18,7 +18,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[json, strutils, locks]
+import std/[json, strutils, locks, monotimes, atomics]
+when compileOption("threads"):
+  from std/os import sleep
 import llm, jobs, http, aiconnect
 export llm
 
@@ -33,6 +35,20 @@ var
   partLock: Lock
   chatSlot, embedSlot: DeviceSlot
   partial: string                ## (the answer so far)
+
+var deviceModelRest*: Atomic[int]
+  ## (0.99.52) A model kept loaded is let go of when nobody has asked it anything for so many seconds: 120 at the
+  ## start (`deviceModelRest.store(600)`), 0 never. One of 0.6 billion numbers held 320 MB, and 460 more of its file, for as
+  ## long as a program ran that had looked for something by its meaning once.
+deviceModelRest.store(120)
+
+var
+  usedAt: Atomic[int64]          # (when a model was asked last, ms)
+when compileOption("threads"):
+  var
+    sitting: Atomic[bool]        # (a thread waits for the end of that rest)
+    sitter: Thread[void]
+
 initLock(slotLock)
 initLock(partLock)
 
@@ -47,6 +63,44 @@ proc load(s: var DeviceSlot; path: string) =
   s.state = newLlmState(s.model)
   s.path = path
 
+proc letGo() =
+  ## (both, their lock held)
+  for s in [addr chatSlot, addr embedSlot]:
+    if s.model != nil: s.model.close()
+    s[] = DeviceSlot()
+
+proc nowMs(): int64 = getMonoTime().ticks div 1_000_000
+
+when compileOption("threads"):
+  proc sit() {.thread.} =
+    ## (asleep until the models have had no question for `deviceModelRest`; then they go. No one is woken before)
+    while true:
+      let rest = deviceModelRest.load
+      let left = usedAt.load + int64(rest) * 1000 - nowMs()
+      if rest > 0 and left <= 0 and tryAcquire(slotLock):
+        let due = usedAt.load + int64(rest) * 1000 <= nowMs()      # (asked meanwhile: later, then)
+        if due:
+          {.cast(gcsafe).}: letGo()
+          sitting.store(false)
+        release(slotLock)
+        if due: return
+      sleep(if rest <= 0 or left <= 0: 5000 else: int(min(left, 60_000)))
+
+template asked(body: untyped) =
+  ## (a model asked, `slotLock` held: its rest begins after)
+  try: body
+  finally:
+    usedAt.store(nowMs())
+    when compileOption("threads"):
+      if deviceModelRest.load > 0 and not sitting.exchange(true):
+        if sitter.running: joinThread(sitter)      # (the last one, on its way out)
+        createThread(sitter, sit)
+
+proc deviceModelsHeld*(): int =
+  ## (0.99.52) How many models are kept loaded now: 0, 1 or 2 (the one that answers, the one of meanings).
+  withLock slotLock:
+    {.cast(gcsafe).}: result = ord(chatSlot.model != nil) + ord(embedSlot.model != nil)
+
 proc devicePartial*(): string =
   ## What the model has written of the answer it is writing (for the assistant to show as it
   ## comes).
@@ -56,10 +110,7 @@ proc devicePartial*(): string =
 proc releaseDeviceModels*() =
   ## Lets go of the models kept loaded (their memory), when none is answering.
   withLock slotLock:
-    {.cast(gcsafe).}:
-      for s in [addr chatSlot, addr embedSlot]:
-        if s.model != nil: s.model.close()
-        s[] = DeviceSlot()
+    {.cast(gcsafe).}: letGo()
 
 # ---- the conversation as the model reads it ---------------------------------------------------------------
 
@@ -171,21 +222,22 @@ proc deviceAnswer*(path, body: string; stop: proc (): bool {.closure, gcsafe.} =
     {.cast(gcsafe).}: partial = ""
   withLock slotLock:
     {.cast(gcsafe).}:
-      try:
-        chatSlot.load(path)
-        let m = chatSlot.model
-        let turns = turnsOf(req)
-        if turns.len == 0: return HttpResponse(error: "nothing was asked")
-        let how = sampling(temperature = temp, topK = 20, topP = 0.8, repeatPenalty = 1.1)
-        let said = m.chat(chatSlot.state, turns, maxTokens, how,
-          proc (t: string): bool =
-            withLock partLock: partial.add t
-            stop == nil or not stop())
-        if stop != nil and stop(): return HttpResponse(error: "stopped")
-        let (words, calls) = callsOf(said)
-        result = HttpResponse(status: 200, body: answerJson(words, calls))
-      except CatchableError as e:
-        result = HttpResponse(error: "the model on this device: " & e.msg)
+      asked:
+        try:
+          chatSlot.load(path)
+          let m = chatSlot.model
+          let turns = turnsOf(req)
+          if turns.len == 0: return HttpResponse(error: "nothing was asked")
+          let how = sampling(temperature = temp, topK = 20, topP = 0.8, repeatPenalty = 1.1)
+          let said = m.chat(chatSlot.state, turns, maxTokens, how,
+            proc (t: string): bool =
+              withLock partLock: partial.add t
+              stop == nil or not stop())
+          if stop != nil and stop(): return HttpResponse(error: "stopped")
+          let (words, calls) = callsOf(said)
+          result = HttpResponse(status: 200, body: answerJson(words, calls))
+        except CatchableError as e:
+          result = HttpResponse(error: "the model on this device: " & e.msg)
   withLock partLock:
     {.cast(gcsafe).}: partial = ""
 
@@ -214,10 +266,11 @@ proc deviceEmbed*(path: string; texts: openArray[string]; stop: proc (): bool {.
   ## loaded.
   withLock slotLock:
     {.cast(gcsafe).}:
-      embedSlot.load(path)
-      for t in texts:
-        if stop != nil and stop(): break
-        result.add embedSlot.model.embed(embedSlot.state, t)
+      asked:
+        embedSlot.load(path)
+        for t in texts:
+          if stop != nil and stop(): break
+          result.add embedSlot.model.embed(embedSlot.state, t)
 
 deviceAnswerHook = proc (path, body: string): HttpResponse {.gcsafe.} = deviceAnswer(path, body)
 

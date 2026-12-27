@@ -170,6 +170,13 @@ public class CheckIme {
     check(p.laid > laid && ask(k, "heard", "").equals(""), "the screen's density changed: laid out again, the field not told", p.laid);
     android.os.Handler.moment(5000);
     check(k.view == null, "... with its surface there, no other view", "");
+    check(k.madeAgain == 0, "... the system not asked to make it again (Android 16 does, whatever `configChanges` says)", k.madeAgain);
+    android.os.Build.VERSION.SDK_INT = 30;
+    k.onConfigurationChanged(k.getResources().getConfiguration());
+    check(k.madeAgain == 1, "Android 11, which leaves none as it is: asked, as ever", k.madeAgain);
+    android.os.Build.VERSION.SDK_INT = 34;
+    android.os.Handler.moment(5000);
+    ask(k, "heard", "");
     k.getResources().getConfiguration().uiMode = 16;
     k.onConfigurationChanged(k.getResources().getConfiguration());
     s = ask(k, "heard", "");

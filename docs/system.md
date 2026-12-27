@@ -351,8 +351,8 @@ window (`isIme()`) and opens from its icon as its settings page. What a keyboard
   away, `itCancel` when the system took the gesture.
 - **No answer is not an empty box.** `imeBefore(80, text)` and `imeAfter(1, text)` are false when the app did not
   answer; `imeBefore(80)` alone gives "" for both.
-- **The screen changes.** Turned, another density, dark colors: the keyboard's view stays (Android 12 on) and the
-  program draws the next frame at the new size, as any window does.
+- **The screen changes.** Turned, another density, dark colors: the keyboard's view stays (Android 12 on; on
+  Android 16 since 0.99.52) and the program draws the next frame at the new size, as any window does.
 
 ## Sharing
 
@@ -744,8 +744,8 @@ an app whose listener the user allowed "Notification access" (retroapk adds
 the listener when the code uses `mediaSessions`, or with `--media-sessions`;
 it reads no notification; 0.99.18: the launchers' apps and the media browser
 services' are in its `<queries>`, so a player with no icon in the launcher
-comes with its name and icons too -- Now Playing, `examples/nowplaying/`, is
-the example); Linux and BSD read the MPRIS players on the
+comes with its name and icons too -- [Now Playing](https://github.com/foxoman/nowplaying) is
+the app that does it); Linux and BSD read the MPRIS players on the
 session bus; Windows 10 (1809) and later (0.99.11) its media sessions -- the
 flyout's --, with no buttons of the app's own and no volume (`sessionArt`
 read from the system each time: keep it while the title is the same).

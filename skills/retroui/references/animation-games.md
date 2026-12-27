@@ -1,6 +1,6 @@
 # Animation and games
 
-(Retro Nim UI 0.99.51 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.52 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Things that move by themselves: a value eased to its target, a spring, a timer, sprites at a
 fixed step. Frames come only while something moves.
@@ -65,6 +65,11 @@ fixed step. Frames come only while something moves.
   are `pos` -- bent round a cylinder, a page's curl, perspective --, each corner's tint mixed
   across (a shade where it turns away). One draw on the GPU, the same pixels on the CPU.
   examples/reel.nim and tutorials/21-reel bend a photo strip so.
+- `pictureOnGpu(drawPage)` (0.99.52): the app's own drawing, where it would be in the window, made into a
+  picture by the GPU and held by it alone -- the page that curls over the mesh, `tex` in device pixels. `nil` without
+  OpenGL ES 3 or Vulkan, or in the first frame of a new window size: `pictureOf(r, body)` then. Made once as the turn
+  begins, again when `gpuHolds(b)` says it is gone (some 120 frames undrawn); `into = b` draws it again in its place,
+  `gpuLetGo(b)` gives it back.
 
 ## New in 0.99.15
 

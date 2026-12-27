@@ -12,6 +12,12 @@
 ##              keep the cutout's side clear
 ##   mouse      a mouse's click in a text field: it comes as a mouse's, and the text's pointer is asked
 ##              of Android
+##   full       `fullScreenWindow` (0.99.52): the system's bars away, nothing of the window's kept for
+##              them, and back
+##   finer      the screen's density changed while the app runs, as a folding phone's other screen: the
+##              app's sizes go with it
+##   swipe      a finger's swipe up that begins on a slider: the page scrolls, the slider keeps its value;
+##              one across it sets it
 ##
 ## Its lines -- PASS, FAIL, SKIP, INFO -- go to results.txt in its data folder; phase.txt says what it
 ## shows now, and it waits for ack-PHASE there before going on.
@@ -27,7 +33,8 @@ import retroui/[htmlview, native]
 import retroui/uirelays/[services, screen]
 
 type Phase = enum phWebview = "webview", phBack = "back", phText = "text", phSideways = "sideways",
-                  phMouse = "mouse", phDone = "done"
+                  phMouse = "mouse", phFull = "full", phFiner = "finer", phSwipe = "swipe",
+                  phAcross = "across", phDone = "done"
 
 var
   outDir = getEnv("RETRO_LIVE_OUT")
@@ -41,6 +48,11 @@ var
   textBefore = 0.0
   safeBefore: ScreenLayout
   typedIn = ""
+  ackAt = 0
+  fullStep, fullAt = 0
+  fineBefore = 0
+  loud = 30
+  slideAt, slideWas: Rect
   cursors: seq[CursorKind]
 if outDir.len == 0: outDir = dataDir("auditcheck")
 createDir(outDir)
@@ -111,7 +123,9 @@ app "Auditcheck", 400, 600:
        not fileExists(outDir / "webready"):
       try: writeFile(outDir / "webready", "") except IOError: discard
     if acked(phWebview):
-      if posted == "abc" or since > 20_000:
+      # (0.99.52: 20 seconds from the typing, not from the start: an emulator with no KVM loads its first page in that)
+      if ackAt == 0: ackAt = ui.now
+      if posted == "abc" or ui.now - ackAt > 20_000:
         if posted == "abc": say "PASS the WebView: a field tapped and typed into, the letters in the page"
         else: say "FAIL the WebView: the letters typed did not reach the page (" & posted.escape &
                   "; the keys with " & (if underHasKeys().len > 0: underHasKeys() else: "the app") &
@@ -170,6 +184,56 @@ app "Auditcheck", 400, 600:
     if acked(phMouse) and since > 1500:
       if curIbeam in cursors: say "PASS a mouse over a text field: the text's pointer asked of Android"
       else: say "FAIL a mouse over a text field: no text pointer asked (" & $cursors & ")"
+      enter phFull
+    wakeIn(200)
+  of phFull:
+    label "The whole screen."
+    let l = getWindowLayout()
+    if fullStep == 0 and acked(phFull):
+      safeBefore = l
+      fullScreenWindow(true)
+      (fullStep, fullAt) = (1, ui.now)
+    elif fullStep == 1 and ui.now - fullAt > 3000:
+      say "INFO the window's margins, top and bottom, with the bars and without: " & $safeBefore.safeTop & " " &
+          $safeBefore.safeBottom & ", " & $l.safeTop & " " & $l.safeBottom & "; " & $safeBefore.height & " and " & $l.height & " high"
+      if l.safeTop < safeBefore.safeTop and l.safeBottom <= safeBefore.safeBottom and l.height >= safeBefore.height:
+        say "PASS full screen: the system's bars away"
+      else: say "FAIL full screen: the system's bars are still there"
+      fullScreenWindow(false)
+      (fullStep, fullAt) = (2, ui.now)
+    elif fullStep == 2 and ui.now - fullAt > 3000:
+      if (l.safeTop, l.safeBottom) == (safeBefore.safeTop, safeBefore.safeBottom): say "PASS ... and back"
+      else: say "FAIL full screen ended: the bars did not come back (" & $l.safeTop & ", " & $l.safeBottom & ")"
+      fineBefore = l.uiScale
+      enter phFiner
+    wakeIn(200)
+  of phFiner:
+    label "A finer screen."
+    if acked(phFiner) and since > 3000:
+      let now = getWindowLayout().uiScale
+      if now > fineBefore: say "PASS a finer screen while the app runs: its sizes go with it (" & $fineBefore & " to " & $now & ")"
+      else: say "FAIL the screen's density changed, the app's sizes did not (" & $fineBefore & ", " & $now & ")"
+      enter phSwipe
+    wakeIn(200)
+  of phSwipe, phAcross:
+    scrollPage("audit"):
+      for i in 0 ..< 8: label "Row " & $i
+      slider(loud, 0, 100)
+      slideAt = ui.lastRect
+      for i in 0 ..< 60: label "After " & $i
+    if phase == phSwipe:
+      if since > 8000 and slideWas.w == 0:
+        slideWas = slideAt
+        spot("swipe", slideAt)
+      if acked(phSwipe) and slideWas.w > 0:
+        if loud == 30 and slideAt.y < slideWas.y - dp(20): say "PASS a swipe up from a slider: the page scrolls, its value stays"
+        else: say "FAIL a swipe up from a slider: its value " & $loud & ", not 30; the page went " & $(slideWas.y - slideAt.y)
+        loud = 30
+        spot("across", slideAt)
+        enter phAcross
+    elif acked(phAcross) and since > 1500:
+      if loud > 40: say "PASS ... one across it sets it (" & $loud & ")"
+      else: say "FAIL a swipe across a slider did not set it (" & $loud & ")"
       finish()
     wakeIn(200)
   of phDone:

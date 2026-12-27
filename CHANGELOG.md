@@ -1,5 +1,123 @@
 # Changes
 
+## 0.99.52
+
+GeckoView's pages with all Qaws has, tried in an emulator; my four apps out of the kit's examples and into the
+README; Retro Atelier for people and for assistants; every APK an eighth smaller.
+
+**My apps have repositories of their own**
+
+- [Qaws](https://github.com/foxoman/qaws), [Ramsa TV](https://github.com/foxoman/ramsa),
+  [Now Playing](https://github.com/foxoman/nowplaying) and [Jamra](https://github.com/foxoman/Jamra) are linked from the README.
+  Ramsa TV's and Now Playing's folders left `examples/`; the release builds them no more.
+
+**GeckoView (`packages/retro_geckoview` 0.3), what Qaws had made of its own**
+
+- **The keyboard opens in a page**, and what is typed is the page's.
+- **What a page asks is asked**: alert, confirm, prompt, a list (one or several), a date, a time, a color, a file, a site's own
+  sign-in, an account of another site, leaving with something typed. In the kit's own dialogs, small ones over the
+  page, with nothing to write for it; `geckoOwnPrompts` for an app that draws them itself. A list or a date stays until it is
+  answered: the engine took it away as soon as the page lost the keys.
+- A window a page opens knows the page that opened it (`WebEvent.windowKeys`): signing in with another site works.
+- Add-ons have their buttons (`geckoButtons`) and popups, passwords can be kept, encrypted (`geckoKeepPasswords`), a page's
+  sound is in the system's controls (`geckoNowPlaying`), pages are translated on the device (`geckoTranslate`), saved as a PDF, kept
+  from one run to the next (`geckoState`). A page that does not open says why, in the app's colors and language.
+- **It takes less memory** (measured by Qaws: a fifth less): no crash helper (20 MB); the add-ons' process (45) only once there
+  is an add-on; the graphics card's (20) and the one kept ready for the next site (35) where memory is there for them.
+  `GeckoSettings.memory`.
+- **The first page comes sooner**: an app that showed one at once the last time has the engine begun with its process, while
+  its window is made.
+- `geckoFootBar(key, dp(56))`: a phone's bar over the page's foot, down as one reads on and back as the page is drawn back. The
+  page is laid out once, and what it fixes to its own foot goes with the bar.
+- Two downloads of one name are two files. The block list is the engine's own rules: no request waits for a script, tens of
+  thousands of sites cost nothing.
+- `webInject`'s scripts reached no page of GeckoView's: the answer was refused on its way back.
+- The small picture at a date's end, pressed, opened the engine's calendar and shut it again: it opens.
+- It is tried in Android's emulator now, pressed and typed in: `sh tests/android/gecko.sh`, in the CI too.
+
+**Web pages, every engine**
+
+- **On Android a finger on a page goes to the page itself**, past the app's frames, but where the app's controls lie over it
+  (`webView(under = true)`, `glueView`): it scrolls without the app in between.
+- **`webVideoAlone(key)`**: a page's video alone in it -- the best one, whatever frame it is in --, for a small window of the
+  app's. No press, no full screen needed.
+- `webEvents(key)`: what happened in a page that is not drawn this frame.
+- A page of an engine that draws its own is not hidden for a menu or a dialog any more.
+
+**Also from Qaws**
+
+- **A view drawn on another lies over it.** Two surfaces of one window have no order of their own on Android: a page in a card
+  could come out behind the page. The kit says so to the later one (`liesOver`).
+- **A link came again from the recent apps**: an app the system had ended, opened from that list, is given what it was once
+  started with. `takeLink()` passes over it, `sharedIn()` too.
+- **An app could stop as it ended**, once the system's font had been looked for (an Arabic word, a sign no other font has). The
+  font was made on one thread and let go of on another, still on the first one's list of possible cycles.
+  `sh tests/orccheck.sh` finds such a thing wherever it is: Nim's library with a look at each place, the tests on it; every night in the CI.
+- **`fullScreenWindow` on Android and iOS**: it did nothing there. The system's bars go away, a swipe from their edge shows them for a
+  moment, and the picture goes beside a camera's hole; `ui.safe` tells what to keep clear.
+- **A screen that becomes finer or coarser while the app runs** -- a folding phone's other screen, "Display size" in the settings -- changes the
+  app's sizes. Android's own answer to the app was the old one. GeckoView's pages go with it too.
+- **A letter borrowed from another font lay on the one after it** (☐ beside a word) in a `memo`, a list or a markdown text: the
+  font comes a frame later, and what was kept from the first frame is now laid out again (`fontsSerial`).
+- The keyboard is as it was when one comes back to an app: large screens opened it by themselves.
+- **An APK is packed at the highest level**, on all the cores: a library an eighth smaller, GeckoView's by 15 MB, and packed faster than
+  before. PDFs and zip files are packed better too.
+- Vulkan on the processor in the emulator is known by its name now: 0.99.51's way did not see it, and an app stopped.
+- `docs/packages.md` says what a view must be for a screen reader's sake.
+
+**From Naqra 2.2**
+
+- **A swipe that starts on a slider scrolls the page.** The slider took the finger as it came down: the value jumped and
+  the page stood still. Up or down first, it is the page's now, and the value stays; across, the slider's; a tap sets it when the
+  finger is lifted. The mouse is as it was. So too `settingSlider`, `rangeSlider`, a switch, `dragNumber`, `scrubLabel`, `ratingStars`,
+  `slideToConfirm`, `coverFlow`, a video's position and the gradient strips; `vslider` has up and down for itself. In every look.
+- `dragsAlong(hit, id)`: the same for a control of your own.
+- A finger that stops a page on its way only stops it: it could press the control it landed on.
+- **A keyboard's view is not made again on Android 16** as the screen turns, or its density or colors change. It never finds the option that
+  says so; the kit does not ask it any more, from Android 12 on.
+
+**From Daftar**
+
+- **`pictureOnGpu(body)`**: what `body` draws made into a picture of the window by the GPU, and held by it alone: no pixel made by the
+  processor, none sent. A page that curls as it turns, a view that shrinks into its card, a still page drawn as one picture
+  while something moves over it. `drawBitmap` and `drawBitmapMesh` take it; `nil` where frames are not drawn with OpenGL or Vulkan:
+  `pictureOf` then. `gpuLetGo(b)` gives its memory back at once.
+- `drawBitmapMesh` draws a picture whose pixels only the GPU has (`releasePixels`).
+- **A window drawn with Vulkan and made larger was black where it had grown** until something else was drawn, and a phone on its side
+  had its window's images made again with each frame. The images are made again once, in the frame that finds their size changed.
+
+**Retro Atelier**
+
+- **A Photoshop document opened and saved unchanged is the same file, byte for byte**, with all that other programs put in it.
+- An assistant finds a command or a filter by a word (`find_commands`), runs a filter with its settings by name (`filter`), does
+  several things at once, all or none (`do_steps`), and one outside the app looks at the picture (`look`).
+- Two quick presses on a slider bring back its usual value: in the filters, the light and color boxes, Camera Raw.
+- Image Size to a half is a third faster. Noise Grain is the same whatever the number of processors.
+- Fibers looks as its preview did: it was another picture on OK, and again each time the preview was moved. Clouds twice within a
+  second are two pictures, and those of a Smart Object stay as they are when it is drawn again.
+- `tools/benchphoto.nim` has a 4K document of twenty layers.
+- Every filter is held to three rules by a test: one step to undo and nothing left of it, the same picture with any number of
+  threads, nothing outside the selection.
+
+**Controls**
+
+- `slider`, `vslider`, `knob`, `settingSlider`: `usual = 50` is what two quick presses bring back.
+- `settingSlider`: a press on its value types it. Enter takes it, Esc leaves it.
+- In the Web look a button with an icon had larger letters than one of words alone. A disabled accent button is gray in Glass,
+  Harmony and 3.1; it kept its color.
+- Back and Esc go to a dialog or a menu over a web page at once, while the page still has the keys.
+- A check box pressed and dragged down a table whose rows went away meanwhile stopped the program.
+
+**Speed and memory**
+
+- Turned pictures and sprites with soft edges take less than half the processor's time they took in 0.99.51: 2,000 sprites are as quick
+  as before their edges were soft.
+- **A model on the device goes after two minutes without a question** (`deviceModelRest`): one search by meaning held 320 MB for as long as
+  Files ran.
+- The profiler's switch is read safely by every thread.
+- `${applicationId}` in a `manifest.txt`, as in a library's own manifest.
+- `retroapk --maven` leaves out libraries that are only marks for a compiler, asks again where a repository is busy, and says so.
+
 ## 0.99.51
 
 What Ramsa TV 2.14.4 and 2.14.5, Naqra 2.1, Now Playing 2.12, Jamra 0.8.22, Qaws, Rate Monitor, my website and my

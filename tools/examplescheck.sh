@@ -7,8 +7,7 @@
 # by `nimble tutorials`; full builds: `nimble apps`.
 #
 #   sh tools/examplescheck.sh                 every examples/*.nim, and every app in a folder of its
-#                                             own (examples/NAME/NAME.nim: 0.99.18, Ramsa TV, Now
-#                                             Playing), for this system
+#                                             own (examples/NAME/NAME.nim: 0.99.18), for this system
 #   sh tools/examplescheck.sh photo mail      these
 #   EXAMPLES_FOR=android sh tools/examplescheck.sh   for an APK's (windows, macosx, ios too)
 set -u

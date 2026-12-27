@@ -34,7 +34,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.51"
+const RetroVersion* = "0.99.52"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -90,6 +90,11 @@ type
   SwipeDir* = enum
     ## (0.99.40) Which way a press went, let go far and straight (`swiped`, `Hit.swiped`).
     sdNone, sdLeft, sdRight, sdUp, sdDown
+
+  DragWay* = enum
+    ## (0.99.52) Which way a control is dragged (`dragsAlong`).
+    dwAcross     ## from side to side: a slider
+    dwUpDown     ## up and down: a slider standing up
 
   Hit* = object
     ## What happened to a widget this frame (`interact`).
@@ -864,6 +869,8 @@ type Ctx* = object
   hovering: bool                 ## a mouse (not a finger) is over the window
   fingerDown: bool               ## the press now is a finger's (drags scroll)
   dragsActive*: bool             ## the pressed widget wants drags itself
+  dragBy: Id                     # (0.99.52: the control a finger is on, dragged one way only, till it is seen
+  dragWay: DragWay               #  which way it goes: `dragsAlong`)
   panX*, panY*: int              ## pixels a finger dragged content this frame
   panFrom*: Point                ## where that drag began
   panUsed*: bool                 ## a widget scrolled with it already
@@ -1756,6 +1763,7 @@ proc keepPress*() =
   ## finger, a knob, from the moment it is told from a scroll.
   if not ui.mouseDown: return
   ui.dragsActive = true
+  ui.dragBy = Id(0)
   ui.panning = false
   ui.panX = 0
   ui.panY = 0
@@ -3160,6 +3168,28 @@ proc snapGoal(k: uint32; here, start, speed: float): int =
 proc scrollCaught*(): bool = flingCaught
   ## The finger that went down last stopped a list that was still moving
   ## (its tap only stops it: it does not pick an item).
+
+proc dragsAlong*(hit: Hit; id: Id; way = dwAcross): bool =
+  ## (0.99.52) For a control of your own that is dragged one way only -- a slider, a strip --, `hit` its
+  ## `interact`'s: true while its value follows the pointer. The mouse's: from the press on. A finger's: once it
+  ## has gone a few pixels `way`; one that goes the other way first moves the page, and the value stays as it
+  ## was. Let go of where it went down, a tap, it is true that once: what a press there sets.
+  ##
+  ## .. code-block:: nim
+  ##   let r = place(available(), dp(24))
+  ##   let id = idOf("balance")
+  ##   let hit = interact(id, r)
+  ##   if hit.dragsAlong(id): balance = clamp((hit.x - r.x) / r.w, 0.0, 1.0)
+  if ui.active == id and ui.mouseDown:
+    if not ui.fingerDown: ui.dragsActive = true
+    if ui.dragsActive: return true
+    ui.dragBy = id
+    ui.dragWay = way
+  elif ui.released and ui.fingerDown and hit.clicked and (ui.dragBy == id or ui.pressed):
+    # (one that stopped a page on its way only stops it: `scrollCaught`)
+    ui.dragBy = Id(0)
+    result = not scrollCaught() and abs(ui.mx - ui.panFrom.x) <= dp(TouchSlop) and
+             abs(ui.my - ui.panFrom.y) <= dp(TouchSlop)
 
 proc scrolling*(id: Id): bool = scrollAnims.hasKey(uint32(id))
   ## The scroller `id` is gliding, flying on after a flick or under a finger.
@@ -6727,13 +6757,19 @@ proc glassPoll() =
 
 # ---- system views under the app's drawing (0.99) ---------------------------------------------------
 
-type UnderSpot = tuple[key: string; r: Rect; after: int; dialog: Id]
+type UnderSpot = tuple[key: string; r: Rect; after: int; dialog: Id; keys: bool]
+const MostHoles = 64
 var
   underNow, underLast: seq[UnderSpot]    # (this frame's, the last frame's: where, and the
                                          # targets placed before each -- those after are over it)
   underHeld = ""                         # (the view a press went to: its moves and its end too)
   underPinch = false                     # (... and a second finger came: the gesture is its too)
   underFocused = ""                      # (the view with the keyboard, 0.99.1)
+  # (0.99.52, Qaws': the places whose touches the system's side hands straight to the view, as last told: a page
+  # scrolled a frame of the app's behind the finger, and the app drew every one of them for nothing)
+  passKeys: seq[tuple[key: string; keys: bool]]
+  passRects, passHoles, passRectsNow, passHolesNow: seq[Rect]
+  passOn = false
   underForward*: proc (key: string; action, x, y: int) {.nimcall.}
     ## (the platform's: a pointer handed to the system view `key` under the app's drawing --
     ## action 0 down, 1 up, 2 move, 3 cancel; `x`, `y` the screen's device pixels. Android's.)
@@ -6823,18 +6859,21 @@ proc viewNode*(key: string; r: Rect) =
   ## kept by `memo` with one in it is not kept (its view is shown by its code, run each frame).
   discard nodeAdd(nkView, Id(fnv(key) or 1), intersect(r, clipRect()))   # (never another's id)
 
-proc underView*(key: string; r: Rect) =
+proc underView*(key: string; r: Rect; keys = false) =
   ## A system view -- a video, a web page, a view of a package's own -- under the app's drawing at
   ## `r` (on Android: `videoView(under = true)`, `webView(under = true)`, `glueView(under =
   ## true)` call it): `r` made see-through (`hole`), and a press there that no control drawn after
   ## it this frame takes goes to the view, its moves and its end with it. What is drawn after it
   ## -- a play button, a caption, a card -- is drawn on it.
+  ##
+  ## (0.99.52) A touch, the wheel, a hover there go straight to the view, the app's frames not waited
+  ## for. `keys`: a press in it gives it the keyboard (`underFocus`), as a web page's does.
   seeThrough()
   hole(r)
   viewNode(key, r)
-  if ui.inertDepth == 0: underNow.add (key, r, ui.targetsNow.len, ui.curDialog)
+  if ui.inertDepth == 0: underNow.add (key, r, ui.targetsNow.len, ui.curDialog, keys)
 
-proc overView*(key: string; r: Rect) =
+proc overView*(key: string; r: Rect; keys = false) =
   ## (0.99.3) A system view over the app's drawing at `r`, laid under the app's picture as
   ## `underView`'s is (`viewsInPicture`: Android): its place left clear over all the app draws
   ## in this layer -- a menu, a dialog, a bar of a layer above still drawn over it --, a press
@@ -6844,7 +6883,7 @@ proc overView*(key: string; r: Rect) =
   let cl = intersect(r, clipRect())
   if cl.w > 0 and cl.h > 0: overNow.add (layer(), cl)
   viewNode(key, r)
-  if ui.inertDepth == 0: underNow.add (key, r, high(int), ui.curDialog)
+  if ui.inertDepth == 0: underNow.add (key, r, high(int), ui.curDialog, keys)
 
 when androidApp:
   underForward = proc (key: string; action, x, y: int) {.nimcall.} =
@@ -6910,6 +6949,8 @@ proc underTake(e: Event): bool =
     else: discard
     return false
   if e.kind != MouseDownEvent or e.button != LeftButton: return false
+  # (0.99.52: the system's side gives the view its touches itself: this one is another's -- a control's)
+  if passOn: return false
   for i in countdown(underLast.high, 0):
     let u = underLast[i]
     if not contains(u.r, point(x, y)): continue
@@ -6919,9 +6960,52 @@ proc underTake(e: Event): bool =
     underHeld = u.key
     underPinch = false
     send(u.key, 0)
-    if u.key.startsWith("web:"): underFocus(u.key)   # (a page's box takes the typing)
+    if u.keys or u.key.startsWith("web:"): underFocus(u.key)   # (a page's box takes the typing)
     return true
   false
+
+proc passViews(dialogsMoved: bool) =
+  ## (0.99.52, as a frame ends: the places of the system's views under the picture, less the app's controls on
+  ## them, told to the system's side when they changed -- none while a menu or a dialog is over them. The same
+  ## places `underTake` finds for itself where the system's side does not take them)
+  if windowRelays.passZones == nil or (underNow.len == 0 and passRects.len == 0): return
+  passRectsNow.setLen(0)
+  passHolesNow.setLen(0)
+  let s = max(1, pxScale)
+  template shown(r: Rect): Rect =
+    let o = onScreenRect(r)
+    rect(o.x * s, o.y * s, o.w * s, o.h * s)
+  var same = passKeys.len == underNow.len
+  # (a frame a menu or a dialog closed in: what is under it takes presses from the next on)
+  if ui.popup == 0 and ui.popupBefore == 0 and not dialogsMoved and underForward != nil:
+    for i, u in underNow:
+      if ui.dialogTop != 0 and u.dialog != ui.dialogTop: continue
+      passRectsNow.add shown(u.r)
+      let at = passRectsNow.high
+      let takes = u.keys or u.key.startsWith("web:")
+      if at < passKeys.len and passKeys[at].key == u.key: passKeys[at].keys = takes
+      else:
+        passKeys.setLen(at)
+        passKeys.add (u.key, takes)
+        same = false
+      for t in u.after ..< ui.targetsNow.len:
+        let hole = intersect(ui.targetsNow[t].r, u.r)
+        if hole.w > 0 and hole.h > 0 and passHolesNow.len <= MostHoles:
+          let h = shown(hole)
+          if h notin passHolesNow: passHolesNow.add h
+  if same and passRectsNow == passRects and passHolesNow == passHoles: return
+  swap(passRects, passRectsNow)
+  swap(passHoles, passHolesNow)
+  passOn = windowRelays.passZones(passRects, passHoles) and passRects.len > 0
+
+proc passedPress(): bool =
+  ## (0.99.52: a press the system's side gave a view itself: the keyboard with it, the app told)
+  if not passOn or windowRelays.passPressed == nil: return false
+  let i = windowRelays.passPressed()
+  if i notin 0 ..< passKeys.len: return
+  if passKeys[i].keys: underFocus(passKeys[i].key)
+  elif underFocused.len > 0: underFocus("")
+  result = true
 
 var frameTookOther = false   # (0.99.28: this frame's input had something but moves -- a press, a key)
 
@@ -6940,7 +7024,9 @@ proc applyEvent(e: Event): bool =
     if e.kind == MouseDownEvent: underFocus("")
     elif e.kind == KeyDownEvent and e.key == KeyEsc:
       underFocus("")
-      return false
+      # (0.99.52: with a dialog or a menu of the app's over the page it is theirs: a page's list, asked in
+      # a dialog, took two)
+      if ui.dialogTop == 0 and ui.popup == 0: return false
   if e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent, MouseWheelEvent, KeyDownEvent,
                 TextInputEvent}:
     # (0.99.28: the newest input of the frame too -- what a frame begun late shows sooner)
@@ -7094,6 +7180,7 @@ proc applyEvent(e: Event): bool =
       ui.longFired = false
       ui.panning = false
       ui.dragsActive = false
+      ui.dragBy = Id(0)
       ui.panFrom = point(ui.mx, ui.my)
     elif e.button == RightButton:
       ui.rpressed = true
@@ -9082,7 +9169,9 @@ proc frameSetup(main: bool) =
     if ShiftPressed notin ui.mods:
       ui.mods.incl ShiftPressed
       wheelShift = true
-  if ui.pressed: flingCaught = false      # (a new press: see `scrollCaught`)
+  # (a new press: see `scrollCaught`. 0.99.52: not the same one given again to what had moved under it, as what
+  # flies has: the finger that stopped a page of controls pressed the one it landed on)
+  if ui.pressed and not ui.pressAgain.on: flingCaught = false
   when defined(wasm):
     if main: pageFrameBegins()
   # (Alt+Space is the window's menu: the system's own with its frame -- a
@@ -9244,6 +9333,13 @@ proc frameSetup(main: bool) =
   if ui.fingerDown and ui.mouseDown and not ui.pressed:
     if not ui.panning and not ui.longFired and not ui.dragsActive and
        (abs(ui.my - ui.pressY) > dp(TouchSlop) or abs(ui.mx - ui.pressX) > dp(TouchSlop)):
+      # (0.99.52, Naqra's: on a control dragged one way, it is the control's when it goes that way, else the page's)
+      if ui.dragBy != 0 and ui.active == ui.dragBy and
+         (abs(ui.mx - ui.pressX) > abs(ui.my - ui.pressY)) == (ui.dragWay == dwAcross):
+        ui.dragsActive = true
+      ui.dragBy = Id(0)
+    if not ui.panning and not ui.longFired and not ui.dragsActive and
+       (abs(ui.my - ui.pressY) > dp(TouchSlop) or abs(ui.mx - ui.pressX) > dp(TouchSlop)):
       ui.panning = true
       ui.active = 0
       ui.pressY = ui.panFrom.y
@@ -9255,7 +9351,7 @@ proc frameSetup(main: bool) =
       ui.pressX = ui.mx
       if ui.panAlong == 0 and (ui.panX != 0 or ui.panY != 0):
         ui.panAlong = if abs(ui.panX) > abs(ui.panY): 1 else: 2
-    elif not ui.longFired and not ui.dragsActive:
+    elif not ui.longFired and not ui.dragsActive and ui.dragBy == 0:
       if ui.now - ui.pressAt >= 500:
         ui.longFired = true
         ui.rpressed = true
@@ -9404,7 +9500,7 @@ proc frameSetup(main: bool) =
                        cx: left - ui.pageX, cy: y0, bottom: y0)
   if ui.pageOn or ui.pageMaxX > 0: pushClip(ui.pageView)
   if ui.fingerDown and ui.mouseDown and not ui.longFired and not ui.panning and
-     not ui.dragsActive:
+     not ui.dragsActive and ui.dragBy == 0:
     wakeIn(ui.pressAt + 501 - ui.now)
 
 
@@ -9552,6 +9648,7 @@ proc beginFrame*(): bool =
     if not redrawTimed(getTicks()): break
     if profOn: profCount("frames drawn by the time alone", 1)
     discard present(ui.devW, ui.devH, false)
+  if passedPress(): ui.redraw = true
   let held = framesHeld()
   let busy = (ui.redraw or ui.force) and not ui.paused and not held
   let td = if ui.paused: 0 else: timedDue()   # (0.99.36: timed parts not drawn alone: a frame for them)
@@ -9584,6 +9681,7 @@ proc beginFrame*(): bool =
   aheadWhileMoving()
   profWaitBegin()
   pump(if preEvents > 0: 0 else: waitMs)
+  discard passedPress()
   frameEvents += preEvents
   profWaitEnd()
   frameWorkAt = getMonoTime()
@@ -10440,12 +10538,14 @@ proc frameFinish(main: bool) =
       ui.redraw = true
   ui.popupRect = ui.popupRectNow
   # Dialogs: the focus goes into a new one and comes back when it closes.
-  if ui.dialogTopNow != ui.dialogTop:
+  let dialogsMoved = ui.dialogTopNow != ui.dialogTop
+  if dialogsMoved:
     if ui.dialogTop == 0: ui.focusBeforeDialog = ui.focus
     if ui.dialogTopNow == 0: ui.focus = ui.focusBeforeDialog
     else: ui.focus = 0
     ui.dialogTop = ui.dialogTopNow
     ui.redraw = true
+  if main: passViews(dialogsMoved)
   if ui.released or not ui.mouseDown and ui.active != 0 and not ui.spaceDown:
     ui.active = 0
   ui.prevHot = ui.hot
@@ -10695,6 +10795,9 @@ proc lookHash(): Hash =
   h = h !& hash(cast[ptr array[sizeof(Theme), byte]](addr ui.theme)[])
   h = h !& ord(lettersShown())
   h = h !& ord(uiLook) !& pxScale !& FontH !& ord(ui.rtl) !& int(ui.k * 1000)
+  # (0.99.52, Qaws': the font of a letter no other has comes a moment later, and the letter is another width: what
+  # stood beside it, kept, lay on it)
+  h = h !& hash(fontsSerial())
   !$h
 
 proc memoReplayed*(key: string; inputs: Hash): bool =

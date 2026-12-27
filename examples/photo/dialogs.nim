@@ -1533,7 +1533,7 @@ proc balanceBody() =
         for (c, a, b) in [(0, "Cyan", "Red"), (1, "Magenta", "Green"), (2, "Yellow", "Blue")]:
           row([60, -1, 46]):
             label a
-            slider(bal[balTone][c], -100, 100, ticks = 0)
+            slider(bal[balTone][c], -100, 100, ticks = 0, usual = 0)
             label b
       group("Tone Balance"):
         row:
@@ -1655,15 +1655,15 @@ proc exposureBody() =
     col:
       row([86, -1, 56]):
         label "Exposure:"
-        slider(exE, -500, 500, ticks = 0)
+        slider(exE, -500, 500, ticks = 0, usual = 0)
         label((if exE > 0: "+" else: "") & formatFloat(exE / 100, ffDecimal, 2))
       row([86, -1, 56]):
         label "Offset:"
-        slider(exOff, -2500, 2500, ticks = 0)
+        slider(exOff, -2500, 2500, ticks = 0, usual = 0)
         label((if exOff > 0: "+" else: "") & formatFloat(exOff / 10000, ffDecimal, 4))
       row([86, -1, 56]):
         label "Gamma:"
-        slider(exGamma, 10, 400, ticks = 0)
+        slider(exGamma, 10, 400, ticks = 0, usual = 100)
         label(formatFloat(exGamma / 100, ffDecimal, 2))
     discard adjButtons()
 
@@ -1673,14 +1673,14 @@ proc lightBody() =
     col:
       row([86, -1, 56]):
         label "Exposure:"
-        slider(lgE, -500, 500, ticks = 0)
+        slider(lgE, -500, 500, ticks = 0, usual = 0)
         label((if lgE > 0: "+" else: "") & formatFloat(lgE / 100, ffDecimal, 2))
       for (name, v) in [("Contrast:", addr lgC), ("Highlights:", addr lgH), ("Shadows:", addr lgS),
                         ("Whites:", addr lgW), ("Blacks:", addr lgB)]:
         row([86, -1, 56]):
           label name
           pushId(name)
-          slider(v[], -100, 100, ticks = 0)
+          slider(v[], -100, 100, ticks = 0, usual = 0)
           popId()
           label((if v[] > 0: "+" else: "") & $v[])
     discard adjButtons()
@@ -1795,7 +1795,7 @@ proc paramsBody() =
           var track: Rect
           row([150, -1, 46]):
             label p.label
-            if slider(v, int(p.lo), int(p.hi), ticks = 0): apVals[i] = v.float
+            if slider(v, int(p.lo), int(p.hi), ticks = 0, usual = int(p.val)): apVals[i] = v.float
             track = ui.lastRect
             label $v & p.unit
           if p.label.endsWith("Hue:"):
@@ -1920,6 +1920,7 @@ proc noMargin(v: seq[float]): int = 0
 
 var
   filters: Table[string, FSpec]
+  filterSeed = int(epochTime()) mod 9973   ## where Clouds and Fibers start (`nextSeed`: others)
   fOpen = false
   fSpec: FSpec
   fVals: seq[float]
@@ -1933,6 +1934,10 @@ var
   fDraft: tuple[doc: Doc; key: string]      ## (a setting being dragged: shown live, worked out on
                                             ## the view's points)
   lastFilter: tuple[set: bool; name: string; vals: seq[float]]
+
+proc nextSeed() =
+  ## The next clouds and fibers are others, however soon after the last.
+  filterSeed = (filterSeed + 2741) mod 9973
 
 proc defFilter(name: string; params: seq[FParam]; make: proc (v: seq[float]): FilterFn;
                margin: proc (v: seq[float]): int = noMargin) =
@@ -2196,7 +2201,7 @@ proc initGallery() =
             proc (v: seq[float]): FilterFn = oilPaint(v[0], v[1], v[2], v[3], v[4], v[5]),
             proc (v: seq[float]): int = int(v[0] + v[1]) + 8)
   defFilter("Fibers", @[num("Variance:", 1, 64, 16), num("Strength:", 1, 64, 4)],
-            proc (v: seq[float]): FilterFn = fibers(int(v[0]), int(v[1]), fg, bg, int(epochTime()) mod 9973))
+            proc (v: seq[float]): FilterFn = fibers(int(v[0]), int(v[1]), fg, bg, filterSeed))
   defFilter("Lighting Effects", @[pick("Light:", ["Spot", "Point", "Infinite"]), num("Across:", 0, 100, 50, "%"),
                                   num("Down:", 0, 100, 40, "%"), num("Intensity:", -100, 100, 35),
                                   num("Ambience:", -100, 100, 8), num("Angle:", -180, 180, 135, "°"),
@@ -2353,9 +2358,9 @@ proc initFilters() =
             proc (v: seq[float]): FilterFn = mosaic(int(v[0])))
   defFilter("Pointillize", @[num("Cell Size:", 3, 300, 5)],
             proc (v: seq[float]): FilterFn = pointillize(int(v[0]), bg))
-  defFilter("Clouds", @[], proc (v: seq[float]): FilterFn = clouds(fg, bg, int(epochTime()) mod 9973))
+  defFilter("Clouds", @[], proc (v: seq[float]): FilterFn = clouds(fg, bg, filterSeed))
   defFilter("Difference Clouds", @[],
-            proc (v: seq[float]): FilterFn = clouds(fg, bg, int(epochTime()) mod 9973, difference = true))
+            proc (v: seq[float]): FilterFn = clouds(fg, bg, filterSeed, difference = true))
   defFilter("Lens Flare", @[num("Brightness:", 10, 300, 100, "%"), num("Across:", 0, 100, 30, "%"),
                             num("Down:", 0, 100, 30, "%")],
             proc (v: seq[float]): FilterFn =
@@ -2678,6 +2683,7 @@ proc runFilter(name: string; vals: seq[float]) =
     if recording: record(ActStep(kind: acFilter, name: name, vals: vals))
     return
   let s = filters[name]
+  nextSeed()
   d.beginStep(name)
   d.applyFilter(s.margin(vals), s.make(vals))
   d.endStep()
@@ -2701,6 +2707,7 @@ proc startFilter(name: string) =
   fCenter = (r.x + r.w div 2, r.y + r.h div 2)
   fPreviewKey = ""
   fOpen = true
+  nextSeed()     # (one for as long as the box is open: what its preview shows is what OK keeps)
   for p in s.params:
     if p.choices.len == 0:
       typeFirst()    # (the first number, ready to type over)
@@ -2865,7 +2872,7 @@ proc filterDialogNow() =
               label p.unit
             var sv = int(round((fVals[i] - p.lo) / (p.hi - p.lo) * 1000))
             pushId("fslider" & $i)
-            if slider(sv, 0, 1000, ticks = 0):
+            if slider(sv, 0, 1000, ticks = 0, usual = int(round((p.val - p.lo) / (p.hi - p.lo) * 1000))):
               var v = p.lo + sv.float / 1000 * (p.hi - p.lo)
               if p.dec == 0: v = round(v)
               else: v = round(v * 10) / 10
@@ -3008,7 +3015,7 @@ proc startCameraRaw(raw: RawImage) =
 proc dvSlider(lab: string; v: var int; lo, hi: int; shown = "") =
   row([84, -1, 44]):
     label lab
-    slider(v, lo, hi, ticks = 0)
+    slider(v, lo, hi, ticks = 0, usual = 0)
     label(if shown.len > 0: shown elif v > 0: "+" & $v else: $v)
 
 proc dvPreview(d: Doc; pw, ph: int): Bitmap =

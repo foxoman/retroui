@@ -125,6 +125,13 @@ type
       ## The keys go past the app to the system's view that has the focus -- a web page laid
       ## under the app's picture -- (`on`), or to the app again; Back and Esc stay the app's.
       ## Optional (Android).
+    passZones*: proc (zones, holes: openArray[Rect]): bool {.nimcall.}
+      ## (0.99.52) The parts of the picture that are a system view's under it -- a web page, a map --, less
+      ## `holes`, what the app has on them that takes presses: a touch, the wheel, a hover there goes straight on
+      ## to the view, the app's loop and its frames not waited for. In the picture's pixels; told again when they
+      ## change. `false`: they are not taken so (too many of them). Optional (Android).
+    passPressed*: proc (): int {.nimcall.}
+      ## (0.99.52) Which of `passZones` was pressed since it was last asked; -1 none. The loop is woken for one.
     setAbove*: proc (on: bool): bool {.nimcall.}
       ## The window kept above the other apps' windows (`on`), or among them
       ## again. `false` where the system does not let a window ask. Optional.

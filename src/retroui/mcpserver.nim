@@ -136,7 +136,12 @@ proc handle*(app: DriveClient; msg: JsonNode; idle: proc () = nil): JsonNode =
       if name.startsWith("ui_"): res = callUi(app, name, args, idle)
       else:
         let r = app.ask(%*{"cmd": "tool", "name": name, "args": $args}, timeoutMs = 300000, idle = idle)
-        res = if r{"ok"}.getBool: textResult(r{"text"}.getStr) else: textResult(r{"error"}.getStr, true)
+        const png = "data:image/png;base64,"
+        let said = r{"text"}.getStr
+        # (0.99.52: a tool of the app's that answers with a picture)
+        res = if r{"ok"}.getBool and said.startsWith(png):
+                %*{"content": [{"type": "image", "data": said[png.len .. ^1], "mimeType": "image/png"}], "isError": false}
+              elif r{"ok"}.getBool: textResult(said) else: textResult(r{"error"}.getStr, true)
     else:
       return %*{"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "no method " & meth}}
   except DriveError as e:

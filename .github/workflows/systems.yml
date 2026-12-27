@@ -535,19 +535,13 @@ jobs:
           build/retroapk tests/android/streamcheck.nim --abi:x86_64 --debuggable --java:build/ffout \
             --id:org.retro.streamcheck --name:Streamcheck --nim:--path:src \
             --nim:--path:packages/retro_exoplayer/src -o:build/streamcheck.apk
-      - name: The three apps of the examples since 0.99.18 packaged -- Dial, Ramsa TV, Now Playing
-        # (x86_64, built and not run: one emulator's job is enough to see they package)
+      - name: Dial packaged
+        # (x86_64, built and not run: one emulator's job is enough to see it packages)
         if: matrix.api == 35
         run: |
           build/retroapk examples/dial.nim --name:Dial --id:net.foxoman.dial --orientation:portrait \
             --abi:x86_64 --debuggable --nim:--path:src -o:build/dial.apk
-          build/retroapk examples/ramsatv/ramsatv.nim --name:"Ramsa TV" --id:net.foxoman.ramsatv \
-            --icon:examples/ramsatv/icon.png --icon-fg:examples/ramsatv/icon-fg.png --icon-bg:#E01E3C \
-            --banner:examples/ramsatv/banner.png --cleartext --pip --tv --widget --java:examples/ramsatv/glue \
-            --abi:x86_64 --debuggable --nim:--path:src -o:build/ramsatv.apk
-          build/retroapk examples/nowplaying/nowplaying.nim --name:"Now Playing" --id:net.foxoman.nowplaying \
-            --icon:examples/nowplaying/icon.png --abi:x86_64 --debuggable --nim:--path:src -o:build/nowplaying.apk
-          ls -la build/dial.apk build/ramsatv.apk build/nowplaying.apk
+          ls -la build/dial.apk
       - name: Dhakira and Retro Navigator packaged -- Navigator with GeckoView (arm64, 0.99.32)
         # (built and not run: Dhakira with no .nims of its own; GeckoView's glue built against its
         # newest release from Mozilla's Maven, the APK taking GeckoView from there)
@@ -565,7 +559,12 @@ jobs:
             --permission:INTERNET --abi:arm64-v8a --nim:-d:navigatorGecko \
             --maven-repo:https://maven.mozilla.org/maven2 --maven:org.mozilla.geckoview:geckoview:$GECKOVIEW \
             --nim:--path:src --nim:--path:packages/retro_geckoview/src -o:build/navigator-gecko.apk
-          ls -la build/dhakira.apk build/navigator-gecko.apk
+          # (0.99.52: GeckoView's pages pressed and typed in, in the emulator: tests/android/gecko.sh)
+          build/retroapk tests/android/geckocheck.nim --name:Geckocheck --id:org.retro.geckocheck \
+            --permission:INTERNET --cleartext --debuggable --min-sdk:26 --abi:x86_64 \
+            --maven-repo:https://maven.mozilla.org/maven2 --maven:org.mozilla.geckoview:geckoview-x86_64:$GECKOVIEW \
+            --nim:--path:src --nim:--path:packages/retro_geckoview/src -o:build/geckocheck.apk
+          ls -la build/dhakira.apk build/navigator-gecko.apk build/geckocheck.apk
       - name: The apps' APKs (x86_64, for the emulator), and the tour that drives them
         run: |
           nimble emuapks -y

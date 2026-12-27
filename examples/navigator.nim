@@ -230,15 +230,16 @@ proc goBack(t: var Tab) =
 
 proc closeTab(i: int)
 
-proc newTab(url: string; behind = false; private = false) =
+proc newTab(url: string; behind = false; private = false; key = "") =
   ## A tab at the end with `url`, shown (or not: `behind`; it loads when it
   ## is first shown). A `private` one keeps its pages out of the history,
-  ## the Go menu and the Location box's suggestions.
+  ## the Go menu and the Location box's suggestions. `key`: the page the engine made for a window
+  ## another page opened (`WebEvent.windowKeys`): a sign-in's window tells that page when it is done.
   inc made
   # (the kit's random input -- tools/soak.sh -- keeps opening tabs: eight at
   # most then, the first closed, so its memory says what a leak would)
   if smokeOn() and tabList.len >= 8: closeTab(0)
-  var n = Tab(key: "page" & $made, zoom: 1.0, progress: 100, seen: ui.now, private: private)
+  var n = Tab(key: (if key.len > 0: key else: "page" & $made), zoom: 1.0, progress: 100, seen: ui.now, private: private)
   if private: webProfile(n.key, "private", private = true)   # (where the engine keeps them apart)
   webStartScript(n.key, shieldJs)
   webScrollBars(n.key, classicBars)       # (the page's own scroll bar: the kit's)
@@ -499,7 +500,8 @@ webAppKeys(["Ctrl+L", "Ctrl+K", "F9", "Ctrl+T", "Ctrl+W", "Ctrl+Shift+T", "Ctrl+
             "Alt+Left", "Alt+Right", "Alt+Home", "Ctrl+Alt+R", "Ctrl+Shift+Delete"])
 
 var
-  links0: seq[string]                 # (0.7: the new windows the page asked for: tabs, made after)
+  links0: seq[tuple[url, key: string]]   # (0.7: the new windows the page asked for: tabs, made after; the key of
+                                      # the page the engine made for each, its opener known, "" none)
   findCurrent, findTotal = 0          # (find in page's matches, as the engine counts them)
 
 proc sideContent() =
@@ -993,7 +995,7 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
                  else: "No video on this page"
     # (0.7: a new window the page asked for, a tab; its long press or right click, a menu; find in
     # page's count)
-    for u in ev.windows: links0.add u
+    for i, u in ev.windows: links0.add (u, ev.windowKeys[i])
     if ev.menu.shown and (ev.menu.link.len > 0 or ev.menu.image.len > 0):
       menuLink = if ev.menu.link.len > 0: ev.menu.link else: ev.menu.image
       openPopupMenu("navigator:link", ui.mx, ui.my)
@@ -1009,7 +1011,7 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
     for (u, behind) in links:
       newTab(u, behind)
       if behind: status = "Opened in a new tab: " & u
-    for u in links0: newTab(u)
+    for (u, k) in links0: newTab(u, key = k)
     links0.setLen(0)
   popupMenu "navigator:link":                    # (a link's menu: its own tab, a peek, its address)
     if menuItem("Open Link in New &Tab"): newTab(menuLink, behind = true)

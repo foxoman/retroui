@@ -191,4 +191,55 @@ check underHasKeys() == "" and away == @[true, false], "Back (Esc): the keyboard
 underFocus("web:page")
 click(rect(20, 400, 80, 30))
 check underHasKeys() == "" and typed == "pressed", "a press on the app's control: back to the app"
+# ---- (0.99.52, Qaws') the system's side gives a view its touches itself ----------------------------------
+var told: seq[tuple[zones, holes: seq[Rect]]]
+var zonePressed = -1
+windowRelays.passZones = proc (zones, holes: openArray[Rect]): bool {.nimcall.} =
+  told.add (@zones, @holes)
+  zones.len <= 8 and holes.len <= 64
+windowRelays.passPressed = proc (): int {.nimcall.} =
+  result = zonePressed
+  zonePressed = -1
+var pages = true
+var many = false
+view = proc () =
+  fill(rect(0, 0, W, H), Color(r: 200, g: 30, b: 30, a: 255))
+  if pages: underView("web:a", spot)
+  if buttonAt("play", play, "Play"): inc pressed
+  if many:
+    for i in 0 ..< 80: discard buttonAt("many" & $i, rect(110 + (i mod 10) * 25, 105 + (i div 10) * 15, 20, 10), "x")
+  dialog(dialogOn, "Over it", 200):
+    label("A dialog")
+run(3)
+check told.len == 1 and told[0].zones == @[spot] and told[0].holes == @[play],
+      "the page's place told once, the button on it left out (" & $told & ")"
+sent.setLen 0
+zonePressed = 0
+run()
+check underHasKeys() == "web:a" and sent.len == 0, "pressed there: the keyboard to the page, no touch handed on by the kit"
+down(200, 150); run(); up(200, 150); run()
+check sent.len == 0, "a touch that comes to the app all the same is not handed on twice (" & $sent & ")"
+told.setLen 0
+dialogOn = true
+run(2)
+check told.len == 1 and told[0].zones.len == 0, "a dialog over the app: no place (" & $told & ")"
+dialogOn = false
+run(2)
+check told.len == 2 and told[1].zones == @[spot], "... and back as it closes (" & $told & ")"
+many = true
+run(2)
+sent.setLen 0
+click(rect(385, 285, 10, 10), dx = 0, dy = 0)
+check sent.len >= 2 and sent[0] == "web:a 0 385,285", "more on it than the system's side takes: the kit hands them on as before (" & $sent & ")"
+many = false
+pages = false
+told.setLen 0
+run(2)
+check told.len == 1 and told[0].zones.len == 0, "no page: no place"
+told.setLen 0
+run(3)
+check told.len == 0, "... and nothing told at rest"
+windowRelays.passZones = nil
+windowRelays.passPressed = nil
+
 echo "under: ", passed, " checks passed"

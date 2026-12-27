@@ -872,7 +872,7 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
       let track = rect(b.x + b.w + dp(8), bar.y + barH div 2 - dp(4),
                        max(dp(20), bar.x + bar.w - tw - dp(12) - (b.x + b.w + dp(8))), dp(8))
       let th2 = interact(id + 2, rect(track.x, bar.y, track.w, barH), focusable = false)
-      if th2.down and v.dur > 0:
+      if v.dur > 0 and th2.dragsAlong(id + 2):
         let ms = clamp((ui.mx - track.x) * v.dur div max(1, track.w), 0, v.dur)
         if abs(ms - v.pos) > 50:
           if mode == 1: discard systemCall("media.videoSeek", k & "\t" & $ms)

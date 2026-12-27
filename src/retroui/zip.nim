@@ -261,7 +261,7 @@ proc addFile*(z: var ZipWriter; name, content: string; time = getTime();
   var packed: Bytes
   var methodNo = 0
   if compress and name.toLowerAscii.splitFile.ext notin storedKinds and raw.len > 0:
-    packed = deflate(raw)
+    packed = deflatePieces(raw, 1 shl 20).stream       # (0.99.52: codes made for it, a large one on all the cores)
     if packed.len < raw.len: methodNo = 8
   if methodNo == 0: packed = raw
   let (t, d) = dosTime(time)

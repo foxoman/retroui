@@ -1,7 +1,7 @@
 #!/bin/sh
 # The Android audit's check in the emulator (tests/android/auditcheck.nim, 0.99.34): each phase
 # answered with adb as a person would -- a WebView's field tapped and typed into, Back, Android's
-# font size made larger, a cutout put on and the phone turned, a mouse's click in a text field --,
+# font size made larger, a cutout put on and the phone turned, a mouse's click in a text field, a finer screen, a swipe from a slider --,
 # then its results.txt fetched into DIR. What it changed on the device put back. Fails when a check
 # failed, the app stopped, or no results came.
 #
@@ -18,7 +18,7 @@ a install -r "$apk"
 a shell am force-stop $pkg
 a shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1
 a shell wm dismiss-keyguard > /dev/null 2>&1
-a shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-* files/nocutout files/webready'" > /dev/null 2>&1
+a shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-* files/nocutout files/webready files/swipe.txt files/across.txt'" > /dev/null 2>&1
 a shell settings put system font_scale 1.0 > /dev/null 2>&1
 act=$(a shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg 2>/dev/null |
       tr -d '\r' | tail -1)
@@ -49,7 +49,8 @@ for i in $(seq 1 240); do
       # (0.99.37: the page said loaded -- files/webready --, then the field tapped and typed into once
       # the keyboard is up: Android 11's and 15's emulators took the letters before the field had the
       # keys, "the letters typed did not reach the page")
-      for w in $(seq 1 30); do a shell run-as $pkg ls files/webready > /dev/null 2>&1 && break; sleep 1; done
+      for w in $(seq 1 ${AUDIT_WAIT:-30}); do a shell run-as $pkg ls files/webready > /dev/null 2>&1 && break; sleep 1; done
+      sleep ${AUDIT_REST:-0}
       set -- $(xy webview)
       if [ $# -eq 2 ]; then
         # (0.99.38: tapped again until the keyboard is up, three times at most -- Android 15's
@@ -106,11 +107,39 @@ for i in $(seq 1 240); do
       [ $# -eq 2 ] && a shell input mouse tap "$1" "$2"
       sleep 1
       ack mouse ;;
+    full)
+      # (the hole gone, and the status bar as high as without one, before it is measured)
+      a shell cmd overlay disable com.android.internal.display.cutout.emulation.corner > /dev/null 2>&1
+      sleep $((4 + ${AUDIT_REST:-0}))
+      ack full
+      for w in 1 2 3 4 5 6 7 8; do
+        a exec-out screencap -p > "$dir/full.png" 2>/dev/null
+        [ "$(phase)" = full ] || break
+      done ;;
+    finer)
+      d=$(a shell wm density | tr -d '\r' | sed -n 's/.*: *\([0-9]*\)$/\1/p' | tail -1)
+      a shell wm density $((${d:-160} * 3 / 2))
+      sleep 4
+      ack finer ;;
+    swipe)
+      a shell wm density reset
+      sleep 5                                 # (then the slider's place is said)
+      for w in $(seq 1 20); do [ -n "$(xy swipe)" ] && break; sleep 1; done
+      set -- $(xy swipe)
+      [ $# -eq 2 ] && a shell input swipe "$1" "$2" "$1" $(($2 - $2 * 2 / 3)) 500
+      sleep 1
+      ack swipe ;;
+    across)
+      set -- $(xy across)
+      [ $# -eq 2 ] && a shell input swipe "$1" "$2" $(($1 + $1 / 2)) "$2" 500
+      sleep 1
+      ack across ;;
     *) sleep 1; continue ;;
   esac
   done_="$done_ $p"
 done
 a shell settings put system font_scale 1.0 > /dev/null 2>&1
+a shell wm density reset > /dev/null 2>&1
 if [ $turned -eq 1 ]; then
   a shell settings put system user_rotation 0 > /dev/null 2>&1
   a shell cmd overlay disable com.android.internal.display.cutout.emulation.corner > /dev/null 2>&1

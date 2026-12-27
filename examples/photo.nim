@@ -11,7 +11,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, math, tables, times, algorithm, json, hashes, cpuinfo, sets, sequtils]
+import std/[os, strutils, math, tables, times, algorithm, json, hashes, cpuinfo, sets, sequtils, base64]
 when defined(windows) and defined(gcc):
   # (MinGW's GCC: this module's C, made for link-time optimization, has more sections than a
   # COFF object holds -- "file too big" -- and the linker's LTO plugin does not read the

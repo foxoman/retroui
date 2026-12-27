@@ -841,7 +841,8 @@ Home comes with it in front, `installedApps()` lists every app with an icon
 keyboard, `--ime:en_US,ar` one that types those languages: a service only the system binds
 (`org.retro.RetroIme`, in a process of its own, `:ime`, there before the phone's first unlock:
 `directBootAware`), its `res/xml/retro_ime.xml` with a subtype a language, the app's activity its settings, and
-`configChanges` (Android 12 on: its view left as it is when the screen turns or its density changes); the program asks `isIme()` which of the two
+`configChanges` (Android 12 on: its view left as it is when the screen turns or its density changes; Android 16 does
+not find it, so the service does not ask); the program asks `isIme()` which of the two
 it is (`retroui/ime`, examples/keys.nim). `--overlay` lets it
 float its window over the other apps (`retroui/floating`'s
 `setFloatingWindow`; added by itself when the code floats), `--float-only`
@@ -897,6 +898,7 @@ libraries and all they need -- their POMs, their parents', their `.aar` and `.ja
 into `DIR`, laid out as a Maven repository, and builds nothing; then
 `retroapk app.nim --maven:... --maven-repo:DIR --offline` builds from it alone (Media3, Cast,
 `kotlin-stdlib`: a CI or a computer that cannot reach the repositories).
+What is in an APK is packed at the highest level (0.99.52), on all the cores: a library an eighth smaller.
 `--shrink` runs the libraries' classes through R8 (`$RETRO_R8_JAR`, `r8` on the PATH, or the
 SDK's command-line tools): what nothing uses is left out, the libraries' own `proguard.txt`
 rules and aapt2's kept; `--keep-rules:FILE` adds yours, for the classes your Java reaches. The
@@ -912,13 +914,20 @@ sh packages/retro_geckoview/src/android/build-dex.sh        # classes.dex beside
 V=$(curl -s https://maven.mozilla.org/maven2/org/mozilla/geckoview/geckoview/maven-metadata.xml |
     sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
 retroapk examples/navigator.nim --abi:arm64-v8a --permission:INTERNET --nim:-d:navigatorGecko \
-  --maven-repo:https://maven.mozilla.org/maven2 --maven:org.mozilla.geckoview:geckoview:$V \
+  --maven-repo:https://maven.mozilla.org/maven2 --maven:org.mozilla.geckoview:geckoview-arm64-v8a:$V \
   --path:src --path:packages/retro_geckoview/src -o:navigator-gecko.apk
 ```
 
 In the app: `import retro_geckoview` and `useWebEngine("gecko")` (Retro Navigator: Options > Web
 Engine). A Java folder's `assets/` go in the APK (the package's built-in web extension). CI builds
-it so; the GeckoView half has to be tried on a device.
+it so, and tries its pages in the emulator (0.99.52): `sh tests/android/gecko.sh APK DIR` presses and
+types in a page of its own with adb, on a phone or a tablet too (`tests/android/geckocheck.nim` has the line
+that builds it).
+
+**An emulator without KVM** (a container, a virtual machine): Android's runs there too, slowly -- Android 11's
+starts in six minutes on two cores. `ANDROID_I_WANT_MY_TCG=yes emulator -avd NAME -accel off -no-window
+-no-snapshot -gpu swiftshader_indirect`, an image of the same processor (x86_64), 2.5 GB for it; then
+`adb shell settings put global hide_error_dialogs 1`, or its "isn't responding" takes the touches.
 
 A release APK (no `--debuggable`) is built with thin link-time optimization (0.97): smaller
 and faster code for a minute more of building; `--no-lto` leaves it out. Its library is
@@ -1682,7 +1691,7 @@ javacheck`); it ends by itself, so the notification with the app closed is said 
 
 Examples at rest (0.99.16, 0.99.17): `tools/restallocs.sh` builds each example named with
 `-d:nimAllocStats` and counts 120 frames at rest; `NAME@CONTROL` clicks CONTROL first (a page of
-it; a space in its name written `_`); an app in a folder of its own by its name (`ramsatv`,
+it; a space in its name written `_`); an app in a folder of its own by its name (`appfont`,
 0.99.19), each run in a home of its own:
 
 ```sh
@@ -1725,22 +1734,11 @@ RETRO_SCRIPT="wait:3;memory:at-rest.txt;quit" xvfb-run -a ./hello
 ```
 
 No dialog open at rest (0.99.23): `nodialog` fails, naming it, when a dialog or a sheet is open --
-Ramsa TV's New Block dialog opened at every start, which no other step saw; CI starts it so, and
-`tools/restallocs.sh` holds its examples to it:
+an app's dialog once opened at every start, which no other step saw; `tools/restallocs.sh` holds
+its examples to it:
 
 ```sh
-RETRO_SCRIPT="wait:3;frames:5;nodialog;quit" xvfb-run -a ./ramsatv
-```
-
-The three apps in folders of their own (0.99.18) build from the repository's folder, and their own
-tests with the kit's `src` on the path:
-
-```sh
-nim c -r -d:release examples/dial.nim
-nim c -r -d:release --threads:on examples/ramsatv/ramsatv.nim
-nim c -r -d:release examples/nowplaying/nowplaying.nim
-nim c -r --path:src examples/ramsatv/tests/test_parsers.nim
-nim c -r --path:src examples/nowplaying/tests/test_player.nim
+RETRO_SCRIPT="wait:3;frames:5;nodialog;quit" xvfb-run -a ./hello
 ```
 
 A report from a phone of the app's own frames (0.99.7): `startFrameReport()` as it starts,

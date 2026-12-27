@@ -611,7 +611,7 @@ false: each pixel the picture's nearest -- less work for the CPU while it moves 
 
 ## drawBitmapMesh
 
-A picture drawn over a mesh (0.99.31): `drawBitmapMesh(b, cols, rows, pos, tex, tints)` -- a grid of `cols` x `rows` cells whose corners are `pos`, each cell two triangles of the picture --, so it bends, curls, wraps round a cylinder or leans in perspective as the points do; each corner's tint mixed across the cells (a shade where it bends away). One draw on the GPU, the same pixels on the CPU.
+A picture drawn over a mesh (0.99.31): `drawBitmapMesh(b, cols, rows, pos, tex, tints)` -- a grid of `cols` x `rows` cells whose corners are `pos`, each cell two triangles of the picture --, so it bends, curls, wraps round a cylinder or leans in perspective as the points do; each corner's tint mixed across the cells (a shade where it bends away). One draw on the GPU, the same pixels on the CPU. `pictureOnGpu(body)` (0.99.52) makes the picture from the app's own drawing, by the GPU and held by it alone: a page that curls as it turns.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -668,6 +668,20 @@ for j in 0 .. 1:
     pos.add (cx + sin(a) * 120, top + float(j) * 160 - cos(a) * 12)
 drawBitmapMesh(photo, 8, 1, pos)
 ```
+
+```nim
+proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap
+```
+
+(0.99.52) What `body` draws -- where it would be in the window, all of it -- made by the GPU into a
+picture of the window, device pixels, held by the GPU alone: no pixel made by the processor, none
+sent. Drawn like any other bitmap (`drawBitmap`, `drawBitmapMesh`: `tex` in device pixels): a page
+that curls as it turns, a view that shrinks into its card, a still page drawn as one picture while
+something moves over it. nil where frames are not drawn with the GPU, or it cannot (OpenGL ES 2):
+`pictureOf` then -- nor in the first frame after the window's size changed. `into`: one made before, drawn again in its place, its texture used again.
+
+It is gone when the GPU's memory is short, the GPU was lost, or it was not drawn for some 120
+frames: `gpuHolds(b)` says; make it again then. Done with one, `gpuLetGo(b)`.
 
 ## marqueeText, marquee, drawBitmapRound, tinted
 

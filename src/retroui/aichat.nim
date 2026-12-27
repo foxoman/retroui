@@ -32,7 +32,7 @@ type
   AiParam* = object
     ## One argument of a tool.
     name*: string
-    kind*: string                ## "string", "number", "integer", "boolean"
+    kind*: string                ## "string", "number", "integer", "boolean", "object", "array" (of objects)
     description*: string
     choices*: seq[string]        ## (only these: an enum)
     optional*: bool
@@ -118,7 +118,8 @@ const toolResultMax = 6000
 
 proc param*(name, kind, description: string; choices: openArray[string] = [];
             optional = false): AiParam =
-  ## A tool's argument: `kind` "string", "number", "integer" or "boolean".
+  ## A tool's argument: `kind` "string", "number", "integer", "boolean", "object" (any names in it) or
+  ## "array" (of objects).
   AiParam(name: name, kind: kind, description: description, choices: @choices, optional: optional)
 
 proc schemaOf*(params: openArray[AiParam]): JsonNode =
@@ -128,6 +129,7 @@ proc schemaOf*(params: openArray[AiParam]): JsonNode =
   for p in params:
     var o = %*{"type": p.kind, "description": p.description}
     if p.choices.len > 0: o["enum"] = %p.choices
+    if p.kind == "array": o["items"] = %*{"type": "object"}
     props[p.name] = o
     if not p.optional: req.add %p.name
   %*{"type": "object", "properties": props, "required": req}

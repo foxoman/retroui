@@ -129,6 +129,9 @@ type
     favicon*: string            ## (0.99.32) its icon: a PNG's path, or its address ("" none yet)
     security*: WebSecurity      ## ... how safely it came
     windows*: seq[string]       ## ... the addresses it asked to open in a new window
+    windowKeys*: seq[string]    ## (0.99.52) ... the key of each it has already made ("" none made)
+    alone*: tuple[w, h: int]    ## (0.99.52) ... the size of its video shown alone (`webVideoAlone`; 0: none)
+    aloneTold*: bool            ## ... said this time
     menu*: WebMenu              ## ... a long press or a right click in it
     findCurrent*, findTotal*: int   ## ... find in page: the match shown, how many (-1: none asked)
     fileAsked*: bool            ## (0.99.33) ... a file input pressed: files to give (`fileAccept`,

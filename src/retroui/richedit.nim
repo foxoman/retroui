@@ -1315,6 +1315,7 @@ proc ensureLayout(d: var RichDoc; w: int) =
   env = env !& FontAscent
   env = env !& pxScale
   env = env !& ord(uiFont())
+  env = env !& hash(fontsSerial())
   env = env !& hashF(textSize())
   env = env !& hashF(ui.k)
   env = !$env

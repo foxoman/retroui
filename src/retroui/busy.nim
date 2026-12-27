@@ -51,6 +51,12 @@ proc markUiThread*() =
 proc onUiThread*(): bool {.inline.} = uiThread
   ## This thread draws (see `markUiThread`).
 
+proc handOver*() {.inline.} =
+  ## (0.99.52, Qaws') The last thing a thread does before what it made goes to another: its list of what may be
+  ## in a cycle emptied. ORC keeps one for each thread, and in each such `ref` its place on it: let go of on
+  ## another thread, it was taken off that one's list, at a place that is somebody else's.
+  when declared(GC_runOrc): GC_runOrc()
+
 # ---- the disk or the network asked during a frame, said while developing (0.97) -------------------
 
 from std/envvars import getEnv

@@ -21,8 +21,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `RETRO_APP=photo nimble exe`...), never by `nimble install`. GitHub's
   Release workflow (`.github/workflows/release.yml`, on a `v...` tag or by
   hand) builds Gallery, Files, Photo, Board, Mail, Navigator, DNS, Podcast,
-  Music, Dial and the Player for Linux, Windows, Android and macOS, and Ramsa
-  TV for Android only (`ANDROID_ONLY` in it), onto the release; CI
+  Music, Dial and the Player for Linux, Windows, Android and macOS, onto
+  the release; CI
   builds Retro Atelier's Windows .exe on every push, with zig and with GCC
   (artifacts RetroAtelier-windows and -gcc). `nimble exe` builds with zig
   0.15's clang where it finds one (`RETRO_ZIG`, the PATH, `pip install
@@ -1743,10 +1743,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   lost), and two apps' smoke runs under Valgrind; its "nimony" job (allowed to fail) runs `nimony
   c` on the pure modules. New kit code: no macro, no `method`, nil said in one place, raises
   marked, a type that can reach itself broken with an id or `{.cursor.}`.
-- **Twenty-nine examples at rest allocate nothing** (0.99.16, 0.99.17, 0.99.19, 0.99.20, 0.99.21, 0.99.22, 0.99.31): `tools/restallocs.sh`
+- **Twenty-nine examples at rest allocate nothing** (0.99.52: Now Playing gone to its own repository; 0.99.16, 0.99.17, 0.99.19, 0.99.20, 0.99.21, 0.99.22, 0.99.31): `tools/restallocs.sh`
   (in CI) builds hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, androidapis,
   mail, native, podcast, communicator, tasks, grow, music, site, retrodns, gallery, higdesk,
-  higphone, starcatch, nowplaying, dial, reel (0.99.31), retroboard, photo (`photo~20`: settled 20 seconds,
+  higphone, starcatch, dial, reel (0.99.31), dhakira, retroboard, photo (`photo~20`: settled 20 seconds,
   its start looks through the system's fonts), filemanager and taskman (0.99.22) with
   `-d:nimAllocStats` and fails when 120 frames at rest (`RETRO_SCRIPT`'s `frames:120`, which says
   its count, the tree for screen readers not made) made one; `NAME@CONTROL` counts the page that
@@ -1989,6 +1989,48 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.52 taught** (keep to it):
+  - Qaws, Ramsa TV, Now Playing and Jamra have repositories of their own: the kit links them, and keeps no copy. What
+    one of them had to make for itself (Qaws' engine) comes into the kit or a package, with a check of its own.
+  - **Android's emulator runs without KVM** (BUILDING.md), so what needs Android is tried, not guessed: `tests/android/gecko.sh`,
+    and the kit's other checks there. "Vulkan on the emulator" had been mended by its device type; the emulator says another.
+    `softDevice` goes by the name.
+  - A view that lies under the app's picture is handed its touches by Android itself (`passZones`): say each frame where the app's
+    controls lie over it, and say it again in the frame a dialog or a popup closes.
+  - What GeckoView's Java gives back to a page's script goes as a String: a JSONObject or a JSONArray is refused there, with an error
+    only its console shows. The extension's background begins seconds after the first page: what counts for that page
+    is what the profile kept.
+  - Two hearings of one press: the engine's own date field opens and shuts. A page's script that takes over says
+    `preventDefault` after the page's own have had their turn.
+  - A state read by other threads is an `Atomic`, a switch that is seldom turned too (`profOn`): ThreadSanitizer is right about it.
+  - A picture's soft edge is a cost for each of two thousand sprites: `tools/bench.nim`'s "turned" on a GPU before a change to
+    `gpuTurned` is done. The CI's Performance job runs on Macs with the GPU, on Linux and Windows without.
+  - What is loaded for one question (a model of 780 MB) has an end by the clock.
+  - Every filter of Retro Atelier keeps three rules (`tests/test_atelierextras.nim`, its end): one step to undo and nothing left of
+    it, the same picture with any number of threads, nothing outside the selection. Chance is seeded by the row, not
+    by the piece of work.
+  - A document is "not changed" only by `stillModified` when the kit drew in it for itself; `modified = false` means saved, and the
+    file it came from is forgotten then.
+  - Job logs of a public repository are read without a login: `api.github.com/repos/foxoman/retroui/actions/jobs/ID/logs`.
+  - **A `ref` made on a thread and given to another**: `handOver()` (`busy.nim`) is the last thing the thread does. ORC keeps its list of
+    possible cycles for each thread, with each cell's place in it. `sh tests/orccheck.sh` runs the tests on a copy of Nim's library that
+    says so each time; run it on what a new thread touches.
+  - **Android gives the activity a Configuration; the asset manager it began with stays as it was** (its density above all). What
+    comes with `onConfigurationChanged` is the truth (`nativeDensity`).
+  - `frameRelays.setFullScreen` missing falls back to maximizing, which a phone does not know: a relay a driver leaves out is
+    looked for from the app's side too (`tests/android/auditcheck.nim` has full screen, the density, a slider's swipe).
+  - **A control dragged one way asks `dragsAlong(hit, id)`** (`dwUpDown` for one that stands), never `ui.dragsActive = true` as it is
+    pressed: a phone's settings page is full of sliders and switches, and a swipe begins on one of them. `drags = true` is for what
+    is dragged both ways (a knob, a canvas, a map). `tests/test_v09952.nim` swipes, drags and taps each of them in every look.
+  - A window's image that is turned (`GTex.turn`) is as high as the frame is wide: compare `texSize`, not `w` and `h`. A window at rest
+    gets no second frame to mend the first: a changed size is seen to in the frame that finds it (`tests/test_vkwindow.nim`
+    makes its window larger).
+  - What the GPU drew into a texture has its rows from the foot (`TexTile.fromFoot`): `tileUv` alone turns a place on a picture into one in
+    its texture.
+  - A press may be given twice: once more in the next frame when what was under it had moved (`pressAgain`). What a press
+    resets, it must not reset the second time.
+  - An option of the system's may be read wrongly by the system (Android 16's `configChanges`): the sources of each version are at
+    dl.google.com (`sources-31_r01.zip`, `source-36_r01.zip`): read what its method does before going without it.
 - **What 0.99.51 taught** (keep to it):
   - A font's file is read where it lies: `CffView` and `ttf` map it and make the letter asked for. Whatever makes all of a
     big font's letters first is felt at the first Chinese word. `glyphPoints` gives a letter's outline whatever the font's
@@ -2777,7 +2819,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - **What 0.99.23 taught** (keep to it):
   - A sheet's or a list's answer is -1 at rest, and an empty list's `high` is -1 too: compare
     with a last item only when the answer is >= 0. A dialog open at an app's start is caught by
-    the driver's `nodialog` -- `tools/restallocs.sh` and CI's Ramsa TV step run it.
+    the driver's `nodialog` -- `tools/restallocs.sh` runs it.
   - A field added to a type the C backends read (`Batch`: d3d11, d3d12, metal) goes where the C
     struct has padding, or it changes their layout: `Batch.inst` sits after `linear`.
   - Every `RETRO_*` switch the kit reads has a proc in `switches.nim` (`test_switches` checks):
@@ -2843,9 +2885,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     pipeline archive in the Simulator or a virtual machine (`archiveAllowed`).
   - An app in a folder of its own under examples/ (`examples/NAME/NAME.nim`, its own
     `config.nims` giving `../../src`) is checked by `tools/examplescheck.sh` like the others.
-    `examples/ramsatv/` is GPL-3 (its LICENSE; FFmpeg's decoders in `glue/lib/`, tracked by a
-    `.gitignore` exception) -- the only part of the repository that is not MIT; every other file
-    stays MIT. Its files carry the credit line and the licence line under it.
+    0.99.52: Ramsa TV and Now Playing have repositories of their own (as Qaws and Jamra), and left
+    `examples/`: an app that is released from its own repository is linked from the README, never
+    copied here again. Every file of the repository is MIT but the fonts.
 - **The kit's calls into the system are spans** (0.99.15): every Java call (`javaRaw`) and glue
   call is "system: NAME" in the frame report; one that ends between frames is the next frame's,
   before it (`at` below 0). A new call that waits for another thread goes through `offFrame`

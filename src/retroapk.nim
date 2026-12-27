@@ -32,7 +32,7 @@
 import std/[os, osproc, strutils, parseopt, algorithm, sequtils, tables, streams]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import std/[xmltree, xmlparser, strtabs]
-import retroui/[appicon, androiddex, rsa, zip, codec, buildjobs, gluemarks, symbolize, apkinfo, tinybuild, pgolearn]
+import retroui/[appicon, androiddex, rsa, zip, codec, parallel, buildjobs, gluemarks, symbolize, apkinfo, tinybuild, pgolearn]
 from retroui/apkinfo import xmlElements
 from retroui/sign import jarSign, SignError
 
@@ -597,7 +597,8 @@ proc toolsAttr(n: XNode; name: string): string =
     if not a.android and a.name == "tools:" & name: return a.str
 
 proc sameValue(a, b: XAttr): bool =
-  a.kind == b.kind and a.data == b.data and a.str == b.str
+  # (0.99.52: a string's number is its place in the file it was read from, not what it says)
+  a.kind == b.kind and a.str == b.str and (a.kind == TString or a.data == b.data)
 
 proc sameNode(a, b: XNode): bool =
   ## (two elements alike: their names, attributes and children -- an intent-filter met twice)
@@ -1197,7 +1198,9 @@ proc addFile(z: var ZipFile; name: string; content: Bytes; align = 4;
   ## to `align` bytes (as zipalign does).
   let offset = z.data.len
   let crc = crc32(content)
-  var packed = if compress: deflate(content) else: @[]
+  # (0.99.52, Qaws': codes made for what is in it, at the highest level, on all the cores: a library an eighth
+  # smaller than with deflate's fixed ones)
+  var packed = if compress: deflatePieces(content, 1 shl 20, 9).stream else: @[]
   let deflated = compress and packed.len < content.len
   if not deflated: packed = content
   let methodNo = if deflated: 8 else: 0
@@ -2167,6 +2170,15 @@ proc mavenCache(): string =
   let e = getEnv("RETRO_MAVEN_CACHE")
   if e.len > 0: e else: getCacheDir() / "retroui" / "maven"
 
+var mavenTrouble: seq[string]
+  ## (0.99.52: repositories that did not answer as they should -- a 429, too many requests; no network --, not
+  ## those that said they have none: a library "in no repository" was there, its server busy)
+
+proc notThere*(said: string): bool =
+  ## (what curl or wget said of a file: that there is none, not that something went wrong)
+  for code in ["404", "403", "410", "couldn't open file", "Couldn't open file"]:
+    if code in said: return true
+
 proc fetchQuiet(url, file: string): bool =
   ## (a file of a repository into the cache; false when it is not there)
   createDir(file.parentDir)
@@ -2177,12 +2189,16 @@ proc fetchQuiet(url, file: string): bool =
     try: copyFile(path, file); return true
     except OSError: return false
   let tmp = file & ".part"
-  let cmd = if findExe("curl").len > 0: quoteShellCommand(["curl", "-fsSL", "--retry", "2", "-o", tmp, url])
-            elif findExe("wget").len > 0: quoteShellCommand(["wget", "-q", "-O", tmp, url])
+  let cmd = if findExe("curl").len > 0: quoteShellCommand(["curl", "-fsSL", "--retry", "6", "-o", tmp, url])
+            elif findExe("wget").len > 0: quoteShellCommand(["wget", "-nv", "-O", tmp, url])
             else: die "--maven needs curl or wget"
   if verbose: echo "+ ", cmd
-  if execCmdEx(cmd).exitCode != 0:
+  let got = execCmdEx(cmd)
+  if got.exitCode != 0:
     try: removeFile(tmp) except OSError: discard
+    if not notThere(got.output):
+      let why = got.output.strip.splitLines
+      mavenTrouble.add url & ": " & (if why.len > 0: why[^1].strip else: "no answer")
     return false
   moveFile(tmp, file)
   true
@@ -2203,6 +2219,15 @@ proc mavenFile(m: MavenId; ext: string): string =
       return
   result = ""
 
+proc notFound(m: MavenId): string =
+  ## (why a library is not here: none has it, or one that may did not answer)
+  let name = m.group & ":" & m.artifact & ":" & m.version
+  let rel = "/" & m.artifact & "-" & m.version & "."
+  for t in mavenTrouble:
+    if rel in t:
+      return name & " could not be fetched: " & t & " -- try again in a while, or give a folder that has it (--maven-repo:DIR)"
+  name & " is in no repository"
+
 proc newerVersion(a, b: string): bool =
   ## (version `a` after `b`: their numbers compared one by one, "1.10" after "1.9"; a release
   ## after its alpha, beta and rc)
@@ -2221,6 +2246,12 @@ proc newerVersion(a, b: string): bool =
     return x > y
   false
 
+const annotationsOnly = ["com.google.errorprone:error_prone_annotations", "com.google.j2objc:j2objc-annotations",
+                         "org.checkerframework:checker-qual", "com.google.code.findbugs:jsr305",
+                         "org.codehaus.mojo:animal-sniffer-annotations", "org.jetbrains:annotations"]
+  ## (0.99.52: libraries of marks for a compiler or a checker -- no app calls them, and Android passes over a mark
+  ## whose class is not there: not fetched, not in the APK)
+
 type MavenPom = object
   packaging: string
   deps: seq[MavenId]
@@ -2229,7 +2260,7 @@ proc readPom(m: MavenId; depth = 0): MavenPom =
   ## (what a POM says: its packaging, and the libraries it needs at run time -- versions from its
   ## properties or its parent's, a range "[1.2]" as its version)
   let f = mavenFile(m, "pom")
-  if f.len == 0: die "--maven: " & m.group & ":" & m.artifact & ":" & m.version & " is in no repository"
+  if f.len == 0: die "--maven: " & notFound(m)
   let x = try: parseXml(readFile(f)) except XmlError, ValueError, IOError: die f & ": not a POM"
   var props = newStringTable()
   var managed: Table[string, string]
@@ -2288,6 +2319,7 @@ proc readPom(m: MavenId; depth = 0): MavenPom =
     if v.len == 0:
       echo "  maven: ", g, ":", a, " has no version said: left out"
       continue
+    if (g & ":" & a) in annotationsOnly: continue
     result.deps.add (g, a, v)
 
 proc parseMavenId(s: string): MavenId =
@@ -2333,7 +2365,7 @@ proc resolveMaven*(roots: seq[string]): seq[(MavenId, string)] =
     if pom.packaging == "pom": continue          # (only what it names)
     var f = mavenFile(m, if pom.packaging == "aar": "aar" else: "jar")
     if f.len == 0: f = mavenFile(m, if pom.packaging == "aar": "jar" else: "aar")
-    if f.len == 0: die "--maven: " & k & ":" & chosen[k] & " has no .aar or .jar in the repositories"
+    if f.len == 0: die "--maven: " & notFound((ga[0], ga[1], chosen[k]))
     result.add (m, f)
 
 proc mirrorMaven*(ids: seq[string]; dir: string): int =
@@ -2867,7 +2899,7 @@ proc main() =
     # am start) it is brought back as it is -- never a second one beside it,
     # whose start would run the app's again in the same process
     iAttr("launchMode", 0x0101001d, 2),          # singleTask
-    iAttr("windowSoftInputMode", 0x0101022b, 0x10, THex),
+    iAttr("windowSoftInputMode", 0x0101022b, 0x11, THex),       # adjustResize | stateUnchanged: 0.99.52, Qaws'
     # a window the user sizes with the mouse (DeX, desktop windowing,
     # split screen) -- the app follows every size
     bAttr("resizeableActivity", 0x010104f6, true),
@@ -3146,7 +3178,8 @@ proc main() =
     elif not fileExists(dexPath) and not dirExists(d / "lib"):
       die "--java:" & d & " has no classes.dex, no manifest.txt and no lib/ (native libraries)"
   for f in manifestFiles:
-    let text = try: readFile(f) except IOError: die "cannot read " & f
+    # (0.99.52: ${applicationId} here too, as in a library's own manifest: a provider's authority is each app's)
+    let text = try: readFile(f).replace("${applicationId}", id) except IOError: die "cannot read " & f
     let entries = try: parseManifestEntries(text)
                   except ValueError as e: die f & ": " & e.msg
     let n = manifest.mergeEntries(entries)

@@ -1248,6 +1248,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       elif not result.edited:
         press.id = 0
         let to = clamp(rowAt(ui.my), 0, rows - 1)
+        listSweep.row = clamp(listSweep.row, 0, rows - 1)      # (0.99.52: rows gone meanwhile, the one it was on)
         while listSweep.row != to:
           listSweep.row += (if to > listSweep.row: 1 else: -1)
           if bandAt(listSweep.row) == nil and isChecked(cellOf(listSweep.row, sweepCol)) != listSweep.on:
@@ -3709,6 +3710,21 @@ proc intEdit*(v: var int; w = 80; lo = low(int); hi = high(int);
       v = clamp(int(f), lo, hi)
       result = true
 
+proc typeNumber*(id: Id; v: var int; w, lo, hi: int; start: bool): bool =
+  ## (0.99.52, for a control whose number is typed after a press on it: `settingSlider`'s) A field `w` wide for
+  ## `v`, the id given; `start`: it takes the keyboard now, its number selected. While it has it `ui.focus` is
+  ## `id + 31`.
+  if start:
+    state(id).aux = 2
+    state(id).aux2 = 0
+    state(id).buf = ""
+    ui.focus = id + 31
+  var f = v.float
+  if not ui.nextKeyboard.set: textKeyboard(if lo < 0: kbDecimal else: kbNumber)
+  if numberAt(id, f, 0, w, lo.float, hi.float, false, true) and f == round(f):
+    v = clamp(int(f), lo, hi)
+    result = true
+
 # ---- numbers dragged (0.99.34) -------------------------------------------------------
 
 var dragFrom: tuple[id: Id; v: float; x: int; moved: bool]   # (the drag going on: one at a time)
@@ -3763,13 +3779,11 @@ proc dragNumberOf(v: var float; id: Id; speed: float; lo, hi: float; decimals, w
       return
     state(id).aux = 0
   let r = place(w, EditH)
-  let hit = interact(id, r, enabled = enabled, drags = true)
+  let hit = interact(id, r, enabled = enabled)
   if enabled and (hit.hover or ui.active == id): ui.cursor = curSizeWE
   var nv = v
-  if enabled and hit.down and ui.pressed:
-    dragFrom = (id, v, ui.mx, false)
-    ui.dragsActive = true
-  if enabled and ui.active == id and ui.mouseDown and dragFrom.id == id:
+  if enabled and hit.down and ui.pressed: dragFrom = (id, v, ui.mx, false)
+  if enabled and dragFrom.id == id and hit.dragsAlong(id) and ui.mouseDown:
     let dx = ui.mx - dragFrom.x
     if abs(dx) > dp(2): dragFrom.moved = true
     if dragFrom.moved:

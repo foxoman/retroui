@@ -1,6 +1,6 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.51 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.52 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
@@ -95,9 +95,9 @@ Android: `inPictureInPicture()` and `pipChanged()` keep Android's answer until i
 window came or went -- ask them every frame (each was a call into Java, 0.7 to 2.7 ms). Vulkan's
 first pipelines are made on the cores at once (a first start with nothing cached). `retroapk
 --media-sessions` adds the media browser services' apps to `<queries>`: a player with no icon in
-the launcher comes with its name and icons. Now Playing (`examples/nowplaying/`) is the example of
+the launcher comes with its name and icons. Now Playing (github.com/foxoman/nowplaying) is the example of
 media sessions, the floating window and glass over the wallpaper; Dial (`examples/dial.nim`) of
-`notifyAt`'s alarms, `haptic` and the speed log; Ramsa TV (`examples/ramsatv/`, GPL-3) of a TV
+`notifyAt`'s alarms, `haptic` and the speed log; Ramsa TV (github.com/foxoman/ramsa, GPL-3) of a TV
 player with picture in picture and a TV's remote.
 
 ## New in 0.99.17
@@ -146,7 +146,8 @@ expanded), `upright()`, `keyboardRect()` -- SKILL.md's third recipe.
   conversation: `askOnce(settings, system, text, onDone)` and
   `onceAnswer(settings, job)`. Search by meaning: `retroui/meaning`
   (`openMeaningIndex(file, modelPath(m))`, `update(items)`, `find(task,
-  question)`). Never put a model in the app.
+  question)`). Never put a model in the app. A model goes from memory after two minutes with no question
+  (`deviceModelRest.store(600)`: ten; 0: never); the next question loads it again.
 
 - Pictures through trained models (`retroui/nnet`, `retroui/vision`), each in a
   `job`: `depthOf(loadNet(modelPath(storeModel("depth-anything-v2-small"))), px,
@@ -377,7 +378,7 @@ a layout for other languages.
 | `paramCount`/`paramStr` in an app | an Android or iOS app has no command line: it raises at its start | `appArguments()` |
 | A phone layout by the window's pixels | a tablet gets a stretched phone | `sizeClass()`, `upright()`, `column(maxW = 560)` |
 | A bar of your own at the window's foot while typing | under the keyboard | above `keyboardRect().y` |
-| A control of your own that is dragged, `interact(id, r)` alone | with a finger it stops a few pixels on: the page under it pans, `dragging` goes false (the mouse drags fine) | `interact(id, r, drags = true)` (0.99.31) |
+| A control of your own that is dragged, `interact(id, r)` alone | with a finger it stops a few pixels on: the page under it pans, `dragging` goes false (the mouse drags fine) | `interact(id, r, drags = true)` (0.99.31); one dragged one way only, as a slider: `if hit.dragsAlong(id): ...` (0.99.52), so a swipe the other way scrolls the page |
 | Driving an APK with `RETRO_DRIVE` built without `--debuggable` | only the look's settings are read | `retroapk app.nim --debuggable` |
 
 ## In five lines

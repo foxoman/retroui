@@ -65,7 +65,7 @@ no small buttons, no menus on a long press alone.
 - A web page on the TV: `webView(url, under = true)` and `webFocus(key)` -- the remote's arrows
   and middle button then move in the page; Back gives them back to the app.
 
-Ramsa TV, my IPTV player, is built this way.
+[Ramsa TV](https://github.com/foxoman/ramsa), my IPTV player, is built this way.
 
 ## A long list, a self test, a recording (0.99.9)
 
@@ -87,7 +87,7 @@ Ramsa TV, my IPTV player, is built this way.
   port (`failKind`); a late frame drawn from memos names the memos its stretch lies between;
   Vulkan's first pipelines are made on the cores at once; `inPictureInPicture` and `pipChanged`
   keep Android's answer until it says the small window came or went (a frame's ask was 0.7 to
-  2.7 ms of the player's frames). Ramsa TV itself is an example now: `examples/ramsatv/`.
+  2.7 ms of the player's frames).
 - A poster's face or title kept when it is cut to a wide place: `picture(src, fit = pfTop)`; a
   backdrop's smooth sky in four bytes a pixel: `fullColor = true`; the cache's size and emptying:
   `assetCacheBytes`, `trimAssetCache(0)`.

@@ -225,12 +225,14 @@ progress(0.62)
 
 ```nim
 proc slider*(v: var int; lo, hi: int; w = 0; ticks = -1;
-             enabled = true): bool {.discardable.}
+             enabled = true; usual = low(int)): bool {.discardable.}
 ```
 
 A track bar bound to `v` in `lo..hi`; arrows, PgUp/PgDn, Home/End.
-On touch screens the thumb is large enough for a finger. `ticks`: so many marks under it; 0
-none; not given, ten in Classic, none in the newer looks.
+On touch screens the thumb is large enough for a finger, and a swipe up or down that starts on it
+scrolls the page (0.99.52). `ticks`: so many marks under it; 0
+none; not given, ten in Classic, none in the newer looks. `usual` (0.99.52): what two quick
+presses on it bring back -- a balance's middle, an effect's own value; not given, nothing.
 
 ```nim
 proc sliderTicks*(ticks: int): int {.inline.}
@@ -341,11 +343,13 @@ row:
 **API**
 
 ```nim
-proc knob*(v: var int; lo, hi: int; size = 0; label = ""; enabled = true): bool {.discardable.}
+proc knob*(v: var int; lo, hi: int; size = 0; label = ""; enabled = true;
+           usual = low(int)): bool {.discardable.}
 ```
 
 A round knob (a volume, a pan): drag up or right to turn it up, the
-wheel and the arrow keys too; its value under it.
+wheel and the arrow keys too; its value under it. `usual` (0.99.52): what two quick presses on it
+bring back (a pan's middle).
 
 ## datePicker
 

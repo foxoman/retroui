@@ -245,6 +245,135 @@ proc genDialog() =
 
 # ---- the assistant's tools ------------------------------------------------------------------------------------
 
+var toolRefused = false        ## (the tool just run could not do it: `do_steps` takes the ones before it back)
+
+proc refuse(why: string): string =
+  ## What a tool answers when it could not: `why`.
+  toolRefused = true
+  why
+
+proc paramText(p: FParam): string =
+  ## (a filter's setting as `find_commands` says it: "Radius 0.1..250, 1 px")
+  let name = p.label.strip(chars = {':', ' '})
+  if p.check: return name & " true/false, " & (if p.val > 0: "true" else: "false")
+  if p.choices.len > 0:
+    return name & " one of " & p.choices.join(" | ") & ", " & p.choices[clamp(int(p.val), 0, p.choices.high)]
+  name & " " & formatFloat(p.lo, ffDecimal, p.dec) & ".." & formatFloat(p.hi, ffDecimal, p.dec) & ", " &
+    formatFloat(p.val, ffDecimal, p.dec) & (if p.unit.len > 0: " " & p.unit else: "")
+
+proc bareName(s: string): string = s.strip(chars = {'.', ' ', ':'}).toLowerAscii
+
+proc filterNamed(name: string): string =
+  ## (the filter `name` means, "" none: the case and a menu's "..." do not matter)
+  for k in filters.keys:
+    if k.bareName == name.bareName: return k
+
+proc filterTool(): AiTool =
+  aiTool("filter", "Runs a filter or an adjustment on the current layer (inside the selection when there is one) " &
+         "with its settings by name, those not given at their usual value. find_commands says what each takes.",
+         [param("name", "string", "the filter's name, as in the Filter and Adjustments menus"),
+          param("values", "object", "its settings by their names, as {\"Radius\": 4}", optional = true)],
+    proc (a: JsonNode): string =
+      let d = cur()
+      if d == nil: return refuse("no image is open")
+      let k = filterNamed(a{"name"}.getStr)
+      if k.len == 0: return refuse("no filter \"" & a{"name"}.getStr & "\"")
+      let ps = filters[k].params
+      var vals: seq[float]
+      for p in ps: vals.add p.val
+      if a{"values"} != nil and a{"values"}.kind == JObject:
+        for want, v in a{"values"}:
+          var at = -1
+          for i, p in ps:
+            if p.label.bareName == want.bareName: at = i
+          if at < 0: return refuse(k & " has no setting \"" & want & "\" (" & ps.mapIt(paramText(it)).join("; ") & ")")
+          let p = ps[at]
+          case v.kind
+          of JBool: vals[at] = float(ord(v.getBool))
+          of JString:
+            let c = p.choices.mapIt(it.bareName).find(v.getStr.bareName)
+            if c < 0: return refuse(k & ": " & paramText(p))
+            vals[at] = float(c)
+          of JInt, JFloat:
+            vals[at] = v.getFloat
+            if vals[at] < p.lo or vals[at] > p.hi: return refuse(k & ": " & paramText(p))
+          else: return refuse(k & ": " & paramText(p))
+      runFilter(k, vals)
+      "ran " & k,
+    confirm = true)
+
+proc findTool(): AiTool =
+  aiTool("find_commands", "Finds what Retro Atelier can do by a word: its menu commands (for run_command) and its " &
+         "filters and adjustments with their settings, ranges and usual values (for filter).",
+         [param("query", "string", "a word or a few: blur, flip layer, saturation")],
+    proc (a: JsonNode): string =
+      let words = a{"query"}.getStr.toLowerAscii.splitWhitespace
+      if words.len == 0: return refuse("find_commands: a word to look for")
+      var lines = newSeqOfCap[string](40)
+      for k in toSeq(filters.keys).sorted:
+        if words.allIt(it in k.toLowerAscii):
+          lines.add "filter " & k & (if filters[k].params.len > 0: " (" & filters[k].params.mapIt(paramText(it)).join("; ") & ")" else: "")
+      for c in appCommands():
+        if words.allIt(it in c.toLowerAscii) and filterNamed(c).len == 0: lines.add "command " & c
+      if lines.len == 0: return "nothing by that word"
+      if lines.len > 40: lines = lines[0 ..< 40] & @["... and " & $(lines.len - 40) & " more: say more of the name"]
+      lines.join("\n"))
+
+proc stepsTool(tools: seq[AiTool]): AiTool =
+  aiTool("do_steps", "Runs several of these tools one after another, all or none: when one cannot, those before it " &
+         "are taken back and the image is as it was.",
+         [param("steps", "array", "[{\"tool\": \"add_text\", \"args\": {...}}, {\"tool\": \"filter\", \"args\": {...}}]")],
+    proc (a: JsonNode): string =
+      let d = cur()
+      if d == nil: return refuse("no image is open")
+      if a{"steps"}.getElems.len == 0: return refuse("no steps given")
+      if d.stepOpen: return refuse("something is being done to the image: try again")
+      let before = d.historyAt
+      d.holdHistory(true)                   # (all of them kept until the last has gone well)
+      defer: d.holdHistory(false)
+      var said: seq[string]
+      for i, s in a{"steps"}.getElems:
+        let name = s{"tool"}.getStr
+        var why = ""
+        let k = tools.mapIt(it.name).find(name)
+        if k < 0 or name in ["generate_image", "generative_fill", "do_steps"]: why = "no tool \"" & name & "\" here"
+        else:
+          var answer = ""
+          toolRefused = false
+          try: tools[k].start(if s{"args"} != nil: s{"args"} else: newJObject(), proc (t: string) = answer = t)
+          except CatchableError as e:
+            toolRefused = true
+            answer = e.msg
+          if toolRefused: why = answer
+          else: said.add $(i + 1) & ". " & answer
+          if cur() != d and why.len == 0: why = "another image was opened"
+        if why.len > 0:
+          if d.stepOpen: d.cancelStep()
+          if d.historyAt > before:
+            d.goToHistory(before)
+            d.dropRedo()
+          d.markAll()
+          return refuse("step " & $(i + 1) & " (" & name & "): " & why & ". Nothing was changed.")
+      said.join("\n"),
+    confirm = true)
+
+proc lookTool(): AiTool =
+  ## (for an agent outside the app: a picture as an answer -- the Assistant is given one with every message)
+  aiTool("look", "A picture of the image as it is now, all of it or the part at x, y, w, h.",
+    [param("x", "number", "", optional = true), param("y", "number", "", optional = true),
+     param("w", "number", "", optional = true), param("h", "number", "", optional = true)],
+    proc (a: JsonNode): string =
+      let d = cur()
+      if d == nil: return refuse("no image is open")
+      let r = if a.hasKey("w") and a.hasKey("h"):
+                intersect(d.bounds, rect(int(a{"x"}.getFloat), int(a{"y"}.getFloat), int(a{"w"}.getFloat), int(a{"h"}.getFloat)))
+              else: d.bounds
+      if r.w <= 0 or r.h <= 0: return refuse("that is outside the image (" & $d.w & " x " & $d.h & ")")
+      let png = encodePng(pictureOfDoc(d, r))
+      var bytes = newString(png.len)
+      if png.len > 0: copyMem(addr bytes[0], unsafeAddr png[0], png.len)
+      "data:image/png;base64," & base64.encode(bytes))
+
 proc leanCommandTool(): AiTool =
   ## (the device's own model: the commands not listed in the tool -- hundreds of names would be
   ## thousands of tokens to read first -- but matched as it writes one, with the nearest
@@ -261,7 +390,7 @@ proc leanCommandTool(): AiTool =
           runCommand(c)
           return "ran " & c
         if want.len >= 3 and want.toLowerAscii in c.toLowerAscii and near.len < 8: near.add c
-      "not a command of Retro Atelier: " & want & (if near.len > 0: " (near: " & near.join(", ") & ")" else: ""),
+      refuse("not a command of Retro Atelier: " & want & (if near.len > 0: " (near: " & near.join(", ") & ")" else: "")),
     confirm = true)
 
 proc assistTools(device = false): seq[AiTool] =
@@ -269,6 +398,9 @@ proc assistTools(device = false): seq[AiTool] =
                     "the current layer, the selection.", [],
     proc (a: JsonNode): string = docText(cur()))
   result.add(if device: leanCommandTool() else: commandTool(appCommands(), proc (c: string) = runCommand(c)))
+  if not device:
+    result.add findTool()
+    result.add filterTool()
   result.add aiTool("add_text", "Adds a type layer: text at x, y (the first line's baseline starts there).",
     [param("text", "string", "what it says (\\n: a new line)"), param("x", "number", "pixels from the left"),
      param("y", "number", "pixels from the top"), param("size", "number", "its size in pixels", optional = true),
@@ -277,7 +409,7 @@ proc assistTools(device = false): seq[AiTool] =
      param("font", "string", "a font family (Dastkhat if not given)", optional = true)],
     proc (a: JsonNode): string =
       let d = cur()
-      if d == nil: return "no image is open"
+      if d == nil: return refuse("no image is open")
       var st = typeStyle.scaledStyle(typeScale())
       st.size = a{"size"}.getFloat(max(12.0, d.h.float / 12)).float32
       st.color = hexOf(a{"color"}.getStr, 0xFF000000'u32)
@@ -301,7 +433,7 @@ proc assistTools(device = false): seq[AiTool] =
      param("radius", "number", "a rectangle's rounded corners", optional = true)],
     proc (a: JsonNode): string =
       let d = cur()
-      if d == nil: return "no image is open"
+      if d == nil: return refuse("no image is open")
       let x = a{"x"}.getFloat
       let y = a{"y"}.getFloat
       let w = a{"w"}.getFloat(100)
@@ -342,15 +474,15 @@ proc assistTools(device = false): seq[AiTool] =
        param("name", "string", "the group's name", optional = true)],
       proc (a: JsonNode): string =
         let d = cur()
-        if d == nil: return "no image is open"
+        if d == nil: return refuse("no image is open")
         let svg = svgOfAnswer(a{"svg"}.getStr)
-        if svg.len == 0: return "that is not an SVG of shapes"
+        if svg.len == 0: return refuse("that is not an SVG of shapes")
         let side = max(64, min(d.w, d.h) * 3 div 4)
         let w = max(8, int(a{"w"}.getFloat(float(side))))
         let h = max(8, int(a{"h"}.getFloat(float(side))))
         let at = rect(int(a{"x"}.getFloat(float((d.w - w) div 2))), int(a{"y"}.getFloat(float((d.h - h) div 2))), w, h)
         let made = d.placeSvg(svg, at)
-        if made.len == 0: return "nothing in it to draw"
+        if made.len == 0: return refuse("nothing in it to draw")
         if a{"name"}.getStr.len > 0: made[0].name = a{"name"}.getStr
         d.markAll()
         "added the vector art as " & $made.len & " layers, \"" & made[0].name & "\"",
@@ -363,9 +495,9 @@ proc assistTools(device = false): seq[AiTool] =
      param("dy", "number", "move down by", optional = true), param("delete", "boolean", "delete it", optional = true)],
     proc (a: JsonNode): string =
       let d = cur()
-      if d == nil: return "no image is open"
+      if d == nil: return refuse("no image is open")
       let i = d.layerArg(a)
-      if i < 0: return "no such layer: " & $a{"layer"}
+      if i < 0: return refuse("no such layer: " & $a{"layer"})
       let L = d.layers[i]
       var did: seq[string]
       d.layersChange("AI: Layer"):
@@ -398,7 +530,7 @@ proc assistTools(device = false): seq[AiTool] =
      param("w", "number", "", optional = true), param("h", "number", "", optional = true)],
     proc (a: JsonNode): string =
       let d = cur()
-      if d == nil: return "no image is open"
+      if d == nil: return refuse("no image is open")
       case a{"shape"}.getStr
       of "all": runCommand("All")
       of "none": runCommand("None")
@@ -428,15 +560,16 @@ proc assistTools(device = false): seq[AiTool] =
                  rect(int(a{"x"}.getFloat), int(a{"y"}.getFloat), int(a{"w"}.getFloat), int(a{"h"}.getFloat))
                else: Rect()
       let why = startGen(2, a{"prompt"}.getStr, at = at, done = done)
-      if why.len > 0: done(why),
+      if why.len > 0: done(refuse(why)),
     confirm = true)
   result.add aiToolLater("generative_fill", "Makes the selection again through the image service as the prompt " &
                          "says (empty: filled from what is round it -- to remove something), on a new layer.",
     [param("prompt", "string", "what should be there (\"\" to take away what is there)", optional = true)],
     proc (a: JsonNode; done: proc (text: string) {.closure.}) =
       let why = startGen(0, a{"prompt"}.getStr, done = done)
-      if why.len > 0: done(why),
+      if why.len > 0: done(refuse(why)),
     confirm = true)
+  if not device: result.add stepsTool(result)
 
 proc atelierChat(): AiChat =
   ## (the assistant's conversation: made when first wanted, the service asked of the keyring then;
@@ -481,7 +614,7 @@ var toolsOffered = false
 proc offerTools() {.nimcall.} =
   if toolsOffered or drivePort() == 0: return
   toolsOffered = true
-  publishTools(assistTools())
+  publishTools(assistTools() & lookTool())
 beginFrameHooks.add offerTools
 
 # ---- Type > Shorten to Fit: overset text made shorter by the AI service ---------------------------------------

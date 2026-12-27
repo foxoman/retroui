@@ -18,6 +18,9 @@ var
   exportSmartPath = ""
 
 proc smartFilterFn(f: SmartFilter): FilterFn =
+  let seed = filterSeed
+  filterSeed = 1       # (Clouds and Fibers of a Smart Object: the same each time it is drawn again)
+  defer: filterSeed = seed
   if filters.hasKey(f.name): filters[f.name].make(f.args) else: nil
 
 proc renderSmartLayer(d: Doc; L: Layer) =

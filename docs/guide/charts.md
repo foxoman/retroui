@@ -496,7 +496,8 @@ proc param*(name, kind, description: string; choices: openArray[string] = [];
             optional = false): AiParam
 ```
 
-A tool's argument: `kind` "string", "number", "integer" or "boolean".
+A tool's argument: `kind` "string", "number", "integer", "boolean", "object" (any names in it) or
+"array" (of objects).
 
 ```nim
 proc send*(c: WebCall; value: JsonNode)

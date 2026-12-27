@@ -703,6 +703,9 @@ service android:name=org.lib.Sync
   let names = got.mapIt(it[0].artifact & ":" & it[0].version).sorted
   doAssert names == @["app:1.0", "dep:1.10", "mid:3.1"], $names
   doAssert got.anyIt(it[1].endsWith("app-1.0.aar")) and fileExists(dir / "cache" / "org/t/dep/1.10/dep-1.10.jar")
+  # (0.99.52: a repository's "too many requests" is no "none there")
+  doAssert notThere("curl: (22) The requested URL returned error: 404") and
+           not notThere("curl: (22) The requested URL returned error: 429") and not notThere("curl: (6) Could not resolve host: x")
   doAssert newerVersion("1.10", "1.9") and newerVersion("1.0", "1.0-beta01") and not newerVersion("1.0-rc1", "1.0")
   # (0.99.3) --maven-repo: a folder as it is, asked before the others (theirs lack it all here)
   putEnv("RETRO_MAVEN_REPOS", "file://" & dir / "none")

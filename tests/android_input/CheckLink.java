@@ -31,6 +31,10 @@ public final class CheckLink {
     Intent send = view("https://example.org/");
     send.setAction(Intent.ACTION_SEND);
     check(RetroDevice.linkOf(send) == null, "a share is no link");
+    Intent old = view("https://example.org/old");
+    old.flags = Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY | 0x10000000;
+    RetroDevice.takeLink(old);
+    check("".equals(RetroDevice.takeLink()) && RetroDevice.fromRecents(old), "opened from the recent apps: its old link is none now");
     System.out.println("android_input: " + passed + " checks of links passed");
   }
 }

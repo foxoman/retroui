@@ -40,6 +40,7 @@ type
     tex: Tex
     x, y, w, h: int            ## where it is in its picture
     linear: bool
+    fromFoot: bool             ## (0.99.52) its rows from the bottom, as the renderer draws them (`pictureOnGpu`)
     page: int = -1             ## (0.99.21) a page of small pictures it is in (`picPages`), -1 none:
     ox, oy: int                ## ... and where in it (a pixel round it, its edges' own: its
                                ## pictures share one texture, one batch -- a list of covers one draw)
@@ -277,7 +278,7 @@ proc freePages() =
 
 proc tileUv(t: TexTile; u, v: float32): (float32, float32) {.inline.} =
   ## (a place `u`, `v` of a tile -- 0..1 across it -- in its texture: a page's, its part)
-  if t.page < 0: return (u, v)
+  if t.page < 0: return (u, if t.fromFoot: 1 - v else: v)
   let s = float32(picPages[t.page].size)
   ((float32(t.ox) + u * float32(t.w)) / s, (float32(t.oy) + v * float32(t.h)) / s)
 
@@ -2048,6 +2049,16 @@ proc gpuHolds*(b: Bitmap): bool =
   ## `b`'s pixels are on the GPU, whole (`releasePixels` may let go of the CPU's copy).
   gpuOn and b != nil and onGpuNow(b)
 
+proc gpuLetGo*(b: Bitmap) =
+  ## (0.99.52) `b`'s textures given back now, not once it was not drawn for a while: a picture of the
+  ## window's size (`pictureOnGpu`) done with. Drawn again, it is sent again -- one the GPU held alone is gone.
+  if b == nil: return
+  let key = cast[pointer](b)
+  texCache.withValue(key, e):
+    if not e.outside:
+      for t in e.tiles: freeTile(t)
+  texCache.del key
+
 proc releasePixels*(b: Bitmap) =
   ## (0.99.11) The CPU's copy of `b`'s pixels let go of where the GPU holds it whole (`gpuHolds`):
   ## drawn from the GPU's texture from then on -- a picture decoded once, not edited (the kit's
@@ -2105,10 +2116,8 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
          shape = (if rounded: [float32(rc.x) + float32(rc.w) / 2, float32(rc.y) + float32(rc.h) / 2,
                                float32(rc.w) / 2, float32(rc.h) / 2] else: [0'f32, 0, 0, 0]))
 
-proc polyTex(pts: openArray[array[4, float32]]; tex: Tex; linear: bool; alpha: uint8;
-             col = 0'u32) =
-  ## (a convex shape of a picture's texture -- each corner x, y, u, v -- as a fan of quads)
-  if pts.len < 3: return
+proc texBatch(tex: Tex; linear: bool) =
+  ## (the batch corners drawn from `tex` go to: the last one, or one begun)
   if batches.len > 0 and (batches[^1].lcd != 0 or batches[^1].inst):
     batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)   # (0.99.23: corners, not records)
   elif batches.len == 0 or batches[^1].tex != tex or batches[^1].linear != linear:
@@ -2117,10 +2126,21 @@ proc polyTex(pts: openArray[array[4, float32]]; tex: Tex; linear: bool; alpha: u
       batches[^1].linear = linear
     else:
       batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)
+
+proc polyTex(pts: openArray[array[4, float32]]; tex: Tex; linear: bool; alpha: uint8;
+             col = 0'u32) =
+  ## (a convex shape of a picture's texture -- each corner x, y, u, v -- as a fan of quads)
+  if pts.len < 3: return
+  texBatch(tex, linear)
   let c = [uint8((col shr 16) and 255), uint8((col shr 8) and 255), uint8(col and 255), alpha]
   let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
   template v(p: array[4, float32]) =
     verts.add Vtx(x: p[0], y: p[1], u: p[2], v: p[3], col: c, mode: md)
+  if pts.len == 4:
+    # (0.99.52: four corners -- a sprite not cut --: a quad as it is)
+    v(pts[0]); v(pts[1]); v(pts[2]); v(pts[3])
+    batches[^1].count += 4
+    return
   # (triangles 0 i i+1: each a quad whose last corner is its third again)
   for i in 1 ..< pts.len - 1:
     v(pts[0]); v(pts[i]); v(pts[i + 1]); v(pts[i + 1])
@@ -2175,14 +2195,7 @@ proc meshCut(axis: int; at, side: float32) =
 proc meshEmit(tex: Tex; linear: bool) =
   ## (`meshPts`, a convex shape, drawn from `tex` as a fan of triangles)
   if meshPts.len < 3: return
-  if batches.len > 0 and (batches[^1].lcd != 0 or batches[^1].inst):
-    batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)
-  elif batches.len == 0 or batches[^1].tex != tex or batches[^1].linear != linear:
-    if batches.len > 0 and batches[^1].tex == Tex(0) and batches[^1].count == 0:
-      batches[^1].tex = tex
-      batches[^1].linear = linear
-    else:
-      batches.add Batch(first: int32(verts.len), tex: tex, linear: linear)
+  texBatch(tex, linear)
   let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
   template v(q: array[8, float32]) =
     verts.add Vtx(x: q[0], y: q[1], u: q[2], v: q[3], mode: md,
@@ -2192,15 +2205,24 @@ proc meshEmit(tex: Tex; linear: bool) =
     v(meshPts[0]); v(meshPts[i]); v(meshPts[i + 1]); v(meshPts[i + 1])
     batches[^1].count += 4
 
+var edgeAsked: tuple[b: pointer; ver: uint64; sx, sy, sw, sh: int; shows: bool]
+  ## (0.99.52: what `edgeShows` said last: a thousand sprites of one sheet ask it of the same few)
+
 proc edgeShows(b: Bitmap; sx, sy, sw, sh: int): bool =
   ## (the part `sx`, `sy`, `sw` x `sh` of `b` has pixels that show along its border: what ends there is cut, not
   ## faded by the picture itself. Looked at in 20 places: a sprite in its clear margin costs what it did)
   if b.opaque: return true
-  for i in 0 .. 4:
-    let x = sx + (sw - 1) * i div 4
-    let y = sy + (sh - 1) * i div 4
-    if (b.px[sy * b.w + x] or b.px[(sy + sh - 1) * b.w + x] or b.px[y * b.w + sx] or
-        b.px[y * b.w + sx + sw - 1]) shr 24 > 8: return true
+  let asked = (cast[pointer](b), b.stamp, sx, sy, sw, sh)
+  if (edgeAsked.b, edgeAsked.ver, edgeAsked.sx, edgeAsked.sy, edgeAsked.sw, edgeAsked.sh) == asked: return edgeAsked.shows
+  block look:
+    for i in 0 .. 4:
+      let x = sx + (sw - 1) * i div 4
+      let y = sy + (sh - 1) * i div 4
+      if (b.px[sy * b.w + x] or b.px[(sy + sh - 1) * b.w + x] or b.px[y * b.w + sx] or
+          b.px[y * b.w + sx + sw - 1]) shr 24 > 8:
+        result = true
+        break look
+  edgeAsked = (asked[0], asked[1], sx, sy, sw, sh, result)
 
 type TurnedPic = object
   ## (a turned picture as `gpuTurned` draws it: its middle, turn and size on the screen, the part of it, mirrored)
@@ -2232,6 +2254,36 @@ proc turnedStrip(t: TurnedPic; tl: TexTile; cl: Rect; linear: bool; tint: uint32
   meshCut(1, float32(cl.y + cl.h), -1)
   meshEmit(tl.tex, linear)
 
+proc softTurned(t: TurnedPic; tl: TexTile; cl: Rect; linear: bool; tint: uint32; al: uint8; fx, fy: float32): bool =
+  ## (0.99.52: a picture of one tile that lies whole inside the clip, its edge soft: twenty corners written as they
+  ## are, no shape to cut. False: it is cut, or a tile holds only some of it. Two thousand such sprites took 9 ms a
+  ## frame on a Mac, one strip after another cut to a clip none of them touched; whole, unsoft, they had taken 3.5)
+  if t.x0 < float32(tl.x) or t.y0 < float32(tl.y) or t.x1 > float32(tl.x + tl.w) or t.y1 > float32(tl.y + tl.h): return
+  let (ix0, iy0, ix1, iy1) = (t.x0 + fx, t.y0 + fy, t.x1 - fx, t.y1 - fy)
+  if ix1 <= ix0 or iy1 <= iy0: return
+  var o, i: array[4, array[2, float32]]                 # (its corners, past its edge and inside it, round from the top left)
+  o = [t.at(t.x0 - fx, t.y0 - fy), t.at(t.x1 + fx, t.y0 - fy), t.at(t.x1 + fx, t.y1 + fy), t.at(t.x0 - fx, t.y1 + fy)]
+  let (l, r, u, d) = (float32(cl.x), float32(cl.x + cl.w), float32(cl.y), float32(cl.y + cl.h))
+  for p in o:
+    if p[0] < l or p[0] > r or p[1] < u or p[1] > d: return
+  i = [t.at(ix0, iy0), t.at(ix1, iy0), t.at(ix1, iy1), t.at(ix0, iy1)]
+  template uvAt(px, py: float32): (float32, float32) =
+    tl.tileUv((px - float32(tl.x)) / float32(tl.w), (py - float32(tl.y)) / float32(tl.h))
+  let ouv = [uvAt(t.x0, t.y0), uvAt(t.x1, t.y0), uvAt(t.x1, t.y1), uvAt(t.x0, t.y1)]
+  let iuv = [uvAt(ix0, iy0), uvAt(ix1, iy0), uvAt(ix1, iy1), uvAt(ix0, iy1)]
+  texBatch(tl.tex, linear)
+  let c1 = [uint8((tint shr 16) and 255), uint8((tint shr 8) and 255), uint8(tint and 255), al]
+  let c0 = [c1[0], c1[1], c1[2], 0'u8]
+  let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
+  template inner(k: int) = verts.add Vtx(x: i[k][0], y: i[k][1], u: iuv[k][0], v: iuv[k][1], col: c1, mode: md)
+  template outer(k: int) = verts.add Vtx(x: o[k][0], y: o[k][1], u: ouv[k][0], v: ouv[k][1], col: c0, mode: md)
+  inner(0); inner(1); inner(2); inner(3)
+  for k in 0 .. 3:
+    let n = (k + 1) and 3
+    outer(k); outer(n); inner(n); inner(k)
+  batches[^1].count += 20
+  true
+
 proc gpuTurned(c: Cmd; clip: Rect) =
   ## A picture turned and scaled (`drawBitmapTurned`), or a part of it mirrored and tinted
   ## (`drawBitmapPart`, a sprite): each of its tiles under the part a turned quad, cut to the
@@ -2260,6 +2312,7 @@ proc gpuTurned(c: Cmd; clip: Rect) =
                   whole(t.cy - pic.h2) and whole(t.cy + pic.h2)) and edgeShows(b, t.sx, t.sy, t.sw, t.sh)
   let fx = 0.5'f32 / pic.kx                             # (half a pixel of the screen, in the picture's)
   let fy = 0.5'f32 / pic.ky
+  if soft and e.tiles.len == 1 and softTurned(pic, e.tiles[0], cl, linear, tint, al, fx, fy): return
   for tl in e.tiles:
     let x0 = max(tl.x, t.sx)
     let y0 = max(tl.y, t.sy)
@@ -2313,7 +2366,7 @@ proc gpuMesh(c: Cmd; clip: Rect) =
   ## tiles of the picture it reaches and to the clip, their corners' tints as the vertices'
   ## colors -- one batch for the picture, one draw.
   let b = frameBitmaps[c.b]
-  if b.px.len < b.w * b.h or b.w <= 0 or b.h <= 0: return
+  if b.w <= 0 or b.h <= 0 or (b.px.len < b.w * b.h and not onGpuNow(b)): return   # (0.99.52: one the GPU holds alone too)
   let cl = intersect(clip, devClip(c.clip))
   if cl.w <= 0 or cl.h <= 0: return
   let e = syncBitmap(b)
@@ -3271,6 +3324,49 @@ proc gpuOverlay(r: Rect) =
   lastInsts = keepI
   lastBatches = keepB
   screenStale = true
+
+proc gpuDrawnInto(b: Bitmap): bool =
+  ## (`pictureOnGpu`) What was just recorded -- the window's layers -- drawn into `b`'s own texture,
+  ## as big as the window, made here the first time; false where the GPU cannot.
+  when tinyNoGpu: return false
+  if not gpuOn or be.asPicture == nil or gpuGen < 0 or not gpuCaps.targets or fbW > maxTex or fbH > maxTex: return false
+  if not be.ready() or be.generation() != gpuGen or maskAtlas.tex == Tex(0): return false
+  let key = cast[pointer](b)
+  var t = Tex(0)
+  if onGpuNow(b) and b.w == fbW and b.h == fbH and texCache[key].tiles.len == 1 and texCache[key].tiles[0].fromFoot:
+    t = texCache[key].tiles[0].tex
+  else:
+    gpuLetGo(b)
+    t = newTex(fbW, fbH, tkTarget, nil)
+    if t == Tex(0): return false
+    if not be.asPicture(t):
+      be.freeTexture(t)
+      return false
+  let wasDirect = directPart
+  directPart = true                      # (not the screen's frame: `gpuOverlay` draws none of it again)
+  verts.setLen(0)
+  insts.setLen(0)
+  batches.setLen(0)
+  bandClip = rect(0, 0, fbW, fbH)
+  partScissor = Rect()
+  be.target(t, true)
+  be.clip(Rect())
+  be.clear(clearColor and 0xFFFFFF'u32, 255'u8)
+  for l in 0 ..< MaxLayers:
+    for c in layers[l]: gpuCmd(c)
+  flushDraw()
+  be.target(Tex(0), true)
+  directPart = wasDirect
+  b.w = fbW
+  b.h = fbH
+  b.px = @[]
+  b.opaque = true
+  b.stamp = uint64(atomicInc(bitmapStamps))
+  b.whole = b.stamp
+  var tile = ownTile(t, 0, 0, fbW, fbH)
+  tile.fromFoot = true
+  texCache[key] = TexEntry(tiles: @[tile], w: fbW, h: fbH, whole: b.whole, stamp: b.stamp, used: gpuFrame)
+  true
 
 proc gpuSelfTest(): bool =
   ## A few pixels drawn and read back: a GPU (or driver) that draws them

@@ -26,6 +26,20 @@ public final class RetroGlue {
     boolean added;
     boolean under;                     // (in the window's views behind the app's picture: RetroUnder,
                                        // 0.99 -- over it or under it, 0.99.3)
+    boolean over;                      // (over the other views' pictures: 0.99.52)
+  }
+
+  /** (0.99.52) The surfaces in `v` over the window's other ones, or among them: two of one window have no
+   *  order one can count on. A surface takes its place as it is made: another format has it made anew. */
+  private static void order(View v, boolean over) {
+    if (v instanceof android.view.SurfaceView) {
+      android.view.SurfaceView s = (android.view.SurfaceView) v;
+      s.setZOrderMediaOverlay(over);
+      s.getHolder().setFormat(over ? PixelFormat.RGBX_8888 : PixelFormat.OPAQUE);
+    } else if (v instanceof ViewGroup) {
+      ViewGroup g = (ViewGroup) v;
+      for (int i = 0; i < g.getChildCount(); i++) order(g.getChildAt(i), over);
+    }
   }
   private static final HashMap<String, Panel> panels = new HashMap<String, Panel>();
 
@@ -93,10 +107,15 @@ public final class RetroGlue {
     if (what.equals("show") && args.length >= 5) {
       final int x = Integer.parseInt(args[1]), y = Integer.parseInt(args[2]);
       final int w = Integer.parseInt(args[3]), h = Integer.parseInt(args[4]);
-      final boolean under = args.length > 5 && args[5].equals("u");
+      final boolean under = args.length > 5 && args[5].startsWith("u");
+      final boolean over = args.length > 5 && args[5].endsWith("o");
       a.runOnUiThread(new Runnable() { public void run() {
         Panel p = panels.get(key);
         if (p == null) return;
+        if (over != p.over) {
+          p.over = over;
+          order(p.view, over);
+        }
         if (RetroUnder.canPlace(a)) {
           // (in the window's views, behind the app's picture, for its whole life -- under it the
           // app draws on it, over it the app leaves its place clear: 0.99.3. The picture's

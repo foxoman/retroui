@@ -2723,6 +2723,47 @@ block assistant:
   c.send("tool: select {\"shape\": \"rectangle\", \"x\": 50, \"y\": 30, \"w\": 40, \"h\": 20}")
   waitUntil(c.state == ciIdle)
   doAssert d.hasSelection and d.selBounds == rect(50, 30, 40, 20), "a selection made"
+  # (0.99.52: found by a word, a filter by its settings' names, several steps all or none, a look)
+  block moreTools:
+    let tools = assistTools() & lookTool()
+    proc ask(name: string; args: JsonNode): string =
+      var said = ""
+      toolRefused = false
+      for t in tools:
+        if t.name == name: t.start(args, proc (s: string) = said = s)
+      said
+    let found = ask("find_commands", %*{"query": "gaussian blur"})
+    doAssert "filter Gaussian Blur (Radius 0." in found, found
+    doAssert "command Flatten Image" in ask("find_commands", %*{"query": "flatten"})
+    d.selectNone()
+    let before = (d.flattened(), d.layers.len, d.historyAt)
+    doAssert ask("filter", %*{"name": "gaussian blur...", "values": {"radius": 2}}) == "ran Gaussian Blur"
+    doAssert d.flattened() != before[0] and d.undoName == "Gaussian Blur" and lastFilter.vals == @[2.0]
+    d.undo()
+    doAssert d.flattened() == before[0]
+    doAssert ask("filter", %*{"name": "Gaussian Blur", "values": {"Radius": 100000}}).startsWith("Gaussian Blur: Radius 0.1..") and toolRefused
+    doAssert "has no setting \"Size\"" in ask("filter", %*{"name": "Gaussian Blur", "values": {"Size": 1}})
+    doAssert d.historyAt == before[2], "a tool that cannot changes nothing"
+    # more steps than the history keeps, the last one wrong: all of them taken back
+    let kept = maxHistoryStates
+    maxHistoryStates = 3
+    var many = newJArray()
+    for i in 0 ..< 6: many.add %*{"tool": "add_shape", "args": {"kind": "rectangle", "x": i * 10, "y": 5, "w": 8, "h": 8}}
+    let good = %*{"steps": many}
+    let bad = %*{"steps": many.getElems & @[%*{"tool": "set_layer", "args": {"layer": "nothing by this name"}}]}
+    let failed = ask("do_steps", bad)
+    doAssert toolRefused and failed.startsWith("step 7 (set_layer): no such layer"), failed
+    doAssert d.flattened() == before[0] and d.layers.len == before[1] and not d.canRedo, "all or none"
+    doAssert ask("do_steps", good).startsWith("1. added a shape layer") and d.layers.len == before[1] + 6
+    doAssert d.historyAt <= 3, "the history back in its limits"
+    maxHistoryStates = kept
+    let look = ask("look", %*{"x": 0, "y": 0, "w": 20, "h": 10})
+    doAssert look.startsWith("data:image/png;base64,")
+    let seen = decodePng(base64.decode(look["data:image/png;base64,".len .. ^1]))
+    doAssert seen.w == 20 and seen.h == 10
+    for i in 0 ..< 6: d.deleteLayer()
+    doAssert ask("look", %*{"x": 5000, "y": 0, "w": 20, "h": 10}).startsWith("that is outside the image")
+    discard ask("select", %*{"shape": "rectangle", "x": 50, "y": 30, "w": 40, "h": 20})
   # the image service: Generative Fill through the dialog
   imgAi.s = AiImageSettings(url: base & "/v1/images/generations", model: "gpt-image-1")
   imgAi.loaded = true

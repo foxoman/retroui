@@ -321,7 +321,7 @@ What a control of your own owes its user:
 | | |
 |---|---|
 | the mouse and the finger | `interact(id, r)`: `hover`, `down`, `clicked`, `focused` |
-| dragged | `interact(id, r, drags = true)` (0.99.31): `dragging`, `x`, `y`, `startX`, `startY` while held -- the finger kept, as a slider keeps it; without it a finger that moves a few pixels pans the page under it and `dragging` goes false. Thrown along steps and sprung to the nearest: `flung(hit, sel, pitch, 0 .. last)` (`retroui/motion`) |
+| dragged | `interact(id, r, drags = true)` (0.99.31): `dragging`, `x`, `y`, `startX`, `startY` while held -- the finger kept, as a slider keeps it; without it a finger that moves a few pixels pans the page under it and `dragging` goes false. One dragged one way only, a slider, a strip: `if hit.dragsAlong(id): v = ...` (0.99.52), with plain `interact(id, r)`: a finger that goes the other way first scrolls the page, a tap sets it (`dwUpDown` for one that stands). Thrown along steps and sprung to the nearest: `flung(hit, sel, pitch, 0 .. last)` (`retroui/motion`) |
 | the keyboard | `interact` puts it in Tab's order; `spaceKey(id, hit)` for Space and Enter; `keyHit(KeyLeft)`... while `hit.focused` for its own keys; `mnemonicHit(label)` for Alt and its underlined letter |
 | the focus | `focusDots(r)` inside it; the ring round it is drawn by the kit. `focusFrame(r)` when the ring should go round more than the rectangle given to `interact` (a list with its scroll bar) |
 | a text box | `ui.editsText = true` while it has the focus: the arrows are its caret's, and bring no ring |

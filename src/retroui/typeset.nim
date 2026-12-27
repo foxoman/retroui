@@ -27,7 +27,7 @@ from rawsort import sort
 import std/[tables, unicode, locks, monotimes, times, math]
 when compileOption("threads"): import std/[atomics, typedthreads]
 import ttf, arabicdata, unpacking, otshape, lru
-from busy import busyQuiet
+from busy import busyQuiet, handOver
 from fontconv import emptyTtf
 
 type
@@ -1675,6 +1675,7 @@ when compileOption("threads"):
       sysLookData = move data
       sysLookFace = move f
       sysLookUs = int((getMonoTime() - t0).inMicroseconds)
+      handOver()                         # (0.99.52, Qaws': the face was on this thread's list of possible cycles)
       sysLookDone.store(true)
 
 var systemFontsAsync* = compileOption("threads")

@@ -1321,7 +1321,7 @@ proc layoutBlocks(lay: var Layout; blocks: seq[MdBlock]; doc: MdDoc; x, w: int;
       layoutTable(lay, b, doc, x, w, y, dir)
 
 proc layoutOf(md: string; w: int; dir: string): ptr Layout =
-  let key: LayoutKey = (hash(md), w, int(textSize() * 100), hash(dir))
+  let key: LayoutKey = (hash(md), w, int(textSize() * 100), hash(dir) !& hash(fontsSerial()))
   for i in 0 ..< layoutCache.len:
     if layoutCache[i][0] == key:
       if i > 0:

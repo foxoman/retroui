@@ -439,6 +439,8 @@ kit settles which, always in this order (0.99.46):
 - A control of the app's own drawn on such a row keeps the order with three calls: `press` for what
   it takes at once, `keepPress()` when its drag has begun (nothing under it scrolls until the finger
   is lifted), and `takeHold(r)` for a hold -- true once, for the first that asks.
+- A control that is dragged one way only -- a slider, a switch, a strip -- has the finger once it goes that way
+  (`dragsAlong`, 0.99.52); one that goes the other way first scrolls the page, and the control keeps its value.
 - Everything a swipe or a hold does is somewhere else too: a button, the item's page, a menu. A
   mouse has the row's right click, a keyboard its Menu key, a screen reader the row's actions.
 

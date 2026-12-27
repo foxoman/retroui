@@ -239,7 +239,8 @@ proc zlib(data: string): string =
   let b = toBytes(data)
   var z = newStringOfCap(data.len div 3 + 16)
   z.add "\x78\x9C"
-  for x in deflate(b): z.add char(x)
+  # (0.99.52: with codes made for it: a page of words a sixth smaller)
+  for x in deflateLevel(b): z.add char(x)
   let a = adler32(b)
   for i in countdown(3, 0): z.add char((a shr (8 * i)) and 0xFF)
   z

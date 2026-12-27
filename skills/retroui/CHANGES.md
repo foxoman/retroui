@@ -3,6 +3,40 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.52 (a page's own fingers and keyboard, sliders that go back, GeckoView as a browser needs it)
+
+- **`usual = 50`** in `slider`, `vslider`, `knob`, `settingSlider`: two quick presses bring it back. Give it wherever there
+  is a middle or a value of the effect's own. `settingSlider`'s value is typed after a press on it: drop a number field of your own
+  beside it.
+- **A page that turns, a view that shrinks into its card**: `let b = pictureOnGpu(drawPage)`, drawn with `drawBitmap` or
+  `drawBitmapMesh`; `nil` (no OpenGL ES 3 or Vulkan): `pictureOf`. Make it again when `gpuHolds(b)` is false; `gpuLetGo(b)` when done.
+- **A slider of your own**: `let hit = interact(id, r)`, `if hit.dragsAlong(id): v = ...` instead of `drags = true` or
+  `ui.dragsActive = true`: a swipe up or down from it scrolls the page, across it is dragged, a tap sets it. The kit's
+  sliders, switches, stars and strips do so by themselves; their value changes on a phone when the finger goes across or is lifted, not as
+  it comes down.
+- **Android web pages** (`webView(under = true)`): touches go to the page itself. Drop a clear view of your own over it.
+  `ev.windowKeys[i]`: draw the new tab with that key. `webEvents(key)` for tabs behind. `webVideoAlone(key)`.
+- **`retro_geckoview` 0.3**: drop your own prompts, keyboard and window glue; `geckoOwnPrompts = true` keeps yours.
+  `retroapk --maven:org.mozilla.geckoview:geckoview-arm64-v8a:VERSION` is half the size of `geckoview`'s.
+- `geckoFootBar(key, dp(56))`: a phone's bar over the page's foot; draw it that much lower. `GeckoSettings.memory = gmLittle` for
+  the least memory; no crash helper, no add-ons' process till there is an add-on, by itself. Drop a ContentProvider of your own that
+  starts the engine early.
+- **`fullScreenWindow(true)` works on Android and iOS**: drop Java of your own that hides the system's bars. What to keep clear
+  of a camera's hole is in `ui.safe`.
+- A folding phone's other screen, "Display size" changed: the app's sizes follow by themselves; drop a `getWindowLayout` of your own.
+- `systemFontsAsync = false` against a stop at the app's end: not needed any more. A thread of your own that gives a `ref` to another
+  ends with `handOver()` (`import retroui/busy`).
+- **Two `glueView`s on each other**: the later one is over, by itself; drop `setZOrderMediaOverlay` of your own.
+  `keys = true` gives the view the keyboard.
+- `takeLink()`, `sharedIn()`, a shortcut's action do not come again from the recent apps: drop a look at the intent's flags. The
+  manifest says `stateUnchanged`: drop `setSoftInputMode`.
+- A layout of your own kept from frame to frame: `fontsSerial()` in its key. A letter's font may come a moment later, and
+  the letter is another width then (`memo` sees to it).
+- A model on the device goes after two minutes without a question; `deviceModelRest.store(600)` for longer.
+- An assistant's tool: `param(name, "object" | "array", ...)`; an answer `"data:image/png;base64,..."` is a picture for an agent
+  outside.
+- Colors in Glass and Harmony: a disabled accent button is gray, as the systems' are.
+
 ## 0.99.51 (Chinese at a tenth of the memory, letters ready as a page glides, colors that keep the look)
 
 - **A slider or a switch in the app's colors**: `sliderStyle = ControlStyle(keepLook: true, selected: paint(accent), knob:

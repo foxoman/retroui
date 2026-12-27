@@ -116,7 +116,7 @@ proc glueCall*(target, what: string; args: varargs[string]): string =
 
 type ViewState = object
   shown: bool
-  under: bool
+  under, over: bool
   at: Rect
   drawn, tries: int
   dialog: Id
@@ -137,7 +137,26 @@ proc hideCoveredViews() =
       v.shown = false
       discard systemCall("glue.hide", key)
 
-proc glueView*(key: string; r: Rect; under = false) =
+type LaidView = tuple[key: string; r: Rect; frame: int; over: bool]
+var laid: seq[LaidView]             # (the views drawn this frame, in the order they were: 0.99.52)
+
+proc liesOver*(key: string): bool =
+  ## (0.99.52) The view `key` was drawn on another in the last frame it was drawn in: its picture is put over that
+  ## one's.
+  for l in laid:
+    if l.key == key: return l.over
+
+proc noteLaid(key: string; r: Rect): bool =
+  ## (true: one drawn before it this frame lies under it)
+  for l in laid:
+    if l.frame == ui.frameNo and l.key != key:
+      let m = intersect(l.r, r)
+      if m.w > 0 and m.h > 0: result = true
+  for i in countdown(laid.high, 0):
+    if laid[i].key == key or laid[i].frame < ui.frameNo - 1: laid.delete(i)
+  laid.add (key, r, ui.frameNo, result)
+
+proc glueView*(key: string; r: Rect; under = false; keys = false) =
   ## The view the package's code gave as `key` shown over the window at `r` (this frame's
   ## layout), hidden when it is not drawn or a menu is over it. Android and a page; elsewhere a
   ## package draws its pictures itself (`drawBitmap`).
@@ -150,6 +169,15 @@ proc glueView*(key: string; r: Rect; under = false) =
   ## (0.99.3) Over it, on Android, the view is laid under the app's picture too, the app leaving
   ## its place clear (`overView`): a menu or a dialog is drawn over it, as under it; going from
   ## over to under, it stays where it is -- the same view, its player playing on.
+  ##
+  ## `keys` (0.99.52, Android): a press in it gives it the keyboard, as a web page's does
+  ## (`underFocus`): what is typed goes to it until the app's own controls are pressed, or Back.
+  ##
+  ## (0.99.52) One drawn on another in the same frame -- a peek on a page, a small video on a large one -- lies
+  ## over it: on Android two surfaces of one window have no order of their own, and the card's page could come
+  ## out behind the page. A `SurfaceView` in the package's view is told (`setZOrderMediaOverlay`), nothing to
+  ## do for it; two levels, no more.
+  let over = noteLaid(key, r)
   when defined(android) or defined(wasm):
     if not viewHook:
       viewHook = true
@@ -164,13 +192,15 @@ proc glueView*(key: string; r: Rect; under = false) =
     if under != v.under: v.shown = false            # (moved under the drawing, or back over it)
     v.under = under
     when defined(android):
-      if under: underView("glue:" & key, r)
-      elif viewsInPicture(): overView("glue:" & key, r)   # (0.99.3: its place left clear)
+      if under: underView("glue:" & key, r, keys)
+      elif viewsInPicture(): overView("glue:" & key, r, keys)   # (0.99.3: its place left clear)
       else: viewNode("glue:" & key, r)
     else: viewNode("glue:" & key, r)
+    if over != v.over: v.shown = false              # (its place among the others is another: told)
+    v.over = over
     if not covered and (not v.shown or dr != v.at):
       v.shown = systemCall("glue.show", key & "\t" & $dr.x & "\t" & $dr.y & "\t" & $dr.w & "\t" &
-                           $dr.h & (if under: "\tu" else: "")) != "\0"
+                           $dr.h & (if under and over: "\tuo" elif under: "\tu" elif over: "\to" else: "")) != "\0"
       v.at = dr
       # (its code gives the view a moment after it is asked for -- Java on its main thread --:
       # asked again for some seconds)
@@ -184,6 +214,8 @@ proc glueView*(key: string; r: Rect; under = false) =
 
 proc closeGlueView*(key: string) =
   ## The view `key` let go of (its window taken away).
+  for i in countdown(laid.high, 0):
+    if laid[i].key == key: laid.delete(i)
   if views.hasKey(key):
     views.del key
     discard systemCall("glue.hide", key)

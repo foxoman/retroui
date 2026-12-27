@@ -18,6 +18,7 @@ if findExe("import").len == 0:
   echo "test_vkwindow: skipped (no ImageMagick import)"
   quit 0
 putEnv("RETRO_GPU", "1")                 # (lavapipe counts: it is what there is here)
+putEnv("RETRO_WINDOW_STATE", "/dev/null")   # (as large as it is made here, not as the last run left it)
 
 let shot = getTempDir() / "retro-vkwindow.rgb"
 var shots: seq[string]
@@ -38,12 +39,27 @@ proc rgbAt(s: string; x, y, w: int): (int, int, int) =
   let i = (y * w + x) * 3
   (ord(s[i]), ord(s[i + 1]), ord(s[i + 2]))
 
+# (the window made larger, as by its edge: from another connection to the X server, as a window manager does it)
+proc XOpenDisplay(name: cstring): pointer {.importc, dynlib: "libX11.so.6", cdecl.}
+proc XResizeWindow(d: pointer; w: culong; x, y: cuint): cint {.importc, dynlib: "libX11.so.6", cdecl.}
+proc XCloseDisplay(d: pointer): cint {.importc, dynlib: "libX11.so.6", cdecl.}
+proc sizeTo(w, h: int) =
+  let d = XOpenDisplay(nil)
+  if d == nil: return
+  discard XResizeWindow(d, cast[culong](windowRelays.nativeWindow().b), cuint(w), cuint(h))
+  discard XCloseDisplay(d)
+var large = (0, 0)
+var largeAt = 0
+
 drawWithVulkan()
 app "Vulkan window", 160, 100:
   inc frames
   fill(rect(0, 0, 160, 100), color(250, 250, 250))
   fill(rect(0, 0, 160, 30), top)
   fill(rect(0, 60, 160, 40), color(200, 40, 40))
+  if largeAt > 0:
+    fill(rect(0, 0, ui.w, ui.h), color(250, 250, 250))
+    fill(rect(ui.w - 20, ui.h - 20, 20, 20), color(40, 60, 200))
   if frames == 4:
     drawn = drawnWithVulkan()
     if not drawn:
@@ -77,6 +93,13 @@ app "Vulkan window", 160, 100:
   elif frames == 20:
     held[2] = vulkanHoldsWindow() and drawnWithVulkan()
     shots.add grab()
+    # (0.99.52, Daftar's: made larger, the images were of the size before: black where it had grown)
+    largeAt = frames
+    sizeTo(420, 300)
+  elif largeAt > 0 and frames >= largeAt + 6:
+    let l = windowRelays.getWindowLayout()
+    large = (l.width, l.height)
+    shots.add grab()
     quitApp()
   wakeIn(20)
 
@@ -98,4 +121,8 @@ doAssert near(rgbAt(shots[3], 20, 10, w), 120, 40, 200) and near(rgbAt(shots[3],
          "the processor's frame in the window Vulkan let go of -- " & $rgbAt(shots[3], 20, 10, w)
 doAssert near(rgbAt(shots[4], 20, 10, w), 10, 90, 90) and near(rgbAt(shots[4], 20, 80, w), 200, 40, 40),
          "Vulkan's again -- " & $rgbAt(shots[4], 20, 10, w)
+doAssert large[0] > w and shots[5].len >= large[0] * large[1] * 3, "the window larger: " & $large
+doAssert near(rgbAt(shots[5], large[0] - 4, large[1] - 4, large[0]), 40, 60, 200) and
+         near(rgbAt(shots[5], large[0] - 40, large[1] div 2, large[0]), 250, 250, 250),
+         "made larger: drawn to its new corner -- " & $rgbAt(shots[5], large[0] - 4, large[1] - 4, large[0])
 echo "test_vkwindow: ok (", vulkanDevice(), ")"

@@ -8,7 +8,8 @@
 # check (tests/android/javacheck.sh, 0.99.16: the cache folder, a sound off the frame, the polls'
 # garbage in Java, notifyAt with the app closed; its results in live/java), the audit check
 # (tests/android/auditcheck.sh, 0.99.34: a WebView's keys and its telling the app, Back over a
-# dialog, the font size, a cutout sideways, a mouse's pointer; its results in live/audit), then
+# dialog, the font size, a cutout sideways, a mouse's pointer; its results in live/audit), GeckoView's pages
+# (tests/android/gecko.sh, 0.99.52: typed in, its lists and dates, a window, downloads; live/gecko), then
 # every app opened and driven (tests/android/apps.sh). Ends with 1 when one of them failed.
 #
 # (0.99.19) Each check has 20 minutes at most: one that hung (the device check, since 0.99.16 --
@@ -74,7 +75,12 @@ if [ -f build/hellotiny.apk ]; then
     org.retro.hellotinygpu build/hellotinygpu.apk org.retro.tinythreads build/tinythreads.apk \
     org.retro.hellopgo build/hellopgo.apk; tiny=$?
 fi
+gecko=0
+if [ -f build/geckocheck.apk ]; then
+  bounded sh tests/android/gecko.sh build/geckocheck.apk live/gecko; gecko=$?
+fi
 sh tests/android/apps.sh build/apps/list.txt; apps=$?
 alive || echo "FAIL the emulator stopped answering during the apps"
 [ $live -eq 0 ] && [ $gpu -eq 0 ] && [ $dev -eq 0 ] && [ $stream -eq 0 ] && [ $java -eq 0 ] &&
-  [ $audit -eq 0 ] && [ $launcher -eq 0 ] && [ $tiny -eq 0 ] && [ $apps -eq 0 ]
+  [ $audit -eq 0 ] && [ $launcher -eq 0 ] && [ $tiny -eq 0 ] && [ $gecko -eq 0 ] &&
+  [ $apps -eq 0 ]

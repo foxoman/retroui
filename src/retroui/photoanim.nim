@@ -75,7 +75,7 @@ proc showFrame*(d: Doc; k: int) =
         d.shiftLayers(@[L], fl.dx - b.x, fl.dy - b.y)
   d.frameCur = k
   d.markAll()
-  d.modified = wasModified
+  d.stillModified(wasModified)
 
 proc ensureFrames*(d: Doc) =
   ## A first frame (the layers as they are) when there is none.

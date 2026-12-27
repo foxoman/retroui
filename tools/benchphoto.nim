@@ -2,14 +2,16 @@
 ## 3000): compositing many layers, a brush stroke, filters, an adjustment
 ## layer, a layer style, type, the views made smaller, saving and opening;
 ## then a page of many small shapes and captions (the memory they take, and
-## the composite), Image Trace, Pencil Sketch, type made shapes, a blend.
+## the composite), Image Trace, Pencil Sketch, type made shapes, a blend;
+## then (0.99.52) a 4K document of twenty layers -- pictures, groups,
+## adjustments, masks, a clip, styles --: what a day's work does to it.
 ##
 ##   nim c -r -d:release tools/benchphoto.nim
 ##
 ## (`-d:benchW=1000`: a smaller image; `BENCH_ONLY=composite|save`: only
 ## the steps whose names hold one of those, e.g. to profile them.)
 
-import std/[monotimes, times, strutils, os]
+import std/[monotimes, times, strutils, os, math, sequtils]
 import retroui/[gfx, photo, photopaint, photofx, photoshapes, photostyles, photodevelop, textengine, photofiles, parallel,
                 imagetrace, photoartistic, photovector]
 
@@ -160,3 +162,88 @@ block vectors:
   let b = ShapeData(path: starPath(2000, 0, 2400, 400), fill: solidPaint(0xFF0000FF'u32))
   bench("Make Blend, 64 steps (curves to corners)", 3):
     discard blendShapes(a, b, 64)
+
+# ---- a 4K document of twenty layers (0.99.52) --------------------------------------------------------------------
+
+if only.len == 0 or "4K" in only:
+  let q = newDoc(3840, 2160, 0xFFFFFFFF'u32)
+  for y in 0 ..< q.h:
+    for x in 0 ..< q.w: q.layers[0].px[y * q.w + x] = argb(255, (x div 9 + y div 5) and 255, (x + y) div 24 and 255, 160 - (y div 14))
+  inc q.layers[0].ver
+  for i in 0 ..< 12:
+    # (a picture of its own on part of the image, soft at its edge)
+    let L = q.addLayer("Picture " & $(i + 1))
+    let (cx, cy) = (320 + (i mod 4) * 1060, 380 + (i div 4) * 700)
+    for y in max(0, cy - 420) ..< min(q.h, cy + 420):
+      for x in max(0, cx - 640) ..< min(q.w, cx + 640):
+        let e = max(abs(x - cx).float / 640, abs(y - cy).float / 420)
+        let a = int(255 * clamp((1 - e) * 12, 0, 1))
+        L.px[y * q.w + x] = argb(a, (x * (i + 2) div 7) and 255, (y * 3 div 5 + i * 20) and 255, (x + y * i) div 8 and 255)
+    inc L.ver
+    L.mode = [bmNormal, bmNormal, bmMultiply, bmNormal, bmScreen, bmNormal, bmOverlay, bmNormal, bmSoftLight, bmNormal,
+              bmNormal, bmLuminosity][i]
+    L.opacity = [100, 100, 80, 100, 70, 100, 60, 100, 100, 90, 100, 50][i]
+    if i in [3, 7]:
+      q.cur = q.layers.high
+      q.addLayerMask(mfRevealAll)
+      for y in 0 ..< q.h:
+        for x in 0 ..< q.w: L.mask.px[y * q.w + x] = grayPx(clamp((x + y) div 12, 0, 255))
+      inc L.mask.ver
+    if i == 5: L.clipped = true
+    if i in [1, 9]:
+      L.fx.fx[fxDropShadow] = LayerEffect(on: true, mode: bmMultiply, opacity: 60, color: 0xFF000000'u32, angle: 120,
+                                          distance: 14, size: 24)
+  for (kind, args) in [("Curves", @[3.0, 0, 0, 128, 140, 255, 255, 2, 0, 0, 255, 255, 2, 0, 0, 255, 255, 2, 0, 0, 255, 255]),
+                       ("Hue/Saturation", @[0.0, 10, 12, 0] & newSeq[float](18)), ("Invert", newSeq[float]()),
+                       ("Curves", @[3.0, 0, 0, 128, 120, 255, 255, 2, 0, 0, 255, 255, 2, 0, 0, 255, 255, 2, 0, 0, 255, 255])]:
+    let L = q.newAdjustmentLayer(Adjustment(kind: kind, args: args))
+    if kind == "Invert": L.opacity = 15
+  for at in [@[1, 2, 3], @[6, 7], @[11, 12]]:
+    discard q.groupLayers(at.mapIt(min(it, q.layers.high)), "Group")
+  echo "4K: ", q.layers.len, " layers, ", rssMb(), " MB in use"
+  bench("4K: composite, the whole image", 3):
+    q.markAll()
+    q.updateComposite()
+  for side in [20, 256]:
+    bench("4K: composite after a change of " & $side & " x " & $side, 20):
+      q.markDirty(rect(1900, 1000, side, side))
+      q.updateComposite()
+  q.cur = 0
+  bench("4K: a brush stroke of 200 points, 100 px", 2):
+    q.beginStep("Brush")
+    var s = q.beginStroke(PaintOpts(tool: tkBrush, color: 0xFFFF0000'u32, opacity: 100), softTip(100), 300, 300)
+    for k in 1 .. 200:
+      s.strokeTo(300 + k.float * 16, 1000 + 600 * sin(k.float / 14))
+      q.updateComposite()
+    s.endStroke()
+    q.endStep()
+  bench("4K: Gaussian Blur 20 px, a layer", 2):
+    q.beginStep("Blur")
+    q.applyFilter(60, gaussianBlur(20))
+    q.endStep()
+  bench("4K: undo and redo of it", 3):
+    q.undo()
+    q.redo()
+  bench("4K: Unsharp Mask, a layer", 2):
+    q.beginStep("Sharpen")
+    q.applyFilter(30, unsharpMask(80, 4, 2))
+    q.endStep()
+  bench("4K: flattened copy", 2):
+    discard q.flattened()
+  bench("4K: Image Size, a half (and undone)", 1):
+    q.snapStep("Image Size")
+    q.imageSize(q.w div 2, q.h div 2)
+    q.endStep()
+    q.undo()
+  let f = getTempDir() / "retro-bench-4k"
+  bench("4K: save .rpd", 1): q.saveRpd(f & ".rpd")
+  bench("4K: open .rpd", 1): discard loadRpd(f & ".rpd")
+  bench("4K: save .psd", 1): q.savePsd(f & ".psd")
+  bench("4K: open .psd", 1): discard loadPsd(f & ".psd")
+  bench("4K: a .png of it", 1): q.exportPicture(f & ".png", defaultExport(efPng))
+  if fileExists(f & ".psd"): echo "4K: its .psd ", getFileSize(f & ".psd") div 1_000_000, " MB"
+  bench("4K: 16 bits: composite, the whole image", 2):
+    if q.depth != 16: q.setDepth(16)
+    q.markAll()
+    q.updateComposite()
+  for e in [".rpd", ".psd", ".png"]: removeFile(f & e)

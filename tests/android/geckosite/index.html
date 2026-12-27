@@ -1,0 +1,27 @@
+<!doctype html><meta name=viewport content="width=device-width"><title>Page</title>
+<style>body{font:18px sans-serif;margin:16px}button,input,select{font-size:20px;padding:10px;margin:6px}.l{height:60px}</style>
+<input id=text placeholder="type here"><select id=list><option>One<option>Two<option>Three</select>
+<input type=date id=date><button id=ask onclick="say('confirm '+confirm('Sure?'))">Confirm</button>
+<button id=name onclick="say('prompt '+prompt('Name?','x'))">Prompt</button>
+<button id=win onclick="window.open('two.html','w')">Window</button>
+<a id=file href="file.bin" download>Download</a>
+<video id=v src=v.webm width=160 height=90 loop muted preload=metadata></video>
+<img src="http://keptout.invalid/x.png" alt="">
+<div id=lines></div>
+<script>
+const say = x => window.retro && retro.post(x);
+for (let i = 0; i < 60; i++) { const e = document.createElement("div"); e.className = "l"; e.textContent = "Line " + i; lines.append(e); }
+text.oninput = () => say("typed " + text.value);
+list.onchange = () => say("chose " + list.value);
+date.onchange = () => say("date " + date.value);
+addEventListener("scroll", () => say("scroll " + Math.round(scrollY)));
+addEventListener("message", e => say("message " + e.data));
+// (where each control is, in the screen's pixels from the page's corner)
+addEventListener("load", () => setTimeout(() => {
+  for (const id of ["text", "list", "date", "ask", "name", "win", "file"]) {
+    const r = document.getElementById(id).getBoundingClientRect(), k = devicePixelRatio;
+    // (the date: its own small picture, at its end)
+    say("at " + id + " " + Math.round((id === "date" ? r.right - 24 : r.left + r.width / 2) * k) + " " + Math.round((r.top + r.height / 2) * k));
+  }
+}, 300));
+</script>

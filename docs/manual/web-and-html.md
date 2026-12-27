@@ -161,7 +161,9 @@ In the page: `retro.post("text")` to the app, and
 whether Back and Forward can go. While a menu or a dialog of the app is
 over it, the view steps aside and the widget shows a picture of the page
 as it last was, so the menu is drawn over the page as over any control;
-a click in the app takes the keyboard back from it.
+a click in the app takes the keyboard back from it. On Android nothing
+steps aside: the page lies under the app's picture, and a finger on it goes
+to the page itself, without the app in between.
 
 The page is part of the app, as a page in a browser is part of the
 browser:
@@ -188,8 +190,23 @@ webDesktopMode("tab1", true)                 # a computer's pages; webProfile("t
 if wcProfiles in webCapabilities(): discard  # what the engine here can do
 ```
 
+A window a page opens can be the page the engine has made for it, which knows the page that opened it:
+sign-in windows need that. `webEvents` is for the pages that are not drawn this frame, and a page's video can
+fill its view alone, for a small window of the app's:
+
+```nim
+for i, u in ev.windows: tabs.add (key: ev.windowKeys[i], url: u)   # draw it with that key: that very page
+for t in tabs.mitems:                        # the tabs behind: their titles, downloads, sound
+  if t.key != shown: t.title = webEvents(t.key).title
+webVideoAlone("tab1")                        # the best video of the page, alone in it (false: the page again)
+if ev.alone.w > 0: floating = ev.alone       # its size, once it is there
+```
+
 `useWebEngine("gecko")` with `import retro_geckoview` (packages/; Android, arm64) shows every page
-with GeckoView, Firefox's engine: profiles kept apart, private pages, tracking protection.
+with GeckoView, Firefox's engine: profiles kept apart, private pages, tracking protection. What a page
+asks -- one of a list, a date, a file, a name and a password -- comes in the kit's own dialogs; add-ons with
+their buttons, passwords kept, pages translated, and why one did not open (`geckoPage(key).error`) are in
+the package's README.
 
 A browser's own keys stay its own while a page has the keyboard (0.99.33; WebKitGTK, Android's
 WebView, GeckoView), and an engine that says when its page changed is asked only then:
@@ -197,7 +214,7 @@ WebView, GeckoView), and an engine that says when its page changed is asked only
 ```nim
 webAppKeys(["Ctrl+L", "Ctrl+K", "F9", "Ctrl+T"])   # once: hotkeyPressed("Ctrl+L") sees them
 webSuspend("tab3")                                  # WebKitGTK: its process let go, about 100 MB
-geckoTracking(gtStrict); geckoInstallExtension(url) # retro_geckoview 0.2
+geckoTracking(gtStrict); geckoInstallExtension(url) # retro_geckoview
 ```
 
 A script of the app's can go into every page a view shows, before the

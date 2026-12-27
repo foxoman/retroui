@@ -48,8 +48,6 @@ nothing -- thirty of them are counted at it in CI (`tools/restallocs.sh`).
 | [dial](#dial) | Dial: a timer, alarms, a stopwatch and world clocks -- one file, and the speed log's own app |
 | [reel](#reel) | Reel: the photo library as a strip flat in the middle that bends away into a narrow neck at both sides -- one file ([lesson 21](../tutorials/21-reel/) teaches its parts) |
 | [dhakira](#dhakira) | Dhakira: an honest memory monitor, with real swap for rooted phones -- the kit's dashboard parts, its own scheme, a service, a tile and a widget, one file |
-| [ramsatv](#ramsa-tv) | Ramsa TV, an IPTV player for phones, tablets and TV boxes (a folder of its own; GPL-3) |
-| [nowplaying](#now-playing) | Now Playing: what any app on the phone plays, as a record that turns, floating over the other apps (a folder of its own) |
 | [bmi](#bmi-studio) | BMI Studio, a window with a look of its own in the Glass look: the example of changing controls by their options |
 | [higdesk](#retro-report-and-retro-groceries) | Retro Report: the desktop app of the [interface guidelines](../docs/hig.md) |
 | [higphone](#retro-report-and-retro-groceries) | Retro Groceries: the phone app of the interface guidelines |
@@ -62,34 +60,26 @@ nothing -- thirty of them are counted at it in CI (`tools/restallocs.sh`).
 | [keys](#keys) | Keys: an English and Arabic keyboard for Android made of the kit's own buttons, and the page that turns it on |
 | [appfont](#two-scripts) | Two Scripts: a card in Arabic and English in the one font the app carries, saved as a picture into the user's Pictures (a folder of its own) |
 
-Three of them are apps people use, as they are released, each the app that found what
-the kit's releases since 0.99.9 mended -- read them to see how a whole app is put together on a
-phone: Dial (`dial.nim`), Ramsa TV (`ramsatv/`) and Now Playing (`nowplaying/`). The two in a
-folder of their own build from it: `nim c -r -d:release examples/ramsatv/ramsatv.nim`. The kit and
-every example are MIT, but Ramsa TV: its folder is GPL-3 (its `LICENSE`), because it carries
-FFmpeg's sound decoders, built for it. Their tests run from their own folders too (each `tests/`
-has a `config.nims` that finds the kit). Their sources are these: Dial 2.17, Now
-Playing 2.7.2 -- its own repository a release of this folder --, and Ramsa TV's, its New Block
-dialog no longer opened at every start. Dial 2.18: its small style's warm line takes
-the speed meter's words too (no page's first frame makes a glyph now); Now Playing 2.7.3, a
-rebuild on 0.99.24 (its version, its build's code 32). Now Playing 2.10.1, its own
-repository's 2.8.0 to 2.10.1 taken whole: the Card style (small, and tall with its cover), lyrics
-and the artist's songs (looked up on the web only once turned on: `online.nim`), the glass's lip,
-a new track's cover asked for again, the card's cover alive, Motion, Sleep, Source and the time
-left (its build's code 38). Now Playing 2.12.2, taken whole again: every control of the card a small
-pane of glass, covers as large as a tablet shows them, low latency.
+Dial (`dial.nim`) is an app people use, as it is released, one of those that found what the kit's
+releases since 0.99.9 mended -- read it to see how a whole app is put together on a phone. Four more
+have repositories of their own: [Qaws](https://github.com/foxoman/qaws), a browser for tablets on
+Firefox's engine (its glue in Java became the kit's `retro_geckoview`);
+[Ramsa TV](https://github.com/foxoman/ramsa), an IPTV player of many pages, its readers on worker
+threads, FFmpeg's sound decoders carried (GPL-3: read it, do not copy it into an MIT app);
+[Now Playing](https://github.com/foxoman/nowplaying), media sessions, the floating window, glass
+over the wallpaper; [Jamra](https://github.com/foxoman/Jamra), a Hacker News reader on every system
+and the web. Ramsa TV and Now Playing were folders here until 0.99.52.
 
-At rest (no dialog open either: `nodialog`; Ramsa TV's start checked so in CI): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
+At rest (no dialog open either: `nodialog`): hello, notepad, sevenguis, bmi, skinned, invoice, ledger, charts, Android APIs,
 Retro Mail, Native APIs, Retro Podcast, Communicator, Tasks, Grow, Retro Music, the site, Retro DNS,
-the gallery, the HIG desk and phone, Star Catch, Now Playing, Dial, Retro Board, Retro Atelier,
+the gallery, the HIG desk and phone, Star Catch, Dial, Retro Board, Retro Atelier,
 Retro Files and Task Manager draw a frame with nothing changed without one allocation -- CI holds
 them to it (`tools/restallocs.sh`; Retro Atelier as `photo~20`, settled 20 seconds: its start
 looks through the system's fonts). Retro Files asks the folder's date and the disk's free space of
 a local disk in place (`stat`, `statvfs`: nothing made), of a network drive on a thread as before
 (one that does not answer holds up nothing); Task Manager makes its Performance page's lists once
-a sample, and its sample's new texts are all it makes. Retro Navigator and Ramsa TV make none
-either, counted here but not in CI: Navigator's page needs WebKitGTK and Ramsa TV's lists the
-network. speed shows how fast its frames are: drawn 120 times on purpose, its numbers change each
+a sample, and its sample's new texts are all it makes. Retro Navigator makes none
+either, counted here but not in CI: its page needs WebKitGTK. speed shows how fast its frames are: drawn 120 times on purpose, its numbers change each
 time.
 
 Beside them: the Retro Player (`src/retroplayer.nim`, `nimble player`)
@@ -348,7 +338,8 @@ carried in it: `retroui/dastkhat`); Preferences > Type > Your Font Folders
 adds a folder of your own fonts on any system (`retroui/fontfolders`), and
 Type > Get Google Fonts every family of Google Fonts, the Arabic ones
 first. A Photoshop document says as it opens what it kept to change, what
-became pixels and which of its fonts this device has not. Closing a
+became pixels and which of its fonts this device has not; saved with nothing
+changed it is the same file, byte for byte. Closing a
 document with changes not saved asks, saves -- Save As waited for -- and
 closes, one step after another (`retroui/flows`).
 
@@ -357,7 +348,10 @@ conversation with an AI service of your own (Edit > AI Connector: a local
 Ollama or LM Studio, or a service online) that does what you ask with
 Retro Atelier's tools -- type and shapes added, layers set, a selection
 made, any menu command run -- asking before each change, and one step to
-undo. **Generate Image**, **Generative Fill** (the selection made again as
+undo. It finds a command or a filter by a word, sets a filter's settings by
+their names, and does several things at once, all or none; an agent outside
+the app (`RETRO_DRIVE`, `retrokit mcp`) has the same tools and a look at the
+picture. **Generate Image**, **Generative Fill** (the selection made again as
 you describe it, or filled from what is round it to take something away)
 and **Generative Expand** (the canvas grown, what is new made to carry the
 picture on) go through your image service, each on a new layer. The
@@ -1482,58 +1476,6 @@ allocates nothing at rest.
 ```sh
 nim c -r -d:release -d:useMalloc examples/reel.nim
 retroapk examples/reel.nim --name:"Reel" --id:net.foxoman.reel
-```
-
-## Ramsa TV
-
-![Ramsa TV on a tablet: Home, a series at the top, the playlists under it](../docs/examples/ramsatv.png)
-
-`ramsatv/` is an IPTV player for Android phones, tablets and TV boxes, for your own playlists:
-an M3U link or file, an Xtream Codes account, a Stalker portal. It comes with no channels.
-Ramsa TV 2.14.5 is its first public release: free, for Android 7.0 and later (arm64), GPL-3.0; this
-folder is an earlier one of it, to read and to build.
-Live channels in groups, films and series as a film service lays them out (posters the finger
-slides, a title's card, its page), the guide, catch-up, recordings, your channels, a search
-everywhere, picture in picture, a TV's remote. It is a whole app of many pages:
-`ramsatv.nim` with its parts included from `app/`, and `tvdata.nim` -- the playlists' readers,
-run on worker threads (`retroui/jobs`), tested without a screen (`ramsatv/tests/test_parsers.nim`).
-
-On Android its player is the kit's (`packages/retro_exoplayer`, Media3), with FFmpeg's sound
-decoders for AC-3, DTS and TrueHD carried in `glue/lib/` and the script that builds them in
-`glue/ffmpeg/` (the sources it is built from are in its README). That is why this folder is
-under the GPL, version 3, and the rest of the kit MIT. Film details come from TMDB and OMDb only
-with your own keys, typed in the app. (The kit's 0.99.37) A title's thumbs up and down, once
-chosen, carry the icons' check (`nfCheck`), and its keys' test lines a check and a cross:
-no text in it brings FreeSerif in.
-
-```sh
-nim c -r -d:release --threads:on examples/ramsatv/ramsatv.nim
-nim c -r --path:src examples/ramsatv/tests/test_parsers.nim
-retroapk examples/ramsatv/ramsatv.nim --name:"Ramsa TV" --id:net.foxoman.ramsatv \
-  --icon:examples/ramsatv/icon.png --icon-fg:examples/ramsatv/icon-fg.png --icon-bg:#E01E3C \
-  --banner:examples/ramsatv/banner.png --cleartext --pip --tv --widget --java:examples/ramsatv/glue
-```
-
-## Now Playing
-
-![Now Playing's tall card four times: the cover across its top, the lyrics as they are sung, the artist's songs, and on glass over the wallpaper; under each the track, its slider and its buttons of glass](nowplaying/preview.png)
-
-`nowplaying/` shows what any app on the device plays -- music or a video -- read from the
-system's media sessions (`retroui/mediasession`): the title, the artist, the artwork, where it
-is; its buttons, its slider and the volume sent back to the app that plays. Given Android's
-two permissions it is a small window that floats over the other apps (`retroui/floating`), of
-the kit's glass (`glassMaterial`) over the wallpaper, blurred (`wallpaperPicture`): a card that
-grows tall when its cover is pressed, with the lyrics and the artist's songs, or a pill with a record. The record
-and the artwork are drawn with the kit's shapes and turned pictures, on the GPU where frames are;
-nothing is made again each frame. On a Linux desktop it shows the MPRIS players, on Windows the
-system's media sessions. (The kit's 0.99.39) The slider's two times are written in place: on a
-desktop with a session D-Bus they were eight strings a frame at rest.
-
-```sh
-nim c -r -d:release examples/nowplaying/nowplaying.nim      # NOWPLAYING_DEMO=1: a made-up player
-nim c -r --path:src examples/nowplaying/tests/test_player.nim
-retroapk examples/nowplaying/nowplaying.nim --name:"Now Playing" --id:net.foxoman.nowplaying \
-  --icon:examples/nowplaying/icon.png
 ```
 
 ## BMI Studio

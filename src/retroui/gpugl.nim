@@ -608,6 +608,17 @@ proc glUpdateTexture(t: Tex; kind: TexKind; x, y, w, h: int; data: pointer) {.ni
   gl.pixelStorei(GL_UNPACK_ALIGNMENT, 4)
   gl.bindTexture(GL_TEXTURE_2D, 0)
 
+proc glAsPicture(t: Tex): bool {.nimcall.} =
+  ## (0.99.52) A target read as the bitmaps are, blue first: the texture says so to who reads it
+  ## (OpenGL ES 3, OpenGL 3.3); what draws into it does not see it.
+  if not glsl3 or GLuint(t) == 0: return false
+  gl.activeTexture(GL_TEXTURE0 + 3)
+  gl.bindTexture(GL_TEXTURE_2D, GLuint(t))
+  gl.texParameteri(GL_TEXTURE_2D, GLenum(0x8E42), GLint(0x1905))     # (SWIZZLE_R: BLUE)
+  gl.texParameteri(GL_TEXTURE_2D, GLenum(0x8E44), GLint(0x1903))     # (SWIZZLE_B: RED)
+  gl.bindTexture(GL_TEXTURE_2D, 0)
+  true
+
 proc glFreeTexture(t: Tex) {.nimcall.} =
   var id = GLuint(t)
   if id == 0: return
@@ -1010,7 +1021,7 @@ proc glBackend(): GpuBackend {.nimcall.} =
              bufferAge: glBufferAge, begin: glBegin, newTexture: glNewTexture, updateTexture: glUpdateTexture,
              freeTexture: glFreeTexture, target: glTarget, clip: glClip, clear: glClear, draw: glDraw,
              drawInst: glDrawInst,
-             copyOut: glCopyOut, fx: glFx, effect: glEffect, canPass: glCanPass, readBack: glReadBack, present: glPresent, trim: glTrim,
+             copyOut: glCopyOut, fx: glFx, effect: glEffect, asPicture: glAsPicture, canPass: glCanPass, readBack: glReadBack, present: glPresent, trim: glTrim,
              drawCalls: proc (): int {.nimcall.} = glCalls, warm: glWarm)
 
 when not tinyNoGl: gpuBackendMakers[gaGl] = glBackend   # (0.99.47: not in a tiny program, unless it asks)

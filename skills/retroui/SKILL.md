@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.47: `tools/skillnames.py` checks each name in it against the kit. This file has the rules, a first app and three recipes; the
+This skill is for 0.99.52: `tools/skillnames.py` checks each name in it against the kit. This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
 ## Read the latest docs first
@@ -58,8 +58,8 @@ code under its control, `var` lines at the top -- and never write a file it hold
 6. A control of your own: `let r = place(w, h)`, `let h = interact(idOf("dial"), r)`, draw with
    the kit's shapes, `accessNode(arSlider, "Volume", $v)` so a screen reader and a script find it.
    **One that is dragged takes `drags = true`** (`interact(id, r, drags = true)`): without it a
-   finger that moves a few pixels pans the page under it and `h.dragging` goes false -- on a
-   phone only; the mouse drags fine.
+   finger that moves pans the page and `h.dragging` goes false, on a phone only. One dragged
+   one way, a slider: `if h.dragsAlong(id): ...` (a swipe the other way scrolls the page).
 7. Change how a control looks with its options, a look, a scheme or a `ControlStyle` -- never by
    drawing it by hand (it loses the keys, the focus and the screen reader). A dashboard's parts
    are the kit's (`retroui/dashboard`): `surfaceCard`, `ringProgress`, `statTile`,
@@ -230,10 +230,11 @@ Whole apps to read before you write one (in the kit's `examples/`): `dial.nim` -
 app in one file: four pages, alarms with the app closed, the speed log; `dhakira.nim` --
 a dashboard on the kit's parts, pages that slide and rise in, root through `runAsRoot`, the
 kernel's numbers from `sysmon`, nothing hand-drawn; `navigator.nim` -- a browser: tabs in a
-sidebar, split view, a command palette, a peek window, tabs asleep, the engine chosen; `ramsatv/` -- an app of
-many pages: an IPTV player, its readers on worker threads, memos, picture in picture, a TV's remote
-(GPL-3: read it, do not copy it into an MIT app); `nowplaying/` -- media sessions, the floating
-window, glass over the wallpaper.
+sidebar, split view, a command palette, a peek window, tabs asleep, the engine chosen. In
+repositories of their own (github.com/foxoman/…): `ramsa` -- an app of many pages: an IPTV player,
+its readers on worker threads, memos, picture in picture, a TV's remote (GPL-3: read it, do not copy
+it into an MIT app); `nowplaying` -- media sessions, the floating window, glass over the wallpaper;
+`qaws` -- a tablet's browser on GeckoView; `Jamra` -- a reader on every system and the web.
 
 ## Check your work
 

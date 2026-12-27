@@ -550,6 +550,7 @@ module retroui/business
   proc splitNext()
   proc today(): Date
   proc treeClicked(): string
+  proc typeNumber(id: Id; v: var int; w: int; lo: int; hi: int; start: bool): bool
   proc valid(d: Date): bool
   proc weekday(d: Date): int
   template branch(label: string; expanded: var bool; body: untyped)
@@ -584,6 +585,7 @@ module retroui/busy
   proc busyTick()
   proc busyTickCheck()
   proc endBusy(cancel = false)
+  proc handOver()
   proc markUiThread()
   proc onUiThread(): bool
   proc setStrict(on: bool)
@@ -1097,6 +1099,7 @@ module retroui/core
   proc dragCopies(): bool
   proc dragFilesOut(paths: seq[string]; move = false): bool
   proc dragging(kind = ""): bool
+  proc dragsAlong(hit: Hit; id: Id; way = dwAcross): bool
   proc drawComposed(x: int; y: int; h: int; area: Rect; ink: Color; paper: Color; style = TextStyle())
   proc drawLabel(x: int; y: int; label: string; c: Color; bold = false)
   proc drawLabel(x: int; y: int; label: string; c: Color; st: TextStyle)
@@ -1262,7 +1265,7 @@ module retroui/core
   proc onRest(p: proc () {.nimcall.}; last = false)
   proc onScreen(r: Rect): bool
   proc openLink(url: string): bool
-  proc overView(key: string; r: Rect)
+  proc overView(key: string; r: Rect; keys = false)
   proc overlayBars(): bool
   proc padded(v: int; width = 2): Padded
   proc pageMoving(): bool
@@ -1396,7 +1399,7 @@ module retroui/core
   proc unbufferedTouchNow(on: bool)
   proc underFocus(key: string)
   proc underHasKeys(): string
-  proc underView(key: string; r: Rect)
+  proc underView(key: string; r: Rect; keys = false)
   proc unifiedFrameEnds()
   proc unifiedTitleBar(): bool
   proc upright(): bool
@@ -1475,6 +1478,7 @@ module retroui/core
   type Decimal
   type DesktopSystem enum: dsMacos dsWindows dsLinux
   type DragInfo fields: active kind items label glyph source files moveFiles
+  type DragWay enum: dwAcross dwUpDown
   type DropState enum: dsNone dsOver dsDropped
   type FoldPosture enum: fpNone fpFlat fpTabletop fpBook
   type FoldState fields: posture hinge separating
@@ -1836,11 +1840,13 @@ module retroui/devicemodel
   proc deviceAsk(path: string; system: string; user: string; maxTokens = 512; temperature = 0.3; onDone: proc () {.closure.} = nil): Job[string]
   proc deviceEmbed(path: string; texts: openArray[string]; stop: proc (): bool {.closure, gcsafe.} = nil): seq[seq[float32]]
   proc deviceFetch(path: string; body: string; onDone: proc () {.closure.} = nil): Job[HttpResponse]
+  proc deviceModelsHeld(): int
   proc devicePartial(): string
   proc queryText(task: string; query: string): string
   proc releaseDeviceModels()
   proc toolsText(tools: JsonNode): string
   proc turnsOf(req: JsonNode): seq[ChatTurn]
+  var deviceModelRest
 
 module retroui/diagrams
   proc addParts(d: Doc; parts: seq[DiagramPart]): seq[Layer]
@@ -2583,6 +2589,7 @@ module retroui/frameprof
   proc stopTrace()
   proc summary(frames: openArray[FrameProfile]): tuple[spans: seq[SpanSummary], counters: seq[CountSummary]]
   proc threadCpuNs(): int64
+  template profOn(): bool
   template profiled(name: string; body: untyped)
   type CountSummary
   type FrameCount fields: frames totalMs maxMs over16 over33 over50 workMs maxWorkMs late lateTwice refreshHz firstHz
@@ -2596,7 +2603,6 @@ module retroui/frameprof
   var frameWatchers
   var glyphsMadeHook
   var memoryReportHook
-  var profOn
   var profPage
   var profState
   var systemRefreshHz
@@ -2778,6 +2784,7 @@ module retroui/gfx
   proc fillContours(contours: openArray[seq[(float, float)]]; c: Color; ox = 0.0; oy = 0.0; k = 1.0)
   proc flatUnder(r: Rect; c: var Color; before = -1; holes = false): bool
   proc fontsAheadWaiting(): int
+  proc fontsSerial(): uint64
   proc forgetRoundedOnce()
   proc framePicture(): Bitmap
   proc framePictureRead(): tuple[done: bool, picture: Bitmap]
@@ -2802,6 +2809,7 @@ module retroui/gfx
   proc gpuHolds(b: Bitmap): bool
   proc gpuImage(key: uint64; w: int; h: int; px: ptr UncheckedArray[uint32]; changed: Rect; whole = false)
   proc gpuInkImage(key: uint64; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; clear = true): bool
+  proc gpuLetGo(b: Bitmap)
   proc gpuMaxTextureSize(): int
   proc gpuMode(): GpuMode
   proc gpuPassesArrived(): bool
@@ -2859,6 +2867,7 @@ module retroui/gfx
   proc patchRoundRect(i: int; r: Rect; radius: float; c: Color; width = 0.0; smooth = smoothCorners)
   proc patchSoftRect(i: int; r: Rect; radius: float; blur: float; c: Color)
   proc pictureOf(r: Rect; body: proc (); back = Color()): Bitmap
+  proc pictureOnGpu(body: proc (); into: Bitmap = nil): Bitmap
   proc pictureReaderFor(path: string): PictureReader
   proc pieSlice(cx: float; cy: float; r: float; a0: float; a1: float; c: Color)
   proc pixelIconAt(r: Rect; glyph: string; disabled = false)
@@ -3163,7 +3172,8 @@ module retroui/glue
   proc closeGlueView(key: string)
   proc glueCall(target: string; what: string; args: varargs[string]): string
   proc gluePostAddress(): pointer
-  proc glueView(key: string; r: Rect; under = false)
+  proc glueView(key: string; r: Rect; under = false; keys = false)
+  proc liesOver(key: string): bool
   proc onGlue(channel: string; handler: proc (event, data: string) {.closure.})
 
 module retroui/gluemarks
@@ -3194,7 +3204,7 @@ module retroui/gpubackend
   type Blend enum: blOver blCopy blKeepOut blAdd
   type FxPass enum: fxBlit fxDown fxBox fxGlass fxCopy fxCut fxLens fxMaterial
   type GpuApi enum: gaGl gaVulkan gaMetal gaD3D12 gaD3D11 gaWebGpu
-  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw drawInst copyOut fx canPass readBack present trim drawCalls warm video effect
+  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw drawInst copyOut fx canPass readBack present trim drawCalls warm video effect asPicture
   type GpuBackendMaker
   type GpuEffect fields: id info es100 es300 spirv msl hlsl wgsl cpu
   type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor etc2 instances
@@ -3540,6 +3550,7 @@ module retroui/htmlview
   proc webDesktopMode(key: string; on: bool)
   proc webEmit(key: string; event: string; value: JsonNode = newJNull())
   proc webEngineNames(): seq[string]
+  proc webEvents(key: string): lent WebEvent
   proc webFind(key: string; text: string; forward = true)
   proc webFindClear(key: string)
   proc webFocus(key: string)
@@ -3570,6 +3581,7 @@ module retroui/htmlview
   proc webSuspended(key: string): bool
   proc webTrust(key: string; origins: openArray[string])
   proc webUserAgent(key: string; agent: string)
+  proc webVideoAlone(key: string; on = true)
   proc webView(url: string; height = -1; key = ""; engine = webEngine; under = false; engineName = webEngineChosen; inFrame = false; radius = 0.0): lent WebEvent
   proc webZoom(key: string; zoom: float)
   type HtmlEvent fields: link hover wantedImages selected selection picked
@@ -3577,8 +3589,8 @@ module retroui/htmlview
   type HtmlPageInfo fields: height right text words links images wantedImages
   type WebCall fields: key name args
   type WebEngine enum: weAuto weSystem weKit
-  type WebEngineProcs fields: available show hide close suspend nav run allow take snap permit mute autoplay focus shutdown frames frame picture input restore find setting rules inject caps place sleep cut told
-  type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen ready favicon security windows menu findCurrent findTotal
+  type WebEngineProcs fields: available show hide close suspend nav run allow take snap permit mute autoplay focus shutdown frames frame picture input restore find setting rules inject caps place sleep alone cut told
+  type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen ready favicon security windows windowKeys menu findCurrent findTotal alone
   type WebHandler
   type WebResult fields: id value error
   var useSystemWebView
@@ -4641,7 +4653,7 @@ module retroui/mobile
   proc settingChoice(title: string; options: openArray[string]; v: var int; detail = ""; enabled = true): bool
   proc settingCombo(title: string; options: openArray[string]; v: var int; detail = ""; enabled = true): bool
   proc settingLink(title: string; detail = ""; glyph = nfChevronRight; enabled = true): bool
-  proc settingSlider(title: string; v: var int; lo: int; hi: int; detail = ""; suffix = ""; enabled = true): bool
+  proc settingSlider(title: string; v: var int; lo: int; hi: int; detail = ""; suffix = ""; enabled = true; usual = low(int)): bool
   proc settingToggle(title: string; v: var bool; detail = ""; enabled = true): bool
   proc sheetCard(open: bool; h: int; key = ""; aboveKeyboard = true; within = Rect()): tuple[r: Rect, t: float]
   proc sheetFace(r: Rect)
@@ -4665,7 +4677,7 @@ module retroui/mobile
   proc texture(r: Rect; kind: Texture; tint = Color(); lineH = 0)
   proc timeWheels(h: var int; m: var int; minuteStep = 1; hours12 = false; enabled = true): bool
   proc typingBubble(what = ""; kind = bkTheirs)
-  proc vslider(v: var int; lo: int; hi: int; h = 0; label = ""; enabled = true): bool
+  proc vslider(v: var int; lo: int; hi: int; h = 0; label = ""; enabled = true; usual = low(int)): bool
   proc wheelPicker(count: int; item: proc (i: int): string; sel: var int; rows = 5; w = 0; enabled = true; key = ""; label = ""): bool
   proc wheelPicker(items: openArray[string]; sel: var int; rows = 5; w = 0; enabled = true; key = ""; label = ""): bool
   proc wheelRowH(): int
@@ -4754,7 +4766,7 @@ module retroui/morecontrols
   proc accordionHeader(title: string; index: int; open: var int): bool
   proc autocomplete(s: var string; choices: openArray[string]; w = 0; rows = 6; enabled = true): bool
   proc hideSnackbar()
-  proc knob(v: var int; lo: int; hi: int; size = 0; label = ""; enabled = true): bool
+  proc knob(v: var int; lo: int; hi: int; size = 0; label = ""; enabled = true; usual = low(int)): bool
   proc led(on: bool; label = ""; c = Color())
   proc menuButton(label: string; items: openArray[string]; w = 0; enabled = true): int
   proc pill(text: string; c = Color(); glyph = "")
@@ -5511,6 +5523,7 @@ module retroui/parallel
   proc threadCount(): int
   template drawingRows(n: int; y: untyped; body: untyped)
   template parallelChunks(n: int; lo: untyped; hi: untyped; body: untyped)
+  template parallelPieces(n: int; grain: int; lo: untyped; hi: untyped; body: untyped)
   template parallelRows(n: int; y: untyped; body: untyped)
   var deviceHot
 
@@ -6005,6 +6018,7 @@ module retroui/photo
   proc historyBytes(d: Doc): tuple[total, ram: int]
   proc historyInMemory(d: Doc): float
   proc historyStates(d: Doc): seq[string]
+  proc holdHistory(d: Doc; on: bool)
   proc imageSize(d: Doc; nw: int; nh: int; how = rsBicubic; dpi = 0.0)
   proc inIsolation(d: Doc; L: Layer): bool
   proc insertLayer(d: Doc; L: Layer; above = -1)
@@ -6060,6 +6074,8 @@ module retroui/photo
   proc mipLevel(d: Doc; level: int): tuple[px: ptr UncheckedArray[uint32], w, h: int]
   proc mix(a: uint32; b: uint32; t: float): uint32
   proc mixAlpha(a: uint32; b: uint32; t: float): uint32
+  proc modified(d: Doc): bool
+  proc modified=(d: Doc; on: bool)
   proc moveBlock(d: Doc; i: int; gap: int; depth = -1): bool
   proc moveLayer(d: Doc; i: int; to: int)
   proc moveSelection(d: Doc; src: openArray[uint8]; dx: int; dy: int)
@@ -6174,6 +6190,7 @@ module retroui/photo
   proc statePixels(d: Doc; L: Layer; k: int): seq[uint32]
   proc stats(h: Histogram; ch: int): tuple[mean, sd: float, median: int]
   proc stepOpen(d: Doc): bool
+  proc stillModified(d: Doc; was: bool)
   proc storyHead(d: Doc; L: Layer): Layer
   proc strokeSelection(d: Doc; c: uint32; width: int; location = 1; opacity = 100; mode = bmNormal)
   proc styleIndex(list: seq[TextStyleDef]; name: string): int
@@ -6260,7 +6277,7 @@ module retroui/photo
   type ColorMode enum: cmBitmap cmGray cmIndexed cmRGB cmCMYK cmLab cmDuotone cmMultichannel
   type CompState fields: uid visible x y opacity fill mode fx
   type DistributeHow enum: dsTop dsVCenter dsBottom dsLeft dsHCenter dsRight dsHSpace dsVSpace
-  type Doc fields: opened w h dpi exposure viewGamma depth mode palette layers cur sel selVer alphas paths curPath channelsOn viewChannel duotone spots spotBase proof blindView icc gamutWarning quickMask patternPreview editMask maskLayer comp dirty ver name path format modified info undoSteps redoSteps stepsMade maxUndoBytes snapshots historyCut guides boards boardCur boardsVer boardFirst boardFacing grown comps frames frameCur animLoop charStyles paraStyles objectStyles tableStyles cellStyles graphicStyles bookmarks spotInks inkSettings sepView overprintView conditions sepCache opCache transition live liveVer liveSel pageLabel pageTotal jumps spine flowIn perspective rawText refPages heads drawMode drawInto isolated pixelAlign
+  type Doc fields: opened w h dpi exposure viewGamma depth mode palette layers cur sel selVer alphas paths curPath channelsOn viewChannel duotone spots spotBase proof blindView icc gamutWarning quickMask patternPreview editMask maskLayer comp dirty ver name path format source info undoSteps redoSteps stepsMade maxUndoBytes snapshots historyCut guides boards boardCur boardsVer boardFirst boardFacing grown comps frames frameCur animLoop charStyles paraStyles objectStyles tableStyles cellStyles graphicStyles bookmarks spotInks inkSettings sepView overprintView conditions sepCache opCache transition live liveVer liveSel pageLabel pageTotal jumps spine flowIn perspective rawText refPages heads drawMode drawInto isolated pixelAlign
   type DocBookmark fields: title dest level
   type DrawMode enum: dmNormal dmBehind dmInside
   type FieldSpec fields: kind name value exportValue choices tooltip multiline required readOnly password caption action
@@ -6607,6 +6624,7 @@ module retroui/photofiles
   proc bigPictureSize(path: string): tuple[w, h: int]
   proc blendOfKey(k: string): BlendMode
   proc convertProfile(d: Doc; to: IccProfile)
+  proc copyWhole(source: string; path: string)
   proc defaultExport(f: ExportFormat): ExportOptions
   proc docOfLayeredTiff(data: string; name = "Untitled"): Doc
   proc docOfPsd(p: sink PsdDoc; name = "Untitled"): Doc
@@ -6632,6 +6650,7 @@ module retroui/photofiles
   proc profileName(d: Doc): string
   proc psdOf(d: Doc; composite = true): PsdDoc
   proc psdPreview(path: string; maxW = 512; maxH = 512): Bitmap
+  proc sameFile(d: Doc): string
   proc savePsd(d: Doc; path: string)
   proc smartOfPsd(P: PsdLayer; p: PsdDoc): SmartData
   proc textOfEngine(e: EngineValue; tr: array[6, float]; desc: PsdValue; warp: PsdValue): TextData
@@ -9716,7 +9735,7 @@ module retroui/uirelays/screen
   type ScreenLayout fields: width height pitch scaleX scaleY uiScale fullScreen safeTop safeBottom safeLeft safeRight touch
   type SurfaceRelays fields: lockSurface presentSurface dropSurface
   type TextExtent fields: w h
-  type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank shownId glassNs setWindowTitle setTransparent presentAnyThread fingers keysAway setAbove setBlurBehind nativeWindow
+  type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank shownId glassNs setWindowTitle setTransparent presentAnyThread fingers keysAway passZones passPressed setAbove setBlurBehind nativeWindow
   type WindowsRelays fields: openWindow closeWindow setTitle layout target toFront framed
   var drawRelays
   var fontRelays
@@ -10020,6 +10039,7 @@ module retroui/vulkan
   const PresentLatestReady
   proc pickPresentMode(modes: openArray[int32]; tearing: bool; mailbox: bool; latestReady: bool): int32
   proc setVulkanFrames(on: bool)
+  proc softDevice(name: string): bool
   proc vkBlockRangesCheck(): bool
   proc vkGlassMargin(id: int64): int64
   proc vulkanBackend(): GpuBackend
@@ -10135,7 +10155,7 @@ module retroui/webnative
   type WebInput fields: kind x y button dx dy key mods text
   type WebInputKind enum: wiMove wiDown wiUp wiWheel wiKey wiText wiFocus wiBlur wiLeave
   type WebMenu fields: shown x y link image text
-  type WebNativeState fields: url title progress canBack canForward backOut notes blocked focused asked downloads snapshot kept fullscreen gone favicon security windows menu findCurrent findTotal fileAsked fileMultiple fileAccept appKeys
+  type WebNativeState fields: url title progress canBack canForward backOut notes blocked focused asked downloads snapshot kept fullscreen gone favicon security windows windowKeys alone aloneTold menu findCurrent findTotal fileAsked fileMultiple fileAccept appKeys
   type WebNav enum: wnBack wnForward wnReload wnStop wnPrint
   type WebPermission enum: wpCamera wpMicrophone wpLocation wpNotifications
   type WebRule fields: pattern action to
@@ -10233,7 +10253,7 @@ module retroui/widgets
   proc dialogsAsPages(): bool
   proc ditherFill(r: Rect; a: Color; b: Color)
   proc doubleClicked(): bool
-  proc drawLabeled(r: Rect; pic: ButtonPic; label: string; look: ButtonLook; enabled: bool; pressed: bool; ink = Color())
+  proc drawLabeled(r: Rect; pic: ButtonPic; label: string; look: ButtonLook; enabled: bool; pressed: bool; ink = Color(); st = TextStyle())
   proc drawTabular(x: int; y: int; s: string; c: Color; st = TextStyle(); align = alLeft)
   proc dropArrow(cx: int; cy: int; ink = Color(); d = dDown; size = 0)
   proc dropFace(r: Rect)
@@ -10354,7 +10374,7 @@ module retroui/widgets
   proc inkSurface(): InkSurface
   proc label(s: string; bold = false; color = Color(); enabled = true; literal = false)
   proc label(s: string; size: float; bold = false; color = Color(); enabled = true)
-  proc labeledSize(pic: ButtonPic; label: string; look: ButtonLook; minH = CtrlH): (int, int)
+  proc labeledSize(pic: ButtonPic; label: string; look: ButtonLook; minH = CtrlH; st = TextStyle()): (int, int)
   proc liftedFace(r: Rect; face: Color; radius = -1.0; sunk = false; pressed = false; shade = true; lift = true)
   proc lineStart(r: Rect; lineW: int; rtlText: bool): int
   proc liquidChosen(r: Rect)
@@ -10413,6 +10433,7 @@ module retroui/widgets
   proc popupSlider(v: var int; lo: int; hi: int; w = 0; unit = "%"; enabled = true): bool
   proc pressLight(r: Rect; radius: float; onLight = true)
   proc pressShape(r: Rect; pressed: bool): Rect
+  proc pressedTwice(id: Id): bool
   proc progress(value: float; w = 0; showText = true)
   proc pullRefresh(refreshing: bool): bool
   proc radio(label: string; v: var int; value: int; enabled = true; boxed = false): bool
@@ -10450,7 +10471,7 @@ module retroui/widgets
   proc sizeGripMark(r: Rect)
   proc sizingBorder(r: Rect; border: int; corner: int)
   proc slideBar(r: Rect; at: float; key: Id; hot: bool; down: bool; enabled: bool; from0 = 0.0; knob = true)
-  proc slider(v: var int; lo: int; hi: int; w = 0; ticks = -1; enabled = true): bool
+  proc slider(v: var int; lo: int; hi: int; w = 0; ticks = -1; enabled = true; usual = low(int)): bool
   proc sliderTicks(ticks: int): int
   proc smoothShape(r: Rect; rad: float): tuple[rad: float, smooth: bool]
   proc softLight(): Color

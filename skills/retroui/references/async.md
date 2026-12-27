@@ -1,6 +1,6 @@
 # Work off the frame: jobs, queries, the system's calls
 
-(Retro Nim UI 0.99.51 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.52 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 The frame never waits: what is slow -- the network, a big file, a call into the system that
 waits for another thread -- runs elsewhere and comes back in a later frame.
@@ -77,7 +77,8 @@ waits for another thread -- runs elsewhere and comes back in a later frame.
   works; a tool's `label = "Read the notes"` is its one line there; Anthropic's answers stream
   in by themselves); `chat.tools.add uiTools()` lets it work the
   app's controls by name; `aiToolLater` for a tool done frames later (`done(text)`);
-  `publishTools(tools)` for agents outside (`retrokit mcp PORT` with RETRO_DRIVE).
+  `publishTools(tools)` for agents outside (`retrokit mcp PORT` with RETRO_DRIVE; an answer
+  `"data:image/png;base64,..."` is a picture there). `param(name, "object" or "array", ...)`: named values, a list of steps.
   Pictures: `retroui/aiimage` (`generateImage`, `editImage` through a mask,
   `removeFromImage`) as a job's work -- OpenAI's images API, or a ComfyUI server
   of the user's (`kind = "comfyui"`, its address and checkpoint; `retroui/comfyui`:

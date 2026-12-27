@@ -419,15 +419,24 @@ proc filterFn*(cf: CompiledFilter; ctl: openArray[int]): FilterFn =
     let oy = inner.y
     let codeP = unsafeAddr code
     let maxM = int(sqrt(float(w * w + h * h)) / 2)
-    parallelChunks(h, lo, hi):
+    # (0.99.52: a formula that keeps numbers from point to point -- `put` -- is run in one go: what it
+    # finds with `get` was cut where another thread's rows began)
+    var grain = 1
+    for cd in code:
+      for o in cd.ins:
+        if o.op == opCall and o.arg == ord(fnPut): grain = h
+    parallelPieces(h, grain, lo, hi):
       var c = Ctx(ctl: ctls, src: sp, sw: sw, sh: sh, ox: ox, oy: oy)
-      c.rng = uint32((lo * 40503 + 12345) and 0x7FFF_FFFF)
       c.vars[vXX] = w
       c.vars[vYY] = h
       c.vars[vZZ] = 4
       c.vars[vDD] = 1024
       c.vars[vMM] = maxM
       for y in lo ..< hi:
+        # (0.99.52: `rnd` from each row's own start: the same grain whatever the number of threads)
+        var seed = uint32(y + 1) * 0x9E3779B9'u32
+        seed = (seed xor (seed shr 16)) * 0x85EBCA6B'u32
+        c.rng = (seed xor (seed shr 13)) and 0x7FFF_FFFF'u32
         for x in 0 ..< w:
           let i = (y + oy) * sw + (x + ox)
           let p = sp[i]

@@ -8,7 +8,7 @@
 ## let r = saveFinished()          # (done, error, path) once it is over
 ## ```
 
-import std/[os, atomics]
+import std/[os, atomics, strutils]
 import photo, photofiles, psd, busy
 when compileOption("threads"):
   import std/typedthreads
@@ -25,6 +25,7 @@ type
     psd: PsdDoc
     flat: FlatExport
     o: ExportOptions
+    same: string             # (the Photoshop file it was opened from, nothing changed: its bytes)
     error*: string           ## why it failed ("" when it did not, or has not run)
 
 proc prepareSave*(d: Doc; path: string; o: ExportOptions): SaveJob =
@@ -38,7 +39,9 @@ proc prepareSave*(d: Doc; path: string; o: ExportOptions): SaveJob =
     result.parts = d.rpdParts
   of efPsd:
     result.kind = skPsd
-    result.psd = psdOf(d)
+    result.same = d.sameFile()
+    if result.same.splitFile.ext.toLowerAscii != path.splitFile.ext.toLowerAscii: result.same = ""
+    if result.same.len == 0: result.psd = psdOf(d)
   else:
     result.kind = skFlat
     result.flat = d.flatExport(o)
@@ -50,6 +53,9 @@ proc runSave*(job: var SaveJob) =
     case job.kind
     of skRpd: writeRpd(move job.parts, job.path)
     of skPsd:
+      if job.same.len > 0:
+        copyWhole(job.same, job.path)
+        return
       let tmp = job.path & ".part"
       writeFile(tmp, writePsd(job.psd))
       moveFile(tmp, job.path)

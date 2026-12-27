@@ -994,6 +994,11 @@ var fontGen = 0'u64
   ## (a new font from a file or of the system: its glyphs are not the
   ## glyphs kept for the face before, on the CPU or the GPU)
 
+proc fontsSerial*(): uint64 {.inline.} = fontGen
+  ## (0.99.52) Another each time a font comes or goes: a file's, the system's for a letter no other has -- found a
+  ## moment after the letter was first drawn. What is measured once and kept (lines wrapped, a layout of your own)
+  ## has it in its key: the letter is another width then.
+
 typeset.facesChanged = proc () {.nimcall.} =
   # (0.99.40: a family of the system's fonts gave its place to another, or the fallback changed)
   forgetGlyphs()
@@ -1741,7 +1746,7 @@ proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
   if s.len == 0 or plainAscii(s): return
   let f = faceOf(st)
   if not kitDraws(s, f): return
-  let key = (hash(s), flagsOf(st), sizeOf(st), textEm, FontH)
+  let key = (hash(s) !& hash(fontGen), flagsOf(st), sizeOf(st), textEm, FontH)
   let kept = inkReachCache.lookup(key)
   if kept != nil and kept.s == s: return (kept.above, kept.below)
   let em = emOf(st, f)
@@ -3190,7 +3195,7 @@ proc drawBitmapMesh*(b: Bitmap; cols, rows: int; pos: openArray[(float, float)];
     drawBitmapMesh(unpackedView(b), cols, rows, pos, tex, tints, alpha, smooth)
     return
   let n = (cols + 1) * (rows + 1)
-  if b == nil or b.w <= 0 or b.h <= 0 or b.px.len < b.w * b.h or cols <= 0 or rows <= 0 or
+  if b == nil or b.w <= 0 or b.h <= 0 or (b.px.len < b.w * b.h and not gpuHolds(b)) or cols <= 0 or rows <= 0 or
      pos.len < n or (tex.len > 0 and tex.len < n) or (tints.len > 0 and tints.len < n) or
      alpha <= 0: return
   var x0, y0 = Inf
@@ -7421,6 +7426,56 @@ proc present*(devW, devH: int; force: bool): bool =
 {.pop.}
 
 var pictureBuf: seq[uint32]          ## (`pictureOf`'s pixels, kept for the next)
+
+proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap =
+  ## (0.99.52) What `body` draws -- where it would be in the window, all of it -- made by the GPU into a
+  ## picture of the window, device pixels, held by the GPU alone: no pixel made by the processor, none
+  ## sent. Drawn like any other bitmap (`drawBitmap`, `drawBitmapMesh`: `tex` in device pixels): a page
+  ## that curls as it turns, a view that shrinks into its card, a still page drawn as one picture while
+  ## something moves over it. nil where frames are not drawn with the GPU, or it cannot (OpenGL ES 2):
+  ## `pictureOf` then -- nor in the first frame after the window's size changed. `into`: one made before, drawn again in its place, its texture used again.
+  ##
+  ## It is gone when the GPU's memory is short, the GPU was lost, or it was not drawn for some 120
+  ## frames: `gpuHolds(b)` says; make it again then. Done with one, `gpuLetGo(b)`.
+  if not gpuOn or fbW <= 0 or fbH <= 0 or transparentFrame: return nil
+  # (a window just turned or sized: the GPU's frame is of the size before till one was shown -- not now)
+  if abs(fbW - screenRect.w * pxScale) >= max(1, pxScale) or abs(fbH - screenRect.h * pxScale) >= max(1, pxScale): return nil
+  presentWait()
+  var saved: array[MaxLayers, seq[Cmd]]
+  for l in 0 ..< MaxLayers:
+    saved[l] = move(layers[l])
+    layers[l] = @[]
+  let aLen = arena.len
+  let iLen = imgArena.len
+  let pLen = pathArena.len
+  let bLen = frameBitmaps.len
+  let sLayer = curLayer
+  let sClip = curClip
+  let sClips = clipStack
+  let sLayers = layerStack
+  let sMasks = maskOpen
+  let sHash = frameHash
+  curLayer = 0
+  curClip = screenRect
+  clipStack.setLen(0)
+  layerStack.setLen(0)
+  maskOpen.setLen(0)
+  try:
+    body()
+    let b = if into != nil: into else: Bitmap()
+    if gpuDrawnInto(b): result = b
+  finally:
+    for l in 0 ..< MaxLayers: layers[l] = move(saved[l])
+    arena.setLen(aLen)
+    imgArena.setLen(iLen)
+    pathArena.setLen(pLen)
+    frameBitmaps.setLen(bLen)
+    curLayer = sLayer
+    curClip = sClip
+    clipStack = sClips
+    layerStack = sLayers
+    maskOpen = sMasks
+    frameHash = sHash
 
 proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
   ## What `body` draws in `r` -- the window's logical pixels: kit controls laid out there, text,

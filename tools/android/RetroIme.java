@@ -182,7 +182,9 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
   @Override public boolean onEvaluateFullscreenMode() { return false; }
 
   @Override public void onConfigurationChanged(Configuration c) {
-    super.onConfigurationChanged(c);
+    // (0.99.52: the service's own does one thing, it makes the view again, unless `configChanges` says not to; and
+    // Android 16 reads that option before it has come to it, so it is never there: not asked, from Android 12 on)
+    if (Build.VERSION.SDK_INT < 31) super.onConfigurationChanged(c);
     configured();
     // (0.99.51: Android 12 on leaves the keyboard's view as it is -- retroapk's `configChanges` --: its height
     // and its colors are the service's to see to; before that it makes it again, as ever)

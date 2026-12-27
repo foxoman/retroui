@@ -186,7 +186,9 @@ uncompressed on 16 KB pages.
 On Android the app gets the touch metrics, the window's real density,
 its own navy title bar under a matching status bar, safe margins, the
 soft keyboard while a text field has the focus, Back as Esc, pause and
-resume.
+resume. A folding phone's other screen, or "Display size" changed in the settings, changes
+the app's sizes while it runs. `fullScreenWindow(true)`, for a film or a game, takes the
+system's bars away (a swipe from their edge shows them for a moment); on iOS the status bar.
 
 ## iOS
 

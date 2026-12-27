@@ -821,4 +821,81 @@ block panelsWhileTyping:
   commitType()
   run(2)
 
+# ---- the rules every filter and adjustment keeps (0.99.52) -----------------------------------------------------------
+block rules:
+  # one run, one step to undo, and undone nothing is left of it; the same picture whatever the number of threads;
+  # and only what is selected changes
+  proc scene(): Doc =
+    let (d, _) = fresh(120, 90, name = "rules")
+    let L = d.layer
+    for y in 0 ..< d.h:
+      for x in 0 ..< d.w:
+        L.px[y * d.w + x] = argb(255, x * 255 div d.w, y * 255 div d.h, (x * 7 xor y * 5) and 255)
+    inc L.ver
+    discard d.addLayer("Upper")
+    let U = d.layer
+    for y in 20 ..< 70:
+      for x in 30 ..< 100: U.px[y * d.w + x] = argb(if x < 60: 255 else: 128, 255 - x * 2, y * 3, (x + y) and 255)
+    inc U.ver
+    d.markAll()
+    d.modified = false
+    d.clearHistory()
+    d
+  var ran = 0
+  var wrong: seq[string]
+  # (those that ask a program or a model outside, or make another each time by design)
+  for k in toSeq(filters.keys).sorted:
+    var vals: seq[float]
+    for p in filters[k].params: vals.add p.val
+    var made: array[2, seq[uint32]]
+    var ok = true
+    for i, threads in [1, 5]:
+      setThreadCount(threads)
+      randomize(7)
+      filterSeed = 7
+      let d = scene()
+      let before = (d.layers[0].px, d.layers[1].px)
+      runFilter(k, vals)
+      made[i] = d.layers[1].px
+      if d.stepOpen or d.historyAt > 1: (wrong.add k & ": " & $d.historyAt & " steps"; ok = false)
+      if d.layers[0].px != before[0]: (wrong.add k & ": changed the layer under it"; ok = false)
+      if d.canUndo: d.undo()
+      if d.layers[1].px != before[1] or d.layers.len != 2: (wrong.add k & ": undone, not as it was"; ok = false)
+    if ok and made[0] != made[1]: wrong.add k & ": another picture with other threads"
+    # inside a selection
+    setThreadCount(0)
+    let d = scene()
+    let before = d.layers[1].px
+    d.setSelection(d.rectMask(rect(40, 30, 30, 20)))
+    runFilter(k, vals)
+    var out0 = 0
+    for y in 0 ..< d.h:
+      for x in 0 ..< d.w:
+        if not (x in 40 ..< 70 and y in 30 ..< 50) and d.layers[1].px[y * d.w + x] != before[y * d.w + x]: inc out0
+    if out0 > 0: wrong.add k & ": " & $out0 & " pixels changed outside the selection"
+    inc ran
+  setThreadCount(0)
+  check ran > 100, $ran & " filters and adjustments run"
+  for w in wrong: echo "       ", w
+  check wrong.len == 0, "one step each, undone whole, the same with any number of threads, kept in the selection"
+
+block chance:
+  # Clouds and Fibers: other ones each time they are run, however soon; the same each time a Smart Object
+  # that has them is drawn again (their start was the second of the clock)
+  proc run1(k: string; vals: seq[float]): seq[uint32] =
+    let (d, _) = fresh(64, 48, name = "chance")
+    runFilter(k, vals)
+    d.layer.px
+  for (k, vals) in {"Clouds": newSeq[float](), "Difference Clouds": @[], "Fibers": @[16.0, 4]}:
+    check run1(k, vals) != run1(k, vals), k & " run twice: not the same picture"
+    let (d, _) = fresh(64, 48, name = "smart")
+    runCommand("Convert to Smart Object")
+    run(2)
+    check d.current.isSmart, k & ": a Smart Object"
+    runFilter(k, vals)
+    let was = d.current.px
+    nextSeed()
+    renderSmartLayer(d, d.current)
+    check d.current.px == was, k & " of a Smart Object, drawn again: as it was"
+
 echo "atelierextras: ", passed, " passed"

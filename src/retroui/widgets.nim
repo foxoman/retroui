@@ -3564,8 +3564,7 @@ proc scrubLabel*(s: string; v: var int; lo, hi: int; step = 1): bool {.discardab
   if hit.down and ui.pressed:
     st.anchor = ui.mx
     st.caret = v
-    ui.dragsActive = true
-  if ui.active == id and ui.mouseDown and not ui.pressed:
+  if hit.dragsAlong(id) and ui.mouseDown and not ui.pressed:
     let k = if ShiftPressed in ui.mods: 10 * step else: step
     let nv = clamp(st.caret + (ui.mx - st.anchor) div max(1, dp(2)) * k, lo, hi)
     if nv != v:
@@ -4645,7 +4644,8 @@ proc button*(label: string; isDefault = false; enabled = true;
   ## most, one a window. `style`: its label's (`style(bold = true, size =
   ## 1.3)`): the button grows with it; `h`: its height, else by its text.
   let uiFontH = FontH
-  dressed(accent, style):
+  # (0.99.52: one that cannot be pressed is not in the accent: Glass, Harmony and 3.1 kept its full bright face; Windows 11 has a gray one of its own for it)
+  dressed(accent and (enabled or lumenLook()), style):
     result = pushButton(label, isDefault, enabled, w, h, uiFontH)
 
 proc unfoldButton*(label: string; open: var bool; enabled = true): bool {.discardable.} =
@@ -5489,7 +5489,7 @@ proc visualLines(s: string; w: int): seq[VLine] =
 
 proc wrapLook(): Hash =
   ## (what the characters' widths depend on: the font, its size, the scale)
-  !$(hashF(textSize()) !& ord(uiFont()) !& pxScale !& ord(hdText()) !& FontH !&
+  !$(hashF(textSize()) !& ord(uiFont()) !& pxScale !& ord(hdText()) !& FontH !& hash(fontsSerial()) !&
      textWidth("Wide words wrap: 0123456789, mm ii"))
 
 proc wrappedLines*(s: string; maxW: int; st = TextStyle(); most = 0): seq[string] =
@@ -7140,11 +7140,20 @@ proc sliderTicks*(ticks: int): int {.inline.} =
   ## the newer looks, whose sliders have none.
   if ticks >= 0: ticks elif glassLook(): 0 else: 10
 
+proc pressedTwice*(id: Id): bool =
+  ## (0.99.52; for a control of your own that is dragged) The control `id` was pressed twice quickly, just now:
+  ## the drag its second press began is over.
+  if ui.active == id and ui.pressed and ui.clicks >= 2:
+    ui.active = 0
+    result = true
+
 proc slider*(v: var int; lo, hi: int; w = 0; ticks = -1;
-             enabled = true): bool {.discardable.} =
+             enabled = true; usual = low(int)): bool {.discardable.} =
   ## A track bar bound to `v` in `lo..hi`; arrows, PgUp/PgDn, Home/End.
-  ## On touch screens the thumb is large enough for a finger. `ticks`: so many marks under it; 0
-  ## none; not given, ten in Classic, none in the newer looks.
+  ## On touch screens the thumb is large enough for a finger, and a swipe up or down that starts on it
+  ## scrolls the page (0.99.52). `ticks`: so many marks under it; 0
+  ## none; not given, ten in Classic, none in the newer looks. `usual` (0.99.52): what two quick
+  ## presses on it bring back -- a balance's middle, an effect's own value; not given, nothing.
   let ticks = sliderTicks(ticks)
   let st = lookTinted(sliderStyle, 3)
   let own = st.styleDraws                         # (0.99.51: `keepLook`: the look draws it, in the style's colors)
@@ -7166,9 +7175,8 @@ proc slider*(v: var int; lo, hi: int; w = 0; ticks = -1;
   let travel = max(1, chan.w)
   var nv = v
   if enabled:
-    if ui.active == id and ui.mouseDown:
-      ui.dragsActive = true
-      nv = lo + ((ui.mx - chan.x) * span + travel div 2) div travel
+    if usual in lo .. hi and pressedTwice(id): nv = usual
+    elif hit.dragsAlong(id): nv = lo + ((ui.mx - chan.x) * span + travel div 2) div travel
     if hit.focused and canInput() and mouseIn(r) and wheeled() and not ui.wheelUsed:
       ui.wheelUsed = true                         # (the wheel: only when focused,
       nv += ui.wheel * max(1, span div 20)        #  so scrolling a page never moves it)
@@ -11161,10 +11169,10 @@ proc drawPic(p: ButtonPic; x, y: int; enabled: bool; ink = Color()) =
     if ink.a != 0: image(x, y, tinted(p.icon, ink))
     elif enabled: image(x, y, p.icon) else: image(x, y, grayed(p.icon))
 
-proc labeledSize*(pic: ButtonPic; label: string; look: ButtonLook; minH = CtrlH): (int, int) =
-  ## How big a button showing `pic` and `label` the `look` way is.
+proc labeledSize*(pic: ButtonPic; label: string; look: ButtonLook; minH = CtrlH; st = TextStyle()): (int, int) =
+  ## How big a button showing `pic` and `label` the `look` way is, its words in the style `st`.
   let (pw, ph) = pic.picSize
-  let tw = labelWidth(label)
+  let tw = labelWidth(label, st)
   case look
   of blIconOnly: (max(minH + 1, pw + dp(10)), max(minH, ph + dp(6)))
   of blTextOnly: (max(minH + 1, tw + (if glassLook(): dp(20) else: dp(14))), minH)      # (0.99.47: 10 from its rounded ends)
@@ -11172,33 +11180,35 @@ proc labeledSize*(pic: ButtonPic; label: string; look: ButtonLook; minH = CtrlH)
   of blTextBeside, blDefault: (pw + dp(5) + tw + (if glassLook(): dp(20) else: dp(14)), max(minH, ph + dp(6)))
 
 proc drawLabeled*(r: Rect; pic: ButtonPic; label: string; look: ButtonLook; enabled, pressed: bool;
-                  ink = Color()) =
+                  ink = Color(); st = TextStyle()) =
   ## The picture and the label inside a button's face at `r`, the `look`
   ## way (pressed: a pixel down and right, as 3.1 did). `ink`: both in that one color, the
-  ## picture as a shape of it (a button of a `ControlStyle`: `styledInk`).
+  ## picture as a shape of it (a button of a `ControlStyle`: `styledInk`). `st` (0.99.52): the
+  ## words' style, a `ControlStyle`'s `text`.
   let (pw, ph) = pic.picSize
-  let tw = labelWidth(label)
+  let tw = labelWidth(label, st)
+  let lh = lineHeight(st)
   let o = if pressed and ink.a == 0: 1 else: 0
   template lab(x, y: int) =
-    if ink.a != 0: drawLabel(x, y, label, ink)
+    if ink.a != 0: drawLabel(x, y, label, ink, st)
     else:
       # (engraved, as 3.1 grays text; 0.99.51, Rate Monitor's: 3.1 alone -- in the newer looks the words
       # were drawn twice, a pixel apart)
-      if not enabled and not glassLook(): drawLabel(x + 1, y + 1, label, th.light)
-      drawLabel(x, y, label, if enabled: th.text else: th.gray)
+      if not enabled and not glassLook(): drawLabel(x + 1, y + 1, label, th.light, st)
+      drawLabel(x, y, label, (if enabled: th.text else: th.gray), st)
   case look
   of blIconOnly:
     pic.drawPic(r.x + (r.w - pw) div 2 + o, r.y + (r.h - ph) div 2 + o, enabled, ink)
   of blTextOnly:
-    lab(r.x + (r.w - tw) div 2 + o, r.y + (r.h - FontH) div 2 + o)
+    lab(r.x + (r.w - tw) div 2 + o, r.y + (r.h - lh) div 2 + o)
   of blTextBelow:
-    let top = r.y + (r.h - ph - FontH - dp(2)) div 2 + o
+    let top = r.y + (r.h - ph - lh - dp(2)) div 2 + o
     pic.drawPic(r.x + (r.w - pw) div 2 + o, top, enabled, ink)
     lab(r.x + (r.w - tw) div 2 + o, top + ph + dp(2))
   of blTextBeside, blDefault:
     let x0 = r.x + (r.w - pw - dp(5) - tw) div 2 + o
     pic.drawPic(x0, r.y + (r.h - ph) div 2 + o, enabled, ink)
-    lab(x0 + pw + dp(5), r.y + (r.h - FontH) div 2 + o)
+    lab(x0 + pw + dp(5), r.y + (r.h - lh) div 2 + o)
 
 proc styledPicInk(s: ControlStyle; chosen, down, hot, enabled: bool): Color =
   ## (a picture's color on a button of style `s`, by its state: as its label's, a little
@@ -11213,7 +11223,10 @@ proc picButton(label: string; pic: ButtonPic; look: ButtonLook; isDefault, enabl
                w, h: int): bool =
   let id = idOfLabel("picbutton:", label)
   let lk = if look == blDefault: blTextBeside else: look
-  let (nw, nh) = labeledSize(pic, label, lk)
+  # (0.99.52: its words as a style's -- the Web look's are smaller --, as one of words alone has them; a button given
+  # a style of its own, `withTextStyle`'s, keeps that)
+  let st = if buttonStyle.styleOn: buttonStyle.text else: TextStyle()
+  let (nw, nh) = labeledSize(pic, label, lk, st = st)
   let r = place(if w > 0: w else: max(nw, if lk == blTextOnly: buttonWidth(label) else: 0),
                 if h > 0: h else: nh)
   var hit = interact(id, r, enabled = enabled)
@@ -11233,7 +11246,7 @@ proc picButton(label: string; pic: ButtonPic; look: ButtonLook; isDefault, enabl
   let main = enabled and (isDefault or accentMain)
   if buttonStyle.styleOn:
     styledFace(buttonStyle, r, hit.down, enabled and hovered(r), chosen = main)
-    drawLabeled(inset(r, 2), pic, label, lk, enabled, false,
+    drawLabeled(inset(r, 2), pic, label, lk, enabled, false, st = st,
                 ink = styledPicInk(buttonStyle, main, hit.down, enabled and hovered(r), enabled))
   else:
     # (0.99.46: the default one, and Gloss's in the accent, the main button's face, as a plain one's)
@@ -11261,7 +11274,7 @@ proc button*(label: string; pic: ButtonPic; look = blTextBeside; isDefault = fal
   # (0.99.47: bold where one of words alone is)
   let st = if style == TextStyle() and look != blIconOnly and
               (buttonBold() or (flatLook() and not lumenLook())): TextStyle(bold: true, size: 1.0) else: style
-  dressed(accent, st):
+  dressed(accent and (enabled or lumenLook()), st):
     result = picButton(label, pic, look, isDefault, enabled, w, h)
 
 proc barButton*(pic: ButtonPic; label: string; tip = ""; down = false; enabled = true;
@@ -11307,7 +11320,7 @@ proc buttonAt*(key: string; r: Rect; label: string; pic: ButtonPic; look = blTex
   if buttonStyle.styleOn:
     # (a style of the app's: its face, the picture and the label in its ink -- 0.87)
     styledFace(buttonStyle, r, hit.down, enabled and hit.hover, chosen = down)
-    drawLabeled(inset(r, 1), pic, label, lk, enabled, false,
+    drawLabeled(inset(r, 1), pic, label, lk, enabled, false, st = buttonStyle.text,
                 ink = styledPicInk(buttonStyle, down, hit.down, enabled and hit.hover, enabled))
   else:
     buttonFace(r, pressed, 1, hot = enabled and hit.hover)

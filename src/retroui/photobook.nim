@@ -891,7 +891,7 @@ proc dress(b: Book; i: int) =
     pg.thumbStale = true
   # (the book's own doing, not the user's)
   pg.seenVer = d.ver
-  d.modified = wasModified
+  d.stillModified(wasModified)
   # (read back as it was parked: what leaves it is what was worked out then)
   if pg.settledVer == -1 and not pg.dirty and pg.file.len > 0: pg.settledVer = d.ver
 
@@ -1515,7 +1515,7 @@ template quietly*(b: Book; pg: BookPage; body: untyped) =
   body
   if was and pg.doc != nil:
     pg.seenVer = pg.doc.ver
-    pg.doc.modified = wasModified
+    pg.doc.stillModified(wasModified)
 
 proc thumb*(b: Book; i: int; size = 160; fresh = true): Bitmap =
   ## A small picture of page `i` (for a list of pages): from its document

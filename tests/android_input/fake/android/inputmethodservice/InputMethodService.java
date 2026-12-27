@@ -15,7 +15,8 @@ public class InputMethodService extends android.content.Context {
   public void setInputView(View v) { view = v; }
   public boolean isInputViewShown() { return up; }
   public boolean onEvaluateFullscreenMode() { return true; }
-  public void onConfigurationChanged(Configuration c) { }
+  public int madeAgain;                            // (what the system's own does on a change: the view made again)
+  public void onConfigurationChanged(Configuration c) { madeAgain++; }
   public void onTrimMemory(int l) { }
   public void onStartInputView(EditorInfo i, boolean r) { }
   public void onFinishInputView(boolean f) { }

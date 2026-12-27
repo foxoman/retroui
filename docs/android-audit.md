@@ -156,7 +156,8 @@ make it larger or smaller from there.
 
 - Edge-to-edge since before Android asked: the app draws under the status and navigation bars and
   is told where they and the keyboard are; the bars' icons dark or light to stay seen.
-- The keyboard resizes the window (`adjustResize`), and the field typed in stays in view.
+- The keyboard resizes the window (`adjustResize`), and the field typed in stays in view. It is there or
+  away as it was when one comes back to the app (`stateUnchanged`, 0.99.52): a large screen opened it by itself.
 - One activity that keeps itself through every change -- turning, sizing, folding, a language, a
   font size, dark mode --: nothing to save and bring back, no state lost.
 - A window the user sizes (split screen, a free window, DeX), with a phone's layout in a small

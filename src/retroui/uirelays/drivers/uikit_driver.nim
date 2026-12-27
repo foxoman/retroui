@@ -71,6 +71,7 @@ proc urGlSwap(): cint {.importc: "uirelays_gl_swap", cdecl.}
 proc urGlProc(name: cstring): pointer {.importc: "uirelays_gl_proc", cdecl.}
 proc urMainView(): pointer {.importc: "uirelays_main_view", cdecl.}
 proc urPointer(kind: cint) {.importc: "uirelays_pointer", cdecl.}
+proc urFullScreen(on: cint) {.importc: "uirelays_full_screen", cdecl.}
 
 proc initUIKitDriver*() =
   ## Points the relays at iOS (the surface driver's, with its keys).
@@ -89,6 +90,8 @@ proc initUIKitDriver*() =
   textCaretRelay = proc (x, y, w, h: int) = urTextCaret(x.cint, y.cint, w.cint, h.cint)
   # (0.99.34: an iPad's pointer takes the app's cursor -- a beam over text)
   windowRelays.setCursor = proc (c: CursorKind) = urPointer(cint(ord(c)))
+  # the status bar away, and back (`fullScreenWindow`)
+  frameRelays.setFullScreen = proc (on: bool) = urFullScreen(cint(ord(on)))
   # (0.99.5: the app's view, for a GPU's API that draws on it itself -- Metal)
   windowRelays.nativeWindow = proc (): tuple[kind: string; a, b: pointer] =
     let v = urMainView()

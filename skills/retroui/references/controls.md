@@ -1,6 +1,6 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.51 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.52 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
@@ -739,7 +739,11 @@ action: wrBlock)])` for each request, `webInject([WebInjection(site, js, css, at
 `webDesktopMode`, `webUserAgent`, `webForceDark`, `webProfile(key, "work", private)`.
 `webCapabilities()` says what the engine here has: show only that (Android's WebView keeps no
 profiles apart). `useWebEngine("gecko")` with `import retro_geckoview` (packages/: Android, arm64)
-makes GeckoView the engine of every page.
+makes GeckoView the engine of every page: lists, dates, sign-ins a page asks come in the kit's dialogs by
+themselves (its README: add-ons, passwords, translation, `geckoPage(key).error`). (0.99.52) `ev.windowKeys[i]`
+beside `ev.windows[i]`: draw the new tab with that key and it is the page the engine made, its opener known
+("" : a key of your own). `webEvents(key)` each frame for a tab not drawn. `webVideoAlone(key)`: its video fills
+the page (`ev.alone` its size) -- draw that `webView` small and the video is small.
 
 **Grid sorting:** the grid does not reorder your data. Keep the order in
 your own variables, pass it in for the header's arrow, and sort a list of
@@ -788,7 +792,7 @@ var v: TableView                                          # keep it (v.sorts, v.
 let ev = tableView(v, cols, people.len, proc (r, c: int): string = cellText(people[r], c), sel, height = -1,
                    total = proc (c: int; rows: seq[int]): string = (if c == 1: money(sum(rows)) else: ""),
                    value = proc (r, c: int): float = (if c == 2: float(dayNumber(people[r].born)) else: NaN))
-if ev.edited: setField(people[ev.row], ev.col, ev.text)
+if ev.edited: change(people[ev.row], ev.col, ev.text)      # (a proc of yours)
 if ev.activated: editPerson(people[ev.row])
 if changedElsewhere: v.refresh()                          # sorted, filtered again (a new row is seen by itself)
 ```
@@ -938,7 +942,7 @@ costs what its visible rows cost.
 | Deleting or adding items of a seq inside the `for` that draws it | Nim stops the loop; rows after it swap their ids | note the index, change the seq after the loop |
 | `if ui.takesText` before a one-letter shortcut | false the frame the box gets the keys | `if not typing():` (0.99.38) |
 | A control of your own taking presses with `hover(r) and takePress()` | gone (0.99.31): it fails to build | `interact(id, r)`, or `takePressIn(r)`; a press anywhere: `takeAnyPress()` |
-| A control of your own that is dragged, `interact(id, r)` alone | with a finger it stops a few pixels on: the page under it pans, `dragging` goes false (the mouse drags fine) | `interact(id, r, drags = true)` (0.99.31) |
+| A control of your own that is dragged, `interact(id, r)` alone | with a finger it stops a few pixels on: the page under it pans, `dragging` goes false (the mouse drags fine) | `interact(id, r, drags = true)` (0.99.31); one dragged one way only, as a slider: `if hit.dragsAlong(id): ...` (0.99.52), so a swipe the other way scrolls the page |
 | Drawing a button by hand to change its color | no keys, no focus ring, no screen reader | a `ControlStyle`, the control's own options, or `control(id, r, role, label)` |
 | A helper of your own giving a `ptr` or a `lent` into a table or seq it grows | two calls in one statement: the first reads freed memory | keep each value in a `ref` of its own, as `keptText` does (0.99.33) |
 | A browser's Ctrl+L or Ctrl+K dead while the page has the keyboard | the page takes them | `webAppKeys(["Ctrl+L", "Ctrl+K"])` once (0.99.33) |

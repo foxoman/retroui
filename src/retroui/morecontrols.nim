@@ -55,8 +55,7 @@ proc rangeSlider*(lo, hi: var int; minV, maxV: int; w = 0; ticks = -1;
                else: 2
       st.aux2 = vOf(ui.mx) - lo
       if st.aux == 2: ui.focus = hid          # (the right end taken: the keys move it)
-    if ui.active == id and ui.mouseDown:
-      ui.dragsActive = true
+    if hit.dragsAlong(id):
       let v = vOf(ui.mx)
       case st.aux
       of 1: nlo = min(v, hi)
@@ -407,9 +406,11 @@ proc autocomplete*(s: var string; choices: openArray[string]; w = 0; rows = 6;
 
 # ---- a knob --------------------------------------------------------------------------------------------
 
-proc knob*(v: var int; lo, hi: int; size = 0; label = ""; enabled = true): bool {.discardable.} =
+proc knob*(v: var int; lo, hi: int; size = 0; label = ""; enabled = true;
+           usual = low(int)): bool {.discardable.} =
   ## A round knob (a volume, a pan): drag up or right to turn it up, the
-  ## wheel and the arrow keys too; its value under it.
+  ## wheel and the arrow keys too; its value under it. `usual` (0.99.52): what two quick presses on it
+  ## bring back (a pan's middle).
   let d = if size > 0: size else: dp(40)
   # (0.99.47: as wide as its name and its value under it: they reached over the cell's ends)
   let r = place(max(d, if label.len > 0: textWidth(label) + textWidth(" 0") * ($max(abs(lo), abs(hi))).len + dp(4) else: 0),
@@ -424,7 +425,8 @@ proc knob*(v: var int; lo, hi: int; size = 0; label = ""; enabled = true): bool 
     if hit.down and ui.pressed:
       st.aux = ui.mx - ui.my
       st.aux2 = v
-    if ui.active == id and ui.mouseDown:
+    if usual in lo .. hi and pressedTwice(id): nv = usual
+    elif ui.active == id and ui.mouseDown:
       ui.dragsActive = true
       nv = st.aux2 + ((ui.mx - ui.my) - st.aux) * span div max(1, dp(150))
     if hit.hover and canInput() and ui.wheel != 0 and not ui.wheelUsed:

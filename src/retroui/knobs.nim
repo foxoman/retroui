@@ -142,9 +142,9 @@ proc knobsDraw() {.nimcall.} =
     text(panel.x + pw - 8 - textWidth(val), y, val, th.gray)
     let track = rect(panel.x + 12, y + FontH + 2, pw - 24, FontH)
     let id = makeId(fnv("knob:" & k.name))
-    discard interact(id, track)
+    let kh = interact(id, track)
     let span = k.hi - k.lo
-    if ui.active == id and ui.mouseDown and span != 0:
+    if span != 0 and kh.dragsAlong(id):
       var v = k.lo + clamp(float(ui.mx - track.x) / float(max(1, track.w)), 0, 1) * span
       if k.step > 0: v = k.lo + round((v - k.lo) / k.step) * k.step
       if v != k.value:

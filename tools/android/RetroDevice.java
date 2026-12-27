@@ -37,10 +37,16 @@ public class RetroDevice {
     RetroActivity.posted();
   }
 
+  /** (0.99.52, Qaws') `i` is an old one: an app the system had ended, opened from the recent apps, is given what it
+   *  was once started with -- a link, a file, a shortcut of that time, not of now. */
+  static boolean fromRecents(Intent i) {
+    return i != null && (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+  }
+
   /** (0.99.51) The link `i` opens, null when it is something else -- a file opened is sharedIn's: content: and
    *  file: are not links. */
   static String linkOf(Intent i) {
-    if (i == null || !Intent.ACTION_VIEW.equals(i.getAction())) return null;
+    if (i == null || fromRecents(i) || !Intent.ACTION_VIEW.equals(i.getAction())) return null;
     String d = i.getDataString();
     return d == null || d.startsWith("content:") || d.startsWith("file:") ? null : d;
   }

@@ -198,6 +198,10 @@ type
       ## place (`blCopy`), reading `src` (a `tkColor` texture; 0: none): `params` its block of numbers
       ## as the shader lays them out, a float at each 4 bytes. Its rows and colours as the bitmaps'
       ## (the shader writes .bgra): shown with `gpuShowBackendTexture`.
+    asPicture*: proc (t: Tex): bool {.nimcall.}
+      ## (0.99.52; may be nil) `t` -- a `tkTarget` texture -- read from now on as the bitmaps' are (blue
+      ## first), still drawn into as before: what the renderer drew into it drawn as a picture
+      ## (`pictureOnGpu`). False: it cannot be read so here.
 
   GpuBackendMaker* = proc (): GpuBackend {.nimcall.}
 

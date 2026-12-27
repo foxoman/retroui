@@ -2854,14 +2854,16 @@ row:
 **API**
 
 ```nim
-proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true): bool {.discardable.}
+proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true;
+              usual = low(int)): bool {.discardable.}
 ```
 
 A slider standing up, bound to `v` in `lo..hi` -- `hi` at its top: an equalizer's band, a
 mixer's channel; `label` under it (a band's "125"). Drag its knob, or click along it; Up,
 Down, Page Up, Page Down, Home, End with the focus; the wheel while it has it. `h`: its
 height (0: 8 lines). Gloss: iOS 6's -- a track cut in, blue from its foot up to a round
-knob, gray to white above it; Glass and Classic their sliders' faces, standing.
+knob, gray to white above it; Glass and Classic their sliders' faces, standing. `usual`: what
+two quick presses on it bring back (an equalizer's 0, 0.99.52).
 True when `v` changed.
 
 ## ratingStars

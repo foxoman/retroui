@@ -16,6 +16,7 @@
 
 import std/[locks, atomics]
 import busy, codec
+{.used.}   # (0.99.52: imported by a tool for what it sets as it starts: `codec.compressPieces`)
 when compileOption("threads"):
   import std/[typedthreads, cpuinfo, os, strutils]
 
@@ -205,6 +206,11 @@ template parallelChunks*(n: int; lo, hi: untyped; body: untyped) =
   ## running state along its piece: running sums, histograms).
   parallelFor(n, proc (lo, hi: int) {.closure.} =
     body)
+
+template parallelPieces*(n, grain: int; lo, hi: untyped; body: untyped) =
+  ## (0.99.52) `parallelChunks`, each piece at least `grain` long (`n`: all of it in one).
+  parallelFor(n, proc (lo, hi: int) {.closure.} =
+    body, grain = grain)
 
 codec.compressPieces = proc (n: int; body: proc (lo, hi: int) {.closure.}) {.nimcall.} =
   parallelFor(n, body)
