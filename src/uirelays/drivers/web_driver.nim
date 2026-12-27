@@ -45,6 +45,7 @@ const
   weLeave = 14'i32
   weClose = 15'i32
   weDrop = 16'i32
+  weFull = 17'i32
 
 proc rwWindowOpen(title: cstring; w, h, flags: cint) {.importc: "rw_window_open", cdecl.}
 proc rwWindowSize(out4: ptr array[4, int32]) {.importc: "rw_window_size", cdecl.}
@@ -299,6 +300,10 @@ proc translate(w: WebEvent) =
   of weHide: queue.add input.Event(kind: AppPauseEvent)
   of weShow: queue.add input.Event(kind: AppResumeEvent)
   of weClose: queue.add input.Event(kind: WindowCloseEvent)
+  of weFull:
+    # (0.99.53: the page's full screen begun, or left with Esc: its size comes by itself)
+    fullScreenIs(w.x != 0)
+    queue.add input.Event(kind: NoEvent)
   of weDrop:
     # (files dropped: the page put them in /tmp/dropped; their paths, one a line)
     var files: seq[string]
@@ -530,6 +535,8 @@ proc initWebDriver*() =
                             getTicks: webTicks, sleep: webSleep, shutdown: webShutdown)
   clipboardRelays = ClipboardRelays(getText: webGetClip, putText: webPutClip,
                                     putImage: webPutClipImage)
+  frameRelays.setFullScreen = proc (on: bool) =
+    if webCall("fullscreen", if on: "1" else: "0") != "1" and on: fullScreenIs(false)
   textCaretRelay = proc (x, y, w, h: int) = rwTextCaret(cint(x), cint(y), cint(w), cint(h))
   systemRelays.openUrl = proc (url: string): bool = rwOpenUrl(cstring(url)) != 0
   systemRelays.platform = proc (): string = "web"
