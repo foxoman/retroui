@@ -1,5 +1,32 @@
 # Changes
 
+## 0.99.55
+
+The last look at the names before 1.0. `retrokit check app.nim --fix` writes the new ones into your files; the old ones build until
+1.0, with a warning that says what to write ([Moving to 1.0](docs/moving-to-1.0.md)).
+
+| Was | Now |
+|---|---|
+| `caption` of `toolButton`, `link`, `field` | `label`, as 33 other controls have it |
+| `msg` of `msgBox` | `message` |
+| `openApp(InstalledApp)` | `launchApp`: `openApp` opens a window |
+| `uiLanguageCode` | `uiLanguage` |
+| `dismissToast` | `hideToast` |
+| `under` of `videoView`, `glueView`, `retro_exoplayer`'s `streamView` | gone: what is drawn after them is on them, always |
+
+- **A video and a package's view on Android lie under what the app draws after them**, as `under = true` had it and as every other
+  system does. What was drawn there before `under` was given could not be seen. A screen reader reads what is in a package's view
+  (GeckoView's page), where `under = true` hid it.
+- **Glue and Retro packages, the dock, `retrokit run --hot` and `retrokit tiny` are stable**: they keep what they have, as the rest.
+- **The kit's own calls are listed apart** (`docs/api-own.txt`): exported for its other modules, in no page, no lesson, no example.
+  Nothing is promised of them. The API reference says so at each.
+- `retrokit check` puts parameters right too, over as many lines as the call has, and one inside another's brackets.
+- `retro_exoplayer` 0.5, `retro_geckoview` 0.4.
+
+What 0.99.54's first run on GitHub found was in its own new checks: the first page's commands ran with a `NIMBLE_DIR` that no newcomer has
+(choosenim's script stopped at it); Now Playing, whose record turns while nobody touches it, counted as not started; and on Android 16 the
+audit pressed Back twice, a keyboard already leaving still said to be there, which closed the app.
+
 ## 0.99.54
 
 Made for 1.0 to stand on: each change of the kit now builds my own apps, shows what every control looks like beside the last release,

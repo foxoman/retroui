@@ -868,14 +868,14 @@ template form*(labelWidth: int; body: untyped)
 ```
 
 `field` rows with a label column `labelWidth` design pixels wide, or,
-with 0, as wide as the widest caption.
+with 0, as wide as the widest label.
 
 ```nim
-template field*(caption: string; body: untyped)
+template field*(label: string; body: untyped)
 ```
 
-A form row: `caption` in a label column, then the control(s). In a
-narrow space (a phone) the caption goes above the control instead.
+A form row: `label` in a label column, then the control(s). In a
+narrow space (a phone) the label goes above the control instead.
 
 ## adaptive, and the window's size
 

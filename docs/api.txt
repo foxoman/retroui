@@ -170,6 +170,7 @@ module retroui/apng
 
 module retroui/appcheck
   const oldNames
+  const oldParameters
   proc asksOf(text: string; own = ownNames(text)): seq[string]
   proc checkSource(file: string; text: string; own = ownNames(text)): seq[CheckFound]
   proc code(text: string): string
@@ -531,7 +532,9 @@ module retroui/business
   proc intEdit(v: var int; w = 80; lo = low(int); hi = high(int); thousands = false; enabled = true; h = 0; style = TextStyle()): bool
   proc isChecked(s: string): bool
   proc leaf(label: string; icon = true; pic = Icon(); id = ""): bool
+  proc link(caption: S; enabled = true; url = ""): bool
   proc link(caption: string; enabled = true; url = ""): bool
+  proc link(label: string; enabled = true; url = ""): bool
   proc linkColumn(title: string; width = 100): Column
   proc namedColor(s: string): Color
   proc nodeRect(): Rect
@@ -556,7 +559,9 @@ module retroui/business
   proc weekday(d: Date): int
   template branch(label: string; expanded: var bool; body: untyped)
   template branch(label: string; expanded: var bool; pic: Icon; id: string; hasKids: bool; body: untyped)
+  template field(caption: S; body: untyped)
   template field(caption: string; body: untyped)
+  template field(label: string; body: untyped)
   template form(labelWidth: int; body: untyped)
   template sidePane(show: bool; paneW: var int; paneH: var int; main: untyped; pane: untyped)
   template split(pos: var int; height: int; left: untyped; right: untyped)
@@ -1402,6 +1407,7 @@ module retroui/core
   proc translating(): bool
   proc trn(n: int; one: string; many: string): string
   proc typing(): bool
+  proc uiLanguage(): string
   proc uiLanguageCode(): string
   proc uiLanguageGeneration(): int
   proc uiScale(): int
@@ -2148,6 +2154,7 @@ module retroui/extras
   proc frostedSurface(): Surface
   proc heading(s: string; level = 1; color = Color())
   proc hexOf(c: Color): string
+  proc hideToast()
   proc icon(glyph: string; color = Color(); size = 1.0): Rect
   proc iconLabel(glyph: string; s: string; color = Color(); iconColor = Color(); bold = false)
   proc initialsOf(name: string): string
@@ -3187,7 +3194,8 @@ module retroui/glue
   proc closeGlueView(key: string)
   proc glueCall(target: string; what: string; args: varargs[string]): string
   proc gluePostAddress(): pointer
-  proc glueView(key: string; r: Rect; under = false; keys = false)
+  proc glueView(key: string; r: Rect; keys = false)
+  proc glueView(key: string; r: Rect; under: bool; keys = false)
   proc liesOver(key: string): bool
   proc onGlue(channel: string; handler: proc (event, data: string) {.closure.})
 
@@ -4442,7 +4450,8 @@ module retroui/media
   proc videoPlayersOpen(): int
   proc videoPlaysInWindow(): bool
   proc videoTracks(key: string): seq[VideoTrack]
-  proc videoView(path: string; height = -1; w = 0; autoplay = false; controls = true; key = ""; audio = false; speed = 1.0; title = ""; under = false; headers: openArray[(string, string)] = []): VideoEvent
+  proc videoView(path: string; height = -1; w = 0; autoplay = false; controls = true; key = ""; audio = false; speed = 1.0; title = ""; headers: openArray[(string, string)] = []): VideoEvent
+  proc videoView(path: string; height = -1; w = 0; autoplay = false; controls = true; key = ""; audio = false; speed = 1.0; title = ""; under: bool; headers: openArray[(string, string)] = []): VideoEvent
   type SoundId
   type UiSound enum: usClick usNotify usSuccess usWarning usError
   type VideoEvent fields: playing ended positionMs durationMs error
@@ -8692,6 +8701,7 @@ module retroui/system
   proc homeWidget(title: string; text: string; buttons: openArray[string] = []): bool
   proc installApk(path: string): ApkInstall
   proc installedApps(): seq[InstalledApp]
+  proc launchApp(app: InstalledApp): bool
   proc location(precise = false): Place
   proc metered(): bool
   proc newIntent(): bool
@@ -10427,6 +10437,10 @@ module retroui/widgets
   proc modernGlass(): bool
   proc motionFor(k: MotionKind; leaving = false): int
   proc motionMs(): int
+  proc msgBox(open: var bool; title: string; message: string; buttons: openArray[string] = ["OK"]; icon = miInfo): int
+  proc msgBox(open: var bool; title: string; message: string; buttons: openArray[string]; icon: MsgIcon; dontAsk: var bool; dontAskLabel = "Do&n\'t show this again"): int
+  proc msgBox(open: var bool; title: string; msg: S; buttons: openArray[string] = ["OK"]; icon = miInfo): int
+  proc msgBox(open: var bool; title: string; msg: S; buttons: openArray[string]; icon: MsgIcon; dontAsk: var bool; dontAskLabel = "Do&n\'t show this again"): int
   proc msgBox(open: var bool; title: string; msg: string; buttons: openArray[string] = ["OK"]; icon = miInfo): int
   proc msgBox(open: var bool; title: string; msg: string; buttons: openArray[string]; icon: MsgIcon; dontAsk: var bool; dontAskLabel = "Do&n\'t show this again"): int
   proc msgIcon(kind: MsgIcon)
@@ -10531,8 +10545,10 @@ module retroui/widgets
   proc titleBar(r: Rect; active: bool)
   proc titleBarShown(): bool
   proc titleColors(active: bool): tuple[bg, fg: Color]
+  proc toolButton(caption: S; tip = ""; down = false; bold = false; enabled = true; size = 1.0; tint = Color(); checked = false; checkedGlyph = ""): bool
   proc toolButton(caption: string; tip = ""; down = false; bold = false; enabled = true; size = 1.0; tint = Color(); checked = false; checkedGlyph = ""): bool
   proc toolButton(ic: Icon; tip = ""; down = false; enabled = true): bool
+  proc toolButton(label: string; tip = ""; down = false; bold = false; enabled = true; size = 1.0; tint = Color(); checked = false; checkedGlyph = ""): bool
   proc toolSeparator(line = false)
   proc toolSpace(w = 0)
   proc tooltip(text: string)

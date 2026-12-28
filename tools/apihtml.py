@@ -13,6 +13,7 @@ import glob, html, json, os, re, shutil, subprocess, sys, tempfile
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import namescheck  # noqa: E402  (the modules the docs name)
+import apicheck  # noqa: E402  (the kit's own calls: docs/api-own.txt)
 
 KINDS = {"skProc": "proc", "skFunc": "func", "skTemplate": "template", "skMacro": "macro",
          "skIterator": "iterator", "skMethod": "method", "skConverter": "converter",
@@ -62,6 +63,7 @@ def build(outdir):
     os.makedirs(outdir)
     index = []
     total = 0
+    own = apicheck.read_names(apicheck.OWN)
     for m in sorted(pages):
         d = pages[m]
         entries = [e for e in d.get("entries", []) if e.get("type") in KINDS]
@@ -74,7 +76,9 @@ def build(outdir):
             code = re.sub(r"\s*\{\.[^}]*raises:.*?\.\}", "", e.get("code", ""), flags=re.S)
             body.append("<div class='entry' id='%s'><h2>%s <span class='kind'>%s</span></h2>"
                         "<pre>%s</pre>%s</div>" % (
-                            html.escape(e["name"]), html.escape(e["name"]), KINDS[e["type"]],
+                            html.escape(e["name"]), html.escape(e["name"]), KINDS[e["type"]] +
+                            (" -- the kit's own: nothing is promised of it"
+                             if (m, apicheck.nim_key(e["name"].strip("`"))) in own else ""),
                             html.escape(code.strip()), e.get("description", "")))
             index.append((e["name"], m, fname))
         page(os.path.join(outdir, fname), m + " -- Retro Nim UI", "\n".join(body))

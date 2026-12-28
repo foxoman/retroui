@@ -34,7 +34,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.54"
+const RetroVersion* = "0.99.55"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -5968,7 +5968,7 @@ var
   uiStrings: Table[string, string]   # (the words on screen in another language: `setUiLanguage`)
   uiLeads, uiTails: Table[int, seq[string]]   # (its texts' fixed parts glued to a value: `tr`)
   uiMids: seq[string]                         # (... and between two values: " of ")
-  uiLanguage = ""
+  uiLang = ""
   uiPseudo = false                   # (every text stretched and marked: "pseudo")
   uiLanguageGen = 0                  # (0.99.20: grows with each `setUiLanguage`)
 
@@ -6019,7 +6019,7 @@ proc setUiLanguage*(lang: string; tables: varargs[seq[(string, string)]]) =
   uiLeads.clear()
   uiTails.clear()
   uiMids.setLen(0)
-  uiLanguage = lang
+  uiLang = lang
   uiPseudo = lang == "pseudo"
   if lang notin ["", "en", "pseudo"]:
     for t in tables:
@@ -6042,8 +6042,10 @@ proc setUiLanguage*(lang: string; tables: varargs[seq[(string, string)]]) =
 proc uiLanguageGeneration*(): int = uiLanguageGen
   ## (0.99.20) A number that grows each time the interface's language is set (`setUiLanguage`):
   ## a text kept translated is made again when it changed -- read without copying the language.
-proc uiLanguageCode*(): string = uiLanguage
-  ## The interface's language ("" English).
+proc uiLanguage*(): string = uiLang
+  ## The interface's language ("" English): the one `setUiLanguage` was given.
+proc uiLanguageCode*(): string {.deprecated: "write `uiLanguage` (gone in 1.0)".} = uiLang
+  ## `uiLanguage`'s name before 0.99.55.
 
 proc setRightToLeft*(on: bool) =
   ## The interface mirrored, right to left, as an Arabic one is -- rows and forms laid out from
@@ -6143,7 +6145,7 @@ proc trn*(n: int; one, many: string): string =
   let forms = if uiStrings.len > 0: uiStrings.getOrDefault(one & "|" & many) else: ""
   if forms.len > 0:
     let f = forms.split('|')
-    t = f[clamp(pluralForm(uiLanguage, n), 0, f.high)]
+    t = f[clamp(pluralForm(uiLang, n), 0, f.high)]
   else:
     t = if n == 1: one else: many
   t = t.replace("{n}", $n)
@@ -6977,8 +6979,7 @@ proc viewNode*(key: string; r: Rect) =
 
 proc underView*(key: string; r: Rect; keys = false) =
   ## A system view -- a video, a web page, a view of a package's own -- under the app's drawing at
-  ## `r` (on Android: `videoView(under = true)`, `webView(under = true)`, `glueView(under =
-  ## true)` call it): `r` made see-through (`hole`), and a press there that no control drawn after
+  ## `r` (on Android: `videoView`, `glueView`, `webView(under = true)` call it): `r` made see-through (`hole`), and a press there that no control drawn after
   ## it this frame takes goes to the view, its moves and its end with it. What is drawn after it
   ## -- a play button, a caption, a card -- is drawn on it.
   ##
@@ -6993,8 +6994,7 @@ proc overView*(key: string; r: Rect; keys = false) =
   ## (0.99.3) A system view over the app's drawing at `r`, laid under the app's picture as
   ## `underView`'s is (`viewsInPicture`: Android): its place left clear over all the app draws
   ## in this layer -- a menu, a dialog, a bar of a layer above still drawn over it --, a press
-  ## there that none of those takes going to the view. `videoView`, `webView` and `glueView`
-  ## call it when they are not under.
+  ## there that none of those takes going to the view. `webView` calls it when it is not `under`.
   seeThrough()
   let cl = intersect(r, clipRect())
   if cl.w > 0 and cl.h > 0: overNow.add (layer(), cl)

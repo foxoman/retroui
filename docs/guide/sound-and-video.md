@@ -165,7 +165,7 @@ videoView(movie, height = dp(260))
 
 ```nim
 proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = true;
-                key = ""; audio = false; speed = 1.0; title = ""; under = false;
+                key = ""; audio = false; speed = 1.0; title = "";
                 headers: openArray[(string, string)] = []): VideoEvent {.discardable.}
 ```
 
@@ -177,21 +177,17 @@ the picture plays and pauses. `path` is a file or a web address
 plays it and the kit draws its pictures in the window (under its
 menus and dialogs): Media Foundation on Windows, AVFoundation on macOS
 and iOS, GStreamer on Linux; in an Android app the system's VideoView
-shows it (hidden while a menu or a dialog is over it). Where there is
-none it shows a button that opens the file in the system's player.
+shows it, laid under the app's picture. Where there is none it shows a
+button that opens the file in the system's player.
 `key` tells several apart. `audio`: a sound file (`audioView`).
 `speed`: how fast it plays (0.5 .. 3; a voice keeps its pitch) where
 the system's player plays it (Android's sounds, GStreamer, Media
 Foundation, AVFoundation, the browser). `title`: the name shown (and
 read by screen readers) instead of the file's.
 
-`under` (0.99): in an Android app the system's view goes under the app's drawing instead of
-over it -- what the app draws after `videoView` (its own buttons, Skip Intro, a card, the
-subtitles) is drawn on the picture, and a menu or a dialog over it leaves it playing; a
-press no control takes there goes to the view. Elsewhere the kit draws the picture itself,
-and what is drawn after it is on it anyway. (0.99.9: `under` goes in 1.0, every view then as
-with `under = true` -- since 0.99.3 a view is laid under the app's picture either way, an app
-drawing nothing over it sees no change.)
+**What the app draws after `videoView` is on the picture, on every system** (0.99.55: Android
+too, with nothing asked for): its own buttons, Skip Intro, a card, the subtitles. A menu or a
+dialog over it leaves it playing; a press no control takes there goes to the view.
 
 `headers` (0.99.4): a web address asked with them -- User-Agent, Referer, a token -- where
 the system's player takes them (Android's, AVFoundation's). Its sounds and subtitles:

@@ -90,7 +90,7 @@ block:
 # ---- Kaff's list: a launcher's calls (off Android: none, and what Java answers read) ---------------
 
 block:
-  check installedApps().len == 0 and not openApp(InstalledApp()) and not removeApp(InstalledApp()) and
+  check installedApps().len == 0 and not launchApp(InstalledApp()) and not removeApp(InstalledApp()) and
         not appDetails(InstalledApp()) and not packagesChanged() and appShortcuts(InstalledApp()).len == 0 and
         not openShortcut(InstalledApp(), "x") and not newIntent() and not homePressed() and
         not openNotifications() and themedIcon("com.android.chrome") == nil and notifiedPackages().len == 0,

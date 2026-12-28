@@ -1678,7 +1678,7 @@ example("banner", "banner",
 
 example("toast", "toast",
         "A balloon in the style of Windows 95 and 98: pale yellow, with its tail, an icon and a title. It goes away by itself. The pictures show it after the button was clicked.",
-        420, 150, ["toast", "dismissToast", "toastShown", "toastArea"], std3):
+        420, 150, ["toast", "hideToast", "toastShown", "toastArea"], std3):
   if button("&Save"):
     toast("Saved \"Budget.csv\" to Documents.", glyph = pxCheck, title = "Ledger")
   aim()
@@ -5161,7 +5161,8 @@ proc readApi(): Table[string, seq[ApiDoc]] =
           if dl.startsWith(' '): dl = dl[1 .. ^1]
           doc.add dl.strip(leading = false)
           inc k
-        result.mgetOrPut(name, @[]).add ApiDoc(sig: sig, doc: doc.join("\n"), module: m)
+        if "deprecated:" notin sig:      # (0.99.55: an old name, kept until 1.0, is not taught)
+          result.mgetOrPut(name, @[]).add ApiDoc(sig: sig, doc: doc.join("\n"), module: m)
         i = k
       else: inc i
 
@@ -5362,7 +5363,7 @@ proc shoot(s: Shot; st: ShotState; outDir: string; lk: Look = Look()): string =
   queue.add Event(kind: KeyUpEvent, key: KeyEsc)
   run(2)
   ui.popup = 0
-  dismissToast()
+  hideToast()
   hideSnackbar()
   if lk.off != nil: lk.off()
   ui.theme = classic
@@ -5408,7 +5409,7 @@ proc probeEnd(s: Shot) =
   queue.add Event(kind: KeyUpEvent, key: KeyEsc)
   run(2)
   ui.popup = 0
-  dismissToast()
+  hideToast()
   hideSnackbar()
   if s.reset != nil: s.reset()
 

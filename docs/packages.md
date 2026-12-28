@@ -165,11 +165,10 @@ glueView("exo-1", rect(x, y, w, h))                # every frame it is drawn
 closeGlueView("exo-1")                             # let go
 ```
 
-It is hidden in a frame that does not draw it, and while a menu or a dialog is over it (it sits
-above the kit's drawing), as `videoView`'s video is. On Android it does not take touches: the
-app's controls around it do.
+It is hidden in a frame that does not draw it; on a page also while a menu or a dialog is over it (it
+sits above the kit's drawing there).
 
-`glueView(key, r, under = true)` (0.99, Android) lays it under the app's drawing instead: what
+On Android it lies under the app's picture (since 0.99.55 always, with nothing asked for): what
 the app draws after it -- a player's controls, subtitles, a card -- is drawn on it, a menu or a
 dialog over it leaves it shown, and a press no control of the app takes there goes to the view,
 its moves and its end with it (`underView`). A SurfaceView of the package's own keeps its

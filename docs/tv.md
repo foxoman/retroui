@@ -51,7 +51,7 @@ no small buttons, no menus on a long press alone.
   by itself, the remote's left and right along it; a title's card: `titleCard` in a
   `bottomSheet`; what is coming, and that it is taking long: `waitFor`.
 - A film's page: `backdropHeader`, and `sharedRect` for the poster that moves to it.
-- The player: `videoView(url, under = true)` with your own controls drawn on the picture;
+- The player: `videoView(url)` with your own controls drawn after it, on the picture;
   `setAutoPip(true, 16, 9)` while it plays (Android TV boxes with picture in picture). A
   channel's stream: `retro_exoplayer`'s `streamView` (0.99.4) -- HLS, DASH and MPEG-TS, the
   channel's own headers, a broken stream tried again, the sound's and the subtitles' tracks, the
@@ -98,7 +98,7 @@ no small buttons, no menus on a long press alone.
   (0.99.16) With no player -- a timer's recording, one going on after the channel was left:
   `recordStream(url, path, seconds, headers)` (retroui/jobs) records from the stream's address,
   `stopDownload(path)` ends it.
-- Beside a film narrower than its place, under the app's drawing, is the player's own black (its
+- Beside a film narrower than its place is the player's own black (its
   view's box, the kit's fill under a texture): what the app draws there after `streamView` is on
   it.
 - A self test on the device, from the command line: `RETRO_SCRIPT="click:Channels;scroll:10;
@@ -110,7 +110,7 @@ no small buttons, no menus on a long press alone.
 
 While a video is drawn into the kit's texture (`drawVideoTexture`, `videoSurface`,
 `streamView(texture = true)`) on Android, the renderer drew with OpenGL: the player's pictures
-came as a `SurfaceTexture`, which only OpenGL ES samples. A player's own view, over or under the
+came as a `SurfaceTexture`, which only OpenGL ES samples. A player's own view, under the
 app's drawing, keeps Vulkan. With `setVulkanVideo()` -- called before the app's window opens, or
 `RETRO_VULKAN_VIDEO=1` -- the texture keeps Vulkan too:
 

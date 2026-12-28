@@ -9,7 +9,7 @@
 ## player that draws its own keys -- a stream's own headers (User-Agent, Referer), a short start
 ## and a broken stream tried again, the sound's and the subtitles' tracks and the subtitles'
 ## words, a player opened ahead and held (`streamPreload`), FFmpeg's sound decoders where the
-## app brings them, its picture over the app's drawing, under it, or drawn by the kit from the
+## app brings them, its picture under the app's drawing, or drawn by the kit from the
 ## GPU (`texture`). (0.3, retroui 0.99.7) While nothing shows, what it waits for
 ## (`StreamEvent.waiting`: connecting, its header, a key frame) and a time out the app sets
 ## (`timeoutMs`); the sounds no decoder here plays (`unplayable`) and whether FFmpeg's decoders are
@@ -22,7 +22,7 @@
 ##     if e.error.len > 0: label e.error
 ##
 ##   # a TV's player: the picture, its words, the keys of the app's own drawn on it
-##   let s = streamView(url, rect(0, 0, ui.w, ui.h), key = "tv", under = true,
+##   let s = streamView(url, rect(0, 0, ui.w, ui.h), key = "tv",
 ##                      headers = [("User-Agent", "RamsaTV/2"), ("Referer", "https://example.com/")])
 ##   for t in s.tracks:
 ##     if t.audio and t.language == "ar" and not t.chosen: streamChoose("tv", t)
@@ -324,7 +324,7 @@ proc drawCue*(r: Rect; cue: string; look = DefaultCues) =
 
 proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(string, string)] = [];
                  autoplay = true; audioLanguage = ""; textLanguage = ""; light = false;
-                 under = false; texture = false; shape = ssFit; cues = true;
+                 texture = false; shape = ssFit; cues = true;
                  timeoutMs = 0; cueStyle = DefaultCues): StreamEvent {.discardable.} =
   ## A stream's (or a file's) picture alone in `r`, its sound with it -- the app draws its own keys
   ## on it or round it. `headers`: each request's (User-Agent, Referer, a token). `audioLanguage`,
@@ -333,8 +333,8 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
   ## whole, filling its place or stretched. `cues`: the subtitles' words drawn on the picture
   ## (else only told: `StreamEvent.cue`). On Android ExoPlayer plays it -- HLS, DASH, MPEG-TS,
   ## a broken stream tried again three times, FFmpeg's sound decoders after the device's own where
-  ## the APK has libffmpegJNI.so (README) --, its picture a view of its own over the app's drawing,
-  ## or `under` it (what the app draws after it is on it), or with `texture`, while frames are
+  ## the APK has libffmpegJNI.so (README) --, its picture a view of its own under the app's
+  ## (what the app draws after it is on it; 0.5: always), or with `texture`, while frames are
   ## drawn with the GPU, drawn by the kit as any picture of its own (`videoSurface`). Elsewhere it
   ## is the kit's `videoView` (AVFoundation on macOS and iOS: the headers, the tracks and the
   ## words too). `key` names it for `streamPlay`, `streamSeek`, `streamChoose`, `streamClose`...
@@ -346,13 +346,12 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
   ## and the player's own view's on Android); `shape` changed while it plays (`streamShape`);
   ## `bitrate`, `droppedFrames`, `soundFormat` in what it says; `streamRecord` writes it to a file
   ## as it plays. Beside a picture narrower than its place (`ssFit`) is black -- the player's own
-  ## view's box, over the app's drawing or under it, the kit's fill under a texture --: what the
-  ## app draws there after `streamView` is on it, under it or with a texture. `under` goes in
-  ## the kit's 1.0, as `videoView`'s.
+  ## view's box, or the kit's fill under a texture --: what the app draws there after
+  ## `streamView` is on it.
   when not defined(android):
     pushFrame(rect(r.x, r.y, r.w, 0))
     let v = videoView(url, height = r.h, w = r.w, autoplay = autoplay, controls = false, key = key,
-                      under = under, headers = headers)
+                      headers = headers)
     discard popFrame()
     result.playing = v.playing
     result.ended = v.ended
@@ -399,7 +398,7 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
       if shape == ssFill: pushClip(r)
       tex = videoSurface(key, pr)
       if shape == ssFill: popClip()
-    let mode = (if under: "u" else: "") & (if tex: "t" else: "")
+    let mode = if tex: "ut" else: "u"
     if e.url != url or e.mode != mode:
       if e.url.len > 0 and e.mode != mode and "t" notin mode: closeVideoTexture(key)
       e.url = url
@@ -411,7 +410,7 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
       e.unplayable.setLen 0
       discard glueCall(exoClass, "open", key, (if url.startsWith("/"): "file://" & url else: url),
                        if autoplay: "1" else: "0", headerLines(headers), if light: "1" else: "0",
-                       audioLanguage, textLanguage, if under: "1" else: "0", if tex: "1" else: "0", "0",
+                       audioLanguage, textLanguage, "1", if tex: "1" else: "0", "0",
                        if cues: "1" else: "0", $max(0, timeoutMs))
       if shape != ssFit: discard glueCall(exoClass, "shape", key, $ord(shape))
       e.shape = shape
@@ -427,12 +426,10 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
       discard glueCall(exoClass, "cuestyle", key,
                        $(float(dp(18)) * float(pxScale) * (if cueStyle.size > 0: cueStyle.size else: 1.0)),
                        argb(cueStyle.ink), argb(cueStyle.plate))
-    if not tex:
-      if not under: fill(r, color(0, 0, 0))
-      glueView(key, r, under = under)
+    if not tex: glueView(key, r)
     # (0.3: the state posted by the player when it changes -- `listen` --: nothing asked each frame;
     # a glue call a frame cost a page with a finger down a third of its frames)
-    if cues and (under or tex): drawCue(pr, e.cue, cueStyle)
+    if cues: drawCue(pr, e.cue, cueStyle)
     if e.playing or e.buffering or e.waiting != swNone: wakeIn(250)
     result = StreamEvent(playing: e.playing, ended: e.endedNow, buffering: e.buffering, live: e.live,
                          positionMs: e.pos, durationMs: e.dur, width: e.w, height: e.h, format: e.format,
@@ -441,6 +438,13 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
                          bitrate: e.bitrate, droppedFrames: e.dropped, soundFormat: e.sound,
                          recordedBytes: e.recorded)
     e.endedNow = false
+
+proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(string, string)] = []; autoplay = true;
+                 audioLanguage = ""; textLanguage = ""; light = false; under: bool; texture = false; shape = ssFit;
+                 cues = true; timeoutMs = 0; cueStyle = DefaultCues): StreamEvent
+    {.discardable, deprecated: "a stream is always under what the app draws after it: leave `under` out (gone in 1.0)".} =
+  ## `streamView` as it was before 0.5: its `under` changes nothing.
+  streamView(url, r, key, headers, autoplay, audioLanguage, textLanguage, light, texture, shape, cues, timeoutMs, cueStyle)
 
 proc streamPreload*(url: string; key: string; headers: openArray[(string, string)] = [];
                     light = false; audioLanguage = ""; textLanguage = "") =

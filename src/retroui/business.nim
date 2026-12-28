@@ -4031,23 +4031,30 @@ var
   formAuto, formMax: int
   ## Width of the label column of `field` rows.
 
-template field*(caption: string; body: untyped) =
-  ## A form row: `caption` in a label column, then the control(s). In a
-  ## narrow space (a phone) the caption goes above the control instead.
-  formMax = max(formMax, labelWidth(caption))
+proc fieldLabel(s: string) = label(s)
+
+template field*(label: string; body: untyped) =
+  ## A form row: `label` in a label column, then the control(s). In a
+  ## narrow space (a phone) the label goes above the control instead.
+  formMax = max(formMax, labelWidth(label))
   let lw = if formLabelW > 0: formLabelW else: formAuto
   if available() < lw + dp(200):
-    label(caption)
+    fieldLabel(label)
     beginRow([-1])
   else:
     beginRowPx([lw, -1])
-    label(caption)
+    fieldLabel(label)
   body
   endRow()
 
+# (`[S: string]`: only a call that writes `caption =` goes there, one with a text alone to the other)
+template field*[S: string](caption: S; body: untyped) {.deprecated: "write `label =` (gone in 1.0)".} =
+  ## `field` with its parameter's name of before 0.99.55.
+  field(label = caption): body
+
 template form*(labelWidth: int; body: untyped) =
   ## `field` rows with a label column `labelWidth` design pixels wide, or,
-  ## with 0, as wide as the widest caption.
+  ## with 0, as wide as the widest label.
   let savedW = formLabelW
   let savedAuto = formAuto
   let savedMax = formMax
@@ -4063,16 +4070,16 @@ template form*(labelWidth: int; body: untyped) =
   formAuto = savedAuto
   formMax = savedMax
 
-proc link*(caption: string; enabled = true; url = ""): bool {.discardable.} =
+proc link*(label: string; enabled = true; url = ""): bool {.discardable.} =
   ## Underlined clickable text; true when clicked (or Enter/Space). In `linkStyle` (0.99.43): its
   ## `ink`, `selectedInk` under the pointer, its `text`. `url` (0.99.48): opened by itself when it
   ## is clicked -- `link("The manual", url = "https://...")` --, and in a web page a real link, with
   ## the browser's menu for it.
   let ls = linkStyle.styleOn
   let st = linkStyle.text
-  let tw = if ls: textWidth(caption, st) else: textWidth(caption)
+  let tw = if ls: textWidth(label, st) else: textWidth(label)
   let r = place(tw + 2, (if ls: lineHeight(st) else: FontH) + 2)
-  let id = idOf(caption)
+  let id = idOf(label)
   var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     if hit.hover and canHover(): ui.cursor = curHand
@@ -4084,18 +4091,22 @@ proc link*(caption: string; enabled = true; url = ""): bool {.discardable.} =
           elif ls and linkStyle.ink.a != 0: linkStyle.ink
           else: readsHere(th.link)
   if ls:
-    text(r.x + 1, r.y + 1, caption, c, st)
+    text(r.x + 1, r.y + 1, label, c, st)
     hline(r.x + 1, r.y + 1 + lineHeight(st) - max(1, dp(2)), tw, c)
   else:
-    text(r.x + 1, r.y + 1, caption, c)
+    text(r.x + 1, r.y + 1, label, c)
     hline(r.x + 1, r.y + FontAscent + 2, tw, c)
   if hit.focused: focusDots(r)
   if accessOn:
-    accessNode(arLink, caption, id = id, r = r, states = (if enabled: {} else: {asDisabled}))
+    accessNode(arLink, label, id = id, r = r, states = (if enabled: {} else: {asDisabled}))
   if enabled and url.len > 0:
     noteLink(r, url)
     if hit.clicked: openLink(url)
   hit.clicked
+
+proc link*[S: string](caption: S; enabled = true; url = ""): bool {.discardable, deprecated: "write `label =` (gone in 1.0)".} =
+  ## `link` with its parameter's name of before 0.99.55.
+  link(label = caption, enabled, url)
 
 # ---- dialogs ---------------------------------------------------------------------
 

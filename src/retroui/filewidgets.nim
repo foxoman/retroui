@@ -125,8 +125,8 @@ var kindLang = ""
 proc kindText(f: FileItem): string =
   ## `kindName`, kept per name (and per language).
   if f.isDir: return kindName(f)
-  if kindLang != uiLanguageCode():
-    kindLang = uiLanguageCode()
+  if kindLang != uiLanguage():
+    kindLang = uiLanguage()
     kindMemo.clear()
   kindMemo.withValue(f.name, v):
     return v[]
@@ -1782,7 +1782,7 @@ proc fileList*(m: FolderModel; view = fvDetails; thumbnails = true; bigIcons = t
       listSmall = small
       listExtraCol = extraCol
       listFolderCol = folderCol
-      listLook = hash(uiLanguageCode()) !& hash(ord(dateStyle))
+      listLook = hash(uiLanguage()) !& hash(ord(dateStyle))
       ev = grid(c, m.items.len, listCell, m.sel, m.marked, height = -1,
         sortColumn = (if m.searching: -1 elif narrow and m.sortBy > bySize: -1
                       else: ord(m.sortBy)),
@@ -1994,7 +1994,7 @@ proc filePreview*(items: openArray[FileItem]; folder = ""; folderStats =
   # them is on its way)
   var sig = hash(key) !& hash(wide) !& hash(pv.size.w) !& hash(pv.size.h) !& hash(pv.apk.ok) !&
             hash(folderStats.files) !& hash(folderStats.folders) !& hash(folderStats.bytes) !&
-            hash(uiLanguageCode())
+            hash(uiLanguage())
   if n > 1:
     for it in items: sig = sig !& hash(it.path)
   if pv.job != nil: sig = sig !& hash(ord(pv.job.state))

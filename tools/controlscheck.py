@@ -282,7 +282,8 @@ def exported(path):
     with open(path, encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             m = DECL.match(line)
-            if m:
+            # (0.99.55: an old name kept until it goes is no control of the guide's)
+            if m and "deprecated" not in line:
                 out.append((m.group(2).strip("`"), n))
     return out
 

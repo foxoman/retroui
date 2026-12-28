@@ -256,7 +256,8 @@ proc gShow(key: string; r: Rect; url: string; zoom: float) =
   call("show", key, url, $zoom)
 
 proc gPlace(key: string; r: Rect; under: bool) =
-  glueView(viewOf(key), r, under = under, keys = true)
+  discard under                        # (always: what the app draws after its page is on it)
+  glueView(viewOf(key), r, keys = true)
   if keysSent != webAppKeysVersion():
     keysSent = webAppKeysVersion()
     call("keys", webAppKeysText().split('\t'))
@@ -382,7 +383,7 @@ proc sendSettings() =
   for (k, w) in errorWords: words[k] = %*[tr(w[0]), tr(w[1])]
   var prefs = newJObject()
   let s = settingsNow
-  lookSent = (accentColor(), uiLanguageCode(), true)
+  lookSent = (accentColor(), uiLanguage(), true)
   for (n, v) in s.preferences: prefs[n] = v
   call("config", $(%*{"tracking": ord(s.tracking), "https": ord(s.https), "js": s.javaScript, "webfonts": s.webFonts,
     "safebrowsing": s.safeBrowsing, "gpc": s.privacySignal, "stripparams": s.cleanLinks, "autoplay": s.autoplay,
@@ -900,7 +901,7 @@ proc drawAsk(p: GeckoPrompt) =
 
 proc drawGecko() {.nimcall.} =
   # (the words of a page that did not open, and its button's color, as the app's are)
-  if not lookSent.sent or lookSent.accent != accentColor() or lookSent.lang != uiLanguageCode(): sendSettings()
+  if not lookSent.sent or lookSent.accent != accentColor() or lookSent.lang != uiLanguage(): sendSettings()
   if popup.key.len > 0 and not geckoOwnPopups:
     popupOpen = true
     if beginDialog(popupOpen, popup.title, 420):

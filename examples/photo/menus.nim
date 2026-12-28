@@ -1420,7 +1420,7 @@ proc doCommand(name: string) =
       d.layersChange("Create Layers"):
         d.touch(L, d.bounds)
         n = d.createEffectLayers(L, proc (layer, effect: string): string =
-          if uiLanguageCode() in ["", "en"]: layer & "'s " & effect else: tr(effect) & " " & layer)
+          if uiLanguage() in ["", "en"]: layer & "'s " & effect else: tr(effect) & " " & layer)
       status = $n & tr(" layers made from the style of ") & L.name
   of "Scale Effects...": startScaleEffects()
   of "Split Channels": splitChannelsNow()

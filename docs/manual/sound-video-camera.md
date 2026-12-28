@@ -28,8 +28,8 @@ animation(spinner)        # spinner = loadGif(readFile("spinner.gif"))
 alone in a place, for a TV's or a film's player that draws its own keys on it -- on Android
 Media3's ExoPlayer with HLS, DASH and MPEG-TS, the stream's own headers, a broken stream tried
 again, the sound's and the subtitles' tracks and the subtitles' words, a player opened ahead
-(`streamPreload`), FFmpeg's sound decoders where the app brings them, its picture over the app's
-drawing, under it or drawn by the kit from the GPU; elsewhere the kit's `videoView`
+(`streamPreload`), FFmpeg's sound decoders where the app brings them, its picture under the app's
+drawing or drawn by the kit from the GPU; elsewhere the kit's `videoView`
 (packages/retro_exoplayer/README.md). **Video as a picture for any player**: `videoSurface(key,
 r)` (`retroui/videotexture`, Android) is the kit's texture with a Surface a player of another's
 draws into (`org.retro.RetroMedia.surface(key)` in Java), drawn as the kit's own picture;

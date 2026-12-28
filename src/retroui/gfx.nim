@@ -896,7 +896,7 @@ proc fill*(r: Rect; c: Color) =
 
 proc hole*(r: Rect) =
   ## `r` made see-through: what is under the app's window shows there -- a video or a web page
-  ## put under the app's drawing (`videoView(under = true)`, `webView(under = true)` on Android),
+  ## put under the app's drawing (`videoView`, `webView(under = true)` on Android),
   ## the desktop under a clear window (`setTransparentWindow`). What is drawn after it is drawn
   ## over it. In a window that is not clear, black (0.99).
   let rr = intersect(r, curClip)

@@ -161,9 +161,8 @@ release first, and the [CHANGELOG](../../CHANGELOG.md) says what to write instea
   the dialog closes. In an Android app the page lies under the app's
   picture: shown over the app's drawing, its place is left clear and the
   app's menus and dialogs are drawn over the live page;
-  `webView(under = true)` puts it under the app's drawing instead (as
-  `videoView(under = true)` does a video): the app's own controls are
-  drawn on it too; `webView(inFrame = true)` draws a copy of the page as
+  `webView(under = true)` puts it under the app's drawing instead, as
+  a video always is: the app's own controls are drawn on it too; `webView(inFrame = true)` draws a copy of the page as
   the kit's own (WebKitGTK off the screen, Android's page
   copied from under the app's picture -- macOS, iOS and Windows keep the
   system's view). It is used with the X11 driver (and Termux:X11),

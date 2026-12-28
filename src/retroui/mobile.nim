@@ -1878,7 +1878,7 @@ proc liquidPlatter(open: var bool; sid: Id; title, message: string; labels: open
     let st = style(bold = bold, size = if bold or not fingers(): 1.0 else: 0.94)
     let lh = lineHeight(st) + dp(2)
     let room = cellRoom() - 2 * inX
-    let lines = if uiLanguageCode() in ["", "en"]: wrapLinesKept(txt, room, bold) else: wrapLinesKept(tr(txt), room, bold)
+    let lines = if uiLanguage() in ["", "en"]: wrapLinesKept(txt, room, bold) else: wrapLinesKept(tr(txt), room, bold)
     let br = place(0, lines[].len * lh, fill = true)
     for i in 0 ..< lines[].len:
       template ln: string = lines[][i]
@@ -2844,7 +2844,7 @@ proc alertBox*(open: var bool; title: string; message = ""; buttons: openArray[s
     let lh = (if gloss: lineHeight(st) else: FontH) + dp(2)
     # (0.99.16: its lines as kept -- nothing copied each frame)
     let wide = if k > 1.0: int(float(room) / k) - 1 else: room
-    let lines = if uiLanguageCode() in ["", "en"]: wrapLinesKept(txt, wide, bold)
+    let lines = if uiLanguage() in ["", "en"]: wrapLinesKept(txt, wide, bold)
                 else: wrapLinesKept(tr(txt), wide, bold)
     let br = place(0, lines[].len * lh, fill = true)     # (its lines close together)
     for i in 0 ..< lines[].len:
@@ -2971,7 +2971,7 @@ proc tableHeader*(header: string) =
     # 0.99.16: one with no translation drawn as it is -- a day's header was copied every frame)
     if glassLook() and not gloss and not glassFx():
       # (0.99.32: the capitals kept -- made each frame before, Harmony's headers too)
-      headerText(keptText(hash(header) !& hash(uiLanguageCode()) !& ord(lumenLook()), (if lumenLook(): tr(header) else: tr(header).toUpper)))
+      headerText(keptText(hash(header) !& hash(uiLanguage()) !& ord(lumenLook()), (if lumenLook(): tr(header) else: tr(header).toUpper)))
     elif translating():
       let t = tr(header)
       headerText(t)

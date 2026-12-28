@@ -41,6 +41,17 @@ What each release brought is in the [CHANGELOG](../CHANGELOG.md); what stays the
 | `scrollPan2` | `scrollPanXY` | 0.99.38 |
 | `loadModel3` | `loadScene` | 0.99.38 |
 
+These still build on 0.99, with a warning, and go in 1.0:
+
+| Was | Write | Since |
+|---|---|---|
+| `toolButton(caption = ...)`, `link(caption = ...)`, `field(caption = ...)` | `label = ...`, as the other controls (a call that names nothing stays as it is) | 0.99.55 |
+| `msgBox(open, title, msg = ...)` | `message = ...` | 0.99.55 |
+| `uiLanguageCode()` | `uiLanguage()` | 0.99.55 |
+| `dismissToast()` | `hideToast()` | 0.99.55 |
+| `openApp(app)` of an app that is installed (`retroui/system`) | `launchApp(app)`: `openApp` opens a window | 0.99.55 |
+| `videoView(..., under = true)`, `glueView(..., under = true)`, `streamView`'s | nothing: leave it out | 0.99.55 |
+
 ## What behaves otherwise
 
 | Made before | What you may see | What to do |
@@ -54,6 +65,7 @@ What each release brought is in the [CHANGELOG](../CHANGELOG.md); what stays the
 | 0.99.53 | a press held on a button presses it as it is let go of | drop "clicked or held" of your own |
 | 0.99.54 | a keyboard app (`retroapk --ime`) asks for Android 8, not 7 | nothing: Android 7 never showed its keys |
 | 0.99.54 | the file picker opens with the keys in its list | nothing |
+| 0.99.55 | Android: what the app draws after a video or a package's view shows on it, with no `under` asked for; before, the view was over it | draw before it, or beside it, what is not to be seen on it |
 
 ## If something does not build
 

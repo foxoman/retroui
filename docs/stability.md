@@ -2,13 +2,14 @@
 
 Coming from an older 0.99? [Moving to 1.0](moving-to-1.0.md) is the page for that.
 
-Three levels, so you know what you build on.
+Four levels, so you know what you build on.
 
 | Level | What is in it | What I promise |
 |---|---|---|
 | **Everyday** | [the everyday calls](everyday.md), and what they give and take (`Column`, `Date`, `PageStack`, `Theme`...) | stays as it is: names, parameters, their order, what they do. A new parameter comes last, with a default |
-| **Advanced** | the rest of the kit that is written down: [the controls guide](controls.md), [the manual](manual/README.md), [the system's features](system.md) | kept too, and checked at each release; one that has to go is deprecated for a release first, and the CHANGELOG says what to write instead |
+| **Advanced** | the rest of the kit: [the controls guide](controls.md), [the manual](manual/README.md), [the system's features](system.md), every module you are told to import | kept too, and checked at each release; one that has to go is deprecated for a release first, and the CHANGELOG says what to write instead |
 | **Experimental** | the modules in the table below | may be renamed or change between two releases; the CHANGELOG says so |
+| **The kit's own** | the calls in [api-own.txt](api-own.txt): of the modules the kit is made with (drawing, letters, drivers, the GPU's calls), in no page, no lesson, no example | nothing: one may change or go in any release. [Ask for one you need](https://github.com/foxoman/retroui/issues) and it is written down, and kept |
 
 Nothing changes silently at any level. A program of everyday calls, all of
 them, is built and run at each change of the kit
@@ -19,13 +20,14 @@ the last release's list ([below](#checked-at-every-release)).
 
 | Modules | Why |
 |---|---|
-| `glue`, `gluemarks`, a Retro package's folders | packages may need more ways in (iOS's views); what is there keeps its shape, as packages are built against it |
 | `player`, `retrokit web --wasi` and `--player` | what a Player app may import grows with the page's |
 | Retro Designer's own files | the designer is young; your `.nim` files are yours and stay plain |
 | `llm`, `nnet`, `vision`, `modelstore`, `devicemodel`, `meaning` | models change faster than kits |
 | `gpucompute`, `vulkan`, `d3d11`, `d3d12`, `metal`, `webgpu`, `gpubackend` | the GPU's own calls: for the kit, and for an app that draws its own way |
-| `photo*`, `dock`, `toolcustom` | Retro Atelier's engine, shared as it settles |
-| `retrokit run --hot`, `retrokit tiny` | new ways to build |
+| `photo*`, `toolcustom` | Retro Atelier's engine, shared as it settles |
+
+`glue`, `gluemarks` and a Retro package's folders, `dock`, `retrokit run --hot` and `retrokit tiny` moved up in
+0.99.55: they are Advanced now, and keep what they have.
 
 What an app draws with the looks' own shapes (`liftedFace`, `elevation`,
 `pressShape`, `lumenButton`...) keeps its names; what it looks like follows the
@@ -67,12 +69,15 @@ check fails when the kit spells one name two ways (`checkBox` beside
 `checkbox`). A result now given as kept (`lent T` for `T`) builds as before. What is taken out on purpose (deprecated for a release first,
 as above) is named in `docs/api-breaks.txt` with why, and the CHANGELOG
 says what to write instead. Then `python3 tools/apicheck.py write` makes
-the list again for the next release.
+the list again for the next release, and `docs/api-own.txt`, the kit's own calls, with it: a call gets off
+that list when a page is written about it.
 
 ## Before 1.0
 
-Nothing in the kit is deprecated now, and 1.0 starts so: every name that went
-is in `docs/api-breaks.txt` with why. The kit needs Nim 2.4.4 or newer.
+1.0 starts with nothing deprecated. Until then the names of before 0.99.55 -- `toolButton`, `link` and `field` with
+`caption =`, `msgBox` with `msg =`, `uiLanguageCode`, `dismissToast`, `system`'s `openApp`, an `under =` to `videoView`
+and `glueView` -- build with a warning that says what to write; `retrokit check --fix` writes it. Every name that went is in
+`docs/api-breaks.txt` with why. The kit needs Nim 2.4.4 or newer.
 
 ## After 1.0
 

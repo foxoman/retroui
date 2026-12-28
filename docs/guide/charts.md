@@ -402,7 +402,7 @@ proc addNode*(scene: var Scene3; n: Node3): int {.discardable.}
 Puts `n` in the scene (under its `parent`); its index.
 
 ```nim
-proc link*(caption: string; enabled = true; url = ""): bool {.discardable.}
+proc link*(label: string; enabled = true; url = ""): bool {.discardable.}
 ```
 
 Underlined clickable text; true when clicked (or Enter/Space). In `linkStyle` (0.99.43): its

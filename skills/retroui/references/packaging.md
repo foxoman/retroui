@@ -1,6 +1,6 @@
 # Build and package
 
-(Retro Nim UI 0.99.54 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.55 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
@@ -183,15 +183,15 @@ Details per OS in BUILDING.md.
 has nothing else to do for -- `import retro_gauges` (`dial`, a dial gauge),
 `import retro_exoplayer` (`exoView`: ExoPlayer on Android, `videoView`
 elsewhere; 0.2: `streamView(url, r, key, headers, audioLanguage, textLanguage,
-under, texture, shape)` -- a stream's picture alone for a TV's player: HLS,
+texture, shape)` -- a stream's picture alone for a TV's player: HLS,
 DASH, MPEG-TS, retries, `StreamEvent.tracks` and `.cue`, `streamChoose`,
 `streamPreload`, FFmpeg's sound decoders with the app's `libffmpegJNI.so`). A package's module calls the system's own code through
 `retroui/glue`: `retroGlue(android = "android", web = "web")` names its
 folders (its `classes.dex`, its `.js`), `glueCall(target, what, args)` calls
 its Java's static `call` or its script's registered function ("" elsewhere),
 `onGlue(channel, handler)` hears what they post (any thread, between
-frames), `glueView(key, rect)` lays its own view over the window every frame
-it is drawn (`under = true`, Android: under the app's drawing, the app's controls on it). `retrokit designer` builds the designer with the controls of
+frames), `glueView(key, rect)` lays its own view every frame
+it is drawn (Android: under the app's drawing, the app's controls on it). `retrokit designer` builds the designer with the controls of
 the packages the file imports (their `designer.nim`).
 
 ## Common mistakes

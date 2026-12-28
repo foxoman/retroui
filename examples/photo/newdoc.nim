@@ -305,7 +305,7 @@ proc newDocDialog() =
                 if t.category != cat: continue
                 let key = "t:" & $i
                 let tt = t
-                let thumb = ndThumb(key & ":" & uiLanguageCode(), proc (): Bitmap =
+                let thumb = ndThumb(key & ":" & uiLanguage(), proc (): Bitmap =
                   templateThumb(tt, dp(cw) - dp(16), proc (s: string): string = tr(s)))
                 let p = DocPreset(name: t.name, w: t.w, h: t.h, dpi: t.dpi,
                                   units: if t.category == pcPrint: "mm" elif t.dpi >= 150: "in" else: "px")

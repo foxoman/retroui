@@ -60,3 +60,5 @@ retroui/core scrollPan2               # 0.99.38: deprecated in 0.99.37, gone: wr
 retroui/gltf loadModel3               # 0.99.38: deprecated in 0.99.37, gone: write loadScene(path)
 retroui/core lateHeld       # 0.99.47: read as before; the late start's own count now, not a variable to set
 retroui/core lateMissed     # 0.99.47: the same
+retroui/media videoView     # 0.99.55: no `under` -- a video lies under what is drawn after it, always; a call with it builds with a warning until 1.0
+retroui/glue glueView       # 0.99.55: the same; a third argument by its place (true) is `keys` or `under`: the compiler asks which

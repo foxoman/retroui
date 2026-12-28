@@ -3,6 +3,19 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.55 (one name for one thing, before 1.0)
+
+`retrokit check app.nim --fix` writes all of these; the old ones build with a warning until 1.0.
+
+- `toolButton`, `link`, `field`: `label =`, not `caption =`. `msgBox(open, title, message)`: `message =`, not `msg =`.
+  A call that names nothing is as it was.
+- `uiLanguage()`, not `uiLanguageCode()`. `hideToast()`, not `dismissToast()`. `launchApp(app)` opens an installed app: `openApp` is a
+  window's.
+- `videoView`, `glueView`, `retro_exoplayer`'s `streamView`: no `under =`. What is drawn after them is on them, on Android as elsewhere.
+  `webView(under = true)` stays.
+- A call listed in `docs/api-own.txt` is the kit's own: nothing is promised of it. Look for one the docs name.
+- Stable now: `glue` and packages, `dock`, `retrokit run --hot`, `retrokit tiny`.
+
 ## 0.99.54 (every place a pen was at, Sinhala to Javanese, pictures in an app's own threads)
 
 - **A stroke**: draw through `pointerPath()` -- every place since the last frame, with `pressure`, `tilt`, `azimuth`, `us` --, not from the last

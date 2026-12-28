@@ -18,7 +18,7 @@ a install -r "$apk"
 a shell am force-stop $pkg
 a shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1
 a shell wm dismiss-keyguard > /dev/null 2>&1
-a shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-* files/nocutout files/webready files/swipe.txt files/across.txt files/homeready files/leftapp'" > /dev/null 2>&1
+a shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-* files/nocutout files/webready files/swipe.txt files/across.txt files/homeready files/leftapp files/dialogshut'" > /dev/null 2>&1
 a shell settings put system font_scale 1.0 > /dev/null 2>&1
 act=$(a shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg 2>/dev/null |
       tr -d '\r' | tail -1)
@@ -86,7 +86,11 @@ for i in $(seq 1 240); do
         a shell input keyevent KEYCODE_BACK
         sleep 1
       fi
-      a shell input keyevent KEYCODE_BACK
+      # (0.99.55: unless that one reached the app -- the page's field gone, its keyboard on its way out and
+      # still said to be there: Android 16's emulator, and the second Back ended the app, no results)
+      if a shell run-as $pkg ls files/dialogshut > /dev/null 2>&1; then
+        echo "INFO the first Back closed the dialog, the keyboard already leaving"
+      else a shell input keyevent KEYCODE_BACK; fi
       ack back ;;
     text)
       a shell settings put system font_scale 1.3

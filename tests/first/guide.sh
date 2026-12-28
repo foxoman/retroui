@@ -32,7 +32,9 @@ awk -v to="$work" '
 # all in one shell, as one types them: `cd` and `export` stay
 {
   echo 'set -eu'
-  echo "export HOME='$work/home' NIMBLE_DIR='$work/home/.nimble'"
+  # (0.99.55: no NIMBLE_DIR -- a newcomer has none, and with one choosenim's own script takes the line that
+  # says so for a file's name)
+  echo "unset NIMBLE_DIR; export HOME='$work/home'"
   echo 'export PATH="$HOME/.nimble/bin:$PATH"'
   echo "cd '$work/desk'"
   [ "$(id -u)" = 0 ] && ! command -v sudo > /dev/null && echo 'sudo() { "$@"; }'

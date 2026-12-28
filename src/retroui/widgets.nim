@@ -3680,7 +3680,7 @@ proc labelText(s: string; bold: bool; color: Color; enabled, literal, marks: boo
   ## (a label's body: `literal` not translated; `marks`: '&' underlines the next letter and a
   ## line ending ':' keeps with the next -- the sized label's '&' shown as it is, 0.99.39)
   if marks and s.len > 1 and s[^1] == ':': keepWithNext()
-  if '\n' notin s and (literal or uiLanguageCode() in ["", "en"]):
+  if '\n' notin s and (literal or uiLanguage() in ["", "en"]):
     # (one line, nothing to look up: when it fits, drawn as below, without
     # the text split into lines and copied every frame)
     let w1 = if not marks: textWidth(s, bold) else: labelWidth(s, bold)
@@ -3707,13 +3707,13 @@ proc labelText(s: string; bold: bool; color: Color; enabled, literal, marks: boo
   let key = (hash(s) !& hashF(ts.size) !& hash(ts.mono) !& hash(ts.serif) !& hash(ts.read) !&
              hash(ts.light) !& hash(ts.italic) !& hash(ts.bold) !& hash(FontH) !& hash(marks), room, bold, literal)
   var e = labelMemo.lookup(key)
-  if e == nil or e.s != s or e.stamp != wrapStamp() or e.lang != uiLanguageCode():
+  if e == nil or e.s != s or e.stamp != wrapStamp() or e.lang != uiLanguage():
     e = labelMemo.slot(key)
     e.s = s
     e.stamp = wrapStamp()
-    e.lang = uiLanguageCode()
+    e.lang = uiLanguage()
     e.shown = s
-    if not literal and uiLanguageCode() notin ["", "en"]:
+    if not literal and uiLanguage() notin ["", "en"]:
       let plain = if marks: s.replace("&&", "\1").replace("&", "").replace("\1", "&") else: s
       let t = tr(plain)
       if t != plain: e.shown = t
@@ -4098,7 +4098,7 @@ proc paragraph*(s: string; w = 0; color = Color()) =
   ## right.
   let maxW = if w > 0: w else: available()
   # (in English, nothing to look up: the text itself, not a copy of it, 0.97)
-  if uiLanguageCode() in ["", "en"]: paragraphOf(s, maxW, color)
+  if uiLanguage() in ["", "en"]: paragraphOf(s, maxW, color)
   else: paragraphOf(tr(s), maxW, color)
 
 # ---- (0.99.37) text that streams in: its newest words fading in ------------------------------------
@@ -11075,25 +11075,25 @@ proc toolButton*(ic: Icon; tip = ""; down = false;
   tooltip(tip)
   hit.clicked
 
-proc toolButton*(caption: string; tip = ""; down = false; bold = false;
+proc toolButton*(label: string; tip = ""; down = false; bold = false;
                  enabled = true; size = 1.0; tint = Color(); checked = false;
                  checkedGlyph = ""): bool {.discardable.} =
   ## A tool bar button showing a short text, or an icon of the icon font
   ## (`toolButton(nfCopy, "Copy", size = 1.3)`). (0.99.38) `tint`: its text's or glyph's colour;
   ## `checked`: a state set -- a story saved, a filter on -- on the look's face of what is on
   ## (0.99.47: the accent's; its glyph's colour alone before, little to who does not see the
-  ## colour), `checkedGlyph` in place of `caption` (the same button, its focus
+  ## colour), `checkedGlyph` in place of `label` (the same button, its focus
   ## kept as it changes), in `tint` or the accent's colour, a screen reader told it is on
   ## (Jamra's bookmark: `toolButton(nfBookmark, "Save", checked = saved, checkedGlyph =
   ## nfBookmarkCheck)`).
   let st = style(bold = bold, size = size)
-  let shown = if checked and checkedGlyph.len > 0: checkedGlyph else: tr(caption)
+  let shown = if checked and checkedGlyph.len > 0: checkedGlyph else: tr(label)
   let tw = textWidth(shown, st)
   let need = max(CtrlH + 1, tw + toolWordRoom(shown))
-  if overflows(need, "tool:", caption, tip, caption, tip, enabled, down or checked,
+  if overflows(need, "tool:", label, tip, label, tip, enabled, down or checked,
                result): return
   let r = place(need, if tbar.on: tbar.h - 6 else: CtrlH - 1)
-  let id = idOfLabel("tool:", caption, tip)
+  let id = idOfLabel("tool:", label, tip)
   let lit = toolRun(id, r, enabled)
   var hit = interact(id, r, focusable = false, enabled = enabled, holdToo = true)
   if lit: runKeys(id, hit)
@@ -11101,10 +11101,10 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
   if accessOn:
     # (0.99.49, Jamra: a word is its name, the tip what it does; a glyph, or one letter -- a tool
     # bar's B --, is named by its tip)
-    let word = caption.len > 0 and (tip.len == 0 or not (glyphCaption(caption) or caption.runeLen == 1))
-    runNode(accessNode(if down or checked: arToggleButton else: arButton, (if word: caption else: tip),
+    let word = label.len > 0 and (tip.len == 0 or not (glyphCaption(label) or label.runeLen == 1))
+    runNode(accessNode(if down or checked: arToggleButton else: arButton, (if word: label else: tip),
                        states = offWhen(enabled) + (if down or checked: {asPressed} else: {}),
-                       help = (if word and tip != caption: tip else: "")), lit)
+                       help = (if word and tip != label: tip else: "")), lit)
   let isOn = checked and not down
   let pr = hit.down or down or (isOn and not glassLook())
   var onInk = Color()
@@ -11126,6 +11126,12 @@ proc toolButton*(caption: string; tip = ""; down = false; bold = false;
   if lit: focusDots(inset(r, 3))
   tooltip(tip)
   hit.clicked
+
+# (`[S: string]`: only a call that writes `caption =` goes there, one with a text alone to the other)
+proc toolButton*[S: string](caption: S; tip = ""; down = false; bold = false; enabled = true; size = 1.0;
+                 tint = Color(); checked = false; checkedGlyph = ""): bool {.discardable, deprecated: "write `label =` (gone in 1.0)".} =
+  ## `toolButton` with its parameter's name of before 0.99.55.
+  toolButton(label = caption, tip, down, bold, enabled, size, tint, checked, checkedGlyph)
 
 # ---- buttons with an icon and a label: icon only, text only, text below or beside ----
 
@@ -11950,22 +11956,22 @@ proc msgBoxOf(open: var bool; title, msg: string; buttons: openArray[string]; ic
 
 var dontAskShown: seq[tuple[key: uint32; frame: int]]   # (boxes with "Don't show this again" up)
 
-proc msgBox*(open: var bool; title, msg: string;
+proc msgBox*(open: var bool; title, message: string;
              buttons: openArray[string] = ["OK"]; icon = miInfo): int =
   ## A message box while `open`. Returns the number of the button clicked
   ## (1 = first) once, closing it; Esc and the close button count as the
   ## last button. A question with no way out but its answers -- its last
   ## button not Cancel, Close or OK: Yes and No, Abort, Retry and Ignore --
   ## has its close button grayed, as Windows has it (Esc still counts).
-  msgBoxOf(open, title, msg, buttons, icon, nil, "")
+  msgBoxOf(open, title, message, buttons, icon, nil, "")
 
-proc msgBox*(open: var bool; title, msg: string; buttons: openArray[string]; icon: MsgIcon;
+proc msgBox*(open: var bool; title, message: string; buttons: openArray[string]; icon: MsgIcon;
              dontAsk: var bool; dontAskLabel = "Do&n't show this again"): int =
   ## A message box with a check box under its words -- "Don't show this again" -- bound to
   ## `dontAsk` (keep it with the app's settings). While `dontAsk` is true the box isn't shown:
   ## opened, it answers its first button at once. For a warning the user may well know by
   ## heart; never for one about losing work.
-  let key = fnv(msg, fnv("\x1F", fnv(title)))     # (fnv(title & "\x1F" & msg), nothing glued: 0.99.17)
+  let key = fnv(message, fnv("\x1F", fnv(title)))     # (fnv(title & "\x1F" & message), nothing glued: 0.99.17)
   var shown = -5
   for (k, f) in dontAskShown:
     if k == key: shown = f
@@ -11978,7 +11984,17 @@ proc msgBox*(open: var bool; title, msg: string; buttons: openArray[string]; ico
     if dontAskShown[i].key == key or dontAskShown[i].frame < ui.frameNo - 1: dontAskShown.del(i)
     else: inc i
   if open: dontAskShown.add (key, ui.frameNo)
-  msgBoxOf(open, title, msg, buttons, icon, addr dontAsk, dontAskLabel)
+  msgBoxOf(open, title, message, buttons, icon, addr dontAsk, dontAskLabel)
+
+proc msgBox*[S: string](open: var bool; title: string; msg: S; buttons: openArray[string] = ["OK"]; icon = miInfo): int
+    {.deprecated: "write `message =` (gone in 1.0)".} =
+  ## `msgBox` with its parameter's name of before 0.99.55.
+  msgBox(open, title, message = msg, buttons, icon)
+
+proc msgBox*[S: string](open: var bool; title: string; msg: S; buttons: openArray[string]; icon: MsgIcon;
+             dontAsk: var bool; dontAskLabel = "Do&n't show this again"): int {.deprecated: "write `message =` (gone in 1.0)".} =
+  ## The same of the one with a check box.
+  msgBox(open, title, message = msg, buttons, icon, dontAsk, dontAskLabel)
 
 var
   msgMeasuredFor: (Hash, int, int)

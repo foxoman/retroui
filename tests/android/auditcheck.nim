@@ -144,6 +144,8 @@ app "Auditcheck", 400, 600:
     label "Back closes the dialog, not the app."
     dialog(dialogOpen, "Back", 300):
       label "Press Back"
+    if not dialogOpen and not fileExists(outDir / "dialogshut"):      # (the script presses Back once more only without it)
+      try: writeFile(outDir / "dialogshut", "") except IOError: discard
     if acked(phBack) and since > 1500:
       if not dialogOpen: say "PASS Back closed the dialog; the app stays"
       else: say "FAIL Back did not reach the app: the dialog is still open"

@@ -105,7 +105,7 @@ block:
   toast("Your order is ready.", title = "Store")
   step(30)
   check countNear(color(0, 0, 0), rect(0, ui.safe.top + 30, W, 6), 10) > W, "the banner: black across the top"
-  dismissToast()
+  hideToast()
   step(2)
 
 # ---- slideToConfirm: all the way, once; part way, back --------------------------------------------

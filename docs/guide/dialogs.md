@@ -26,7 +26,7 @@ discard msgBox(msgOpen, "Retro Files",
 **API**
 
 ```nim
-proc msgBox*(open: var bool; title, msg: string;
+proc msgBox*(open: var bool; title, message: string;
              buttons: openArray[string] = ["OK"]; icon = miInfo): int
 ```
 
@@ -37,7 +37,7 @@ button not Cancel, Close or OK: Yes and No, Abort, Retry and Ignore --
 has its close button grayed, as Windows has it (Esc still counts).
 
 ```nim
-proc msgBox*(open: var bool; title, msg: string; buttons: openArray[string]; icon: MsgIcon;
+proc msgBox*(open: var bool; title, message: string; buttons: openArray[string]; icon: MsgIcon;
              dontAsk: var bool; dontAskLabel = "Do&n't show this again"): int
 ```
 
@@ -72,7 +72,7 @@ discard msgBox(tipOpen, "Retro Paint",
 **API**
 
 ```nim
-proc msgBox*(open: var bool; title, msg: string;
+proc msgBox*(open: var bool; title, message: string;
              buttons: openArray[string] = ["OK"]; icon = miInfo): int
 ```
 
@@ -83,7 +83,7 @@ button not Cancel, Close or OK: Yes and No, Abort, Retry and Ignore --
 has its close button grayed, as Windows has it (Esc still counts).
 
 ```nim
-proc msgBox*(open: var bool; title, msg: string; buttons: openArray[string]; icon: MsgIcon;
+proc msgBox*(open: var bool; title, message: string; buttons: openArray[string]; icon: MsgIcon;
              dontAsk: var bool; dontAskLabel = "Do&n't show this again"): int
 ```
 

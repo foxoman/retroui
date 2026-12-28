@@ -55,6 +55,38 @@ for old, new in oldNames:
   let plain = new.split('(')[0]
   check old != plain, old & " is not its own answer"
 
+# ---- parameters and calls with another name (0.99.55) ------------------------------------------------------
+
+check one("if toolButton(caption = \"Save\", down = true): discard").write == "label =", "toolButton's caption"
+check kinds("toolButton(\"Save\", \"Keeps it\")\nlink(\"More\")\nringProgress(3, 0, 9, caption = \"in use\")\n" &
+            "inputField(\"Name\", s, caption = \"as written\")\nif caption == x: label caption\nbook.link(caption = 2)").len == 0,
+      "... not another's caption, not a call with none named"
+check kinds("app \"A\", 300, 200: discard\nopenApp(\"A\", 300, 200)\nopenApp(Title, W, H)\nopenApp(\"A\")").len == 0, "openApp of a window"
+block:
+  const old = """
+if msgBox(ask, dismissToast(), msg = "Sure?",
+          buttons = ["Yes", "No"]) == 1: discard
+field(caption = "&Name:"):
+  if link(caption = uiLanguageCode(), url = home): openApp(apps[i])
+videoView(url, key = "tv", under = true, headers = @[("a", "b")])
+let s = streamView(url, r, key = "tv", under = wide and
+  high)
+glueView(k, r, under = true)
+"""
+  const new = """
+if msgBox(ask, hideToast(), message = "Sure?",
+          buttons = ["Yes", "No"]) == 1: discard
+field(label = "&Name:"):
+  if link(label = uiLanguage(), url = home): launchApp(apps[i])
+videoView(url, key = "tv", headers = @[("a", "b")])
+let s = streamView(url, r, key = "tv")
+glueView(k, r)
+"""
+  let found = checkSource("a.nim", old)
+  let (got, count) = mended(old, found)
+  check got == new and count == 9 and found.len == 9, "all put right, one in another's brackets too (" & $count & ")"
+  check checkSource("a.nim", got).len == 0, "... and nothing left to say"
+
 # ---- pictures alone ------------------------------------------------------------------------------------
 
 check one("if toolButton(nfTrash): discard").kind == ckNoName, "a tool button that is a picture alone"

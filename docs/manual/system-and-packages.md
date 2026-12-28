@@ -247,7 +247,7 @@ retroGlue(android = "android", web = "web")
 
 let answer = glueCall("org.retro.maps.Glue", "open", "23.58,58.38")  # Java's call(), the script's
 onGlue("maps", proc (event, data: string) = echo event, " ", data)   # what they post, any thread
-glueView("map-1", rect(x, y, w, h))                                  # their view over the window
+glueView("map-1", rect(x, y, w, h))                                  # their view, there
 ```
 
 `retrokit package new retro_maps` makes one to start from. `packages/` has three:

@@ -1,6 +1,6 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.54 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.55 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
@@ -160,13 +160,12 @@ expanded), `upright()`, `keyboardRect()` -- SKILL.md's third recipe.
 - `trayIcon(png, tip, ["&Show", "-", "E&xit"])` (`retroui/tray`) every
   frame while wanted: `.clicked`, `.picked` (the item's index).
 
-- Video: `videoView(url, height, w, autoplay = true, controls = false, key = "tv")` -- on
-  Android the system's player in a window of its own over the app (nothing of the app's drawn
-  over its picture: put a player's bars above and below it); `videoFullScreen("tv", true)`
-  while it is drawn as big as the window (the phone on its side, the bars away).
-  `under = true` (0.99, Android; `webView` and `glueView` take it too): the system's view goes
-  under the app's drawing -- draw your own play button, captions, a card after it and they
-  are on the picture; a press no control takes there goes to the view (`underView`, `hole`).
+- Video: `videoView(url, height, w, autoplay = true, controls = false, key = "tv")`:
+  draw your own play button, captions, a card after it and they are on the picture, on every
+  system (Android's since 0.99.55 with nothing asked for: leave `under = true` out; `webView` still
+  takes it); a press no control takes there goes to the view (`underView`, `hole`).
+  `videoFullScreen("tv", true)` while it is drawn as big as the window (the phone on its side, the
+  bars away).
 
 - Sound: `audioView(url, speed = 1.5, title = "...", key = "player")`,
   `seekVideo("player", ms)`, `playVideo("player")`; it plays on in the

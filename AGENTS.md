@@ -1185,7 +1185,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    spelled two ways -- Nim reads `checkBox` and `checkbox` as one, 0.99.20:
    `docs/api.txt` is that release's list; a change on purpose goes in `docs/api-breaks.txt`
    and the CHANGELOG, `docs/stability.md`), then `python3 tools/apicheck.py write` for the
-   next release's list, `nimble fuzz`,
+   next release's list and the kit's own calls (`docs/api-own.txt`), `nimble fuzz`,
    `sh tests/run32.sh` (and `RETRO32_UBSAN=1`), and the checks of what
    changed: `tests/web/run.sh`, `tests/web/node.sh`, `tests/wayland/run.sh`, `tests/term/kittycheck.sh`,
    `tests/kiosk/run.sh`, `tests/gtk4/run.sh`, `tests/store/linux.sh`. GitHub runs the long ones
@@ -1989,6 +1989,16 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.55 taught** (keep to it):
+  - **A parameter's name is part of the API.** A new one beside the old: an overload with `[S: string](caption: S; ...)` and
+    `{.deprecated.}` -- a call by its place goes to the other, only one that writes `caption =` comes there --, `oldParameters` of
+    `appcheck.nim` for `retrokit check --fix`, `tests/data/oldnames.nim`, `docs/moving-to-1.0.md`.
+  - A text on a control is `label`, a message's words are `message`, what opens has `hide`/`close` with the same noun. `openApp` is a
+    window's alone.
+  - `docs/api-own.txt` (`tools/apicheck.py write`) has the calls of the kit's own modules that no page names. A new call for apps gets its
+    page, or it lands there and is promised to nobody. What my apps call without a page: `tools/api-kept.txt`.
+  - A view laid under the app's picture keeps itself to a screen reader (`glueView`: read; a video: its name alone).
+  - All that is deprecated goes with 1.0: look for `gone in 1.0`.
 - **What 0.99.54 taught** (keep to it):
   - **`{.gcsafe.}` is part of the API**: a call of a hook (`compressPieces`) or a forward declaration without the pragma takes it from every
     proc above, and an app that calls one of them in a job no longer builds. A hook is called through a proc that casts

@@ -39,7 +39,11 @@ echo "$apps" | while IFS='|' read -r name main flags tests; do
       say "$name" "$t passed" || say "$name" "FAIL $t"
   done
   if [ -x "$work/$name.run" ]; then
-    RETRO_SMOKE=3 run timeout 60 "$work/$name.run" > "$work/log" 2>&1 && say "$name" "started" || say "$name" "FAIL its start"
+    # (0.99.55: one that has something turning on its page -- Now Playing's record -- draws at rest: it started)
+    if RETRO_SMOKE=3 run timeout 60 "$work/$name.run" > "$work/log" 2>&1; then say "$name" "started"
+    elif grep -q "^smoke: .*first frame.* 0 events; BUSY while untouched" "$work/log"; then
+      say "$name" "started; it draws while nobody touches it"
+    else say "$name" "FAIL its start"; fi
   fi
 done > "$work/said"
 cat "$work/said"

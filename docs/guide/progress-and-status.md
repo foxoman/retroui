@@ -103,7 +103,7 @@ yellow, a black border, a tail pointing at the corner, an optional
 icon and bold `title`. It goes away by itself (or when clicked).
 
 ```nim
-proc dismissToast*()
+proc hideToast*()
 ```
 
 Closes the balloon (`toast`) now.

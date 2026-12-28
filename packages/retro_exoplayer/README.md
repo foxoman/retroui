@@ -27,7 +27,7 @@ app "Watch", 640, 420:
 keys on it -- what Ramsa TV plays its channels with.
 
 ```nim
-let s = streamView(url, rect(0, 0, ui.w, ui.h), key = "tv", under = true,
+let s = streamView(url, rect(0, 0, ui.w, ui.h), key = "tv",
                    headers = [("User-Agent", "MyTV/1.0"), ("Referer", "https://example.com/")],
                    audioLanguage = "ar", textLanguage = "en")
 if s.buffering: spinner()                 # (laid out where the app puts it)
@@ -40,8 +40,8 @@ if s.ended: streamPreload(nextUrl, "tv")  # the next one opened and held: it sta
   (User-Agent, Referer, a token). A short start (the picture after 0.7 s of it is in), at most
   15 s and 32 MB kept ahead; a broken stream tried again three times, back at the live edge
   when it fell behind. `light`: a second, small picture (half that, 480 lines at most).
-- **Its picture:** a view of its own over the app's drawing, or `under` it -- the app's keys,
-  a card, the subtitles drawn on it --, or with `texture`, while frames are drawn with the GPU,
+- **Its picture:** a view of its own under what the app draws after it (0.5: always) -- the app's
+  keys, a card, the subtitles are on it --, or with `texture`, while frames are drawn with the GPU,
   drawn by the kit as any picture of its own (rounded, under glass, scaled: the kit's
   `videoSurface`). `shape`: whole (black round it), filling its place, or stretched.
 - **Sound and subtitles:** `StreamEvent.tracks` (each named by its language, what kind of sound

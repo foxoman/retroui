@@ -49,7 +49,7 @@ proc toolButton*(ic: Icon; tip = ""; down = false;
 A tool bar button with a 16x16 icon. `down` shows it pressed in.
 
 ```nim
-proc toolButton*(caption: string; tip = ""; down = false; bold = false;
+proc toolButton*(label: string; tip = ""; down = false; bold = false;
                  enabled = true; size = 1.0; tint = Color(); checked = false;
                  checkedGlyph = ""): bool {.discardable.}
 ```
@@ -58,7 +58,7 @@ A tool bar button showing a short text, or an icon of the icon font
 (`toolButton(nfCopy, "Copy", size = 1.3)`). (0.99.38) `tint`: its text's or glyph's colour;
 `checked`: a state set -- a story saved, a filter on -- on the look's face of what is on
 (0.99.47: the accent's; its glyph's colour alone before, little to who does not see the
-colour), `checkedGlyph` in place of `caption` (the same button, its focus
+colour), `checkedGlyph` in place of `label` (the same button, its focus
 kept as it changes), in `tint` or the accent's colour, a screen reader told it is on
 (Jamra's bookmark: `toolButton(nfBookmark, "Save", checked = saved, checkedGlyph =
 nfBookmarkCheck)`).

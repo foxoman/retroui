@@ -722,7 +722,7 @@ proc kindName*(f: FileItem): string =
   let e = extOf(f.name)
   let up = e.toUpperAscii
   result = kindNameEn(f, e, up)
-  if uiLanguageCode() notin ["", "en"]:
+  if uiLanguage() notin ["", "en"]:
     let t = tr(result)
     if t != result: result = t; return
     if up.len > 0 and result.startsWith(up & " "):

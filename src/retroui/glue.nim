@@ -129,9 +129,8 @@ proc hideCoveredViews() =
   ## above the kit's drawing)
   let dlg = if ui.dialogTopNow != 0: ui.dialogTopNow else: ui.dialogTop
   for key, v in views.mpairs:
-    # (0.99.3: laid under the app's picture, over or under it -- Android --: a menu or a dialog is
-    # drawn over it, it stays)
-    let covered = not v.under and not viewsInPicture() and
+    # (0.99.3: laid under the app's picture -- Android --: a menu or a dialog is drawn over it, it stays)
+    let covered = not v.under and
                   (ui.popup != 0 or (dlg != Id(0) and v.dialog != dlg))
     if v.shown and (v.drawn != ui.frameNo or covered):
       v.shown = false
@@ -156,19 +155,16 @@ proc noteLaid(key: string; r: Rect): bool =
     if laid[i].key == key or laid[i].frame < ui.frameNo - 1: laid.delete(i)
   laid.add (key, r, ui.frameNo, result)
 
-proc glueView*(key: string; r: Rect; under = false; keys = false) =
-  ## The view the package's code gave as `key` shown over the window at `r` (this frame's
-  ## layout), hidden when it is not drawn or a menu is over it. Android and a page; elsewhere a
-  ## package draws its pictures itself (`drawBitmap`).
+proc glueView*(key: string; r: Rect; keys = false) =
+  ## The view the package's code gave as `key` shown at `r` (this frame's layout), hidden when it
+  ## is not drawn. Android and a page; elsewhere a package draws its pictures itself (`drawBitmap`).
   ##
-  ## `under` (0.99, Android; goes in 1.0, every view then as with it -- 0.99.9): the view goes
-  ## under the app's drawing instead -- what the app draws
-  ## after it (a player's controls, subtitles, a card) is drawn on it, a menu or a dialog over
-  ## it leaves it shown, and a press no control takes there goes to the view (`underView`). A
-  ## surface view of the package's own keeps its default order (not `setZOrderMediaOverlay`).
-  ## (0.99.3) Over it, on Android, the view is laid under the app's picture too, the app leaving
-  ## its place clear (`overView`): a menu or a dialog is drawn over it, as under it; going from
-  ## over to under, it stays where it is -- the same view, its player playing on.
+  ## On Android it lies under the app's picture (`underView`; 0.99.55: always, as with `under = true`
+  ## before): what the app draws after it -- a player's controls, subtitles, a card -- is on it, a menu
+  ## or a dialog over it leaves it shown, and a press no control takes there goes to the view. A
+  ## surface view of the package's own keeps its default order (not `setZOrderMediaOverlay`); a screen
+  ## reader reads what is in the view. On a
+  ## page it lies over the app's, hidden while a menu or a dialog is there.
   ##
   ## `keys` (0.99.52, Android): a press in it gives it the keyboard, as a web page's does
   ## (`underFocus`): what is typed goes to it until the app's own controls are pressed, or Back.
@@ -185,22 +181,20 @@ proc glueView*(key: string; r: Rect; under = false; keys = false) =
     var v = views.getOrDefault(key)
     v.drawn = ui.frameNo
     v.dialog = ui.curDialog
-    let sr = if (under or viewsInPicture()) and defined(android): onScreenRect(r) else: r
+    let under = viewsInPicture()
+    let sr = if under: onScreenRect(r) else: r
     let dr = rect(sr.x * pxScale, sr.y * pxScale, sr.w * pxScale, sr.h * pxScale)
-    let covered = not under and not viewsInPicture() and
+    let covered = not under and
                   (ui.popup != 0 or ((ui.dialogTopNow != 0 or ui.dialogTop != 0) and ui.curDialog == 0))
-    if under != v.under: v.shown = false            # (moved under the drawing, or back over it)
     v.under = under
-    when defined(android):
-      if under: underView("glue:" & key, r, keys)
-      elif viewsInPicture(): overView("glue:" & key, r, keys)   # (0.99.3: its place left clear)
-      else: viewNode("glue:" & key, r)
+    if under: underView("glue:" & key, r, keys)
     else: viewNode("glue:" & key, r)
     if over != v.over: v.shown = false              # (its place among the others is another: told)
     v.over = over
     if not covered and (not v.shown or dr != v.at):
       v.shown = systemCall("glue.show", key & "\t" & $dr.x & "\t" & $dr.y & "\t" & $dr.w & "\t" &
-                           $dr.h & (if under and over: "\tuo" elif under: "\tu" elif over: "\to" else: "")) != "\0"
+                           # (never "u", which hides it from a screen reader: a page, a map is read)
+                           $dr.h & (if over: "\to" else: "")) != "\0"
       v.at = dr
       # (its code gives the view a moment after it is asked for -- Java on its main thread --:
       # asked again for some seconds)
@@ -211,6 +205,11 @@ proc glueView*(key: string; r: Rect; under = false; keys = false) =
     views[key] = v
   else:
     discard (key, r)
+
+proc glueView*(key: string; r: Rect; under: bool; keys = false)
+    {.deprecated: "a view is always under what the app draws after it: leave `under` out (gone in 1.0)".} =
+  ## `glueView` as it was before 0.99.55: its `under` changes nothing.
+  glueView(key, r, keys = keys)
 
 proc closeGlueView*(key: string) =
   ## The view `key` let go of (its window taken away).

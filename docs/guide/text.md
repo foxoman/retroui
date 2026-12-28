@@ -100,7 +100,7 @@ One line of text in any style (`style(italic = true, size = 1.2)`), taller by wh
 reach out of the line (vowelled Arabic: `inkReach`).
 
 ```nim
-proc link*(caption: string; enabled = true; url = ""): bool {.discardable.}
+proc link*(label: string; enabled = true; url = ""): bool {.discardable.}
 ```
 
 Underlined clickable text; true when clicked (or Enter/Space). In `linkStyle` (0.99.43): its

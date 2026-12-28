@@ -593,9 +593,12 @@ proc launcherCall(what: string; app: InstalledApp; extra = ""): bool =
     discard extra
     false
 
-proc openApp*(app: InstalledApp): bool {.discardable.} =
-  ## (0.99.40) Opens `app` as its icon does -- in its own profile. False where it cannot.
+proc launchApp*(app: InstalledApp): bool {.discardable.} =
+  ## (0.99.55; `openApp` before, which opens a window) Opens `app` as its icon does -- in its own profile.
+  ## False where it cannot.
   launcherCall("open", app)
+proc openApp*(app: InstalledApp): bool {.discardable, deprecated: "write `launchApp` (gone in 1.0)".} = launchApp(app)
+  ## `launchApp`'s name before 0.99.55.
 
 proc appDetails*(app: InstalledApp): bool {.discardable.} =
   ## (0.99.40) Android's page of `app`'s details (its storage, permissions, Force stop).

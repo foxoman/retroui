@@ -117,7 +117,7 @@ the language changed, given as it is kept: a menu or a tip that shows it every f
 nothing.
 
 ```nim
-proc changed*(b: Bitmap)
+proc changed*(b: Bitmap) {.gcsafe.}
 ```
 
 Tell the screen that `b.px` changed.

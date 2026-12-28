@@ -1680,10 +1680,12 @@ proc toast*(msg: string; ms = 3500; glyph = ""; title = "") =
   toastFrom = ui.now
   ui.redraw = true
 
-proc dismissToast*() =
+proc hideToast*() =
   ## Closes the balloon (`toast`) now.
   toastMsg = ""
   ui.redraw = true
+proc dismissToast*() {.deprecated: "write `hideToast` (gone in 1.0)".} = hideToast()
+  ## `hideToast`'s name before 0.99.55.
 
 proc toastShown*(): bool = toastMsg.len > 0
   ## A balloon (`toast`) is on screen.
@@ -1700,14 +1702,14 @@ proc toastClick() {.nimcall.} =
   if ui.pressed and not ui.pressUsed and toastRect.contains(point(ui.mx, ui.my)):
     ui.pressUsed = true
     if fingers() and (glossLook() or modernGlass()): toastPress = ui.my
-    else: dismissToast()
+    else: hideToast()
   elif toastPress >= 0:
     if ui.mouseDown and toastPress - ui.my > dp(16):
       toastPress = -1
-      dismissToast()
+      hideToast()
     elif not ui.mouseDown:
       toastPress = -1
-      dismissToast()             # (a tap on it: gone, as before)
+      hideToast()             # (a tap on it: gone, as before)
 
 proc drawToast() {.nimcall.} =
   if toastMsg.len == 0: return
@@ -2387,9 +2389,9 @@ proc emptyState*(glyph, msg: string; h = -1; detail = "") =
   # 0.99.16: those of several -- a tablet's two columns each with one took each other's)
   let key = (hash(msg) !& hash(detail), r.w)
   var e = emptyMemo.lookup(key)
-  if e == nil or e.msg != msg or e.detail != detail or e.lang != uiLanguageCode():
+  if e == nil or e.msg != msg or e.detail != detail or e.lang != uiLanguage():
     e = emptyMemo.slot(key)
-    e[] = (msg, detail, uiLanguageCode(), wrapLines(tr(msg), r.w - dp(16)),
+    e[] = (msg, detail, uiLanguage(), wrapLines(tr(msg), r.w - dp(16)),
            if detail.len > 0: wrapLines(tr(detail), r.w - dp(16)) else: @[])
   template lines: untyped = e.lines
   template more: untyped = e.more
@@ -2440,11 +2442,11 @@ proc factsLaid(w: int; facts: openArray[(string, string)]): ptr FactsLaid =
     for i in 0 ..< a.len:
       if a[i][0] != b[i][0] or a[i][1] != b[i][1]: return false
     true
-  if e == nil or e.w != w or not same(e.facts, facts) or e.lang != uiLanguageCode():
+  if e == nil or e.w != w or not same(e.facts, facts) or e.lang != uiLanguage():
     e = factsMemo.slot(key)
     e.facts = @facts
     e.w = w
-    e.lang = uiLanguageCode()
+    e.lang = uiLanguage()
     e.labels.setLen(0)
     e.under.setLen(0)
     e.values.setLen(0)

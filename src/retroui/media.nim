@@ -444,7 +444,7 @@ type
     sound: SoundId           # (played by `playSound` where nothing else can)
     gst: MediaPlayer         # the system's player, drawn by the kit (`mediaplayer`)
     tried: bool
-    under: bool              # under the app's drawing (Android: `videoView(under = true)`, 0.99)
+    under: bool              # under the app's picture (Android)
     shownUnder: bool         # (... as the system's view was last shown)
     shown: bool              # the system's view is over the window
     shownRect: Rect
@@ -482,8 +482,7 @@ proc hideCovered() =
     if v.headless: continue
     let drawn = v.drawnFrame == ui.frameNo
     let dlg = if ui.dialogTopNow != 0: ui.dialogTopNow else: ui.dialogTop
-    # (0.99.3: laid under the app's picture, over or under it -- Android --: a menu or a dialog
-    # is drawn over it, it stays)
+    # (0.99.3: laid under the app's picture -- Android --: a menu or a dialog is drawn over it, it stays)
     let covered = not v.under and not (viewsInPicture() and not v.audio) and
                   (ui.popup != 0 or (dlg != 0 and v.drawnDialog != dlg))
     if v.shown and (not drawn or covered):
@@ -678,7 +677,7 @@ proc stepPlayer(v: VideoState; k: string; mode: int; autoplay, toggle, toStart: 
   else: discard
 
 proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = true;
-                key = ""; audio = false; speed = 1.0; title = ""; under = false;
+                key = ""; audio = false; speed = 1.0; title = "";
                 headers: openArray[(string, string)] = []): VideoEvent {.discardable.} =
   ## A video in the window, with play / pause, a position bar and the time
   ## under it (`controls`); Space plays and pauses, Left / Right go back
@@ -688,21 +687,17 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
   ## plays it and the kit draws its pictures in the window (under its
   ## menus and dialogs): Media Foundation on Windows, AVFoundation on macOS
   ## and iOS, GStreamer on Linux; in an Android app the system's VideoView
-  ## shows it (hidden while a menu or a dialog is over it). Where there is
-  ## none it shows a button that opens the file in the system's player.
+  ## shows it, laid under the app's picture. Where there is none it shows a
+  ## button that opens the file in the system's player.
   ## `key` tells several apart. `audio`: a sound file (`audioView`).
   ## `speed`: how fast it plays (0.5 .. 3; a voice keeps its pitch) where
   ## the system's player plays it (Android's sounds, GStreamer, Media
   ## Foundation, AVFoundation, the browser). `title`: the name shown (and
   ## read by screen readers) instead of the file's.
   ##
-  ## `under` (0.99): in an Android app the system's view goes under the app's drawing instead of
-  ## over it -- what the app draws after `videoView` (its own buttons, Skip Intro, a card, the
-  ## subtitles) is drawn on the picture, and a menu or a dialog over it leaves it playing; a
-  ## press no control takes there goes to the view. Elsewhere the kit draws the picture itself,
-  ## and what is drawn after it is on it anyway. (0.99.9: `under` goes in 1.0, every view then as
-  ## with `under = true` -- since 0.99.3 a view is laid under the app's picture either way, an app
-  ## drawing nothing over it sees no change.)
+  ## **What the app draws after `videoView` is on the picture, on every system** (0.99.55: Android
+  ## too, with nothing asked for): its own buttons, Skip Intro, a card, the subtitles. A menu or a
+  ## dialog over it leaves it playing; a press no control takes there goes to the view.
   ##
   ## `headers` (0.99.4): a web address asked with them -- User-Agent, Referer, a token -- where
   ## the system's player takes them (Android's, AVFoundation's). Its sounds and subtitles:
@@ -750,20 +745,19 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
     elif keyHit(KeyRight): seekTo = min(max(0, v.dur - 100), v.pos + 5000)
     elif keyHit(KeyHome): toStart = true
   let mode = playerMode(path, exists, audio)
-  let under1 = under and mode == 1 and not audio
-  let inPic = viewsInPicture() and mode == 1 and not audio    # (over it, laid under it: 0.99.3)
-  v.under = under1
-  let covered = not under1 and not inPic and (ui.popup != 0 or
+  # (under the app's picture: Android. A system's own relay may still put its view over the window)
+  let under = viewsInPicture() and mode == 1 and not audio
+  v.under = under
+  let covered = not under and (ui.popup != 0 or
                 ((ui.dialogTopNow != 0 or ui.dialogTop != 0) and ui.curDialog == 0))
   let dr = if audio: deviceRect(rect(area.x, area.y, 1, 1))
-           elif under1 or inPic: deviceRect(onScreenRect(area))
+           elif under: deviceRect(onScreenRect(area))
            else: deviceRect(area)
-  if stepPlayer(v, k, mode, autoplay, toggle, toStart, seekTo, speed, dr, area, covered, under1):
+  if stepPlayer(v, k, mode, autoplay, toggle, toStart, seekTo, speed, dr, area, covered, under):
     result.ended = true
   case mode
   of 1:
-    if under1: underView("video:" & k, area)      # (see-through: the system's picture under it)
-    elif inPic: overView("video:" & k, area)      # (its place left clear over the app's drawing)
+    if under: underView("video:" & k, area)       # (see-through: the system's picture under it)
     else:
       fill(area, color(0, 0, 0))
       viewNode("video:" & k, area)
@@ -900,6 +894,12 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
     accessNode(arImage, shownName, id = id, r = r, help = (if audio: "sound" else: "video"))
   ui.lastId = id
   ui.lastRect = r
+
+proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = true; key = ""; audio = false; speed = 1.0;
+                title = ""; under: bool; headers: openArray[(string, string)] = []): VideoEvent
+    {.discardable, deprecated: "a video is always under what the app draws after it: leave `under` out (gone in 1.0)".} =
+  ## `videoView` as it was before 0.99.55: its `under` changes nothing.
+  videoView(path, height, w, autoplay, controls, key, audio, speed, title, headers)
 
 proc audioView*(path: string; height = -1; autoplay = false; key = ""; speed = 1.0;
                 title = ""): VideoEvent {.discardable.} =

@@ -13,7 +13,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[strutils, tables, sets]
+import std/[strutils, tables, sets, algorithm]
 
 type
   CheckKind* = enum
@@ -45,8 +45,17 @@ const oldNames* = {
   "forceAccessTree": "setAccessTree", "setGpuPaths": "setGpuPathCover",
   "vulkanFramesOff": "setVulkanFrames(false)", "d3d11FramesOff": "setD3d11Frames(false)",
   "videoTextOff": "setVideoText(key, false)", "accessOff": "accessStates(enabled)",
-  "scrollPan2": "scrollPanXY", "loadModel3": "loadScene"}.toTable
-  ## A name the kit has no more: what to write in its place ("": nothing -- it did nothing any more).
+  "scrollPan2": "scrollPanXY", "loadModel3": "loadScene",
+  "uiLanguageCode": "uiLanguage", "dismissToast": "hideToast"}.toTable
+  ## A name the kit has no more, or not after this 0.99 (the last line's: 0.99.55): what to write in its place
+  ## ("": nothing -- it did nothing any more).
+
+const
+  goingNames = ["uiLanguageCode", "dismissToast"]
+  oldParameters* = {"toolButton": ("caption", "label"), "link": ("caption", "label"), "field": ("caption", "label"),
+                    "msgBox": ("msg", "message"), "videoView": ("under", ""), "glueView": ("under", ""),
+                    "streamView": ("under", "")}.toTable
+    ## (0.99.55) A call whose parameter has another name now, or none ("").
 
 const
   scaledCalls = ["row", "dialog", "beginDialog", "form", "wizard"]
@@ -229,7 +238,7 @@ proc checkSource*(file, text: string; own = ownNames(text)): seq[CheckFound] =
     if key in olds and key notin own:
       let new = olds[key]
       let plain = new.len > 0 and new.allCharsInSet(IdentChars)
-      say(a, ckOldName, name & " is gone from the kit",
+      say(a, ckOldName, name & (if name in goingNames: " goes in 1.0" else: " is gone from the kit"),
           (if new.len > 0: new else: "nothing: it did nothing any more"),
           (if plain: a else: 0), (if plain: b else: 0), (if plain: new else: ""))
       continue
@@ -237,6 +246,28 @@ proc checkSource*(file, text: string; own = ownNames(text)): seq[CheckFound] =
     if a > 0 and src[a - 1] in {'`', '.'} or key in own: continue
     if b >= src.len: continue
     let opened = src[b] == '('
+    # (0.99.55: a parameter by its old name -- to the call's end, over as many lines as it has)
+    if opened and name in oldParameters:
+      let (was, now) = oldParameters[name]
+      for p in parts(src, b + 1, insideEnd(src, b + 1)):
+        let t = trimmed(src, p)
+        var e = t.a
+        while e < t.b and src[e] in IdentChars: inc e
+        let word = e
+        while e < t.b and src[e] == ' ': inc e
+        if nimName(src[t.a ..< word]) != was or e >= t.b or src[e] != '=' or (e + 1 < t.b and src[e + 1] == '='): continue
+        if now.len > 0: say(t.a, ckOldName, name & "'s " & was & " has another name", now & " =", t.a, word, now)
+        else:
+          # (with the comma before it)
+          var c = p.a
+          while c > b and src[c] != ',' and src[c] != '(': dec c
+          say(t.a, ckOldName, name & " takes no " & was & " any more: its picture always lies under what is drawn after it",
+              "nothing", (if src[c] == ',': c else: 0), (if src[c] == ',': p.b else: 0))
+    # (`openApp(app)`, one thing: another app opened, `system`'s; the window's `openApp` has its size after its title)
+    if opened and name == "openApp":
+      let ps = parts(src, b + 1, insideEnd(src, b + 1))
+      if ps.len == 1 and src[ps[0].a ..< ps[0].b].strip.len > 0 and '"' notin src[ps[0].a ..< ps[0].b]:
+        say(a, ckOldName, "openApp opens a window; another app is opened by launchApp", "launchApp", a, b, "launchApp")
     if name in scaledCalls:
       var first = b
       while first < src.len and src[first] == ' ': inc first
@@ -321,6 +352,7 @@ proc checkSource*(file, text: string; own = ownNames(text)): seq[CheckFound] =
         if glyph and not told and "accessName" notin near and "tooltip" notin near and "accessLabel" notin near:
           say(a, ckNoName, name & "(" & it & ") is a picture alone: nothing says what it does",
               if name == "toolButton": "toolButton(" & it & ", \"what it does\")" else: "accessName \"what it does\" before it, or a tooltip after it")
+  found.sort(proc (a, b: CheckFound): int = cmp((a.line, a.col), (b.line, b.col)))
   found
 
 proc asksOf*(text: string; own = ownNames(text)): seq[string] =
@@ -340,8 +372,14 @@ proc mended*(text: string; found: openArray[CheckFound]): tuple[text: string; co
   ## `text` with those of `found` put right that have one plain answer -- a number's `dp`, a name's
   ## new one --, and how many.
   result.text = text
-  for i in countdown(found.high, 0):
-    let f = found[i]
-    if f.fixTo > f.fixFrom:
-      result.text = result.text[0 ..< f.fixFrom] & f.fixBy & result.text[f.fixTo .. ^1]
-      inc result.count
+  # (from the last place to the first, however they were found: one in another's brackets keeps its place)
+  var order: seq[CheckFound]
+  for f in found:
+    if f.fixTo > f.fixFrom: order.add f
+  order.sort(proc (a, b: CheckFound): int = cmp(b.fixFrom, a.fixFrom))
+  var upTo = text.len
+  for f in order:
+    if f.fixTo > upTo: continue      # (a part of what was put right already)
+    result.text = result.text[0 ..< f.fixFrom] & f.fixBy & result.text[f.fixTo .. ^1]     # (`fixBy` "": taken out)
+    upTo = f.fixFrom
+    inc result.count

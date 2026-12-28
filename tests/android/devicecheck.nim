@@ -331,7 +331,7 @@ app "devicecheck", 720, 1280:
       if v.finish(): clip = path
       else: say "INFO no video could be written here (" & v.error & "): the resize with a web page under"
     if clip.len > 0:
-      videoView(clip, height = 360, autoplay = true, controls = false, key = "clip", under = true)
+      videoView(clip, height = 360, autoplay = true, controls = false, key = "clip")
     else:
       discard webView("html:<body style='background:#204080'></body>", height = 360, key = "under",
                       under = true)
