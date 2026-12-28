@@ -531,7 +531,9 @@ proc penFrom(ctrl: pointer; e: var Event) =
   if gdk_event_get_axis(gev, GDK_AXIS_YTILT, addr ty) == 0: ty = 0
   if gdk_event_get_axis(gev, GDK_AXIS_ROTATION, addr turn) == 0: turn = 0
   let degrees = if displayIsWayland() != 0: 90.0 else: 64.0
-  setPen(e, p, tx * degrees, ty * degrees, turn * 360, kind == GDK_DEVICE_TOOL_TYPE_ERASER)
+  let held = gdk_event_get_modifier_state(gev)    # (GDK_BUTTON2_MASK, GDK_BUTTON3_MASK: the buttons on its side)
+  setPen(e, p, tx * degrees, ty * degrees, turn * 360, kind == GDK_DEVICE_TOOL_TYPE_ERASER,
+         if (held and (1'u32 shl 9)) != 0: 1 elif (held and (1'u32 shl 10)) != 0: 2 else: 0)
 
 proc onMotion(ctrl: pointer; x, y: gdouble; data: pointer) {.cdecl.} =
   syncModsFromController(ctrl)

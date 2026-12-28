@@ -425,6 +425,7 @@ type
     deep: bool                   ## searching through the subfolders
     searchFor: string
     todo: seq[string]
+    asked, searchNo: int         ## (a search on a slow disk: folders asked for on threads, which search)
     group: int                   ## of its requests (its listings, its thumbnails)
     stats: tuple[files, folders: int; bytes: int64]
     upFor: string                # (0.99.16: `canGoUp` of this folder: `upOk`)
@@ -601,6 +602,12 @@ proc withTags(f: var FileItem) =
     if f.tags != {} or listedTags(f.path) != {}: noteFileTags(f.path, f.tags)
   else: f.tags = listedTags(f.path)
 
+proc endSearch(m: FolderModel) =
+  ## (what a search still had to look through let go of; what threads bring of it is not taken)
+  m.todo.setLen(0)
+  m.asked = 0
+  inc m.searchNo
+
 proc took(m: FolderModel; r: var TaskResult) =
   if r.ticket != m.ticket: return                # an older request
   m.ticket = 0
@@ -614,7 +621,7 @@ proc took(m: FolderModel; r: var TaskResult) =
     cancelTasks(tkPicture, m.group)              # the old folder's thumbnails
     m.deep = false
     m.searchFor = ""
-    m.todo.setLen(0)
+    m.endSearch()
   m.dir = r.path
   m.all = move r.items
   for f in m.all.mitems: withTags(f)
@@ -659,7 +666,7 @@ proc load(m: FolderModel; path: string; keepName = "") =
     m.sel = 0
     m.deep = false
     m.searchFor = ""
-    m.todo.setLen(0)
+    m.endSearch()
     m.stats = (0, 0, 0'i64)
     m.error = ""
     m.needsAccess = true
@@ -713,7 +720,7 @@ proc open*(m: FolderModel; path: string; keepName = "") =
   m.filter = ""
   m.deep = false
   m.searchFor = ""
-  m.todo.setLen(0)
+  m.endSearch()
   m.load(p, keepName)
 
 proc askAccess*(m: FolderModel) =
@@ -781,17 +788,23 @@ proc setFilter*(m: FolderModel; text: string) =
   m.filter = text
   m.deep = false
   m.searchFor = ""
-  m.todo.setLen(0)
+  m.endSearch()
   m.applyView()
+
+var searchOnThreads* = false
+  ## (0.99.54) Every search through folders on threads, as one on a network's disk is (the tests').
 
 proc search*(m: FolderModel; text: string) =
   ## Looks for `text` in the names of this folder and all its subfolders
-  ## (a few milliseconds a frame); `items` are what is found. Accents and
+  ## (a few milliseconds a frame; 0.99.54: on a network's disk, or one that takes its time, on threads, the
+  ## window never waiting for it); `items` are what is found. Accents and
   ## Arabic's marks are found typed or not, as by `setFilter`.
   m.filter = text
   m.deep = true
   m.searchFor = foldedText(text)
   m.todo = @[m.dir]
+  m.asked = 0
+  inc m.searchNo
   m.items.setLen(0)
   m.marked.setLen(0)
   m.sel = 0
@@ -803,7 +816,7 @@ proc showFound*(m: FolderModel; paths: openArray[string]; query: string) =
   m.deep = true
   m.searchFor = query.toLowerAscii
   if m.searchFor.len == 0: m.searchFor = " "
-  m.todo.setLen(0)
+  m.endSearch()
   m.items.setLen(0)
   for p in paths:
     if fileExists(p) or dirExists(p):
@@ -814,20 +827,51 @@ proc showFound*(m: FolderModel; paths: openArray[string]; query: string) =
   m.sel = 0
   ui.redraw = true
 
-proc searchBusy*(m: FolderModel): bool = m.deep and m.todo.len > 0
+proc searchBusy*(m: FolderModel): bool = m.deep and (m.todo.len > 0 or m.asked > 0)
   ## The search is still going through folders.
 
 proc stopSearch*(m: FolderModel) =
   ## Ends the search: the folder is listed as it is again.
   m.deep = false
   m.searchFor = ""
-  m.todo.setLen(0)
+  m.endSearch()
   m.applyView()
+
+proc foundAll(m: FolderModel) =
+  ## (a search through every folder: what it found in the list's order)
+  if m.items.len >= 5000: m.todo.setLen(0)
+  if m.todo.len > 0 and m.asked < 6: wakeIn(1)
+  elif m.asked == 0:                  # (else a thread's answer draws the next frame)
+    sortFiles(m.items, m.sortBy, m.descending)
+    putInGroups(m)
+  m.marked.setLen(m.items.len)
+  ui.redraw = true
+
+proc askFolders(m: FolderModel) =
+  ## (0.99.54: six folders at once, each listed on a thread)
+  let no = m.searchNo
+  while m.todo.len > 0 and m.asked < 6 and m.items.len < 5000:
+    inc m.asked
+    discard folderAsync(m.todo.pop(), m.showHidden, priority = 12, group = m.group,
+      onDone = proc (r: var TaskResult) =
+        if m.searchNo != no or not m.deep: return          # (another search since, or none)
+        dec m.asked
+        for f in r.items.mitems:
+          if f.isDir and not f.isLink: m.todo.add f.path
+          if m.items.len < 5000 and foldedHas(f.name, m.searchFor):
+            withTags(f)
+            m.items.add f
+        m.foundAll())
 
 proc step(m: FolderModel) =
   if m.todo.len == 0 or m.searchFor.len == 0: return
   let deadline = getMonoTime() + initDuration(milliseconds = 8)
   while m.todo.len > 0 and getMonoTime() < deadline and m.items.len < 5000:
+    # (0.99.54: a folder of a network's disk held the window for minutes, one listing: the nightly's soak
+    # done by hand found it)
+    if searchOnThreads or networkDisk(m.todo[^1]):
+      m.askFolders()
+      return
     let d = m.todo.pop()
     try:
       for kind, p in walkDir(d):
@@ -839,13 +883,7 @@ proc step(m: FolderModel) =
           withTags(f)
           m.items.add f
     except OSError: discard
-  if m.items.len >= 5000: m.todo.setLen(0)
-  if m.todo.len > 0: wakeIn(1)
-  else:
-    sortFiles(m.items, m.sortBy, m.descending)
-    putInGroups(m)
-  m.marked.setLen(m.items.len)
-  ui.redraw = true
+  m.foundAll()
 
 proc update*(m: FolderModel) =
   ## Once a frame (`fileList` calls it): the search goes on, and a folder
@@ -3041,7 +3079,7 @@ proc propertiesDialog*(open: var bool; items: openArray[FileItem]): bool {.disca
     result = true
 
 var picker: tuple[model: FolderModel; name: string; msg: string; opened: bool;
-                  pattern: int; focusName: bool; key: string; access: bool; owner: pointer;
+                  pattern: int; focusName, focusList: bool; key: string; access: bool; owner: pointer;
                   crumbsOf: string; crumbs: seq[string]]
   # (`owner`: the `open` of the picker that opened it -- another closed one with the same mode
   # and title, a flow's and the menu's Save As, does not start it again each frame: 0.98)
@@ -3154,6 +3192,9 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
     picker.opened = true
     picker.msg = ""
     picker.focusName = mode == fmSave and not ui.touch  # (saving: the name is typed first)
+    # (0.99.54: opening, the list has the keys -- it had been the path's when the folder was read
+    # at once, the list's when it took a moment)
+    picker.focusList = mode != fmSave and not ui.touch
     # (where the last file was -- but not a phone app's cache, which holds copies of files
     # other apps handed over: the user's own folders then)
     var start = if path.len > 0 and dirExists(path): path
@@ -3234,6 +3275,9 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
     let listH = if isCompact(): max(dp(160), ui.h - dp(250) - (if compactPv: dp(120) else: 0))
                 else: dp(330)
     var ev: FileListEvent
+    if picker.focusList and canInput():
+      focusNext()
+      picker.focusList = false
     if showPreview and not isCompact():
       # (the list, and beside it what is picked: seen before it is opened)
       row([-1, 250]):
@@ -3340,7 +3384,7 @@ type
     sel*: int                ## the current row
     marked*: seq[bool]       ## the selected rows
     cols: seq[Column]
-    loaded: bool
+    loaded, waiting: bool    ## (read once; a reading is on its way)
   TrashEvent* = object
     ## What `trashList` did this frame.
     changed*: bool         ## items were restored or deleted (folders changed)
@@ -3352,18 +3396,28 @@ proc newTrashList*(): TrashList =
   TrashList(cols: @[column("Name", 220), column("Original location", 260),
                     column("Deleted", 140), column("Size", 80, alRight)])
 
-proc reload*(t: TrashList) =
-  ## Reads the trash again.
-  t.items = trashItems()
+proc look(t: TrashList; waitMs: int) =
+  ## (takes what a thread found in the trash, once it has)
+  let a = later(akTrash, "", waitMs = waitMs)
+  t.waiting = not a.known
+  if not a.known: return
+  t.items = trashFromText(a.value)
   t.marked = newSeq[bool](t.items.len)
   t.sel = clamp(t.sel, 0, max(0, t.items.high))
+
+proc reload*(t: TrashList) =
+  ## Reads the trash again. (0.99.54: on a thread, waited for a moment only -- a disk of the network that
+  ## does not answer holds up no window; what comes later is shown when `trashList` is drawn.)
   t.loaded = true
+  forgetLater(akTrash)
+  t.look(60)
 
 proc trashList*(t: TrashList; height = -1): TrashEvent =
   ## The trash: its items (name, where they were, when deleted, size) with
   ## Restore, Delete forever and Empty the trash. Files dropped on it go to
   ## the trash (reported in `changed`).
   if not t.loaded: t.reload()
+  elif t.waiting: t.look(0)
   var picked: seq[int]
   for i, m in t.marked:
     if m: picked.add i
@@ -3387,7 +3441,8 @@ proc trashList*(t: TrashList; height = -1): TrashEvent =
       result.changed = true
     spring()
     label countText(t.items.len, "item"), color = secondaryText()
-  if t.items.len == 0:
+  if t.items.len == 0 and t.waiting: busyState("Reading the trash...", if height < 0: fillH() else: height)
+  elif t.items.len == 0:
     emptyState(retroOr(pxTrash, nfTrash), "The trash is empty.", if height < 0: fillH() else: height)
   else:
     let small = min(ItemH - 2, FontH + 8)

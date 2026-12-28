@@ -9,7 +9,8 @@
 # and their pictures: what it holds goes up and down by tens of MB) -- the
 # middle sample of the run's last sixth against that of the sixth after the
 # half (a cache filled once, a page's pictures, do not count; a spike does
-# not either) -- or ends with a fault. A line an app in build/soak/results.txt (and table.md); its
+# not either); for an app that says what it holds, the least of the last quarter against
+# the least of the one before (0.99.54) -- or ends with a fault. A line an app in build/soak/results.txt (and table.md); its
 # samples in build/soak/APP.mem. What an app holds on purpose is taken off: its open documents
 # (`heldAccounted`: Retro Atelier's images, Retro Files' viewer) and the UI's font from a file
 # (the Control Gallery's clicks reach Appearance and pick one of the system's fonts -- tens of
@@ -28,7 +29,8 @@
 # Linux without a screen: xvfb-run -a sh tools/soak.sh. The clicks can
 # delete what they reach: each app runs in a home of its own, and the
 # script is best run as a user of its own (SOAK_PREBUILT=1: the programs
-# are in build/soak already, built by another).
+# are in build/soak already, built by another) -- one that may write in no folder you care for: Retro Files
+# goes wherever that user may, mounted disks too.
 set -u
 mins=${1:-60}
 [ $# -gt 0 ] && shift
@@ -94,6 +96,7 @@ for app in $apps; do
       for (i = 2; i <= n; i++) { v = x[i]; for (j = i - 1; j >= 1 && x[j] > v; j--) x[j + 1] = x[j]; x[j + 1] = v }
       return x[int((n + 1) / 2)]
     }
+    function low(a, b,   i, v) { v = m[a]; for (i = a; i <= b; i++) if (m[i] < v) v = m[i]; return v }
     $1 == -1 { most = $2; next }
     { N++; t[N] = $1; m[N] = $2; if ($2 > most) most = $2 }
     END {
@@ -103,6 +106,14 @@ for app in $apps; do
       if (w + k - 1 > N - k) w = N - 2 * k + 1
       if (w < 1) w = 1
       early = mid(w, w + k - 1); late = mid(N - k + 1, N)
+      if (by == "held") {
+        # (0.99.54: the least it held in the third quarter against the least in the last: a leak raises
+        # the least too, a document of forty layers open at the end -- its small pictures, its brush, what a
+        # dialog worked out -- does not. By their middles Retro Atelier failed one night in three, 26 MB
+        # more, 12 MB less the night before)
+        h = int((w + N) / 2)
+        early = low(w, h); late = low(h + 1, N)
+      }
       grew = (late - early) / 1024
       room = limit; if (early / 1024 / 20 > room) room = early / 1024 / 20
       verdict = (grew > room || code != 0) ? "FAIL" : "ok"

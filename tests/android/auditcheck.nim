@@ -18,6 +18,8 @@
 ##              app's sizes go with it
 ##   swipe      a finger's swipe up that begins on a slider: the page scrolls, the slider keeps its value;
 ##              one across it sets it
+##   home       (0.99.54) `setBackPreview` on the app's first page: Android's Back leaves the app in the
+##              background when its icon opened it, ends it when it was opened another way, as here (Android 14 on)
 ##
 ## Its lines -- PASS, FAIL, SKIP, INFO -- go to results.txt in its data folder; phase.txt says what it
 ## shows now, and it waits for ack-PHASE there before going on.
@@ -34,7 +36,7 @@ import retroui/uirelays/[services, screen]
 
 type Phase = enum phWebview = "webview", phBack = "back", phText = "text", phSideways = "sideways",
                   phMouse = "mouse", phFull = "full", phFiner = "finer", phSwipe = "swipe",
-                  phAcross = "across", phDone = "done"
+                  phAcross = "across", phHome = "home", phDone = "done"
 
 var
   outDir = getEnv("RETRO_LIVE_OUT")
@@ -53,6 +55,7 @@ var
   fineBefore = 0
   loud = 30
   slideAt, slideWas: Rect
+  backCame = false                  # (a Back that should have been Android's came to the app)
   cursors: seq[CursorKind]
 if outDir.len == 0: outDir = dataDir("auditcheck")
 createDir(outDir)
@@ -234,7 +237,27 @@ app "Auditcheck", 400, 600:
     elif acked(phAcross) and since > 1500:
       if loud > 40: say "PASS ... one across it sets it (" & $loud & ")"
       else: say "FAIL a swipe across a slider did not set it (" & $loud & ")"
+      if androidVersion().sdk < 34:
+        say "SKIP Back at the first page left to Android: Android 14 and later (this is " & androidVersion().release & ")"
+        finish()
+      else:
+        setBackPreview()
+        enter phHome
+    wakeIn(200)
+  of phHome:
+    label "Back leaves to the home screen."
+    if ui.key == KeyEsc: backCame = true
+    if backPreview() and since > 1500 and not fileExists(outDir / "homeready"):
+      try: writeFile(outDir / "homeready", "") except IOError: discard
+    if acked(phHome) and since > 3000:
+      if fileExists(outDir / "leftapp"): say "PASS Back at the first page: Android showed the home screen, the app in the background as it was"
+      else: say "FAIL Back at the first page left to Android (backPreview " & $backPreview() & "): the app was still in front"
       finish()
     wakeIn(200)
   of phDone:
     label "Done."
+if phase == phHome:
+  # (opened by adb, not from the home screen: Android ends such an app)
+  if backCame: say "FAIL Back at the first page came to the app: Android was to have it"
+  else: say "PASS Back at the first page: Android's, which closed the app"
+  finish()

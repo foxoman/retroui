@@ -2862,7 +2862,7 @@ proc pixelOf*(b: Bitmap; x, y: int): uint32 =
       alphaBlock(v, blk)
     blk[(y mod 4) * 4 + x mod 4]
 
-proc changed*(b: Bitmap)
+proc changed*(b: Bitmap) {.gcsafe.}      # (0.99.54: said here, before what it does: a picture made in a thread too)
 
 proc packedBitmap*(w, h: int; format: BitmapFormat; ink = 0'u32): Bitmap =
   ## A `w` x `h` bitmap of `format` (0.99): bfRgb565 black, bfAlpha8 clear (`ink` its color).
@@ -2926,7 +2926,7 @@ proc toFormat*(b: Bitmap; format: BitmapFormat; ink = 0'u32): Bitmap =
       for i in 0 ..< n: result.packed[i] = byte(src(i) shr 24)
   of bfEtc2, bfEtc2Alpha: discard                         # (returned above)
 
-proc changed*(b: Bitmap) =
+proc changed*(b: Bitmap) {.gcsafe.} =
   ## Tell the screen that `b.px` changed.
   b.stamp = uint64(atomicInc(bitmapStamps))
   b.whole = b.stamp

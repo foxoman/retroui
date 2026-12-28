@@ -445,6 +445,19 @@ block ime:
   doAssert axml(x).len > 200 and protoXml(x).len > 100
   echo "a keyboard's method ok"
 
+block backup:
+  # (0.99.54, --backup:off and --backup-not: what Android copies to the cloud and to a new phone)
+  let o = ResOptions(backup: true, ime: true)
+  doAssert resId(o, "xml", "retro_backup") == 0x7f020001 and resId(o, "xml", "retro_transfer") == 0x7f020002
+  proc rules(n: XNode): seq[string] = n.kids.mapIt(it.name & " " & it.attrs[0].str & " " & it.attrs[1].str)
+  let some = transferXml(false, ["keys/", "words.db"])
+  doAssert some.kids.mapIt(it.name) == @["cloud-backup", "device-transfer"]
+  doAssert some.kids[1].rules == @["exclude file keys/", "exclude device_file keys/", "exclude file words.db",
+                                   "exclude device_file words.db"], $some.kids[1].rules
+  doAssert backupXml(true, []).rules.len == 9 and "exclude sharedpref ." in backupXml(true, []).rules
+  doAssert axml(some).len > 200 and protoXml(some).len > 100
+  echo "what is not backed up ok"
+
 block permissionsFromCode:
   # (the permissions an app's code needs, read from its C: Nim 2.4 names a proc `name_u12__...`,
   # Nim 2.2 `name__...` -- both found; a longer name that starts the same is not it)

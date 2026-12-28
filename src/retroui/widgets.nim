@@ -5328,8 +5328,10 @@ proc boundBefore(s: string; i: int): bool =
   ## one: no caret between them; a joiner after the virama too)
   if i <= 0 or i >= s.len: return false
   var k = runeBefore(s, i)
-  if cpAt(s, k) == 0x200D and k > 0: k = runeBefore(s, k)
-  joinsNext(cpAt(s, k)) and scriptOf(cpAt(s, i)).syllabic and not syllableSign(cpAt(s, i))
+  let joiner = cpAt(s, k) == 0x200D and k > 0
+  if joiner: k = runeBefore(s, k)
+  # (0.99.54: Sinhala's sign binds only with a joiner after it)
+  (joinsNext(cpAt(s, k)) or joiner and cpAt(s, k) == 0x0DCA) and scriptOf(cpAt(s, i)).syllabic and not syllableSign(cpAt(s, i))
 
 proc clusterAfter*(s: string; i: int): int =
   ## The caret's next stop after byte `i`: a letter and the marks on it are one step (the caret
@@ -12203,7 +12205,7 @@ proc sizingBorder*(r: Rect; border, corner: int) =
   ## parts that size the window both ways. A window that keeps its size
   ## (`setResizable`) has the band without the cuts, as 3.1's dialogs had.
   windowFrame(r, border)
-  if border < 3 or not resizable(): return
+  if border < 3 or not resizable() or glassLook(): return      # (0.99.54: no cuts in the newer looks)
   let band = border - 2
   for x in [r.x + corner, r.x + r.w - corner]:
     vline(x, r.y + 1, band, th.frame)
@@ -12595,11 +12597,12 @@ proc classicCaption() =
   hline(cap.x, cap.y + cap.h, cap.w, th.frame)
   let cb = f.controlBox
   captionButton(cb, false)
-  vline(cb.x + cb.w, cap.y, cap.h, th.frame)
+  let ruled = not glassLook()        # (0.99.54: lines between them in 3.1's look alone)
+  if ruled: vline(cb.x + cb.w, cap.y, cap.h, th.frame)
   controlMenuMark(cb)
   for (r, p) in [(f.minimize, fpMinimize), (f.maximize, fpMaximize), (f.close, fpClose)]:
     if r.w <= 0: continue            # (no maximize button: a window that keeps its size)
-    vline(r.x, r.y, r.h, th.frame)
+    if ruled: vline(r.x, r.y, r.h, th.frame)
     let face = rect(r.x + 1, r.y, r.w - 1, r.h)
     let down = classicHeld == p and part == p and ui.mouseDown
     captionButton(face, down)
@@ -12766,7 +12769,10 @@ proc captionBar*() =
   if accessOn:
     accessNode(arButton, "Window menu", id = id + 2, r = boxR,
                states = {asExpandable} + (if ui.popup == menuId: {asExpanded} else: {}))
-  box(boxR, th.frame)
+  # (0.99.54: 3.1's black outline in 3.1's look alone -- the newer looks' round buttons stood in squares)
+  template edged(r: Rect) =
+    if not glassLook(): box(r, th.frame)
+  edged(boxR)
   captionButton(inset(boxR, 1), hit.down)
   controlMenuMark(inset(boxR, 1), hit.down)
   if hit.clicked or (ui.key == KeySpace and AltPressed in ui.mods and
@@ -12784,7 +12790,7 @@ proc captionBar*() =
     let xr = rect(right - s - 3, cap.y + 3, s, s)
     let xh = interact(id + 4, xr, focusable = false)
     if accessOn: accessNode(arButton, "Close", id = id + 4, r = xr)
-    box(xr, th.frame)
+    edged(xr)
     captionButton(inset(xr, 1), xh.down)
     captionMark(inset(xr, 1), cmClose, xh.down)
     if xh.clicked: requestClose()
@@ -12795,7 +12801,7 @@ proc captionBar*() =
     let mr = rect(right - s - 3, cap.y + 3, s, s)
     let mh = interact(id + 3, mr, focusable = false)
     if accessOn: accessNode(arButton, "Minimize", id = id + 3, r = mr)
-    box(mr, th.frame)
+    edged(mr)
     captionButton(inset(mr, 1), mh.down)
     captionMark(inset(mr, 1), cmMinimize, mh.down)
     if mh.clicked: minimizeApp()

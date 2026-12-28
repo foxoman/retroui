@@ -37,8 +37,7 @@ for i in $(seq 1 "${TURNS:-700}"); do
       tap) a shell input tap "$3" "$4" ;;
       text) a shell input text "$3" ;;
       key) a shell input keyevent "$3" ;;
-      swipe) a shell input swipe 500 600 500 300 900 ;;
-      swipeback) a shell input swipe 500 350 500 550 900 ;;
+      swipe) a shell input swipe "$3" "$4" "$3" "$5" 900 ;;
     esac
   fi
   a shell run-as $pkg cat files/results.txt 2>/dev/null | tr -d '\r' > "$dir/results.txt"

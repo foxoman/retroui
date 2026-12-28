@@ -1452,15 +1452,21 @@ proc createTo(p: P) =
       s.pts[1] = (float32(dx), float32(dy), 0.5'f32))
   else: discard
 
-proc inkTo(p: P) =
+proc inkTo() =
+  ## Every place the pointer was at since the last frame, onto the stroke.
   let s = bd.find(creating)
   if s == nil: return
-  let last = s.pts[^1]
-  let lx = p.x - s.x
-  let ly = p.y - s.y
-  if hypot(lx - last.x.float, ly - last.y.float) * zoom() < 0.8: return
-  let pr = if ui.pen: float32(clamp(ui.pressure, 0.05, 1.0)) else: 0.5'f32
-  bd.update(creating, proc (t: var Shape) = t.pts.add (float32(lx), float32(ly), pr))
+  var last = s.pts[^1]
+  var more: seq[typeof(last)]
+  for q in pointerPath():
+    let p = pageAt(q.x + 0.5, q.y + 0.5)
+    let lx = p.x - s.x
+    let ly = p.y - s.y
+    if hypot(lx - last.x.float, ly - last.y.float) * zoom() < 0.8: continue
+    let pr = if ui.pen: clamp(q.pressure, 0.05, 1.0) else: 0.5'f32
+    last = (float32(lx), float32(ly), pr)
+    more.add last
+  if more.len > 0: bd.update(creating, proc (t: var Shape) = t.pts.add more)
 
 proc eraseTo(p: P) =
   let a = pageAt(lastScr.x, lastScr.y)
@@ -1679,7 +1685,7 @@ proc dragCanvas() =
   of dkRotate: rotateTo(p)
   of dkCreate:
     if creating != 0 or dist(sp, dragFrom) > moveSlop(): createTo(p)
-  of dkInk: inkTo(p)
+  of dkInk: inkTo()
   of dkErase: eraseTo(p)
   of dkLaser:
     laser.add (p, ui.now)

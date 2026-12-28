@@ -25,7 +25,10 @@ proc u8(s: string; i: int): int {.inline.} = (if i >= 0 and i < s.len: ord(s[i])
 proc be16(s: string; i: int): int {.inline.} = (u8(s, i) shl 8) or u8(s, i + 1)
 proc be32(s: string; i: int): int {.inline.} = (be16(s, i) shl 16) or be16(s, i + 2)
 proc le16(s: string; i: int): int {.inline.} = u8(s, i) or (u8(s, i + 1) shl 8)
-proc le32(s: string; i: int): int {.inline.} = le16(s, i) or (le16(s, i + 2) shl 16)
+proc le32(s: string; i: int): int {.inline.} =
+  ## (a place or a length: at most a gigabyte, so that a place and it fit an int of 32 bits -- 0.99.54, the
+  ## nightly's fuzzer's find: a font's name "2 GB on" was a place before the file)
+  int(min(0x3FFFFFFF'u32, uint32(le16(s, i)) or (uint32(le16(s, i + 2)) shl 16)))
 proc w16(s: var string; v: int) =
   s.add char((v shr 8) and 255)
   s.add char(v and 255)

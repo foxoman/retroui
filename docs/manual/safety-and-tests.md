@@ -204,10 +204,15 @@ its pictures read off the screen), the 3D view on the GPU against the CPU
 headless tests as 32-bit programs (`tests/run32.sh`: an `int` as small as
 WebAssembly's), a newcomer's first five minutes on Linux, Windows and macOS
 (`tests/first/run.sh`: nimble's install, `retrokit new`, each kind of app built, used, checked and
-the first made tiny), the tiny APKs opened in Android's emulator (`tests/android/tiny.sh`), Firefox's engine in an app there
+the first made tiny), the lessons' first page done as it is written in an empty Ubuntu (`tests/first/guide.sh`, 0.99.54), the tiny APKs opened in Android's emulator (`tests/android/tiny.sh`), Firefox's engine in an app there
 (`tests/android/gecko.sh`, 0.99.52: two pages with one over the other, what a page asks, its video,
 a download, an add-on's words, an error page, links), and the store packages with the tools of others and the
 systems themselves (`tests/store`).
+
+**My own apps, and every look** (0.99.54). Each change of the kit builds the apps made with it that are on GitHub -- Jamra, Now
+Playing, Ramsa TV, Qaws --, checks them for Android, runs their tests and starts them (`tools/apps.sh`, `.github/workflows/apps.yml`).
+`tools/lookdiff.sh` (`.github/workflows/looks.yml`) draws every control of the guide in every look, light and dark, with this
+tree and with the last release, 3,700 pictures each, and makes a page of the ones that changed: before, after, where.
 
 Every night (`.github/workflows/nightly.yml`) the headless tests run under
 AddressSanitizer and UBSan, the fuzzers run for long under them, every
@@ -215,7 +220,7 @@ reader runs under libFuzzer (`tests/fuzz/libfuzz.sh`), the tests run as
 32-bit programs under UBSan and as WebAssembly under Node
 (`tests/web/node.sh`). `.github/workflows/devices.yml` runs the live check
 on real phones (Firebase Test Lab) and on a Raspberry Pi when they are set
-up; on Windows, UI Automation reads the controls and presses a button as a
+up, and is skipped while they are not; on Windows, UI Automation reads the controls and presses a button as a
 screen reader does (`tests/access/windows.ps1`). `.github/workflows/strix.yml`
 (by hand) and `sh tools/strix.sh` run Strix's AI agents over the code, in
 a sandbox: the security holes they can show, each with its proof.
@@ -445,12 +450,14 @@ a sandbox: the security holes they can show, each with its proof.
 | `test_v09948` | 0.99.48: a touch pad followed by the pixel (X11's valuators, sums kept, sideways, right to left, a flick), the words a page lays its text from, links with addresses, `height = -1` leaving room for what is under it (in columns, tabs, splits; a long page; two in a column), a web page left open under a list and hidden under a dialog, the tiny parts (`sortOnce`, `askShell`) |
 | `test_appcheck` | `retrokit check`: sizes in the wrong pixels found and mended, old names, icon buttons with no name, what the app asks the user for; a window run as a desktop's and a phone's: words cut, pale, no name, too small |
 | `test_spelldict` | the kit's own spell checker: Hunspell's files read -- prefixes, suffixes, compounds, conditions, encodings, Arabic --, right and wrong words, corrections in their order, a text box's red lines and its menu |
-| `test_indic` | India's scripts, Khmer and Burmese: words of six of them give the glyphs, places and widths HarfBuzz gives; a caret steps over a syllable whole |
+| `test_indic` | India's scripts, Khmer, Burmese, Sinhala, Tibetan, Javanese and Balinese: words of ten of them give the glyphs, places and widths HarfBuzz gives; a caret steps over a syllable whole |
 | `test_pagesatonce` | eight PDF pages of strokes, dashes, fills, words and pictures drawn on four threads at once, over and over: each the very pixels it is when drawn alone; clean under ThreadSanitizer |
 | `test_v09949` | a picture changed in part drawn again however it is drawn (12 ways, the CPU and the GPU); nothing lit before the pointer comes; letters underlined while Alt is held; a table's titles over their words and its corners cut in the color it is on, in every look, light and dark; scroll bars in their frames; right to left; low latency's trial on a screen that changes its rate; letters learnt; an ended job's leavings; five minutes of a spinner in the same memory; text with no key before it; a screen reader's tree while a page moves; a bare window's first frame |
 | `test_v09950` | a font unpacked with nothing of the busy box drawn; a picture's part and a turned one in a mirrored window; what a phone's keyboard sees of each kind of box, which keys it asks for; a word being composed laid in the text; letters, then a key or a press that came with them; faint text, Arabic no darker where its letters join; emoji in their colors: joined, with a tone, a flag, faint, after Arabic |
 | `test_v09951` | a card over a pane closed by Back, Esc and a press beside it from its first frame, and saying so; a cut name where the others are; a table's arrangement as text and back, its columns moved; a setting's choice as wide as its segments; a table's row translated and on several lines; a wide emoji in color, an unjoined pair refused; a keyboard's fields that follow each other; the screen's verdicts kept, trials that end; letters learnt with their ages; letters made between the frames of a page that glides, background callbacks spread over them; the web engine's rest; a slider and a switch in a style's colors drawn by every look; `control` with a face; the words of a button with an icon that is off, drawn once; an app away, paused or minimized, at rest once and then asleep; a wake late in a slice of the wait; a package's events taken with the frame they wake; a phone's menu row that opens another; a status bar's icon made from an app's |
 | `test_v09952` | 0.99.52: a Photoshop document that was not changed saved as the very file it was, one part no program here knows included, and written anew once it is changed; a slider, a knob and a setting's slider put back by two presses, the setting's number typed; a row of a table that has fewer rows than before; an accent button that is off with an icon, plain gray; the names of a graphics card that is a program; a finger's swipe begun on each control that is dragged one way, in every look: the page scrolls and the value stays, across it is the control's, a tap sets it, the finger that stops a flying page sets nothing |
+| `test_v09954` | 0.99.54: every place a pen was at between two frames, in their order, with its pressure and its side's buttons (from Daftar); who has the phone's Back at the first page, on a second one, under a dialog; the file picker's list with the keys however soon its folder is read; pictures written and read in four threads at once; docs/moving-to-1.0.md has every name that went |
+| `tests/android_touch` | 0.99.54: Android's own glue built for Linux with made-up touches and pens: each place of a stroke, the side's buttons, a palm beside a pen, a pen put down again while the hand rests; under AddressSanitizer |
 | `test_v09953` | 0.99.53 (from Qaws): a bar that leaves the keyboard and the focus where they are, menus in it too; a button held and let go of, not after a menu or a drag; a press beside a card, on a system's view as well; what floats takes the presses on all of its place; menus, lists, calendars and dialogs above the keyboard; dialogs as pages by the window's size; a button for the rest of its line in every look; a window drawn again after its size; a word being composed settled as the app is paused; 1,800 controls, 1,500 of one name, an id each |
 | `test_gpupicture` | 0.99.52 (from Daftar): a picture of the window made by the GPU: the very pixels of the frame, drawn as a bitmap and over a mesh, its rows and colors the right way round, drawn again in its place, let go of; OpenGL and Vulkan, upright and turned; read from the window and by way of a texture aside, as Metal, Direct3D, WebGPU and WebGL do (`tests/web/gpucheck.nim` in a browser) |
 | `test_gecko` | the package's GeckoView with the engine's part made up: what a page asks (a word, a choice, a date, a sign-in) shown with the kit's dialogs and answered, a new window with its opener's key, what a page plays, the add-ons' buttons and their popup, passwords, a page over another one |

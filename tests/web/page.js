@@ -114,6 +114,17 @@ const { chromium } = require("playwright");
     const keys = await page.evaluate(() => keys.splice(0));
     say(keys.includes("F12 free") && keys.includes("F11 taken") && keys.includes("F5 free") && keys.includes("KeyP free"),
         "F12, F5 and Ctrl+P are the browser's, a key the program took is not " + JSON.stringify(keys));
+    // a pen (0.99.54): how hard, how it leans, the button on its side, the places between two pictures
+    const penPage = await page.context().newCDPSession(page);
+    const pen = (type, x, y, more) => penPage.send("Input.dispatchMouseEvent",
+      Object.assign({ type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons: 1, clickCount: 1, pointerType: "pen", force: 0.4, tiltX: 30 }, more));
+    await pen("mousePressed", 300, 330);
+    for (let i = 1; i <= 24; i++) await pen("mouseMoved", 300 + i, 330, i > 20 ? { buttons: 3, force: 0.8 } : {});
+    await page.waitForTimeout(200);
+    const penSaid = last("PEN ");
+    await pen("mouseReleased", 324, 330, { buttons: 0 });
+    await page.waitForTimeout(100);
+    say(/^2\d 80 30 1$/.test(penSaid), "a pen: its places, how hard, how it leans, its button (" + penSaid + ")");
     // the whole screen (0.99.53): with a press, left by the user, asked for outside a press: with the next one
     const isFull = () => page.evaluate(() => !!document.fullscreenElement);
     await page.keyboard.press("F8");

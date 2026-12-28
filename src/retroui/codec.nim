@@ -595,6 +595,14 @@ var compressPieces*: proc (n: int; body: proc (lo, hi: int) {.closure.}) {.nimca
   ## Runs `body` on pieces of `0 ..< n` at once (set by `retroui/parallel`;
   ## without it, one after the other).
 
+proc inPieces*(n: int; body: proc (lo, hi: int)) {.gcsafe.} =
+  ## `body` on pieces of `0 ..< n`: at once with `retroui/parallel`, else one after the other.
+  ## (0.99.54, Qaws': from an app's own thread too -- the hook is set once, as the program starts, and the pool does
+  ## one thread's work at a time, the others doing theirs themselves: `addFile` in a job did not compile since 0.99.52)
+  {.cast(gcsafe).}:
+    if compressPieces != nil and n > 1: compressPieces(n, body)
+    else: body(0, n)
+
 proc deflatePieces*(data: openArray[byte]; piece: int; level = 6): tuple[stream: Bytes; sizes: seq[int]] =
   ## Raw deflate of `data` in pieces of `piece` bytes, each compressed on
   ## its own and ending on a whole byte (one stream all the same), with the
@@ -612,8 +620,7 @@ proc deflatePieces*(data: openArray[byte]; piece: int; level = 6): tuple[stream:
       if b > a: w.deflateBlocks(toOpenArray(dp, a, b - 1), level, k == pieces - 1)
       else: w.deflateBlocks(newSeq[byte](), level, true)
       op[k] = w.finish()
-  if compressPieces != nil and pieces > 1: compressPieces(pieces, body)
-  else: body(0, pieces)
+  inPieces(pieces, body)
   for o in outs:
     result.sizes.add o.len
     result.stream.add o
@@ -642,8 +649,7 @@ proc zlibCompressLevel*(data: openArray[byte]; level = 6): Bytes =
         w.deflateBlocks(newSeq[byte](), level, true)
         ap[k] = 1
       op[k] = w.finish()
-  if compressPieces != nil and pieces > 1: compressPieces(pieces, body)
-  else: body(0, pieces)
+  inPieces(pieces, body)
   result = @[0x78'u8, 0x9C]
   var total = 2
   for o in outs: total += o.len

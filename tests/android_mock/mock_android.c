@@ -210,6 +210,11 @@ char **cmdLine = 0;
 
 int32_t AMotionEvent_getFlags(const AInputEvent *e) { (void)e; return 0; }
 int32_t AMotionEvent_getToolType(const AInputEvent *e, size_t i) { (void)e; (void)i; return 1; /* finger */ }
+size_t AMotionEvent_getHistorySize(const AInputEvent *e) { (void)e; return 0; }
+int64_t AMotionEvent_getHistoricalEventTime(const AInputEvent *e, size_t h) { (void)e; (void)h; return 0; }
+float AMotionEvent_getHistoricalX(const AInputEvent *e, size_t i, size_t h) { (void)i; (void)h; return e->x; }
+float AMotionEvent_getHistoricalY(const AInputEvent *e, size_t i, size_t h) { (void)i; (void)h; return e->y; }
+float AMotionEvent_getHistoricalPressure(const AInputEvent *e, size_t i, size_t h) { (void)e; (void)i; (void)h; return 1; }
 float AMotionEvent_getPressure(const AInputEvent *e, size_t i) { (void)e; (void)i; return 1; }
 int32_t AInputEvent_getDeviceId(const AInputEvent *e) { (void)e; return 1; }
 int32_t AKeyEvent_getScanCode(const AInputEvent *e) { (void)e; return 0; }
@@ -498,6 +503,9 @@ int main(void) {
   w.px = calloc((size_t)(w.w + 16) * w.h, 4);
   hears("draw");
   Java_org_retro_RetroIme_window(E, NULL, (jobject)&w);
+  hears("field\t0\t2\t3\t96\t0\t0\torg.chat\tName");
+  ms(500);
+  check(strcmp(nameNow, "field kbText keDone kcWords name dark org.chat Name") == 0, "a field for a person's name");
   hears("field\t0\t5\t2\t33\t0\t0\torg.chat\tSay something");
   ms(500);
   check(w.posts > 0, "the keyboard draws in the service's window");

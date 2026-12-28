@@ -1,5 +1,7 @@
 # What stays the same: the API before 1.0
 
+Coming from an older 0.99? [Moving to 1.0](moving-to-1.0.md) is the page for that.
+
 Three levels, so you know what you build on.
 
 | Level | What is in it | What I promise |

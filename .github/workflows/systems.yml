@@ -32,6 +32,8 @@ name: Every system
 #   First    (0.99.48, tests/first/run.sh, on Linux, Windows and macOS) a
 #            newcomer's first five minutes: nimble's install, `retrokit new`,
 #            each kind of app built, used and checked, the first made tiny
+#   Guide    (0.99.54, tests/first/guide.sh) the page a newcomer starts at, its commands and its
+#            program as they are written there, in an empty Ubuntu: no Nim, no compiler, no git
 #
 # On Linux, Windows and macOS the apps are also started for real, each in a
 # home of its own (tests/smoke/run.sh): left alone 3 seconds -- they must
@@ -201,6 +203,21 @@ jobs:
         with:
           name: first-${{ matrix.os }}
           path: build/first/
+
+  # (0.99.54) the page a newcomer starts at, tutorials/00-start-here, done as it is written on a machine with no Nim,
+  # no compiler and no git: its commands for Linux, the kit, the app on it, used, made small
+  guide:
+    name: The first page, from an empty machine
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: A screen, as a computer has one
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends xvfb xauth ca-certificates libx11-6 libxext6 libxi6 libxcursor1 libxrandr2
+      - run: GUIDE_FROM_NOTHING=1 xvfb-run -a -s "-screen 0 1280x800x24" sh tests/first/guide.sh
 
   web:
     runs-on: ubuntu-latest
@@ -584,6 +601,8 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: The emulator's Android, asked for again when its download breaks (0.99.54)
+        run: sh tools/retry.sh sh tools/emuimage.sh ${{ matrix.api }}
       - name: Live check and every app in the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:

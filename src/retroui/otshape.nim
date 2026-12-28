@@ -45,8 +45,11 @@
 ## a syllable at a time, its signs put in their places before and after the font's basic forms
 ## (`otindic`); the i of Hindi's ki is drawn before its k. `scriptOf` tells a character's script.
 ##
-## Not done: Hangul's (its jamo put together and apart) and the Universal Shaping Engine's scripts --
-## Sinhala, Tibetan, Javanese... -- (those runs get the default features only); the Thai shaper's private-use
+## (0.99.54) Sinhala, Tibetan, Javanese, Balinese, Sundanese, Tai Tham, Cham, Meetei Mayek, Chakma and
+## their like as the Universal Shaping Engine does (`otuse`).
+##
+## Not done: Hangul's (its jamo put together and apart); the Universal Shaping Engine's scripts of the
+## past (Brahmi, Egyptian...) and Mongolian -- those runs get the default features only --; the Thai shaper's private-use
 ## glyphs for the Thai fonts of before OpenType; Syriac `stch`; vertical text.
 
 from std/algorithm import reverse
@@ -593,6 +596,9 @@ proc scriptOfChar(u: int): string =
   if u in 0x1000 .. 0x109F or u in 0xA9E0 .. 0xA9FF or u in 0xAA60 .. 0xAA7F: return "Mymr"
   if u in 0x0E00 .. 0x0E7F: return "Thai"
   if u in 0x0E80 .. 0x0EFF: return "Laoo"
+  if u in 0x0D80 .. 0x1CCF or u in 0xA800 .. 0xABFF or u in 0x11100 .. 0x1114F:
+    for (a, b, iso) in useRanges:                 # (0.99.54: Sinhala, Tibetan, Javanese...)
+      if u in a .. b: return iso
   ""
 
 const syllableShapers* = not defined(retroTiny) or defined(retroIndic)
@@ -605,13 +611,17 @@ proc scriptOf*(cp: int): string = scriptOfChar(cp)
 
 proc syllabic*(script: string): bool =
   ## (0.99.48) Whether `script`'s letters are drawn a syllable at a time, not in the order written:
-  ## India's, Khmer, Myanmar.
+  ## India's, Khmer, Myanmar; (0.99.54) Sinhala, Tibetan, Javanese, Balinese and their like.
   when syllableShapers:
-    script in ["Deva", "Beng", "Guru", "Gujr", "Orya", "Taml", "Telu", "Knda", "Mlym", "Khmr", "Mymr"]
+    if script in ["Deva", "Beng", "Guru", "Gujr", "Orya", "Taml", "Telu", "Knda", "Mlym", "Khmr", "Mymr"]: return true
+    if script.len == 4 and script notin ["Latn", "Arab"]:
+      for (_, _, iso) in useRanges:
+        if iso == script: return true
+    false
   else: false
 
 type
-  SyllableKind = enum skNone, skIndic, skKhmer, skMyanmar   ## (0.99.48: shaped a syllable at a time)
+  SyllableKind = enum skNone, skIndic, skKhmer, skMyanmar, skUniversal   ## (0.99.48: shaped a syllable at a time)
   IndicPos = enum
     ## Where a letter stands in its syllable, from its start on.
     ipStart, ipReph, ipPreM, ipPreC, ipBase, ipAfterMain, ipAbove, ipBeforeSub, ipBelow, ipAfterSub,
@@ -671,7 +681,7 @@ proc scriptInfo(script: string; cps: openArray[int]): ScriptInfo =
     of "Deva", "Beng", "Guru", "Gujr", "Orya", "Taml", "Telu", "Knda", "Mlym": skIndic
     of "Khmr": skKhmer
     of "Mymr": skMyanmar
-    else: skNone
+    else: (if iso.syllabic: skUniversal else: skNone)
 
 const langTags = {"ar": "ARA ", "fa": "FAR ", "ur": "URD ", "ks": "KSH ", "sd": "SND ",
                   "ms": "MLY ", "ku": "KUR ", "ckb": "KUR ", "ps": "PAS ", "ug": "UYG ",
@@ -728,7 +738,8 @@ type
   Pause = enum
     ## (HarfBuzz's pauses; stch is not done)
     pNone, pStch, pArabicFallback,
-    pSyllables, pFirstOrder, pFinalOrder, pSyllablesDone   ## (0.99.48: `otindic`'s)
+    pSyllables, pFirstOrder, pFinalOrder, pSyllablesDone,  ## (0.99.48: `otindic`'s)
+    pForget, pRepha, pPref                                 ## (0.99.54: `otuse`'s)
 
   StageMap = object
     last: int
@@ -757,6 +768,7 @@ type
     indic: IndicConfig
     oldSpec, zeroContext, zeroMarksEarly: bool
     indicMasks: array[8, uint32]
+    joinMasks: array[4, uint32]     ## (0.99.54: isol, init, medi, fina of `otuse`'s scripts)
     indicWould: array[5, seq[int]]
 
   Layout = ref object of RootObj
@@ -1098,6 +1110,9 @@ const
   indicOther = ["init", "pres", "abvs", "blws", "psts", "haln"]
   khmerBasic = ["pref", "blwf", "abvf", "pstf", "cfar"]
   otherForms = ["pres", "abvs", "blws", "psts"]
+  useBasic = ["rkrf", "abvf", "blwf", "half", "pstf", "vatu", "cjct"]
+  useJoining = ["isol", "init", "medi", "fina"]
+  useOther = ["abvs", "blws", "haln", "pres", "psts"]
   indicMaskTags = ["rphf", "pref", "blwf", "abvf", "half", "pstf", "init", "cfar"]
   indicWouldTags = ["rphf", "pref", "blwf", "pstf", "vatu"]
   indicScripts = ["Deva", "Beng", "Guru", "Gujr", "Orya", "Taml", "Telu", "Knda", "Mlym"]
@@ -1129,6 +1144,19 @@ proc syllableFeatures(b: var Builder; kind: SyllableKind) =
     for tg in khmerBasic: b.add(tg, manual or fPerSyllable)
     b.pause(0, pSyllablesDone)
     for tg in otherForms: b.enable(tg, manual)
+  of skUniversal:
+    b.enable("nukt", fPerSyllable)
+    b.enable("akhn", fManualZwj or fPerSyllable)
+    b.pause(0, pForget)
+    b.add("rphf", fManualZwj or fPerSyllable)
+    b.pause(0, pRepha)
+    b.enable("pref", fManualZwj or fPerSyllable)
+    b.pause(0, pPref)
+    for tg in useBasic: b.enable(tg, fManualZwj or fPerSyllable)
+    b.pause(0, pFinalOrder)
+    for tg in useJoining: b.add(tg)
+    b.pause(0)
+    for tg in useOther: b.enable(tg, fManualZwj)
   else:
     b.pause(0, pFirstOrder)
     for tg in ["rphf", "pref", "blwf", "pstf"]:
@@ -1140,6 +1168,13 @@ proc syllableFeatures(b: var Builder; kind: SyllableKind) =
 proc syllablePlan(L: Layout; p: Plan; iso: string) =
   ## (what `otindic` needs of the plan: the masks, the script's ways, the lookups asked about)
   p.indicScript = iso
+  if p.syllables == skUniversal:
+    for m in p.features:
+      if m.mask == 1'u32 shl 31: continue             # (everyone's: no mask of its own)
+      if m.tag == "rphf": p.indicMasks[0] = m.oneMask
+      let k = useJoining.find(m.tag)
+      if k >= 0: p.joinMasks[k] = m.oneMask
+    return
   for m in p.features:
     let k = indicMaskTags.find(m.tag)
     if k >= 0: p.indicMasks[k] = m.oneMask
@@ -1380,7 +1415,7 @@ proc makePlan(L: Layout; si: ScriptInfo; lang: string; rtl: bool;
   if p.syllables != skNone:
     p.fallbackMarks = false
     p.zeroMarks = false
-    p.zeroMarksEarly = p.syllables == skMyanmar
+    p.zeroMarksEarly = p.syllables in {skMyanmar, skUniversal}
   p
 
 # ---- the glyph buffer -----------------------------------------------------------------
@@ -2590,6 +2625,7 @@ proc preprocessThai(b: Buf) =
   b.sync()
 
 include otindic
+include otuse
 
 proc normalize(b: Buf; f: Face; arabic: bool; hebrew = false; hasGposMark = true; kind = skNone) =
   ## HarfBuzz's normalizer ("composed diacritics"): decompose what the font
@@ -3146,7 +3182,7 @@ proc shape*(f: Face; cps: openArray[int]; rtl: bool; script = ""; lang = "";
       if m != u and f.glyphOf(m) != 0: b.info[i].cp = int32(m)
       else: b.info[i].mask = b.info[i].mask or p.rtlmMask
   when syllableShapers:
-    if p.syllables == skIndic: b.circlesInVowels()
+    if p.syllables in {skIndic, skUniversal}: b.circlesInVowels()
   b.normalize(f, p.arabicShaper, p.hebrewShaper, p.hasGposMark, p.syllables)
   # masks: fractions, Arabic joining
   if b.hasFracSlash and p.hasFrac:
@@ -3174,6 +3210,10 @@ proc shape*(f: Face; cps: openArray[int]; rtl: bool; script = ""; lang = "";
     if p.syllables != skNone:
       # (each letter's kind and place in its syllable, by its character: glyphs from here on)
       for i in 0 ..< b.len:
+        if p.syllables == skUniversal:
+          b.info[i].cat = universalOf(int(b.info[i].cp), b.info[i].isDefIgn)
+          b.info[i].syllable = 0
+          continue
         let (cat, pos) = indicOf(int(b.info[i].cp))
         b.info[i].cat = cat
         b.info[i].ipos = pos
@@ -3208,13 +3248,20 @@ proc shape*(f: Face; cps: openArray[int]; rtl: bool; script = ""; lang = "";
     else:
       when syllableShapers:
         case st.pause
-        of pSyllables: b.findSyllables(p.syllables)
+        of pSyllables:
+          if p.syllables == skUniversal: b.universalSyllables(p)
+          else: b.findSyllables(p.syllables)
+        of pForget: b.forgetForms()
+        of pRepha: b.noteRepha(p)
+        of pPref: b.notePref()
         of pFirstOrder:
           case p.syllables
           of skIndic: c.initialIndic(p)
           of skKhmer: c.orderKhmer(p)
           else: c.orderMyanmar()
-        of pFinalOrder: c.finalIndic(p)
+        of pFinalOrder:
+          if p.syllables == skUniversal: c.orderUniversal()
+          else: c.finalIndic(p)
         else:
           for i in 0 ..< b.len: b.info[i].syllable = 0
   # positions

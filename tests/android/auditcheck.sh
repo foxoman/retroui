@@ -1,7 +1,7 @@
 #!/bin/sh
 # The Android audit's check in the emulator (tests/android/auditcheck.nim, 0.99.34): each phase
 # answered with adb as a person would -- a WebView's field tapped and typed into, Back, Android's
-# font size made larger, a cutout put on and the phone turned, a mouse's click in a text field, a finer screen, a swipe from a slider --,
+# font size made larger, a cutout put on and the phone turned, a mouse's click in a text field, a finer screen, a swipe from a slider, Back at the first page --,
 # then its results.txt fetched into DIR. What it changed on the device put back. Fails when a check
 # failed, the app stopped, or no results came.
 #
@@ -18,7 +18,7 @@ a install -r "$apk"
 a shell am force-stop $pkg
 a shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1
 a shell wm dismiss-keyguard > /dev/null 2>&1
-a shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-* files/nocutout files/webready files/swipe.txt files/across.txt'" > /dev/null 2>&1
+a shell "run-as $pkg sh -c 'rm -f files/results.txt files/phase.txt files/ack-* files/nocutout files/webready files/swipe.txt files/across.txt files/homeready files/leftapp'" > /dev/null 2>&1
 a shell settings put system font_scale 1.0 > /dev/null 2>&1
 act=$(a shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg 2>/dev/null |
       tr -d '\r' | tail -1)
@@ -134,6 +134,23 @@ for i in $(seq 1 240); do
       [ $# -eq 2 ] && a shell input swipe "$1" "$2" $(($1 + $1 / 2)) "$2" 500
       sleep 1
       ack across ;;
+    home)
+      # (0.99.54: Back at the first page is Android's -- the app behind the home screen, its process the same)
+      for w in $(seq 1 20); do a shell run-as $pkg ls files/homeready > /dev/null 2>&1 && break; sleep 1; done
+      sleep 1
+      was=$(a shell pidof $pkg | tr -d '\r')
+      a shell input keyevent KEYCODE_BACK
+      sleep 3
+      top=$(a shell dumpsys activity activities 2>/dev/null | grep -m1 -E "topResumedActivity|mResumedActivity|ResumedActivity" | tr -d '\r')
+      now=$(a shell pidof $pkg | tr -d '\r')
+      echo "INFO in front after Back: $top; the app's process $was, then $now"
+      if [ -n "$now" ] && [ "$was" = "$now" ]; then
+        # (in the background, as an app opened from the home screen is left)
+        case "$top" in *"$pkg"*) ;; *) a shell run-as $pkg touch files/leftapp ;; esac
+        a shell am start -n "$act" > /dev/null 2>&1
+        sleep 2
+      fi
+      ack home ;;
     *) sleep 1; continue ;;
   esac
   done_="$done_ $p"

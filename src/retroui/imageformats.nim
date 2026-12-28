@@ -35,7 +35,7 @@ type
 proc fail(msg: string) {.noreturn.} = raise newException(FormatError, msg)
 
 template pieces(n: int; body: proc (lo, hi: int) {.closure.}) =
-  if compressPieces != nil and n > 1: compressPieces(n, body) else: body(0, n)
+  inPieces(n, body)
 
 # ---- the colors of a picture brought down to a palette ---------------------------------------
 

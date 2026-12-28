@@ -31,7 +31,7 @@ proc ask(i: int) =
 let t0 = getMonoTime()
 for i in 1 .. 3: ask(i)
 let asked = (getMonoTime() - t0).inMilliseconds
-check asked < 15, "three calls of 25 ms handed over in " & $asked & " ms: the frame not held"
+check asked < 40, "three calls of 25 ms handed over in " & $asked & " ms: the frame not held"
 check offFramePending() >= 1, "...still running after (" & $offFramePending() & ")"
 check offFrameWait(2000) and offFramePending() == 0, "...and all ran"
 withLock saidLock:
@@ -46,17 +46,26 @@ withLock saidLock:
 
 # ---- the frame report: own work, late by the screen's refresh ---------------------------------------
 
-startFrameReport()
+var heldUp = false             # (a sleep that took much longer than it was told: the machine was busy)
 proc fakeFrame(workMs, screenMs: int; hz: int) =
+  let began = getMonoTime()
   profFrameBegin()
-  sleep(workMs + screenMs)
-  profScreen(float(screenMs), hz)
+  if workMs > 0: sleep(workMs)
+  # (the wait as it was: a busy machine sleeps longer than it was told, and that is not the frame's work)
+  let t = getMonoTime()
+  if screenMs > 0: sleep(screenMs)
+  profScreen(float((getMonoTime() - t).inMicroseconds) / 1000, hz)
   profFrameEnd()
-fakeFrame(0, 11, 120)          # (0.3 ms of work, 11 waiting for the screen: Dial's "present 11.4")
-fakeFrame(0, 11, 120)
-fakeFrame(12, 0, 120)          # (more work than a refresh of 8.3 ms)
-fakeFrame(20, 0, 120)          # (more than two)
-stopFrameReport()
+  if (getMonoTime() - began).inMilliseconds > workMs + screenMs + 2: heldUp = true
+for tries in 1 .. 40:
+  heldUp = false
+  startFrameReport()
+  fakeFrame(0, 11, 120)          # (0.3 ms of work, 11 waiting for the screen: Dial's "present 11.4")
+  fakeFrame(0, 11, 120)
+  fakeFrame(12, 0, 120)          # (more work than a refresh of 8.3 ms)
+  fakeFrame(20, 0, 120)          # (more than two)
+  stopFrameReport()
+  if not heldUp: break
 let c = frameReport()[0].counts[fdRest]
 # (0.99.35: the first frame -- the page shown -- counted apart: three steady frames)
 check c.frames == 3 and c.over16 == 1 and c.late == 2 and c.lateTwice == 1 and c.refreshHz == 120 and

@@ -11,7 +11,7 @@ it) and **a C compiler**:
 |---|---|---|
 | Windows | `choosenim` (brings MinGW-w64) | GDI, nothing else |
 | macOS | `brew install nim`, `xcode-select --install` | Cocoa |
-| Linux / BSD | your package manager: `nim`, `gcc` or `clang` | X11 is loaded at run time, Wayland spoken by the kit itself: no `-dev` packages |
+| Linux / BSD | `gcc` or `clang` from your package manager, Nim with `choosenim` (a distribution's own is often older than 2.4.4) | X11 is loaded at run time, Wayland spoken by the kit itself: no `-dev` packages |
 | Android, on the device | Termux: `pkg install nim clang ndk-sysroot git` | builds APKs right on the phone |
 | Android, from a desktop | a clang with lld (LLVM on Windows, `brew install llvm lld`, `clang lld` packages) or zig; with neither, the first APK build fetches the NDK into `~/.retro/ndk` | no NDK, no Java, no Gradle, no SDK, no OpenSSL |
 | iOS | a Mac with Xcode | |

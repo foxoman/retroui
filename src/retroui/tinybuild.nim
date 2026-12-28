@@ -47,16 +47,19 @@ proc ownFiles*(app: string): seq[string] =
 
 proc tinyUses*(app: string): tuple[icons, pixels, syllables: bool] =
   ## (whether the app's own files name an icon: `nf...` of the icon font, `px...` of the pixel art;
-  ## 0.99.48: and have letters of India's scripts, Khmer or Myanmar, whose shaping is 40 KB)
+  ## 0.99.48: and have letters of India's scripts, Khmer, Myanmar, Sinhala, Tibetan..., whose shaping is 40 KB)
   for f in ownFiles(app):
     let s = readFile(f)
     for i in 0 ..< s.len - 3:
       if s[i] in {'n', 'p'} and s[i + 2] in {'A' .. 'Z'} and (i == 0 or s[i - 1] notin IdentChars):
         if s[i + 1] == 'f' and s[i] == 'n': result.icons = true
         elif s[i + 1] == 'x' and s[i] == 'p': result.pixels = true
-      # (U+0900 .. 0DFF, 1000 .. 109F, 1780 .. 17FF, as UTF-8)
-      elif (s[i] == '\xE0' and s[i + 1] in {'\xA4' .. '\xB7'}) or
-           (s[i] == '\xE1' and s[i + 1] in {'\x80', '\x81', '\x82', '\x9E', '\x9F'}): result.syllables = true
+      # (U+0900 .. 0DFF, 0F00 .. 0FFF, 1000 .. 109F, 1700 .. 17FF, 1900 .. 194F, 1A00 .. 1AAF, 1B00 .. 1C4F,
+      # A800 .. ABFF, as UTF-8)
+      elif (s[i] == '\xE0' and s[i + 1] in {'\xA4' .. '\xB7', '\xBC' .. '\xBF'}) or
+           (s[i] == '\xE1' and s[i + 1] in {'\x80', '\x81', '\x82', '\x9C' .. '\x9F', '\xA4', '\xA5', '\xA8' .. '\xAA',
+                                           '\xAC' .. '\xB1'}) or
+           (s[i] == '\xEA' and s[i + 1] in {'\xA0' .. '\xAF'}): result.syllables = true
 
 type TinyGpu* = enum
   ## (0.99.48) What draws a tiny program: the processor alone (`tiny`), the system's own GPU API with

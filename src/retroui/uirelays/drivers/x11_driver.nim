@@ -1558,12 +1558,14 @@ proc processXiEvent(xev: var XEvent) =
   gXFreeEventData(gDisplay, addr xev.xcookie)
   if evtype == XI_HierarchyChanged: scanTablets()
 
-proc withPen(e: var input.Event; time: XTime) =
+proc withPen(e: var input.Event; time: XTime; state: cuint) =
   ## A core pointer event that a pen made: how the pen is held. (0.99.45) One a finger made on a
   ## touch screen: `fromFinger`.
   if time != 0 and time == gFingerTime: e.fromFinger = true
   if gPenTablet >= 0 and gPenTablet < gTablets.len and time == gPenTime:
-    penFromTablet(e, gTablets[gPenTablet])
+    # (the buttons on a pen's side come as the pointer's second and third, `state`)
+    penFromTablet(e, gTablets[gPenTablet],
+                  if (state and Button2Mask) != 0: 1 elif (state and Button3Mask) != 0: 2 else: 0)
 
 # ---- The window's frame ----
 #
@@ -2459,7 +2461,7 @@ proc processXEvent(xev: XEvent) =
       lastClickX = e.x
       lastClickY = e.y
       e.clicks = clickCount
-      withPen(e, now)
+      withPen(e, now, xev.xbutton.state)
       pushEvent(e)
 
   of ButtonRelease:
@@ -2474,7 +2476,7 @@ proc processXEvent(xev: XEvent) =
       e.y = xev.xbutton.y
       e.button = translateButton(btn)
       e.mods = translateMods(xev.xbutton.state)
-      withPen(e, xev.xbutton.time)
+      withPen(e, xev.xbutton.time, xev.xbutton.state)
       pushEvent(e)
       # Let go outside the window, no other button down: the pointer is not
       # over it any more (the LeaveNotify came while the button was held)
@@ -2499,7 +2501,7 @@ proc processXEvent(xev: XEvent) =
     e.x = xev.xmotion.x
     e.y = xev.xmotion.y
     e.mods = translateMods(xev.xmotion.state)
-    withPen(e, xev.xmotion.time)
+    withPen(e, xev.xmotion.time, xev.xmotion.state)
     pushEvent(e)
 
   of SelectionRequest:

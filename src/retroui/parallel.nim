@@ -123,11 +123,7 @@ proc runAlone*() =
   ## thread.
   inJob = true
 
-proc parallelFor*(n: int; body: proc (lo, hi: int) {.closure.}; grain = 1; keepAlive = true) =
-  ## Calls `body(lo, hi)` for pieces of `0 ..< n` (each at least `grain`
-  ## long) on all the cores, and waits for them. Raises `ValueError` when a
-  ## piece raised. `keepAlive` false: no events read and no busy box while
-  ## it waits (work that is part of drawing a frame).
+proc inPool(n: int; body: proc (lo, hi: int) {.closure.}; grain: int; keepAlive: bool) =
   if n <= 0: return
   template alone() =
     try: body(0, n)
@@ -187,6 +183,15 @@ proc parallelFor*(n: int; body: proc (lo, hi: int) {.closure.}; grain = 1; keepA
     if keepAlive: busyCheck()
   else:
     alone()
+
+proc parallelFor*(n: int; body: proc (lo, hi: int) {.closure.}; grain = 1; keepAlive = true) {.gcsafe.} =
+  ## Calls `body(lo, hi)` for pieces of `0 ..< n` (each at least `grain`
+  ## long) on all the cores, and waits for them. Raises `ValueError` when a
+  ## piece raised. `keepAlive` false: no events read and no busy box while
+  ## it waits (work that is part of drawing a frame). (0.99.54) Called from a thread of the app's own too,
+  ## and so are the pictures it reads and writes (`decodeJpeg`, `encodePng`): the pool works for one
+  ## thread at a time, the others do their pieces themselves.
+  {.cast(gcsafe).}: inPool(n, body, grain, keepAlive)
 
 template parallelRows*(n: int; y: untyped; body: untyped) =
   ## `body` for each `y` in `0 ..< n`, the rows shared out among the cores.

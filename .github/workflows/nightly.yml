@@ -153,11 +153,21 @@ jobs:
         with:
           nim-version: ${{ env.NIM_VERSION }}
       - name: Nimony, built
+        id: nimony
+        # (0.99.54: a day its main does not build is said, not red: it is not the kit's)
         run: |
           sh tools/retry.sh git clone --depth 1 https://github.com/nim-lang/nimony build/nimony
-          cd build/nimony && nim c -r src/hastur/hastur build all   # (its README's, 0.99.16)
-          echo "Nimony at $(git rev-parse --short HEAD)" | tee -a $GITHUB_STEP_SUMMARY
+          cd build/nimony
+          at=$(git rev-parse --short HEAD)
+          if nim c -r src/hastur/hastur build all; then      # (its README's, 0.99.16)
+            echo "Nimony at $at" | tee -a $GITHUB_STEP_SUMMARY
+            echo "built=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Nimony's main ($at) does not build today"
+            echo "Nimony's main ($at) does not build today: the kit's modules not tried" >> $GITHUB_STEP_SUMMARY
+          fi
       - name: The kit's pure modules through `nimony c`
+        if: steps.nimony.outputs.built == 'yes'
         run: |
           pass=0; all=0; failed=""
           for m in src/retroui/uirelays/coords.nim src/retroui/uirelays/pixelutils.nim src/retroui/lru.nim \

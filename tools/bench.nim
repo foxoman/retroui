@@ -37,6 +37,8 @@
 ##              ring, a gradient bar), each on another frame every frame: Canvas 2D's drawing
 ##   paths      (0.99.24) 12 blobs of 64 points and a chart's area of 100 points, their shapes
 ##              changing every frame: shapes with no shader of their own (on the GPU, strips)
+##   long       (0.99.54) 3,000 rows of a round, texts, a pill, a bar, every one laid out in each frame
+##              though thirty are seen, 8 pixels lower each: what a page costs that leaves nothing out
 ##   drag       (0.99.25) a finger dragging the list of `list`, the moves from the system --
 ##              `tools/bench.py --latency` sends them through X11's XTest, 120 a second --, the
 ##              frames as they come: each input's time to the screen (`inputToScreenStats`: its
@@ -92,7 +94,7 @@ import retroui/[frameprof, motion, feed, game, lottie, memwatch]
 
 const AllScenes = ["rest", "list", "dashboard", "document", "type", "feed", "gallery", "bunnymark",
                    "springs", "spinner", "memo", "sidebar", "table", "messages", "quotes", "phone",
-                   "lottie", "turned", "shapes", "glass", "paths"]
+                   "lottie", "turned", "shapes", "glass", "paths", "long"]
 let wanted = getEnv("RETRO_BENCH", when defined(android) or defined(wasm): "all" else: "rest")
   ## (an app on a phone or in a page has no environment of its own to be given: every scene, one
   ## after another, in one run)
@@ -241,6 +243,7 @@ var bunnySheet: Sheet
 var turnedSprites: seq[Sprite]
 var turnedSheet: Sheet
 var news: Feed
+var longNames: seq[(string, string)]    # (`long`'s numbers and amounts)
 var allocs0: AllocStats
 const Names = ["Amal", "Badr", "Huda", "Khalid", "Maryam", "Nasser", "Salma", "Yusuf"]
 const Texts = ["A short note on the day.",
@@ -699,6 +702,23 @@ app "Bench", 800, 600:
     area2[100] = (float(area.x + 20 + 99 * 12), float(area.y + area.h - 40))
     area2[101] = (float(area.x + 20), float(area.y + area.h - 40))
     polygon(area2, color(46, 160, 90, 200))
+  of "long":
+    # (0.99.54: 3,000 rows, every one laid out in each frame though thirty are seen -- a page made with a plain loop)
+    if longNames.len == 0:
+      for i in 0 ..< 3000: longNames.add ("#" & $(10000 + i), "$" & $(20 + i * 7 mod 900) & ".50")
+    if phase == 2: state(peekId(fnv("", static(fnv("scroll-panel"))))).scrollY += 8
+    scrollPanel(remainingH()):
+      for i in 0 ..< longNames.len:
+        let r = place(-1, 44)
+        let hit = interact(makeId(fnv(i, 0x6C6Fu32)), r, focusable = false)
+        fill(r, if hit.hover: color(0xF5, 0xF5, 0xFF) else: color(255, 255, 255))
+        hline(r.x, r.y + r.h - 1, r.w, color(0xEE, 0xEE, 0xEE))
+        text(r.x + 16, r.y + 14, longNames[i][0], color(0x77, 0x77, 0x77))
+        roundRect(rect(r.x + 136, r.y + 8, 28, 28), 14, color(uint8(60 + i * 40 mod 160), 0x66, 0xF1))
+        text(r.x + 174, r.y + 14, Names[i mod Names.len], color(0x11, 0x18, 0x27))
+        roundRect(rect(r.x + 396, r.y + 11, textWidth(Names[i mod Names.len]) + 20, 22), 11, color(0xE0, 0xF2, 0xFE))
+        roundRect(rect(r.x + 536, r.y + 19, i * 13 mod 160 + 6, 6), 3, color(0x63, 0x66, 0xF1))
+        text(r.x + r.w - 16 - textWidth(longNames[i][1]), r.y + 14, longNames[i][1], color(0x11, 0x18, 0x27))
   of "glass":
     # (0.99.11: six panes of the glass material, one growing and shrinking every frame -- the
     # GPU's shader: no picture made for each size)

@@ -70,6 +70,7 @@ type
     akLinkTarget    ## where a symbolic link leads, as the link says it (none: it is no link)
     akPlaces        ## the standard folders and drives (`places()`): a name, a tab, a path each
                     ## (the path asked about is not used)
+    akTrash         ## (0.99.54) what is in the trash, every disk's (`trashAsText`; the path is not used)
 
   TaskResult* = object
     ## A finished request (`finished`, or the `TaskDone` callback): what
@@ -191,6 +192,7 @@ proc answerOf(what: AskKind; path: string; hidden: bool): seq[string] =
     if t.len > 0: result.add t
   of akPlaces:
     for p in places(): result.add p.name & "\t" & p.path
+  of akTrash: result = trashAsText()
 
 proc runTask(t: Task) =
   ## Does `t` and puts its result with the others finished.
@@ -610,7 +612,7 @@ when defined(linux) and not defined(emscripten):
           let kind = f[2]
           let remote = kind in ["nfs", "nfs4", "cifs", "smb3", "smbfs", "9p", "afs", "ceph",
                                 "glusterfs", "davfs", "lustre", "gfs2", "ocfs2"] or
-                       (kind.startsWith("fuse.") and kind != "fuse.portal")
+                       kind == "fuse" or (kind.startsWith("fuse.") and kind != "fuse.portal")
           mountsLocal.add (f[1].replace("\\040", " "), not remote)
     var best = -1
     var local = false
@@ -667,6 +669,12 @@ proc laterAt(what: AskKind; path: string; flag = false; freshMs = -1; waitMs = 0
   laterKeyBuf.add path
   laters.withValue(laterKeyBuf, e): return addr e[]
   nil
+
+proc networkDisk*(path: string): bool =
+  ## (0.99.54) `path` is on a disk that may keep one waiting -- a network's, a folder a program makes up
+  ## (FUSE) --: ask it on a thread (`folderAsync`, `later`). Linux tells; elsewhere false.
+  when declared(onLocalDisk): path.len > 0 and path[0] == '/' and not onLocalDisk(path)
+  else: false
 
 proc laterValue*(what: AskKind; path: string; flag = false; freshMs = -1;
                  waitMs = 0): ptr seq[string] =

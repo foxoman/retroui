@@ -17,6 +17,7 @@ var
   f5 = 0
   picked = 0
   full = (false, 0)
+  penPlaces = 0
   rows: seq[tuple[what: string; r: Rect]]
 
 app "pagecheck", 700, 660:
@@ -38,6 +39,9 @@ app "pagecheck", 700, 660:
     if menuItem("Chosen"): inc menuChosen
   if ui.key == KeyF11: ui.keyUsed = true        # (the program's own: not the browser's)
   if ui.key == KeyF5: inc f5
+  if ui.pen and ui.mouseMoved and ui.mouseDown:
+    penPlaces += pointerPath().len
+    echo "PEN ", penPlaces, " ", int(ui.pressure * 100 + 0.5), " ", int(ui.tilt * 90 + 0.5), " ", ui.penButton
   if ui.key == KeyF8: fullScreenWindow(not windowFullScreen())
   if (windowFullScreen(), ui.w) != full:
     full = (windowFullScreen(), ui.w)

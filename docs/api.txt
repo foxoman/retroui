@@ -271,12 +271,13 @@ module retroui/background
   proc forgetLater(what: AskKind; under = "")
   proc later(what: AskKind; path: string; flag = false; freshMs = -1; waitMs = 0): tuple[known: bool, value: seq[string]]
   proc laterValue(what: AskKind; path: string; flag = false; freshMs = -1; waitMs = 0): ptr seq[string]
+  proc networkDisk(path: string): bool
   proc pageAsync(path: string; page: int; maxW: int; maxH: int; priority = 0; group = 0; onDone: TaskDone = nil): int
   proc pictureAsync(path: string; maxW: int; maxH: int; priority = 0; group = 0; onDone: TaskDone = nil; cover = false; compact = false; upper = false): int
   proc tasksAsked(): int
   proc tellLater(what: AskKind; path: string; value: seq[string]; flag = false)
   proc toBitmap(r: sink TaskResult): Bitmap
-  type AskKind enum: akHasFolders akFolders akDiskSpace akModTime akExists akHead akPictureSize akLinkTarget akPlaces
+  type AskKind enum: akHasFolders akFolders akDiskSpace akModTime akExists akHead akPictureSize akLinkTarget akPlaces akTrash
   type TaskDone
   type TaskKind enum: tkPicture tkFolder tkPage tkAsk
   type TaskResult fields: kind ticket group path w h px items quick error cancelled page modified answer packed
@@ -898,6 +899,7 @@ module retroui/codec
   proc deflate(data: openArray[byte]): Bytes
   proc deflateLevel(data: openArray[byte]; level = 6): Bytes
   proc deflatePieces(data: openArray[byte]; piece: int; level = 6): tuple[stream: Bytes, sizes: seq[int]]
+  proc inPieces(n: int; body: proc (lo, hi: int))
   proc inflate(data: openArray[byte]; start = 0; consumed: ptr int = nil; maxOut = high(int)): Bytes
   proc inflateRead(z: var Inflater; dst: pointer; n: int): int
   proc initInflater(next: InflatePiece; zlib = true): Inflater
@@ -1051,6 +1053,7 @@ module retroui/core
   proc backFirst(want = true): bool
   proc backGesture(): tuple[on: bool, progress: float, fromRight: bool]
   proc backPressed(): bool
+  proc backPreview(): bool
   proc barRoom(): int
   proc barSpring(tail: int)
   proc barTail(): int
@@ -1284,6 +1287,7 @@ module retroui/core
   proc plainName(s: string): string
   proc platformScrollFeel(name = ""): ScrollFeel
   proc pluralForm(lang: string; n: int): int
+  proc pointerPath(): lent seq[PointerPlace]
   proc popFrame(): int
   proc popId()
   proc popupFoot(): int
@@ -1322,6 +1326,7 @@ module retroui/core
   proc scrollWheel(id: Id; v: var int; hi: int; area: Rect; step: int; sideways = false): bool
   proc scrolling(id: Id): bool
   proc setAccessTree(on = true)
+  proc setBackPreview(on = true)
   proc setBareWindow(on = true)
   proc setBaseTextSize(em: float)
   proc setClassicFrame(on: bool)
@@ -1479,7 +1484,7 @@ module retroui/core
   type CaptionAlign enum: caCenter caLeft
   type CaptionButtons enum: cbWin95 cbWin31
   type ControlSizes enum: csAuto csDesktop csTouch
-  type Ctx fields: running frameNo w h theme m captionLeft touch sizes k paused hidden safe title ownCaption captionH ownFrame frameBorder unified titleH titleL titleR pageY pageMax pageOn pageView blockers pageX pageMaxX mx my mouseDown pressed released rpressed rmouseDown pressUsed mpressed menuKey mouseMoved active31 clicks wheel wheelX wheelPx wheelPxX wheelEnd wheelUsed doubleClick doubleClickId dragsActive panX panY panFrom panUsed panOwner panAlong key mods keyUp keysHeld keyUsed typed mnemonic composing composeCaret now dt hot active focus lastId lastRect focusRect focusMoved focusByKeys focusCues takesEnter prevTakesEnter takesText keyboard keyboardEnter keyboardCaps nextKeyboard editsText textFocusWanted textFocusInDialog wakeAt redrawNow spaceDown lastFault rtl pen pressure pinch pinchX pinchY panDX panDY gesturing tilt azimuth twist eraser barY bottom floatInset floatTaken prevBottom winX winY inertDepth measuring placed inputLayer popup popupRect popupRectNow popupOwner popupHi menuOpen dialogTop dialogTopNow curDialog tip keyTip keyTipRect cursor popupRect2Now popupOpened altTapped overlay overlayNow overlayLayer overlayLayerNow overlayOwner drag
+  type Ctx fields: running frameNo w h theme m captionLeft touch sizes k paused hidden safe title ownCaption captionH ownFrame frameBorder unified titleH titleL titleR pageY pageMax pageOn pageView blockers pageX pageMaxX mx my mouseDown pressed released rpressed rmouseDown pressUsed mpressed menuKey mouseMoved active31 clicks wheel wheelX wheelPx wheelPxX wheelEnd wheelUsed doubleClick doubleClickId dragsActive panX panY panFrom panUsed panOwner panAlong key mods keyUp keysHeld keyUsed typed mnemonic composing composeCaret now dt hot active focus lastId lastRect focusRect focusMoved focusByKeys focusCues takesEnter prevTakesEnter takesText keyboard keyboardEnter keyboardCaps nextKeyboard editsText textFocusWanted textFocusInDialog wakeAt redrawNow spaceDown lastFault rtl pen pressure pinch pinchX pinchY panDX panDY gesturing tilt azimuth twist eraser penButton barY bottom floatInset floatTaken prevBottom winX winY inertDepth measuring placed inputLayer popup popupRect popupRectNow popupOwner popupHi menuOpen dialogTop dialogTopNow curDialog tip keyTip keyTipRect cursor popupRect2Now popupOpened altTapped overlay overlayNow overlayLayer overlayLayerNow overlayOwner drag
   type Decimal
   type DesktopSystem enum: dsMacos dsWindows dsLinux
   type DragInfo fields: active kind items label glyph source files moveFiles
@@ -1504,6 +1509,7 @@ module retroui/core
   type NodeKind enum: nkControl nkPanel nkRow nkGroup nkBar nkSheet nkDialog nkView nkWindow
   type Overscroll enum: osNone osBounce osStretch
   type Padded
+  type PointerPlace fields: x y pressure tilt azimuth us
   type ScrollFeel fields: flingTau overscroll pullResist springMs snapMs
   type SizeClass enum: scCompact scMedium scExpanded
   type SwipeDir enum: sdNone sdLeft sdRight sdUp sdDown
@@ -2286,8 +2292,10 @@ module retroui/files
   proc taggedFiles(tag: FileTag): seq[string]
   proc timeText(t: Time): string
   proc toggleFileTag(path: string; tag: FileTag): set[FileTag]
+  proc trashAsText(): seq[string]
   proc trashFolders(): seq[string]
   proc trashFor(path: string): string
+  proc trashFromText(texts: openArray[string]): seq[TrashItem]
   proc trashItems(): seq[TrashItem]
   proc undo(): tuple[error: string, touched: seq[string]]
   proc undoLabel(): lent string
@@ -2417,6 +2425,7 @@ module retroui/filewidgets
   type PreviewEvent fields: open share properties item
   type TrashEvent fields: changed restored error
   type TrashList fields: items sel marked
+  var searchOnThreads
 
 module retroui/filterfactory
   const pluginExt
@@ -3856,7 +3865,7 @@ module retroui/ime
   proc setImeGround(c: Color)
   proc setImeHeight(tall: int; wide = 0)
   proc tellIme(text: string)
-  type ImeField fields: kind enter caps lines secret private plain dark again app hint caret anchor
+  type ImeField fields: kind enter caps lines secret private plain dark again name app hint caret anchor
   type ImeFinger fields: kind id x y at
   type ImeState enum: isOff isOn isChosen
   type ImeTouch enum: itDown itMove itUp itCancel itGone
@@ -3866,6 +3875,8 @@ module retroui/ime
 module retroui/indicdata
   const indicRanges
   const indicTable
+  const useRanges
+  const useTable
 
 module retroui/infographics
   proc chartCsv(labels: seq[string]; series: seq[(string, seq[float])]): string
@@ -9518,13 +9529,13 @@ module retroui/uirelays/drivers/penaxes
   proc isEraserName(name: string): bool
   proc isTablet(t: TabletDevice): bool
   proc newTabletDevice(id: int; name: string): TabletDevice
-  proc penFromCocoa(e: var Event; pressure: float; tiltX: float; tiltY: float; rotation: float; eraser: bool)
+  proc penFromCocoa(e: var Event; pressure: float; tiltX: float; tiltY: float; rotation: float; eraser: bool; button = 0)
   proc penFromSdl3(e: var Event; axes: array[7, float32]; eraser: bool)
-  proc penFromTablet(e: var Event; t: TabletDevice)
+  proc penFromTablet(e: var Event; t: TabletDevice; button = 0)
   proc penFromWindows(e: var Event; pressure: uint32; rotation: uint32; tiltX: int32; tiltY: int32; penFlags: uint32; penMask: uint32; inContact: bool)
   proc penLean(tiltXDeg: float; tiltYDeg: float; tilt: var float32; azimuth: var float32)
   proc scrolled(s: var SmoothScroller; mask: ptr UncheckedArray[uint8]; maskLen: int; values: ptr UncheckedArray[float64]): tuple[x, y: float, fine, stopped: bool]
-  proc setPen(e: var Event; pressure: float; tiltXDeg: float; tiltYDeg: float; twistDeg: float; eraser: bool)
+  proc setPen(e: var Event; pressure: float; tiltXDeg: float; tiltYDeg: float; twistDeg: float; eraser: bool; button = 0)
   proc turnDegrees(deg: float): float
   proc updateValuators(t: var TabletDevice; mask: ptr UncheckedArray[uint8]; maskLen: int; values: ptr UncheckedArray[float64])
   type PenValuator fields: number lo hi value
@@ -9679,7 +9690,7 @@ module retroui/uirelays/input
   proc wheelLines(e: Event): int
   type ClipImage fields: png w h px
   type ClipboardRelays fields: getText putText getImage putImage
-  type Event fields: kind key mods hasMods text x y scaleX scaleY uiScale button clicks fromMouse fromFinger pen pressure tilt azimuth twist scale dx dy phase files composing preciseLines window time moveUs
+  type Event fields: kind key mods hasMods text x y scaleX scaleY uiScale button clicks fromMouse fromFinger pen pressure tilt azimuth twist penButton scale dx dy phase files composing preciseLines window time moveUs
   type EventKind enum: NoEvent KeyDownEvent KeyUpEvent TextInputEvent MouseDownEvent MouseUpEvent MouseMoveEvent MouseWheelEvent WindowResizeEvent WindowMetricsEvent WindowCloseEvent WindowFocusGainedEvent WindowFocusLostEvent QuitEvent AppPauseEvent AppResumeEvent GestureEvent FileDropEvent TextEditingEvent WindowHiddenEvent WindowShownEvent GlobalKeyEvent
   type GesturePhase enum: gsBegin gsChange gsEnd
   type GlobalKeyRelays fields: register unregister

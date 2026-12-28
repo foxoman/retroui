@@ -75,5 +75,6 @@ app "Hello", 320, 120:          # title, width, height; the block runs for each 
 
 - [What changed for app writers](https://github.com/foxoman/retroui/blob/main/skills/retroui/CHANGES.md), newest first
 - [What stays the same](https://github.com/foxoman/retroui/blob/main/docs/stability.md): everyday, advanced, experimental
+- [Moving to 1.0](https://github.com/foxoman/retroui/blob/main/docs/moving-to-1.0.md): the names that went since 0.87 and what to write, what behaves otherwise
 - [Retro packages](https://github.com/foxoman/retroui/blob/main/docs/packages.md), [TV apps](https://github.com/foxoman/retroui/blob/main/docs/tv.md), [security](https://github.com/foxoman/retroui/blob/main/SECURITY.md)
 - [The kit's site](https://foxoman.github.io/retroui/) with the [API reference](https://foxoman.github.io/retroui/api/)

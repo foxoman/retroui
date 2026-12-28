@@ -177,4 +177,17 @@ block:
   penFromSdl3(e, [1.5'f32, 0, 0, 0, 0, 0, 0], true)
   doAssert e.pressure == 1 and e.twist == -1
 
+# ---- the button on its side (0.99.54) ----
+
+block:
+  var e = Event()
+  penFromWindows(e, 512, 0, 0, 0, PenFlagBarrel, PenMaskPressure, true)
+  doAssert e.penButton == 1
+  penFromWindows(e, 512, 0, 0, 0, 0, PenMaskPressure, true)
+  doAssert e.penButton == 0
+  penFromCocoa(e, 0.5, 0, 0, 0, false, 2)
+  doAssert e.penButton == 2
+  penFromTablet(e, newTabletDevice(3, "pen"), 1)
+  doAssert e.penButton == 1
+
 echo "pen mapping tests passed"

@@ -267,6 +267,28 @@ public class RetroActivity extends NativeActivity {
     } catch (Throwable t) { }
   }
 
+  /** (0.99.54) The app's own Back listener and where it is registered, taken away while nothing in the
+   *  app would take Back (`setBackPreview`): Android shows the home screen under the swipe then, and
+   *  leaves the app itself. */
+  private static Object appBack, appBackAt;
+  private static boolean appBackOff;
+
+  void backTakes(final boolean takes) {
+    if (Build.VERSION.SDK_INT < 34) return;
+    runOnUiThread(new Runnable() {
+      public void run() {
+        if (appBack == null || appBackAt == null || takes != appBackOff) return;
+        try {
+          Class<?> cb = Class.forName("android.window.OnBackInvokedCallback");
+          Class<?> d = Class.forName("android.window.OnBackInvokedDispatcher");
+          if (takes) d.getMethod("registerOnBackInvokedCallback", int.class, cb).invoke(appBackAt, 0, appBack);
+          else d.getMethod("unregisterOnBackInvokedCallback", cb).invoke(appBackAt, appBack);
+          appBackOff = !takes;
+        } catch (Throwable t) { }
+      }
+    });
+  }
+
   static void onBack(Object owner, final Runnable run) {
     if (Build.VERSION.SDK_INT < 33 || owner == null) return;
     try {
@@ -309,6 +331,11 @@ public class RetroActivity extends NativeActivity {
           });
       Class.forName("android.window.OnBackInvokedDispatcher")
           .getMethod("registerOnBackInvokedCallback", int.class, cb).invoke(d, 0, callback);
+      if (owner instanceof RetroActivity) {
+        appBack = callback;
+        appBackAt = d;
+        appBackOff = false;
+      }
     } catch (Throwable t) { }
   }
 
@@ -1215,6 +1242,7 @@ public class RetroActivity extends NativeActivity {
   private String call(String name, String arg) throws Exception {
     if (name.equals("backNow")) return backOn + "\t" + backFar + "\t" + backEdge;   // (0.99.43)
     if (name.equals("fold.info")) return foldInfo;                                   // (0.99.44)
+    if (name.equals("backTakes")) { backTakes(arg.equals("1")); return ""; }         // (0.99.54)
     String[] a = arg.split("\t", -1);
     ContentResolver cr = getContentResolver();
     // the other parts (media, printing...): "part.what" goes to the static

@@ -952,6 +952,8 @@ proc scanText(cps: openArray[int]): tuple[arabic, rtl, bidi, syllabic: bool] =
     if c < 0x0590: continue
     if c in 0x0900 .. 0x0D7F or c in 0x1000 .. 0x109F or c in 0x1780 .. 0x17FF or c in 0xA8E0 .. 0xA8FF or
        c in 0xA9E0 .. 0xA9FF or c in 0xAA60 .. 0xAA7F: result.syllabic = true
+    elif (c in 0x0D80 .. 0x1CCF or c in 0xA800 .. 0xABFF or c in 0x11100 .. 0x1114F) and scriptOf(c).syllabic:
+      result.syllabic = true                                  # (0.99.54: Sinhala, Tibetan, Javanese...)
     if c in 0x0600..0x06FF or c in 0x0750..0x077F: result.arabic = true
     case bidiClass(c)
     of bR, bAL:

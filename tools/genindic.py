@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Makes src/retroui/indicdata.nim: what each letter of the scripts of India, of Khmer and of
-Myanmar is in its syllable, and where a vowel sign goes, from the Unicode Character Database
+Myanmar -- and, 0.99.54, of Sinhala, Tibetan, Javanese and nineteen more -- is in its syllable, and
+where a vowel sign goes, from the Unicode Character Database
 (ICU's ppucd.txt: Indic_Syllabic_Category and Indic_Positional_Category) and the OpenType
 specifications of these scripts.
 
@@ -69,6 +70,80 @@ def matra(c, p):
     return AFTER_MAIN
 
 
+# (0.99.54) The scripts of the Universal Shaping Engine: their blocks, their names (ISO 15924), what
+# each character is there -- a letter a character, by its category, its place and its general category,
+# as Microsoft's specification of the engine has them
+UNIVERSAL = [(0x0D80, 0x0DFF, 'Sinh'), (0x0F00, 0x0FFF, 'Tibt'), (0x1700, 0x171F, 'Tglg'), (0x1720, 0x173F, 'Hano'),
+             (0x1740, 0x175F, 'Buhd'), (0x1760, 0x177F, 'Tagb'), (0x1900, 0x194F, 'Limb'), (0x1A00, 0x1A1F, 'Bugi'),
+             (0x1A20, 0x1AAF, 'Lana'), (0x1B00, 0x1B7F, 'Bali'), (0x1B80, 0x1BBF, 'Sund'), (0x1BC0, 0x1BFF, 'Batk'),
+             (0x1C00, 0x1C4F, 'Lepc'), (0x1CC0, 0x1CCF, 'Sund'), (0xA800, 0xA82F, 'Sylo'), (0xA880, 0xA8DF, 'Saur'),
+             (0xA900, 0xA92F, 'Kali'), (0xA930, 0xA95F, 'Rjng'), (0xA980, 0xA9DF, 'Java'), (0xAA00, 0xAA5F, 'Cham'),
+             (0xAA80, 0xAADF, 'Tavt'), (0xAAE0, 0xAAFF, 'Mtei'), (0xABC0, 0xABFF, 'Mtei'), (0x11100, 0x1114F, 'Cakm')]
+# (above, below, after, before the base)
+PLACED = {'V': '^v><', 'VM': '-_)(', 'M': 'mwrp', 'F': '123', 'FM': '456', 'CM': 'abb', 'SM': '78'}
+
+
+# (where the engine has a sign elsewhere than Unicode's place for it: read off what goes with what in HarfBuzz)
+MOVED = {'a': [0x0F71, 0x11134], '^': [0x0F74, 0x0F77, 0x0F79, 0x1A18, 0x1112A, 0x1112B, 0x11131, 0x11132],
+         'v': [0x0F18, 0x0F19, 0x0F72, 0x0F7A, 0x0F7B, 0x0F7C, 0x0F7D, 0x0F80, 0x11127, 0x11128, 0x11129, 0x1112D, 0x11130],
+         'B': [0x0F7F], 'r': [0xA9BE], 'm': [0xAA35], '-': [0xAA29, 0x193A, 0x0F86, 0x0F87], '<': [0x0F3F],
+         '>': [0x0F3E], 'x': [0x1BF2, 0x1BF3]}
+
+
+def universal(c, kind, side, general):
+    """A character's letter in `useTable`."""
+    for k, those in MOVED.items():
+        if c in those:
+            return k
+    letter = general == 'Lo'
+    mark = general in ('Mn', 'Mc', 'Me')
+    if c == 0x0DCA:
+        return 'h'                                  # a virama, or the sign of a vowel left out
+    if c == 0x1A60:
+        return 'k'                                  # Tai Tham's SAKOT
+    if 0x1B6B <= c <= 0x1B73:
+        return '7'                                  # Balinese music
+    if kind in ('Number', 'Consonant', 'Consonant_Head_Letter', 'Tone_Letter', 'Vowel_Independent'):
+        return 'B'
+    if letter and kind in ('Avagraha', 'Bindu', 'Consonant_Final', 'Consonant_Medial', 'Consonant_Subjoined', 'Vowel',
+                           'Vowel_Dependent'):
+        return 'B'
+    if kind == 'Consonant_Placeholder':
+        return 'G'
+    if kind == 'Virama':
+        return 'H'
+    if kind == 'Invisible_Stacker':
+        return 'I'
+    if kind in ('Consonant_Preceding_Repha', 'Consonant_Prefixed'):
+        return 'R'
+    if kind == 'Consonant_With_Stacker':
+        return 'K'
+    if kind == 'Consonant_Subjoined':
+        return 'S'
+    if kind in ('Consonant_Final', 'Consonant_Succeeding_Repha'):
+        group = 'F'
+    elif kind == 'Syllable_Modifier':
+        group = 'FM'
+    elif kind == 'Consonant_Medial':
+        group = 'M'
+    elif kind in ('Nukta', 'Gemination_Mark', 'Consonant_Killer'):
+        group = 'CM'
+    elif kind in ('Pure_Killer', 'Vowel', 'Vowel_Dependent'):
+        group = 'V'
+    elif kind in ('Tone_Mark', 'Cantillation_Mark', 'Register_Shifter', 'Visarga', 'Bindu') and mark:
+        group = 'VM'
+    elif kind in ('Visarga', 'Tone_Mark'):
+        group = 'VM'
+    else:
+        return '.'
+    left = {'V': ('Left', 'Top_And_Left', 'Top_And_Left_And_Right', 'Left_And_Right'), 'VM': ('Left',),
+            'M': ('Left', 'Top_And_Bottom_And_Left')}.get(group, ())
+    top = ('Top', 'Top_And_Bottom', 'Top_And_Bottom_And_Right', 'Top_And_Right')
+    under = ('Bottom', 'Overstruck', 'Bottom_And_Right', 'Bottom_And_Left')
+    at = 3 if side in left else 0 if side in top else 1 if side in under else 2
+    return PLACED[group][min(at, len(PLACED[group]) - 1)]
+
+
 def main():
     blocks, cps = [], {}
     for line in open(sys.argv[1], encoding='utf-8'):
@@ -131,6 +206,17 @@ def main():
             rows.append('    "' + ''.join(''.join(of(c)) for c in range(at, min(at + 0x20, b + 1))) + '"')
     out.append(' &\n'.join(rows))
     out.append('    ## Their kinds and places, the parts one after the other.')
+    each = ['(0x%04X, 0x%04X, "%s")' % r for r in UNIVERSAL]
+    out += ['', '  useRanges* = [', ',\n'.join('    ' + ', '.join(each[i:i + 4]) for i in range(0, len(each), 4)) + ']',
+            '    ## (0.99.54) The scripts shaped as the Universal Shaping Engine does: their characters, their names.',
+            '  useTable* =']
+    rows = []
+    for a, b, _ in UNIVERSAL:
+        for at in range(a, b + 1, 0x40):
+            rows.append('    "' + ''.join(universal(c, prop(c, 'InSC') or 'Other', prop(c, 'InPC'), prop(c, 'gc'))
+                                          for c in range(at, min(at + 0x40, b + 1))) + '"')
+    out.append(' &\n'.join(rows))
+    out.append('    ## What each is in its syllable (`otuse` has the letters), the ranges one after the other.')
     p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'src', 'retroui', 'indicdata.nim')
     with open(p, 'w', encoding='utf-8') as h:
         h.write('\n'.join(out) + '\n')

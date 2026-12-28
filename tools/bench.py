@@ -57,7 +57,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "bench")
 SCENES = ["rest", "list", "dashboard", "document", "type", "phone", "feed", "gallery",
           "bunnymark", "springs", "spinner", "memo", "sidebar", "table", "messages", "quotes",
-          "lottie", "turned", "shapes", "glass", "paths"]
+          "lottie", "turned", "shapes", "glass", "paths", "long"]
 BUSY = SCENES[1:]
 NAMES = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame",
          "dashboard": "A dashboard: 600 cells, each its own color and a number changing every frame",
@@ -78,7 +78,8 @@ NAMES = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame
          "lottie": "Lottie: 12 animations of 200 x 200, each on another frame every frame (Canvas 2D)",
          "shapes": "Shapes: 60 cards whose corners and shadows change every frame, arcs growing, hands turning, 0.99.11",
          "glass": "Glass: six panes of the glass material, one growing and shrinking every frame, 0.99.11",
-         "paths": "Paths: 12 blobs of 64 points and a chart's area of 100, their shapes changing every frame, 0.99.24"}
+         "paths": "Paths: 12 blobs of 64 points and a chart's area of 100, their shapes changing every frame, 0.99.24",
+         "long": "A long page: 3,000 rows laid out in every frame, thirty of them seen, 8 pixels lower each, 0.99.54"}
 BUDGET_REST_KB = 20 * 1024     # (a plain window at rest on Linux: 14 to 16 MB in 0.97)
 # (what --check holds a scene to: no more than 10% worse, and worse by more than the noise)
 GATES = [("cpuMsPerFrame", 0.10, 0.05, "a frame"), ("peakKb", 0.10, 1024, "memory at most"),
@@ -100,18 +101,21 @@ BUDGETS = {
               "phone": (2.5, 35, 1), "feed": (2, 93, 1), "gallery": (1.5, 89, 1), "bunnymark": (20.5, 38, 1),
               "springs": (4, 31, 1), "spinner": (1, 34, 1), "memo": (1, 35, 1), "sidebar": (2.5, 35, 1),
               "table": (2.5, 35, 1), "messages": (1, 36, 1), "quotes": (1.5, 34, 1), "lottie": (8.5, 39, 1),
-              "turned": (48.5, 33, 1), "shapes": (12, 31, 1), "glass": (2.5, 53, 1), "paths": (2.5, 31, 1)},
+              "turned": (48.5, 33, 1), "shapes": (12, 31, 1), "glass": (2.5, 53, 1), "paths": (2.5, 31, 1),
+              "long": (4.5, 36, 1)},
     "Darwin": {"list": (6.5, 186, 1), "dashboard": (9.5, 185, 1), "document": (9.5, 195, 1),
                "type": (10, 263, 1), "phone": (7.5, 186, 1), "feed": (6.5, 318, 1), "gallery": (5.5, 268, 1),
                "bunnymark": (26, 198, 1), "springs": (10, 179, 1), "spinner": (3.5, 184, 1),
                "memo": (2.5, 184, 1), "sidebar": (8.5, 188, 1), "table": (8.5, 187, 1),
                "messages": (3.5, 188, 1), "quotes": (6.5, 186, 1), "lottie": (7.5, 196, 1),
-               "turned": (10.5, 185, 1), "shapes": (6.5, 180, 1), "glass": (6, 180, 1), "paths": (10, 184, 1)},
+               "turned": (10.5, 185, 1), "shapes": (6.5, 180, 1), "glass": (6, 180, 1), "paths": (10, 184, 1),
+               "long": (14, 190, 1)},
     "Windows": {"list": (2.5, 48, 1), "dashboard": (4, 47, 1), "document": (3, 54, 1), "type": (3, 58, 1),
                 "phone": (4, 48, 1), "feed": (2.5, 107, 1), "gallery": (2.5, 105, 1), "bunnymark": (41, 54, 1),
                 "springs": (3.5, 45, 1), "spinner": (1, 48, 1), "memo": (1.5, 49, 1), "sidebar": (2.5, 48, 1),
                 "table": (4.5, 48, 1), "messages": (1, 48, 1), "quotes": (2, 48, 1), "lottie": (10.5, 54, 1),
-                "turned": (196.5, 49, 1), "shapes": (25, 45, 1), "glass": (2.5, 68, 1), "paths": (4.5, 46, 1)}}
+                "turned": (196.5, 49, 1), "shapes": (25, 45, 1), "glass": (2.5, 68, 1), "paths": (4.5, 46, 1),
+                "long": (8.5, 49, 1)}}
 
 
 def over_budget(results, system):
@@ -302,21 +306,24 @@ def report(res, ref, system, time_noise=0.0, frame_floor=False, say=True):
     rows = ["| Scene | | %s | this tree | |" % ref, "|---|---|---|---|---|"]
     worse = []
     for s in SCENES:
-        keys = [("startupMs", 0, 0, "to the first frame"), ("restKb", 0, 0, "memory at rest")] \
+        # (0.99.54: judged too, no longer only told: a third later by 20 ms, a tenth more by a megabyte)
+        keys = [("startupMs", 0.33, 20, "to the first frame"), ("restKb", 0.10, 1024, "memory at rest")] \
             if s == "rest" else GATES
         for key, rel, floor, what in keys:
             b, h = med(res["base"], s, key), med(res["head"], s, key)
             if h != h:      # (NaN: not measured)
                 continue
-            if key in ("cpuMsPerFrame", "p99Ms"):
+            if key in ("cpuMsPerFrame", "p99Ms", "startupMs"):
                 rel = max(rel, time_noise)
                 floor = max(floor, spread(res["base"], s, key), spread(res["head"], s, key))
                 if frame_floor and key == "p99Ms":
                     floor = max(floor, 1.1 * med(res["head"], s, "medianMs"))
+                if frame_floor and key == "startupMs":
+                    floor = max(floor, b)          # (an emulator's start comes and goes: twice as late)
                 if key == "p99Ms" and stops > 10 * med(res["head"], s, "cpuMsPerFrame"):
                     floor = max(floor, stops * (1 + rel) - b)
             mark = ""
-            if b == b and key in [g[0] for g in GATES] and h > b * (1 + rel) and h - b > floor:
+            if b == b and h > b * (1 + rel) and h - b > floor:
                 mark = "worse"
                 worse.append("%s: %s %.3g -> %.3g" % (s, what, b, h))
             elif b == b and h < b * 0.9:

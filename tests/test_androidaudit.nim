@@ -32,8 +32,8 @@ let core = src("src/retroui/core.nim")
 
 check "targetSdk = 36" in apk, "an APK is made for Android 16 (API 36), Google Play's floor"
 check "--target-sdk:N" in apk and "default 36" in apk, "...and its help says so"
-check "Attr(\"enableOnBackInvokedCallback\"" notin apk,       # (its name alone is in the table manifest.txt's lines go by)
-      "no opting out of Android 16's Back: the app takes it as Android 16 sends it"
+check "bAttr(\"enableOnBackInvokedCallback\", 0x0101066c, true)" in apk,       # (0.99.54: Android 13 to 15 too)
+      "no opting out of Android 16's Back: the app takes it as Android 16 sends it, from Android 13 on"
 
 # ---- Back --------------------------------------------------------------------------------------------
 

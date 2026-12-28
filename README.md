@@ -157,7 +157,8 @@ What was tried on real devices and what the kit does not do is written down in
 The kit is 0.99.x: ready to build with, on its way to 1.0. The
 [everyday calls](docs/everyday.md) stay as they are; a check in CI fails when
 one changes. What may still move, and how a change reaches you:
-[stability.md](docs/stability.md). What is new: [CHANGELOG.md](CHANGELOG.md).
+[stability.md](docs/stability.md). From an older version:
+[moving to 1.0](docs/moving-to-1.0.md). What is new: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

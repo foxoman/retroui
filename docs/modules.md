@@ -196,7 +196,7 @@ or a layout program calls things.
 `vulkan`, `angle`, `d3dbuilt`, `gpushaders`, `glapi` are the GPU's: the kit
 picks by itself ([which API draws](manual/speed-and-size.md#which-api-draws)).
 `simd`, `simdkit`, `unpacking`, `envread`, `etc2dec`, `dastkhatdata`,
-`predict`, `pacing`, `rawsort`, `shellask`, `spellhook`, `webpage`, `otindic` and `indicdata`
+`predict`, `pacing`, `rawsort`, `shellask`, `spellhook`, `webpage`, `otindic`, `otuse` and `indicdata`
 are the kit's inner parts, and so are the readers behind
 `imaging`, `htmlview`, `media` and `photo`: `imageformats`, `jpeg`, `codec`, `raster`,
 `rawformats`, `cr3`, `iccprofile`, `icclut`, `htmldom`, `htmlcss`, `htmllayout`,

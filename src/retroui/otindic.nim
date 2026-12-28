@@ -57,6 +57,9 @@ proc indicOf(u: int): tuple[cat: char; pos: IndicPos] =
 proc syllableSign*(cp: int): bool =
   ## (0.99.48) A character of India's scripts, Khmer or Myanmar that belongs to the letter before it: a
   ## vowel sign, a virama, a nukta, a bindu: no caret stands before it.
+  if cp in 0x0D80 .. 0x1CCF or cp in 0xA800 .. 0xABFF or cp in 0x11100 .. 0x1114F:
+    when syllableShapers:
+      if scriptOfChar(cp).syllabic and indicOf(cp).cat == '.': return genCat(cp) in {gcMn, gcMc, gcMe}
   if cp notin 0x0900 .. 0x0D7F and cp notin 0x1000 .. 0x109F and cp notin 0x1780 .. 0x17FF and
      cp notin 0xA8E0 .. 0xA8FF and cp notin 0xA9E0 .. 0xA9FF and cp notin 0xAA60 .. 0xAA7F: return false
   when syllableShapers: indicOf(cp).cat notin {'.', 'C', 'V', 'a', 'P', 'K', 'R', 's'}
@@ -65,7 +68,10 @@ proc syllableSign*(cp: int): bool =
 proc joinsNext*(cp: int): bool {.inline.} =
   ## (0.99.48) A virama that binds the consonant after it to the one before: one step of the caret
   ## (not Tamil's, which shows).
-  cp in [0x094D, 0x09CD, 0x0A4D, 0x0ACD, 0x0B4D, 0x0C4D, 0x0CCD, 0x0D4D, 0x1039, 0x17D2]
+  ## (0.99.54) Javanese's pangkon, Balinese's adeg adeg, Tai Tham's sakot and the stackers of Sundanese,
+  ## Meetei Mayek and Chakma.
+  cp in [0x094D, 0x09CD, 0x0A4D, 0x0ACD, 0x0B4D, 0x0C4D, 0x0CCD, 0x0D4D, 0x1039, 0x17D2, 0xA9C0, 0x1B44, 0x1A60, 0x1BAB,
+         0xAAF6, 0x11133]
 
 template cat(x: GInfo): char = char(x.action)
 template ipos(x: GInfo): IndicPos = IndicPos(x.place)
@@ -739,7 +745,10 @@ const notWritten = {
   0x0A85: @[0x0ABE, 0x0AC5, 0x0AC7, 0x0AC8, 0x0AC9, 0x0ACB, 0x0ACC], 0x0AC5: @[0x0ABE], 0x0B05: @[0x0B3E],
   0x0B0F: @[0x0B57], 0x0B13: @[0x0B57], 0x0B85: @[0x0BC2], 0x0C12: @[0x0C4C, 0x0C55], 0x0C3F: @[0x0C55],
   0x0C46: @[0x0C55], 0x0C4A: @[0x0C55], 0x0C89: @[0x0CBE], 0x0C8B: @[0x0CBE], 0x0C92: @[0x0CCC],
-  0x0D07: @[0x0D57], 0x0D09: @[0x0D57], 0x0D0E: @[0x0D46], 0x0D12: @[0x0D3E, 0x0D57]}
+  0x0D07: @[0x0D57], 0x0D09: @[0x0D57], 0x0D0E: @[0x0D46], 0x0D12: @[0x0D3E, 0x0D57],
+  # (0.99.54: Sinhala's)
+  0x0D85: @[0x0DCF, 0x0DD0, 0x0DD1], 0x0D8B: @[0x0DDF], 0x0D8D: @[0x0DD8], 0x0D8F: @[0x0DDF],
+  0x0D91: @[0x0DCA, 0x0DD9, 0x0DDA, 0x0DDC, 0x0DDD, 0x0DDE], 0x0D94: @[0x0DDF]}
 
 proc circlesInVowels(b: Buf) =
   proc bad(a, x: int): bool =
@@ -782,7 +791,7 @@ proc decomposeBy(kind: SyllableKind; ab: int; a, b: var int): bool =
 
 proc composeBy(kind: SyllableKind; a, b: int; ab: var int): bool =
   when not syllableShapers: return composePair(a, b, ab)
-  if kind in {skIndic, skKhmer} and genCat(a) in {gcMn, gcMc, gcMe}: return false      # (a sign taken apart stays so)
+  if kind in {skIndic, skKhmer, skUniversal} and genCat(a) in {gcMn, gcMc, gcMe}: return false      # (a sign taken apart stays so)
   if kind == skIndic and a == 0x09AF and b == 0x09BC:
     ab = 0x09DF
     return true

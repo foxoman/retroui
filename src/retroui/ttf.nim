@@ -1058,19 +1058,24 @@ proc readNames(f: Face; nameTab: int) =
   f.family = if best[2].s.len > 0: best[2].s else: best[0].s
   f.style = if best[3].s.len > 0: best[3].s elif best[1].s.len > 0: best[1].s else: "Regular"
 
+proc farAt(s: string; i: int): int {.inline.} =
+  ## (a place or a length written in 32 bits: at most a gigabyte -- as an int of 32 bits it was negative,
+  ## or a sum past the last one)
+  int(min(0x3FFFFFFF'u32, (uint32(ord(s[i])) shl 24) or (uint32(ord(s[i + 1])) shl 16) or
+                          (uint32(ord(s[i + 2])) shl 8) or uint32(ord(s[i + 3]))))
+
 proc fontCount*(data: string): int =
   ## How many faces a font file holds (more than one: a .ttc collection, or a Windows bitmap
   ## font's sizes).
   if data.len >= 16 and data[0 .. 3] == "ttcf":
-    ((ord(data[8]) shl 24) or (ord(data[9]) shl 16) or (ord(data[10]) shl 8) or ord(data[11]))
+    farAt(data, 8)
   elif oldFonts and isBitmapFon(data): fonFaces(data).len
   elif data.len >= 4: 1
   else: 0
 
 proc ttcFaceOf(data: string; index: int): string =
   ## (`sfntOf` of a collection)
-  proc be32(i: int): int =
-    (ord(data[i]) shl 24) or (ord(data[i + 1]) shl 16) or (ord(data[i + 2]) shl 8) or ord(data[i + 3])
+  proc be32(i: int): int = farAt(data, i)
   proc be16(i: int): int = (ord(data[i]) shl 8) or ord(data[i + 1])
   if index < 0 or index >= fontCount(data) or 12 + 4 * index + 4 > data.len: return ""
   let at = be32(12 + 4 * index)
@@ -1139,8 +1144,7 @@ proc faceInfoOf(readAt: proc (pos, n: int): string {.gcsafe.}; size: int): seq[F
       return
   if head.len < 12: return
   var offsets: seq[int]
-  proc be32(s: string; i: int): int =
-    (ord(s[i]) shl 24) or (ord(s[i + 1]) shl 16) or (ord(s[i + 2]) shl 8) or ord(s[i + 3])
+  proc be32(s: string; i: int): int = farAt(s, i)
   proc be16(s: string; i: int): int = (ord(s[i]) shl 8) or ord(s[i + 1])
   if head[0 .. 3] == "ttcf":
     let n = be32(head, 8)

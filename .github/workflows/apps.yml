@@ -1,0 +1,33 @@
+name: My apps
+
+# (0.99.54) The apps made with the kit that are on GitHub -- Jamra, Now Playing, Ramsa TV, Qaws --, as they are now,
+# built with this push of the kit: compiled for a computer, checked for Android, their own tests run, started. What
+# breaks one is seen here, before the app is updated (tools/apps.sh; a new app is a line in it).
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 4 * * *"
+
+env:
+  NIM_VERSION: "2.4.4"
+
+jobs:
+  apps:
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [Jamra, nowplaying, ramsa, qaws]
+    name: ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/nim
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+      - run: sh tools/apt.sh xvfb libgl1 libegl1
+      - run: sh tools/apps.sh ${{ matrix.app }}

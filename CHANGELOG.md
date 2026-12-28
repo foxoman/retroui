@@ -1,5 +1,73 @@
 # Changes
 
+## 0.99.54
+
+Made for 1.0 to stand on: each change of the kit now builds my own apps, shows what every control looks like beside the last release,
+and does the first page of the lessons on an empty machine. Pens draw every point, Sinhala, Tibetan and Javanese are
+written as their readers write them, an app's own threads read and write pictures.
+
+**Mended**
+
+- **`addFile` in a thread or a job builds again** (Qaws): 0.99.52 made the compression use every core, and the compiler no longer
+  took a call of it in a `{.gcsafe.}` proc. `encodePng`, `decodeJpeg`, `encodeJpeg`, `loadPicture`, `pictureFromBytes`, `encodeTiff`,
+  `parseMime` and `parallelFor`, which it had never taken there, are taken too. Of 6,466 exported calls no other was lost since 0.99.51.
+- **The file picker opens with the keys in its list.** They were in the path above it when the folder was read at once, in the list when
+  that took a moment: Down and Enter did one thing or another.
+
+- The newer looks' title bar on a phone and a tablet had a black square round each round button, and the kit's own frame on a computer lines
+  between them and 3.1's cuts in its border: gone, in those looks.
+- **A swipe back is followed on Android 13 to 15 too** (`backGesture`, sheets and drawers that go with the finger): their manifest did not
+  say that the app listens, so only Android 16 told it.
+- **A long Markdown text is let go of after it is closed**: ten of them stayed laid out, 28 MB for one change log of 900 KB. It takes 14 while it is
+  shown and 7 after. Retro Files grew by 60 MB in the nightly that way.
+- **Retro Files never waits for a network's disk**: a search through folders on one (`FolderModel.search`) and the trash's list (`TrashList`) are read on
+  threads. The window stood still for as long as such a disk took. `networkDisk(path)` tells whether a path is on one.
+- A damaged Windows bitmap font ended a 32-bit app that opened it: the nightly's fuzzer found it.
+
+**Pens (from Daftar)**
+
+- **`pointerPath()`: every place the pointer was at since the frame before**, with its pressure, its tilt and the time. A quick
+  stroke has four or more of them between two frames; `ui.mx` is the last. Android, iPad, X11, Wayland, macOS, Windows and the web
+  tell them all; a mouse's too.
+- `ui.penButton`: the button on the pen's side held now (1, 2), Samsung's too. The other end of a pen is an eraser in the browser as well.
+- A pen lifted and put down again while the hand rests on the screen writes again: its second stroke was lost.
+- Retro Board and Retro Atelier's brush draw so.
+
+**Keyboards (from Naqra)**
+
+- `retroapk --ime` makes an app for Android 8 and later. On Android 7 the keys never showed, and 7's own window manager moves a
+  keyboard's picture down by its own height each time it is drawn again.
+- `ImeField.name`: the box wants a person's name.
+- `retroapk --backup:off` keeps the app's files out of Google's copy and of the move to a new phone; `--backup-not:keys/`, as often
+  as needed, a file or a folder of `dataDir`.
+
+**Languages**
+
+- **Sinhala, Tibetan and Dzongkha, Javanese, Balinese, Sundanese, Buginese, Batak, Cham, Tai Tham, Tai Viet, Kayah Li, Rejang, Lepcha,
+  Limbu, Saurashtra, Syloti Nagri, Meetei Mayek, Chakma and the Philippines' old letters** are put together, signs before and under their
+  letters, stacks and all. On 25,000 made-up words in seventeen of them one had a mark in another place than HarfBuzz puts it. The caret steps over a
+  syllable whole. The letters come from your font or the system's.
+
+**Android**
+
+- `setBackPreview()`: a swipe back from the app's first page shows the home screen behind it before the finger is let go, and leaves
+  the app in the background, as Android 14's own apps do. Off until you call it, since such an app is no longer ended by Back.
+  `backPreview()` says whether Android has Back now.
+
+**Before each release**
+
+- **My apps on GitHub -- Jamra, Now Playing, Ramsa TV, Qaws -- are built with each change of the kit**, checked for Android, tested and
+  started (`tools/apps.sh`, "My apps"). That is how the lost call above was found.
+- **Every control in every look, light and dark, beside the last release** (`tools/lookdiff.sh`, "Looks"): 3,696 pictures, and a page
+  of the ones that changed, before, after and where. That is how the file picker's keys were found.
+- **The first page of the lessons is new** ([Start here](tutorials/00-start-here/README.md)): from an empty machine to an app you can hand
+  to someone. Its commands and its program are run as written, in an Ubuntu with no Nim, no compiler and no git (`tests/first/guide.sh`).
+- [Moving to 1.0](docs/moving-to-1.0.md): every name that went since 0.87 and what to write, what behaves otherwise.
+- A page of 3,000 rows laid out whole has its limit (`tools/bench.py`, scene `long`: 1.1 ms a frame here, 4.5 allowed); the time to the
+  first frame and the memory at rest are held to the last push's, no longer only told.
+- "Real devices" is skipped, not green, while no phone is tried. The emulator's Android is asked for again when its download breaks: it had
+  taken Android 16's whole job with it.
+
 ## 0.99.53
 
 A large page is laid out and recorded seven times faster, what Qaws 1.3 found is in the kit, `pictureOnGpu` works

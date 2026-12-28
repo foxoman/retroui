@@ -810,7 +810,7 @@ proc decodeBody(s: openArray[char]; cte: string): string =
     if s.len > 0: copyMem(addr t[0], unsafeAddr s[0], s.len)
     t
 
-proc parsePart(raw: string; a, b, depth: int; st: var ParseState; defaultType: string): MimePart
+proc parsePart(raw: string; a, b, depth: int; st: var ParseState; defaultType: string): MimePart {.gcsafe.}
 
 proc parseChildren(p: MimePart; raw: string; a, b, depth: int; st: var ParseState): bool =
   ## The parts of a multipart in raw[a ..< b]; false when its boundary is

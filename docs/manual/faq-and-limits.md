@@ -148,9 +148,9 @@ release first, and the [CHANGELOG](../../CHANGELOG.md) says what to write instea
   joining) -- FreeSerif and FreeMono are joined by the kit, their marks
   placed by it (documents use their tables). India's scripts -- Devanagari,
   Bengali, Gurmukhi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam --,
-  Khmer and Myanmar are shaped, in a font of yours or the system's that has
-  them (the kit carries none). Sinhala, Tibetan, Javanese and the like are
-  not: their letters are drawn one by one.
+  Khmer, Myanmar, Sinhala, Tibetan, Javanese, Balinese and their like are
+  shaped, in a font of yours or the system's that has them (the kit carries
+  none). Mongolian is not: its letters are drawn one by one.
   A font file is drawn with its own Arabic when it has GSUB's joining or
   the joined forms (presentation forms) in its character map; else
   FreeSans's Arabic stands in.

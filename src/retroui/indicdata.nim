@@ -60,3 +60,52 @@ const
     "CeCeCeCeCe^o.oCeCeCeCeCeCeCeCeCePePePePePePePePePePeCeCeCeCeCe.o" &
     "CeCeCeCeCeCeCeCeCeCeCeCeCeCeCeCe.oCeCeCePePePe.o.o.oCetoNoNoCeCe"
     ## Their kinds and places, the parts one after the other.
+
+  useRanges* = [
+    (0x0D80, 0x0DFF, "Sinh"), (0x0F00, 0x0FFF, "Tibt"), (0x1700, 0x171F, "Tglg"), (0x1720, 0x173F, "Hano"),
+    (0x1740, 0x175F, "Buhd"), (0x1760, 0x177F, "Tagb"), (0x1900, 0x194F, "Limb"), (0x1A00, 0x1A1F, "Bugi"),
+    (0x1A20, 0x1AAF, "Lana"), (0x1B00, 0x1B7F, "Bali"), (0x1B80, 0x1BBF, "Sund"), (0x1BC0, 0x1BFF, "Batk"),
+    (0x1C00, 0x1C4F, "Lepc"), (0x1CC0, 0x1CCF, "Sund"), (0xA800, 0xA82F, "Sylo"), (0xA880, 0xA8DF, "Saur"),
+    (0xA900, 0xA92F, "Kali"), (0xA930, 0xA95F, "Rjng"), (0xA980, 0xA9DF, "Java"), (0xAA00, 0xAA5F, "Cham"),
+    (0xAA80, 0xAADF, "Tavt"), (0xAAE0, 0xAAFF, "Mtei"), (0xABC0, 0xABFF, "Mtei"), (0x11100, 0x1114F, "Cakm")]
+    ## (0.99.54) The scripts shaped as the Universal Shaping Engine does: their characters, their names.
+  useTable* =
+    ".-)).BBBBBBBBBBBBBBBBBB...BBBBBBBBBBBBBBBBBBBBBBBB.BBBBBBBBB.B.." &
+    "BBBBBBB...h....>>>^^v.v.><<<<<<>......BBBBBBBBBB..>>............" &
+    "........................vv......BBBBBBBBBBBBBBBBBBBB.5.5.a....><" &
+    "BBBBBBBB.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB....av^^v^^^^vvvv-B" &
+    "v^--v.--BBBBBSSSSSSSSSSS.SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS..." &
+    "......5........................................................." &
+    "BBBBBBBBBBBBBBBBBB^vv>.........B" &
+    "BBBBBBBBBBBBBBBBBB^v>..........." &
+    "BBBBBBBBBBBBBBBBBB^v............" &
+    "BBBBBBBBBBBBB.BBB.^v............" &
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.^^v>>^^^^SSS....33_3333332-5...." &
+    "......BBBBBBBBBB" &
+    "BBBBBBBBBBBBBBBBBBBBBBB^^<>^...." &
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBpwS11.SSSS." &
+    "k>^>>^^^^vv^v><<<<<^------^44..5BBBBBBBBBB......BBBBBBBBBB......" &
+    "................" &
+    "---1)BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBa>^^vvvv^^<<" &
+    "<<^^HBBBBBBBB...BBBBBBBBBB.................777777777............" &
+    "-1)BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBSSS^v<>^^>ISSBBBBBBBBBBBBBBBBBB" &
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBa>^^>>>^>^11xx............" &
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBSS><<<>>v1111111((4b........" &
+    "BBBBBBBBBB...BBB" &
+    "................" &
+    "BB^BBBHBBBB-BBBBBBBBBBBBBBBBBBBBBBB>>v^>....v..." &
+    "))BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBr>>>>>>>>>>>" &
+    ">>>>H-..........BBBBBBBBBB......" &
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB^^^^^___.." &
+    "BBBBBBBBBBBBBBBBBBBBBBBvvv^vvvv1113>............" &
+    "--1)BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBa>>^^vv<<^wrw" &
+    "H...............BBBBBBBBBB......" &
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB-^^^v^<<^vrpmw........." &
+    "BBB1BBBBBBBB13..BBBBBBBBBB......" &
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB^B^^vBB^^BBBBB^-" &
+    "B-B............................." &
+    "BBBBBBBBBBB<v^<>.....)I........." &
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB>>^>>v>>.)v..BBBBBBBBBB......" &
+    "---BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBvvv^^<v^^v^^Ia.BBBBBBBBBB" &
+    "....B>>B........"
+    ## What each is in its syllable (`otuse` has the letters), the ranges one after the other.

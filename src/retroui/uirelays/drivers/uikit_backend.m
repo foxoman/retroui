@@ -80,6 +80,14 @@ static void pushMove(int x, int y) {
   e->x = x; e->y = y; e->meta = gTouchMeta;
 }
 
+/* (0.99.54) A Pencil's place between two frames, a move of its own: joined into the last one a quick curve had
+   corners. With the queue filling up they are joined, as a finger's are. */
+static void pushPenMove(int x, int y) {
+  if (qLen >= QN / 2) { pushMove(x, y); return; }
+  UrEvent *e = push(UR_MOVE);
+  e->x = x; e->y = y; e->meta = gTouchMeta;
+}
+
 static int utf8Of(uint32_t c, char *out) {
   if (c < 0x80) { out[0] = (char)c; return 1; }
   if (c < 0x800) { out[0] = 0xC0 | (c >> 6); out[1] = 0x80 | (c & 0x3F); return 2; }
@@ -313,11 +321,23 @@ static int touchMeta(UIEvent *event) {
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
   if (!tracked || ![touches containsObject:tracked]) return;
-  CGPoint p = [self pixelOf:tracked];
   touchMeta(event);
   if (@available(iOS 13.4, *)) {
     if (tracked.type == UITouchTypeIndirectPointer) gTouchMeta |= 0x100;
   }
+  if (@available(iOS 9.1, *)) {
+    if (tracked.type == UITouchTypePencil) {
+      NSArray<UITouch *> *all = [event coalescedTouchesForTouch:tracked];
+      if (all.count > 0) {
+        for (UITouch *t in all) {
+          CGPoint q = [self pixelOf:t];
+          pushPenMove((int)q.x, (int)q.y);
+        }
+        return;
+      }
+    }
+  }
+  CGPoint p = [self pixelOf:tracked];
   pushMove((int)p.x, (int)p.y);
 }
 

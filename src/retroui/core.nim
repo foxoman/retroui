@@ -34,7 +34,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.53"
+const RetroVersion* = "0.99.54"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -992,6 +992,7 @@ type Ctx* = object
   azimuth*: float                ## ... which way it leans (radians, 0 to the right, clockwise)
   twist*: float                  ## ... turned on its own axis (degrees, where the pen says)
   eraser*: bool                  ## ... its eraser end is down
+  penButton*: int                ## (0.99.54) ... the button on its side held: 1 the first, 2 the other, 0 none
   barY*: int                     ## where the content starts under the bars at the top
   bottom*: int                   ## where it ends above the bars at the bottom
   floatInset*: int               ## the room at its foot that glass floating over the content
@@ -2466,8 +2467,11 @@ proc takePan*(r: Rect; id = Id(0)): int =
   let k = if id != 0: uint32(id) else: panIdOf(r)
   panShare(k, r, 0, 0, 1 shl 29, 1 shl 30).dy         # (its range unknown: room both ways)
 
+var backAskedAt = -1         # (the last frame someone would have taken Back in: `setBackPreview`)
+
 proc keyHit*(k: KeyCode): bool =
   ## `k` was pressed this frame and is not used yet; uses it.
+  if k == KeyEsc: backAskedAt = ui.frameNo
   if ui.key == k and not ui.keyUsed and canInput():
     ui.keyUsed = true
     true
@@ -6541,6 +6545,29 @@ proc letterOf(k: KeyCode): char =
   elif k in Key0..Key9: char(ord('0') + ord(k) - ord(Key0))
   else: '\0'
 
+type PointerPlace* = object
+  ## A place of `pointerPath`: where, and how a pen was held there (a mouse, a finger: pressed all the way, upright).
+  x*, y*: float
+  pressure*, tilt*, azimuth*: float32
+  us*: int64                     ## when, in microseconds of the system's clock (0: not told)
+
+var pathNow: seq[PointerPlace]      # (this frame's: a stroke with every place the system told)
+
+proc pathAdd(e: Event) =
+  ## (after `penFrom`, the pointer pressed)
+  if pathNow.len >= 4096: return
+  pathNow.add PointerPlace(x: (if ui.rtl: ui.mx.float else: e.x.float / zoom.float), y: e.y.float / zoom.float, pressure: ui.pressure.float32, tilt: ui.tilt.float32,
+                        azimuth: ui.azimuth.float32, us: e.moveUs)
+
+proc pointerPath*(): lent seq[PointerPlace] =
+  ## (0.99.54) Every place the pressed pointer was at since the last frame, the oldest first, where it is now the last:
+  ## a pen says where it is two to four times a frame, a mouse up to eight, and a stroke drawn with `ui.mx` alone has
+  ## corners in a quick curve. `for p in pointerPath(): stroke.add (p.x, p.y, p.pressure)`; never empty.
+  if pathNow.len == 0:
+    pathNow.add PointerPlace(x: ui.mx.float, y: ui.my.float, pressure: ui.pressure.float32, tilt: ui.tilt.float32,
+                          azimuth: ui.azimuth.float32)
+  pathNow
+
 proc penFrom(e: Event) {.inline.} =
   ## (how a pen is held, from a pointer event; a mouse or a finger: pressed
   ## all the way, upright)
@@ -6551,11 +6578,13 @@ proc penFrom(e: Event) {.inline.} =
     ui.azimuth = e.azimuth.float
     ui.eraser = e.twist < 0
     ui.twist = if e.twist < 0: 0.0 else: e.twist.float
+    ui.penButton = int(e.penButton)
   else:
     ui.pen = false
     ui.pressure = 1
     ui.tilt = 0
     ui.eraser = false
+    ui.penButton = 0
 
 var wheelShift = false
   ## (Shift is held for this frame's sideways wheel only: `beginFrame`)
@@ -7162,6 +7191,7 @@ proc applyEvent(e: Event): bool =
     ui.rawMy = ui.my
     penFrom(e)
     ui.mouseMoved = true
+    if ui.mouseDown or ui.rmouseDown: pathAdd(e)
     if ui.fingerDown and ui.mouseDown:
       # (0.99.26: the finger's way, each place with the system's time of it -- else when it came)
       let nowUs = getMonoTime().ticks div 1000
@@ -7285,6 +7315,8 @@ proc applyEvent(e: Event): bool =
       helpUp = true
       ui.redraw = true
       return true
+    pathNow.setLen(0)                  # (0.99.54: a stroke begins here, not where the pointer came from)
+    pathAdd(e)
     if e.button == LeftButton:
       ui.mouseDown = true
       ui.pressed = true
@@ -9142,6 +9174,7 @@ proc frameReset() =
   ui.pressTarget.on = false
   ui.pressTargetSeen = false
   ui.mouseMoved = false
+  pathNow.setLen(0)
   ui.wheel = 0
   ui.wheelX = 0
   ui.wheelPx = 0
@@ -9921,9 +9954,11 @@ proc setTitle*(title: string) =
     setWindowTitle(title)
     ui.redraw = true
 
-proc closeRequested*(): bool = ui.closeAsked
+proc closeRequested*(): bool =
   ## The user asked to close the window this frame; call `cancelClose` to
   ## keep the app running (to ask "Save changes?", say).
+  backAskedAt = ui.frameNo
+  ui.closeAsked
 
 var backSeen: tuple[frame: int; on: bool; far: float; right: bool]   # (0.99.43: asked once a frame)
 
@@ -10044,12 +10079,41 @@ proc clearOfFold*(r: Rect): Rect =
   result.x = half.x + (half.w - result.w) div 2
   result.y = half.y + (half.h - result.h) div 2
 
-proc backPressed*(): bool = ui.closeAsked and ui.byBackNow
+proc backPressed*(): bool =
   ## The close request of this frame is the phone's Back button (not a
   ## close button or an Exit command): apps that go back through screens
   ## or folders take it with `cancelClose` and go back.
+  backAskedAt = ui.frameNo
+  ui.closeAsked and ui.byBackNow
 
 var backAsked, backGot = -2        # (the frames `backFirst` was asked in, and answered in)
+var backPreviewOn, systemHasBack = false
+
+proc setBackPreview*(on = true) =
+  ## (0.99.54) On Android 14 and later a swipe back from the app's first page shows the home screen behind the
+  ## app as it shrinks away, before the finger is let go, and leaves the app as Android's own apps are left: opened
+  ## from its icon, in the background, paused as the Home button leaves it -- nothing after `app`'s loop runs --;
+  ## opened another way (a link, a share), ended.
+  ##
+  ## Android wants to know ahead that nothing here would take Back. It is told so after a frame with no dialog,
+  ## menu or sheet open, no page to go back to (`PageStack`), in which the app asked for neither `backPressed`,
+  ## `closeRequested`, `backFirst` nor `keyHit(KeyEsc)`. So ask only where you would take it --
+  ## `if page > 0 and backPressed():`, not `if backPressed(): if page > 0:` --, and not of `ui.key` itself. Off
+  ## until called: Back then ends the app, as it always did. Elsewhere it does nothing.
+  backPreviewOn = on
+  ui.redraw = true
+
+proc backPreview*(): bool = systemHasBack
+  ## (0.99.54) Nothing in the last frame would have taken Back, and Android was told (`setBackPreview`): it shows
+  ## the home screen under the next swipe.
+
+proc tellBack() =
+  ## (a frame's end: who has Back)
+  let now = backPreviewOn and backAskedAt != ui.frameNo and backAsked != ui.frameNo and ui.popup == 0 and
+            ui.dialogTopNow == 0 and ui.dialogTop == 0 and not ui.menuOpen and not ui.drag.active
+  if now == systemHasBack: return
+  systemHasBack = now
+  when androidApp: discard systemCall("backTakes", if now: "0" else: "1")
 
 proc backFirst*(want = true): bool =
   ## (0.99.49) What closes on Back and Esc -- a `paneSheet`, a sheet, a dialog, the window -- left open for
@@ -10732,6 +10796,7 @@ proc frameFinish(main: bool) =
     ui.redraw = true
   if ui.closeAsked and not ui.closeCancelled: ui.running = false
   ui.closeAsked = false
+  if main and (backPreviewOn or systemHasBack): tellBack()
   if main: accessFrameEnd()
 
 var strictAllocSaid = -1_000_000

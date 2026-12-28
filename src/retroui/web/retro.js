@@ -1018,7 +1018,9 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     const c = this.surface, t = this.input, page = c !== this.canvas;
     const pointer = (kind) => (e) => {
       const [x, y] = this.at(e);
-      const flags = (e.pointerType === "touch" ? 0 : 1) | (e.pointerType === "pen" ? 2 : 0);
+      // (0.99.54: a pen's eraser end, 4, and the button on its side, 8; how it leans in dx and dy)
+      const pen = e.pointerType === "pen";
+      const flags = (e.pointerType === "touch" ? 0 : 1) | (pen ? 2 | (e.buttons & 32 ? 4 : 0) | (e.buttons & 2 ? 8 : 0) : 0);
       const button = kind === EV.move ? 0 : [0, 1, 2, 3, 4][e.button] || 0;
       if (kind === EV.down) {
         this.lastPointer = e.pointerType;
@@ -1056,7 +1058,8 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
       }
       // (0.99.30: with the browser's time of it -- performance.now()'s, the program's clock --: the
       // kit's own finger prediction runs on the page too)
-      this.push({ kind, x, y, button, mods: this.mods(e), flags, pressure: e.pressure || 0, t: e.timeStamp || 0 });
+      this.push({ kind, x, y, button, mods: this.mods(e), flags, pressure: e.pressure || 0, t: e.timeStamp || 0,
+                  dx: pen ? e.tiltX || 0 : 0, dy: pen ? e.tiltY || 0 : 0 });
       // (a right click: taken by the program at once, so it is known whether it has a menu there
       // before the browser asks whether to show its own)
       if (page && kind === EV.down && button === 2) {
@@ -1071,9 +1074,10 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     c.addEventListener("pointercancel", pointer(EV.up));
     c.addEventListener("pointermove", (e) => {
       // (the newest sample the browser kept, its place and time: the driver joins a frame's moves
-      // into one anyway -- input.Event's `moveUs` the latest's)
+      // into one anyway -- input.Event's `moveUs` the latest's. 0.99.54: all of a pen's, each a move of its own)
       const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-      pointer(EV.move)(list.length ? list[list.length - 1] : e);
+      if (e.pointerType === "pen") for (const p of list) pointer(EV.move)(p);
+      if (e.pointerType !== "pen" || !list.length) pointer(EV.move)(list.length ? list[list.length - 1] : e);
     });
     c.addEventListener("pointerleave", (e) => {
       if (!e.buttons) this.push({ kind: EV.leave, mods: this.mods(e) });

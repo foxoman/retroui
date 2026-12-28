@@ -236,12 +236,7 @@ var systemJpegDecoder*: proc (path: string; maxW, maxH: int): Bitmap {.nimcall.}
   ## `loadPicture` asks it first, the kit's decoder when it gives nil. On Android the system's
   ## (BitmapFactory, at a power of two) is asked through the driver, as before.
 
-proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap =
-  ## The picture in the file `path`, no larger than `maxW` x `maxH`; nil
-  ## when it cannot be read or decoded here. (Kinds of file a program
-  ## taught it, `addPictureReader`, first.) A big PNG, JPEG or BMP is read
-  ## a band at a time (`bigPictureBytes`). A KTX file of ETC2 (`retroui/etc2`, 0.99.22) is kept as
-  ## it is: the GPU is sent its blocks.
+proc readPicture(path: string; maxW, maxH: int): Bitmap =
   result = nil         # (a value at once: see tools/writecheck.py)
   strictIo("a picture decoded", path)   # (RETRO_STRICT: `pictureAsync` or `picture` would not)
   try:
@@ -297,6 +292,14 @@ proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap =
       result = thumbnail(decodeJpeg(data, scale), maxW, maxH); return
   except CatchableError:
     result = nil
+
+proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap {.gcsafe.} =
+  ## The picture in the file `path`, no larger than `maxW` x `maxH`; nil
+  ## when it cannot be read or decoded here. (Kinds of file a program
+  ## taught it, `addPictureReader`, first.) A big PNG, JPEG or BMP is read
+  ## a band at a time (`bigPictureBytes`). A KTX file of ETC2 (`retroui/etc2`, 0.99.22) is kept as
+  ## it is: the GPU is sent its blocks. (0.99.54) From a thread of the app's own too.
+  {.cast(gcsafe).}: readPicture(path, maxW, maxH)
 
 proc pictureFromBytes*(data: string; maxW = 4096; maxH = 4096): Bitmap =
   ## (0.99.17) The picture in a file's bytes -- PNG, JPEG, GIF (its first frame), BMP, WebP, or a KTX
@@ -506,7 +509,7 @@ proc encodePng*(b: Bitmap; level = 6; dpi = 0; alpha = -1; gray = -1): string =
         rp[at] = byte(bestKind)
         if rw > 0: copyMem(addr rp[at + 1], addr best[0], rw)
     {.pop.}
-  if compressPieces != nil and h > 64: compressPieces(h, rows) else: rows(0, h)
+  if h > 64: inPieces(h, rows) else: rows(0, h)
   let z = zlibCompressLevel(raw, level)
   raw = @[]
   # the file: the data in pieces of 8 MB (their checks made at once)
@@ -553,7 +556,7 @@ proc encodePng*(b: Bitmap; level = 6; dpi = 0; alpha = -1; gray = -1): string =
         let a0 = k * Piece
         c = crcUpdate(c, cast[ptr UncheckedArray[byte]](addr zp[a0]), min(zl, a0 + Piece) - a0)
         cp[k] = c xor 0xFFFFFFFF'u32
-    if compressPieces != nil and np > 1: compressPieces(np, crcBody) else: crcBody(0, np)
+    inPieces(np, crcBody)
   for k in 0 ..< np:
     let a0 = k * Piece
     let e = min(z.len, a0 + Piece)

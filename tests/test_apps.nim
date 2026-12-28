@@ -246,10 +246,36 @@ block folderModel:
   m.search("needle")
   waitFor(proc (): bool = not m.searchBusy, "the search")
   doAssert m.items.len == 1 and m.items[0].name == "needle.txt"
+  # (0.99.54: and with every folder listed on a thread, as on a network's disk)
+  searchOnThreads = true
+  m.search("needle")
+  waitFor(proc (): bool = not m.searchBusy, "the search on threads")
+  doAssert m.items.len == 1 and m.items[0].name == "needle.txt"
+  m.search("needle")
+  m.search("no such name")           # (one begun over another: only its own answers count)
+  waitFor(proc (): bool = not m.searchBusy, "the second search")
+  doAssert m.items.len == 0
+  m.search("needle")
+  waitFor(proc (): bool = not m.searchBusy, "the third search")
+  searchOnThreads = false
   m.stopSearch()                     # back to this folder, still filtered
   doAssert m.items.len == 0 and m.filter == "needle"
   m.setFilter("")
   doAssert m.items.len > 1
+  # (0.99.54: the trash's list, read on a thread and waited for: there when `reload` is done)
+  block:
+    let xdg = getEnv("XDG_DATA_HOME")
+    putEnv("XDG_DATA_HOME", root / "xdg")
+    writeFile(root / "for the trash.txt", "x")
+    doAssert moveToTrash(root / "for the trash.txt") == ""
+    let t = newTrashList()
+    t.reload()
+    waitFor(proc (): bool =
+      discard trashList(t)
+      t.items.len == 1, "the trash's list")
+    doAssert t.items[0].original == root / "for the trash.txt" and t.marked.len == 1
+    doAssert deleteForever(t.items[0]) == ""
+    putEnv("XDG_DATA_HOME", xdg)
   # selection
   m.selectAll()
   doAssert m.markedCount == m.items.len

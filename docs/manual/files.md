@@ -56,6 +56,7 @@ discard pictureAsync(path, 800, 800, onDone = proc (r: var TaskResult) =
 let space = later(akDiskSpace, dir, freshMs = 3000)       # known at once, asked on a thread
 if space.known and space.value.len == 2: label space.value[0] & " bytes free"
 if askNow(akExists, typed, waitMs = 1500).value == @["d"]: go(typed)   # the user asked: a short wait
+# (networkDisk(path): on a disk that may keep one waiting -- a share, a folder a program makes up)
 
 var log = openTextFile("huge.log")        # opens at once, any size
 textFileView(log, sel)                    # lines counted a few ms a frame
@@ -80,7 +81,7 @@ app "Files", 900, 600:
 
 - `FolderModel`: `open`, `goBack`, `goForward`, `goUp` (the folder you
   were in stays selected), `reload`, `setFilter`, `search` (through the
-  subfolders, a few milliseconds a frame), `patterns` (`["*.png"]`),
+  subfolders, a few milliseconds a frame; on a network's disk on threads), `patterns` (`["*.png"]`),
   natural sorting, a selection (`marked`, `selectedItems`, `selectAll`),
   `makeFolder`, `makeFile`, `rename`, and it lists the folder again when
   another program changes it. The old listing stays until the new one is

@@ -279,8 +279,12 @@ in `tools/genlineicons.py`).
 Punjabi, Gujarati, Odia, Tamil, Telugu, Kannada, Malayalam, Khmer and Burmese are put
 together as their readers write them (conjuncts, signs before and round a letter), the
 very glyphs HarfBuzz picks, and the caret steps over a syllable whole. The letters come from
-your font or the system's: the kit carries none of these. Not yet: Sinhala, Tibetan,
-Javanese and their like, drawn letter by letter.
+your font or the system's: the kit carries none of these.
+
+**Sinhala, Tibetan, Javanese and their like.** Sinhala, Tibetan and Dzongkha, Javanese, Balinese,
+Sundanese, Buginese, Batak, Cham, Tai Tham, Tai Viet, Kayah Li, Rejang, Lepcha, Limbu, Saurashtra,
+Syloti Nagri, Meetei Mayek, Chakma and Tagalog's old letters are put together the same way, with
+the same check against HarfBuzz. Not yet: Mongolian, and the scripts of the past.
 
 ## Spelling
 

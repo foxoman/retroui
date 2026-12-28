@@ -351,8 +351,28 @@ window (`isIme()`) and opens from its icon as its settings page. What a keyboard
   away, `itCancel` when the system took the gesture.
 - **No answer is not an empty box.** `imeBefore(80, text)` and `imeAfter(1, text)` are false when the app did not
   answer; `imeBefore(80)` alone gives "" for both.
+- **What the box wants.** `imeField()` says its kind, its button, whether it corrects; `.name` (0.99.54) that a person's
+  name is wanted: a capital at each word, nothing corrected, nothing learned.
+- **Android 8 and later.** `--ime` sets it by itself: Android 7 never shows a keyboard drawn this way.
+- **Its learned words stay on the phone.** `--backup-not:words/` keeps that folder of `dataDir` out of Google's copy,
+  `--backup:off` all of it.
 - **The screen changes.** Turned, another density, dark colors: the keyboard's view stays (Android 12 on; on
   Android 16 since 0.99.52) and the program draws the next frame at the new size, as any window does.
+
+## A pen
+
+```nim
+if ui.pressed: line = @[]
+if ui.mouseDown:
+  for p in pointerPath():                  # every place it was at since the last frame
+    line.add (p.x, p.y, p.pressure)
+if ui.penButton == 1: erase(ui.mx, ui.my)  # the button on its side
+```
+
+A pen is told of 120 to 480 times a second, the screen drawn 60 to 120 times: `pointerPath()` (0.99.54) has each place in between,
+with its pressure (0 to 1), how far it leans (0 upright, 1 lying flat) and which way (radians), and when it was there. A mouse and a finger have
+theirs, with a pressure of 1. `ui.pen` says it is a pen, `ui.eraser` its other end. A hand resting on the screen beside a
+pen draws nothing. Android, iPadOS, X11, Wayland, macOS, Windows and the web.
 
 ## Sharing
 

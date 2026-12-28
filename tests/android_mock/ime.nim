@@ -14,7 +14,7 @@ app "keys", 300, 200:
   doAssert isIme()
   if imeChanged():
     let f = imeField()
-    echo "the text: field ", f.kind, " ", f.enter, " ", f.caps, (if f.lines: " lines" else: ""),
+    echo "the text: field ", f.kind, " ", f.enter, " ", f.caps, (if f.lines: " lines" else: ""), (if f.name: " name" else: ""),
          (if f.dark: " dark" else: ""), " ", f.app, " ", f.hint
   for f in imeFingers(): echo "the text: finger ", f.kind, " ", f.id, " ", f.x, " ", f.y, " ", f.at
   if not imeUnlocked(): echo "the text: locked"

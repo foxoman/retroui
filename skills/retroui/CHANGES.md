@@ -3,6 +3,21 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.54 (every place a pen was at, Sinhala to Javanese, pictures in an app's own threads)
+
+- **A stroke**: draw through `pointerPath()` -- every place since the last frame, with `pressure`, `tilt`, `azimuth`, `us` --, not from the last
+  `ui.mx` to this one. Drop a smoothing that hid the corners of a quick stroke. `ui.penButton`: the pen's side button held.
+- **Threads**: `addFile`, `encodePng`, `encodeJpeg`, `decodeJpeg`, `loadPicture`, `pictureFromBytes`, `parseMime`, `parallelFor` are called from a
+  `{.gcsafe.}` proc as they are; drop a `{.cast(gcsafe).}` round them.
+- `setBackPreview()`: Android 14's preview of the home screen. The app is not ended by Back then: save as you go (`keepState`), not after
+  `app`'s loop.
+- A keyboard app is for Android 8 on. `imeField().name`: a person's name is wanted: capitals, no correction.
+- `retroapk --backup:off`, `--backup-not:keys/`: what Google's copy leaves out; drop `getNoBackupFilesDir` code of your own.
+- `networkDisk(path)`: a share, a folder a program makes up. List and ask it on threads (`folderAsync`, `later`); `FolderModel.search`
+  and `TrashList` do so themselves. `later(akTrash, "")` with `trashFromText`: the trash without a wait.
+- Sinhala, Tibetan, Javanese, Balinese and their like are shaped in a font that has them.
+- An app from an older 0.99: docs/moving-to-1.0.md, `retrokit check app.nim --fix`.
+
 ## 0.99.53 (bars that leave the keyboard, dialogs on tablets, pictures of the GPU's everywhere)
 
 - **A tablet's dialogs are boxes over the app**, a phone's pages of it. `dialogPages = dpPages` for pages on a tablet too.

@@ -4157,7 +4157,7 @@ proc closeGuard*(dirty: bool; name: string; save: proc (): bool {.closure.} = ni
   ## button, Alt+F4, Exit) while `dirty`, the app asks `saveChangesBox` instead of closing. Save
   ## calls `save` -- true when it saved: the app closes; false (no file picked, the disk full):
   ## it stays --, Don't Save closes, Cancel stays. True in the frame the app is to close.
-  if closeRequested() and dirty:
+  if dirty and closeRequested():
     cancelClose()
     guardAsking = true
   if guardAsking:

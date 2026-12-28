@@ -843,13 +843,18 @@ keyboard, `--ime:en_US,ar` one that types those languages: a service only the sy
 `directBootAware`), its `res/xml/retro_ime.xml` with a subtype a language, the app's activity its settings, and
 `configChanges` (Android 12 on: its view left as it is when the screen turns or its density changes; Android 16 does
 not find it, so the service does not ask); the program asks `isIme()` which of the two
-it is (`retroui/ime`, examples/keys.nim). `--overlay` lets it
+it is (`retroui/ime`, examples/keys.nim). It needs Android 8 (`--min-sdk:26` by itself, 0.99.54: Android 7 puts the
+picture of a keyboard's window too low). `--overlay` lets it
 float its window over the other apps (`retroui/floating`'s
 `setFloatingWindow`; added by itself when the code floats), `--float-only`
 makes an app that is only a floating window (its activity see-through,
 never seen, not in the recent apps), and `--media-sessions` lets it read
 what the other apps play (`mediaSessions`: the listener the user gives
 "Notification access"; added by itself when the code reads them).
+
+Android copies an app's folder to the user's cloud, and to a new phone set up from the old one, unless the app says
+otherwise: `--backup:off` (0.99.54) says it for all of it -- `allowBackup=false`, and Android 12's rules, which the
+copy to a new phone goes by --, `--backup-not:keys/` (repeatable) for a file or a folder in `dataDir`.
 
 The small icon of notifications and services (0.99.51): `--notify-icon:bell.png`, a shape on nothing, drawn by Android
 in one color; without it the shape of `--icon-fg` is made into one, and with neither the status bar shows the
@@ -1025,11 +1030,23 @@ App Store Connect. To try a bundle before uploading it, Google's bundletool make
 the APKs a phone gets: `java -jar bundletool.jar build-apks
 --bundle=app.aab --output=app.apks --mode=universal`.
 
+### My apps and the looks, before a release (0.99.54)
+
+```sh
+sh tools/apps.sh                  # Jamra, Now Playing, Ramsa TV, Qaws: fetched into build/apps, built with this tree,
+sh tools/apps.sh qaws             #   checked for Android, tested, started; one of them
+sh tools/lookdiff.sh              # every control in every look beside the last release: build/looks/index.html
+sh tools/lookdiff.sh v0.99.50     #   ... beside another
+sh tests/first/guide.sh           # the lessons' first page, done as it is written
+```
+
+GitHub runs them on each push ("My apps", "Looks", the systems workflow's `guide`); the page of the looks is the run's artifact.
+
 ### Real phones on GitHub (Firebase Test Lab)
 
 `.github/workflows/devices.yml` runs the live check's APK on two real
 phones (a Pixel 6 and a Galaxy A51) at each push to main, once it has a
-project and a key. Once:
+project and a key; until then its jobs are skipped. Once:
 
 1. At console.firebase.google.com, **Add project** (or pick a Google
    Cloud project you have); Test Lab is in the free Spark plan (a few

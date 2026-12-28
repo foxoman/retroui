@@ -3987,6 +3987,12 @@ proc dragOn(ev: PhotoEvent) =
         drag.smy += (y - drag.smy) * k
         drag.stroke.penPose(ui.tilt, ui.azimuth, ui.twist)
         drag.stroke.strokeTo(drag.smx, drag.smy, ui.pressure)
+      elif ui.pen:
+        # (every place the pen was at since the last frame: a quick curve has no corners)
+        for p in pointerPath():
+          let (px, py) = dw.view.toImageF(d, p.x + 0.5, p.y + 0.5)
+          drag.stroke.penPose(p.tilt, p.azimuth, ui.twist)
+          drag.stroke.strokeTo(px, py, p.pressure)
       else:
         drag.stroke.penPose(ui.tilt, ui.azimuth, ui.twist)
         drag.stroke.strokeTo(x, y, ui.pressure)

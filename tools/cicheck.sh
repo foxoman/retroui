@@ -67,6 +67,7 @@ if [ "$quick" != quick ] && ls /usr/share/vulkan/icd.d/lvp_icd*.json >/dev/null 
 fi
 step android-mock sh tests/android_mock/run.sh
 step android-input sh tests/android_input/run.sh
+step android-touch sh tests/android_touch/run.sh
 if [ "$quick" != quick ] && command -v node >/dev/null && command -v clang >/dev/null; then
   step wasm-node sh tests/web/node.sh
 fi

@@ -147,7 +147,14 @@ Options:
                      method, drawing in the keyboard's window in a process of its own;
                      opened from its icon it is an app, the keyboard's settings.
                      --ime:"en_US,ar": the languages it types, as the system lists them
-                     (its first is what it is when none is said: en_US)
+                     (its first is what it is when none is said: en_US); from Android 8
+                     (--min-sdk:26 by itself)
+  --backup:off       (0.99.54) nothing the app keeps leaves the phone by itself: not in
+                     Android's backup in the cloud, not to a new phone set up from this one.
+                     Without it Android copies the app's folder (up to 25 MB)
+  --backup-not:PATH  that file or folder of the app's own folder (`dataDir`) stays out of
+                     both, the rest is copied: keys, what was typed (repeatable; a folder
+                     ends in /)
   --overlay          the app floats its window over the other apps (retroui/
                      floating's setFloatingWindow: "Display over other apps";
                      added by itself when the code uses it)
@@ -860,6 +867,7 @@ type
     banner*: bool          ## --banner: a TV's banner
     shortcuts*: seq[string]   ## --shortcut: the launcher's shortcuts' labels
     ime*: bool                ## --ime: what the system reads of the keyboard
+    backup*: bool             ## --backup:off, --backup-not: what Android leaves out of its copies
     notify*: bool             ## --notify-icon, or --icon-fg's shape: the notifications' small icon
 
 const
@@ -874,6 +882,8 @@ const
   NotifyIconPath = "res/drawable-xxxhdpi/retro_notify.png"
   ShortcutsXml = "res/xml/shortcuts.xml"
   ImeXml = "res/xml/retro_ime.xml"
+  BackupXml = "res/xml/retro_backup.xml"
+  TransferXml = "res/xml/retro_transfer.xml"
 
 proc resTypes(o: ResOptions): seq[(string, seq[ResEntry])] =
   ## The app's resources, a type at a time (ids 0x7f01..., 0x7f02...): the
@@ -898,6 +908,9 @@ proc resTypes(o: ResOptions): seq[(string, seq[ResEntry])] =
     xmls.add ResEntry(key: "retro_widget", kind: TString, path: WidgetInfo)
   if o.shortcuts.len > 0: xmls.add ResEntry(key: "shortcuts", kind: TString, path: ShortcutsXml)
   if o.ime: xmls.add ResEntry(key: "retro_ime", kind: TString, path: ImeXml)
+  if o.backup:
+    xmls.add ResEntry(key: "retro_backup", kind: TString, path: BackupXml)
+    xmls.add ResEntry(key: "retro_transfer", kind: TString, path: TransferXml)
   if xmls.len > 0: result.add ("xml", xmls)
   if o.shortcuts.len > 0:
     var labels: seq[ResEntry]
@@ -1058,6 +1071,30 @@ proc imeXml(langs: openArray[string]): XNode =
       bAttr("isAsciiCapable", 0x010103e9, latin),
       iAttr("subtypeId", 0x010103c1, 0x5254 + i),
       sAttr("languageTag", 0x01010508, l.replace('_', '-'))])
+
+proc keptBack(all: bool; paths: openArray[string]): seq[XNode] =
+  ## (what stays on the phone, --backup: a file or folder of the app's own folder, in both its storages -- the one
+  ## that can be read before the phone is unlocked too --, or all of it)
+  proc rule(domain, path: string): XNode =
+    XNode(name: "exclude", attrs: @[XAttr(name: "domain", kind: TString, str: domain),
+                                    XAttr(name: "path", kind: TString, str: path)])
+  if all:
+    for d in ["root", "file", "database", "sharedpref", "external", "device_root", "device_file",
+              "device_database", "device_sharedpref"]:
+      result.add rule(d, ".")
+  else:
+    for p in paths:
+      for d in ["file", "device_file"]: result.add rule(d, p)
+
+proc backupXml(all: bool; paths: openArray[string]): XNode =
+  ## (0.99.54, Naqra's: Android's own copy in the user's cloud, up to Android 11)
+  XNode(name: "full-backup-content", kids: keptBack(all, paths))
+
+proc transferXml(all: bool; paths: openArray[string]): XNode =
+  ## (... from Android 12 on: the cloud's, and a new phone set up from this one, which `allowBackup=false` does not stop)
+  XNode(name: "data-extraction-rules", kids: @[
+    XNode(name: "cloud-backup", kids: keptBack(all, paths)),
+    XNode(name: "device-transfer", kids: keptBack(all, paths))])
 
 proc widgetLayout(): XNode =
   ## The widget (RemoteViews' views only): a dark line round a grey face,
@@ -2547,6 +2584,9 @@ proc main() =
     version = "1.0"
     code = 1
     minSdk = 24
+    minSdkSaid = false
+    noBackup = false                   ## (0.99.54: --backup:off: nothing of the app's leaves the phone by itself)
+    backupNot: seq[string]             ## (... --backup-not: what does not)
     targetSdk = 36      # (Android 16: Google Play's floor for apps and updates from August 2026)
     abiList = @["arm64-v8a"]
     orientation = "any"
@@ -2627,6 +2667,17 @@ proc main() =
           imeLangs.add t
         if imeLangs.len == 0: imeLangs.add "en_US"
         if "-d:retroIme" notin nimFlags: nimFlags.add "-d:retroIme"
+      of "backup":
+        case val.toLowerAscii
+        of "off", "no", "none": noBackup = true
+        of "on", "yes", "": noBackup = false
+        else: die "--backup:off or --backup:on (not \"" & val & "\")"
+      of "backupnot":
+        var p = val.strip.replace('\\', '/')
+        p.removePrefix("./")
+        if p.len == 0 or p[0] == '/' or ".." in p:
+          die "--backup-not:PATH -- a file or a folder of the app's own folder (not \"" & val & "\")"
+        backupNot.add p
       of "abi": abiList = val.split(',')
       of "orientation": orientation = val.toLowerAscii
       of "permission":
@@ -2675,7 +2726,9 @@ proc main() =
         if eq <= 0: die "--placeholder:" & val & ": not key=value"
         placeholders.add (val[0 ..< eq], val[eq + 1 .. ^1])
       of "manifest": manifestFiles.add val
-      of "minsdk": minSdk = parseInt(val)
+      of "minsdk":
+        minSdk = parseInt(val)
+        minSdkSaid = true
       of "targetsdk": targetSdk = parseInt(val)
       of "debuggable": debuggable = true
       of "nolto": noLto = true
@@ -2750,6 +2803,11 @@ proc main() =
     outPath = src.changeFileExt("") & (if variant.len > 0: "-" & variant else: "") & (if aab: ".aab" else: ".apk")
   if aab and install:
     die "an App Bundle is for Google Play, not to install; leave out --aab to install an APK"
+  if imeLangs.len > 0 and minSdk < 26:
+    # (0.99.54, Naqra's: Android 7 puts a picture inside a keyboard's window once more its own top lower at each
+    # redraw -- the keys under the screen's foot --, and never says that the first one is wanted)
+    if minSdkSaid: echo "note: a keyboard (--ime) needs Android 8: --min-sdk:26 instead of ", minSdk
+    minSdk = 26
   # (the compiled pieces: kept for quick rebuilds -- out of the source
   # folder, in the user's cache; --clean removes them after)
   let work = if workDir.len > 0: workDir
@@ -2963,7 +3021,8 @@ proc main() =
     if notifyIcon.len > 0 and statusIcon.len == 0:
       die "--notify-icon: " & notifyIcon & " has nothing clear round its shape: the status bar would show a square"
   let res = ResOptions(widget: widget, adaptive: iconFg.len > 0, banner: bannerPath.len > 0,
-                       shortcuts: shortcuts.mapIt(it[0]), ime: imeLangs.len > 0, notify: statusIcon.len > 0)
+                       shortcuts: shortcuts.mapIt(it[0]), ime: imeLangs.len > 0, notify: statusIcon.len > 0,
+                       backup: noBackup or backupNot.len > 0)
   let orient = case orientation
     of "portrait": 7         # sensorPortrait
     of "landscape": 6        # sensorLandscape
@@ -3074,6 +3133,9 @@ proc main() =
     # (every activity of the app sized as the user sizes it -- split screen, a small window --,
     # said for the whole app too: some systems ask the application, not the activity)
     bAttr("resizeableActivity", 0x010104f6, true),
+    # (0.99.54: Back through the activity's listener from Android 13 on, as Android 16 has it by itself: the
+    # gesture's progress for the page that follows it, the home screen's preview)
+    bAttr("enableOnBackInvokedCallback", 0x0101066c, true),
     iAttr("theme", 0x01010000, 0x0103012c, TRef)],   # DeviceDefault.Light.NoActionBar
     kids: @[activity,
       # hands files to other apps for "Open" and "Share" (read only)
@@ -3082,6 +3144,10 @@ proc main() =
         sAttr("authorities", 0x01010018, id & ".files"),
         bAttr("exported", 0x01010010, false),
         bAttr("grantUriPermissions", 0x0101001b, true)])])
+  if res.backup:
+    app.attrs.add bAttr("allowBackup", 0x01010280, not noBackup)
+    app.attrs.add iAttr("fullBackupContent", 0x010104eb, resId(res, "xml", "retro_backup"), TRef)
+    app.attrs.add iAttr("dataExtractionRules", 0x0101063e, resId(res, "xml", "retro_transfer"), TRef)
   # (0.99.44: a foldable's window extensions -- where its fold is, how it is held -- loaded into the
   # app where the system has them; nothing elsewhere: required false)
   app.kids.add XNode(name: "uses-library", attrs: @[
@@ -3284,6 +3350,9 @@ proc main() =
   if res.notify: resFiles.add (NotifyIconPath, statusIcon)
   if shortcuts.len > 0: resXml.add (ShortcutsXml, shortcutsXml(res, id, shortcuts.mapIt(it[1])))
   if imeLangs.len > 0: resXml.add (ImeXml, imeXml(imeLangs))
+  if res.backup:
+    resXml.add (BackupXml, backupXml(noBackup, backupNot))
+    resXml.add (TransferXml, transferXml(noBackup, backupNot))
   if widget:
     resXml.add (WidgetLayout, widgetLayout())
     resXml.add (WidgetInfo, widgetInfo())

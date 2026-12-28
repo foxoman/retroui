@@ -588,6 +588,20 @@ block trashAndUndo:
   mk("tr/gone.txt", "again")
   doAssert moveToTrash(root / "tr" / "gone.txt") == ""
   doAssert trashItems().len == 3
+  # (0.99.54: as a thread hands it over, whole -- a name with a line break and a tab too)
+  mk("tr/odd\n\tname.txt", "odd")
+  doAssert moveToTrash(root / "tr" / "odd\n\tname.txt") == ""
+  block:
+    let a = trashItems()
+    let b = trashFromText(trashAsText())
+    doAssert a.len == 4 and b.len == 4
+    for i in 0 ..< 4:
+      doAssert a[i].name == b[i].name and a[i].path == b[i].path and a[i].original == b[i].original and
+               a[i].isDir == b[i].isDir and a[i].size == b[i].size and
+               a[i].deleted.toUnix == b[i].deleted.toUnix
+    for it in b:
+      if it.name.startsWith("odd"): doAssert deleteForever(it) == ""
+    doAssert trashItems().len == 3 and trashFromText(["nonsense", ""]).len == 0
   # back where it was
   for it in trashItems():
     if it.original == root / "tr" / "dir": doAssert restore(it) == ""

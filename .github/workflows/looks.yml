@@ -1,0 +1,36 @@
+name: Looks
+
+# (0.99.54) Every control of the guide in every look, light and dark, beside the last release: the page with the ones
+# that changed -- before, after, where -- is kept with the run, their names are in its summary. It fails only when
+# the pictures cannot be made: what changed on purpose is not its to say (tools/lookdiff.sh, by hand too).
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Beside (a tag or a commit; empty: the last release)"
+        required: false
+
+env:
+  NIM_VERSION: "2.4.4"
+
+jobs:
+  looks:
+    name: Beside the last release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/nim
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+      - run: sh tools/lookdiff.sh "${{ github.event.inputs.ref }}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: looks
+          path: build/looks

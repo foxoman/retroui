@@ -68,6 +68,14 @@ proc tap(id: string) =
   let p = at.getOrDefault(id, (0, 0))
   ask "tap " & $(page.x + p[0]) & " " & $(page.y + p[1])
 
+proc swipe(back = false) =
+  ## A finger up the page (down it: `back`), beside the window's card, whatever the screen's size. (0.99.54: at fixed places
+  ## before -- on Android 15's small emulator that was the card's page, not this one.)
+  let x = page.x + page.w div 8
+  let (low, high) = (page.y + page.h * 11 div 20, page.y + page.h * 3 div 20)
+  tried = ui.now
+  ask "swipe " & $x & " " & $(if back: high else: low) & " " & $(if back: low else: high)
+
 proc heard(what: string): bool = said.anyIt(it == what)
 
 proc stays(kind: GeckoPromptKind; ids: openArray[string] = []; value = ""): bool =
@@ -119,15 +127,15 @@ let steps: seq[Step] = @[
        said.add "again"
        tap "file"
      files.len == 2 and files[0] != files[1] and files.allIt(fileExists(it))),
-  ("a finger scrolls it", proc () = ask("swipe"),
-   proc (): bool = said.anyIt(it.startsWith("scroll ") and it != "scroll 0")),
-  ("a bar over its foot goes down as one reads on", proc () = (barOn = true; ask "swipe"),
+  ("a finger scrolls it", proc () = swipe(),
    proc (): bool =
-     if ui.now - max(begun, tried) > 8000:
-       tried = ui.now
-       ask "swipe"
+     if ui.now - max(begun, tried) > 8000: swipe()
+     said.anyIt(it.startsWith("scroll ") and it != "scroll 0")),
+  ("a bar over its foot goes down as one reads on", proc () = (barOn = true; swipe()),
+   proc (): bool =
+     if ui.now - max(begun, tried) > 8000: swipe()
      down == dp(56)),
-  ("... and comes back as the page is drawn back", proc () = ask("swipeback"), proc (): bool = down == 0),
+  ("... and comes back as the page is drawn back", proc () = swipe(back = true), proc (): bool = down == 0),
   ("its video alone in it", proc () = (discard webRun("p", "v.play()"); webVideoAlone("p", true)), proc (): bool = alone.w > 0),
   ("and the page again", proc () = webVideoAlone("p", false), proc (): bool = alone.w == 0),
   ("its history and place, for the app to keep", proc () = discard,

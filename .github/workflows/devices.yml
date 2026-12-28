@@ -7,8 +7,9 @@ name: Real devices
 #             Lab: a Pixel and a Samsung, their screenshots and logs kept.
 #             Needs the secret FIREBASE_SA_KEY (a Google Cloud service
 #             account's JSON key, with the Firebase Test Lab Admin role)
-#             and the variable FIREBASE_PROJECT; without them it says so
-#             and stops.
+#             and the variable FIREBASE_PROJECT; without the project these
+#             jobs are skipped -- gray in the list, not green (0.99.54: they
+#             had passed, no phone tried). BUILDING.md has the steps.
 #   devicecheck  the device check (tests/android/devicecheck.nim, arm64) as a
 #             Game Loop test in Firebase Test Lab (0.99.4), then the Java check
 #             (tests/android/javacheck.nim, 0.99.17) the same way: a phone, a tablet
@@ -39,34 +40,29 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    if: vars.FIREBASE_PROJECT != ''      # (0.99.54: else the job is skipped, not green)
     env:
-      HAS_KEY: ${{ secrets.FIREBASE_SA_KEY != '' && vars.FIREBASE_PROJECT != '' }}
+      HAS_KEY: ${{ secrets.FIREBASE_SA_KEY != '' }}
     steps:
-      - name: Firebase Test Lab is set up
+      - name: The key is there (the secret FIREBASE_SA_KEY)
         if: env.HAS_KEY != 'true'
         run: |
-          echo "::warning title=No real device was tested::the FIREBASE_SA_KEY secret and the FIREBASE_PROJECT variable are not set"
-          echo "### No real phone was tested: FIREBASE_SA_KEY and FIREBASE_PROJECT are not set" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=No real device was tested::FIREBASE_PROJECT is set, the secret FIREBASE_SA_KEY is not"
+          exit 1
       - uses: actions/checkout@v5
-        if: env.HAS_KEY == 'true'
       - uses: ./.github/actions/nim
-        if: env.HAS_KEY == 'true'
         with:
           nim-version: ${{ env.NIM_VERSION }}
       - name: The live check's APK (arm64, for phones)
-        if: env.HAS_KEY == 'true'
         run: |
           nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
           build/retroapk tests/live/livecheck.nim --abi:arm64-v8a --debuggable \
             --id:org.retro.livecheck --name:Livecheck --nim:--path:src -o:build/livecheck.apk
       - uses: google-github-actions/auth@v3
-        if: env.HAS_KEY == 'true'
         with:
           credentials_json: ${{ secrets.FIREBASE_SA_KEY }}
       - uses: google-github-actions/setup-gcloud@v3
-        if: env.HAS_KEY == 'true'
       - name: On real phones
-        if: env.HAS_KEY == 'true'
         run: |
           # (0.99.30: a run that failed on the phones fails the step -- `tee` alone passed it)
           set -o pipefail
@@ -76,7 +72,7 @@ jobs:
             --timeout 5m --results-dir "retro-${{ github.run_id }}" \
             --format json | tee devices.json
       - uses: actions/upload-artifact@v6
-        if: always() && env.HAS_KEY == 'true'
+        if: ${{ !cancelled() && env.HAS_KEY == 'true' }}
         with:
           name: devices-android
           path: devices.json
@@ -84,35 +80,30 @@ jobs:
   devicecheck:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    if: vars.FIREBASE_PROJECT != ''
     env:
-      HAS_KEY: ${{ secrets.FIREBASE_SA_KEY != '' && vars.FIREBASE_PROJECT != '' }}
+      HAS_KEY: ${{ secrets.FIREBASE_SA_KEY != '' }}
     steps:
-      - name: Firebase Test Lab is set up
+      - name: The key is there (the secret FIREBASE_SA_KEY)
         if: env.HAS_KEY != 'true'
         run: |
-          echo "::warning title=No real device was tested::the FIREBASE_SA_KEY secret and the FIREBASE_PROJECT variable are not set"
-          echo "### The device check ran on no device: FIREBASE_SA_KEY and FIREBASE_PROJECT are not set" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=No real device was tested::FIREBASE_PROJECT is set, the secret FIREBASE_SA_KEY is not"
+          exit 1
       - uses: actions/checkout@v5
-        if: env.HAS_KEY == 'true'
       - uses: ./.github/actions/nim
-        if: env.HAS_KEY == 'true'
         with:
           nim-version: ${{ env.NIM_VERSION }}
       - name: The device check's APK (arm64, a Game Loop test)
-        if: env.HAS_KEY == 'true'
         run: |
           nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
           build/retroapk tests/android/devicecheck.nim --abi:arm64-v8a --game-loop \
             --id:org.retro.devicecheck --name:Devicecheck --nim:--path:src -o:build/devicecheck.apk
       - uses: google-github-actions/auth@v3
-        if: env.HAS_KEY == 'true'
         with:
           credentials_json: ${{ secrets.FIREBASE_SA_KEY }}
       - uses: google-github-actions/setup-gcloud@v3
-        if: env.HAS_KEY == 'true'
       - name: The devices (FTL_DEVICES, else the catalog's newest physical phone, tablet and TV)
         id: pick
-        if: env.HAS_KEY == 'true'
         env:
           FTL_DEVICES: ${{ vars.FTL_DEVICES }}
         run: |
@@ -125,7 +116,6 @@ jobs:
           fi
           cat "$GITHUB_OUTPUT"
       - name: The device check on them, OpenGL ES and Vulkan
-        if: env.HAS_KEY == 'true'
         env:
           DEVICES: ${{ steps.pick.outputs.devices }}
           BUCKET: ${{ vars.FTL_BUCKET }}
@@ -148,7 +138,7 @@ jobs:
           gsutil -m cp -r "gs://$bucket/$dir" device/ || true
           python3 tools/ftlresults.py device "$status"
       - name: The Java check on them (0.99.17, a Game Loop test)
-        if: always() && env.HAS_KEY == 'true'
+        if: ${{ !cancelled() && env.HAS_KEY == 'true' }}
         env:
           DEVICES: ${{ steps.pick.outputs.devices }}
           BUCKET: ${{ vars.FTL_BUCKET }}
@@ -173,7 +163,7 @@ jobs:
           gsutil -m cp -r "gs://$bucket/$dir" java/ || true
           python3 tools/ftlresults.py java "$status" javacheck
       - uses: actions/upload-artifact@v6
-        if: always() && env.HAS_KEY == 'true'
+        if: ${{ !cancelled() && env.HAS_KEY == 'true' }}
         with:
           name: devices-devicecheck
           path: |

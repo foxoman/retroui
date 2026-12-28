@@ -141,6 +141,12 @@ public class CheckIme {
     s = ask(k, "heard", "");
     check(s.endsWith("told\tsettings"), "... which it hears", s);
 
+    // (0.99.54) a box for a person's name: nothing there to correct
+    e.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PERSON_NAME;
+    k.onStartInputView(e, false);
+    s = ask(k, "heard", "");
+    check(s.startsWith("field\t0\t") && (Integer.parseInt(s.split("\t")[4]) & 64) != 0, "a person's name, said", s);
+
     // (0.99.51) from one field to the next, and put away
     e.inputType = InputType.TYPE_CLASS_TEXT;
     e.imeOptions = 0;

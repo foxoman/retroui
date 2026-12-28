@@ -15,7 +15,7 @@
 
 import std/[strutils, tables, os, hashes, algorithm]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
-import core, widgets, imaging, frameprof, mermaid
+import core, widgets, imaging, frameprof, mermaid, memwatch
 import uirelays/input
 
 template th: untyped = ui.theme
@@ -868,8 +868,17 @@ type
     anchors: Table[string, int]
   LayoutKey = tuple[h: Hash; w: int; em: int; dir: Hash]   # (its folder hashed: a text in it copied each frame, 0.99.20)
 
+  Kept = object
+    ## (a text laid out, how long it is, when it was drawn last)
+    key: LayoutKey
+    lay: Layout
+    size, at: int
+
+const LargeText = 64 * 1024       # (laid out it is some thirty times its bytes)
+
 var
-  layoutCache: seq[(LayoutKey, Layout)]
+  layoutCache: seq[Kept]
+  largeWatched = false
   pictures: Table[Hash, Bitmap]   # (by its source and folder: no path joined each frame, 0.99.20)
 
 proc picture(src, dir: string): Bitmap =
@@ -1320,15 +1329,38 @@ proc layoutBlocks(lay: var Layout; blocks: seq[MdBlock]; doc: MdDoc; x, w: int;
     of bkTable:
       layoutTable(lay, b, doc, x, w, y, dir)
 
+proc letLayoutsGo(unseenMs, largerThan: int) =
+  ## (the texts of `largerThan` bytes and more not drawn for so long)
+  var j = 0
+  for i in 0 ..< layoutCache.len:
+    if layoutCache[i].size >= largerThan and ui.now - layoutCache[i].at > unseenMs: continue
+    if i != j: layoutCache[j] = move layoutCache[i]
+    inc j
+  layoutCache.setLen(j)
+
+proc letLargeGo() {.nimcall.} =
+  ## (0.99.54, the nightly's soak of Retro Files: a change log of 900 KB read and closed was 60 MB held
+  ## for good -- laid out for two widths, among the 48 texts kept whatever their size. A long one is let
+  ## go of five seconds after it was drawn last)
+  if not largeWatched: return
+  letLayoutsGo(5000, LargeText)
+  for k in layoutCache:
+    if k.size >= LargeText: return
+  largeWatched = false
+
+var pressureHeard, frameHeard = false
+
 proc layoutOf(md: string; w: int; dir: string): ptr Layout =
   let key: LayoutKey = (hash(md), w, int(textSize() * 100), hash(dir) !& hash(fontsSerial()))
   for i in 0 ..< layoutCache.len:
-    if layoutCache[i][0] == key:
+    if layoutCache[i].key == key:
       if i > 0:
-        let e = layoutCache[i]
-        layoutCache.delete(i)
-        layoutCache.insert(e, 0)
-      return addr layoutCache[0][1]
+        # (0.99.54: moved to the front, not copied there)
+        var e = move layoutCache[i]
+        for k in countdown(i - 1, 0): layoutCache[k + 1] = move layoutCache[k]
+        layoutCache[0] = move e
+      layoutCache[0].at = ui.now
+      return addr layoutCache[0].lay
   let span = profBegin("markdown: lay out")  # (the frame profiler's: once a text, then kept)
   defer: profEnd("markdown: lay out", span)
   let doc = parseMarkdown(md)
@@ -1337,10 +1369,20 @@ proc layoutOf(md: string; w: int; dir: string): ptr Layout =
   layoutBlocks(lay, doc.blocks, doc, 0, w, y, dir)
   lay.height = y
   lay.pieces.sort(proc (a, b: Piece): int = cmp(a.y, b.y))
-  layoutCache.insert((key, lay), 0)
+  layoutCache.insert(Kept(key: key, lay: move lay, size: md.len, at: ui.now), 0)
   # (a conversation shows many short ones at once: each laid out once, not every frame)
   if layoutCache.len > 48: layoutCache.setLen(48)
-  addr layoutCache[0][1]
+  if not pressureHeard:
+    pressureHeard = true
+    onMemoryPressure(proc (level: MemoryPressure) =
+      letLayoutsGo(if level == mpCritical: 1000 else: 10_000, 0)
+      if level == mpCritical: pictures.clear())
+  if md.len >= LargeText and not largeWatched:
+    largeWatched = true
+    if not frameHeard:
+      frameHeard = true
+      endFrameHooks.add letLargeGo
+  addr layoutCache[0].lay
 
 # ---- drawing ---------------------------------------------------------------------------------
 

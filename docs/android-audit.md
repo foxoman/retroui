@@ -55,10 +55,14 @@ to be tried is listed at the end.
   full screen, windows of their own. Where the key still comes -- Android 13 to 15, an APK made for
   an older Android -- the listeners are never called: nothing comes twice. uirelays' own activity
   has it too.
-- **Not done**: the system's preview of going home, and of the page under the one going back. The
-  kit takes every Back -- an app may still ask before it closes (`closeRequested`) --, so the
-  system can't know ahead that Back will leave.
-- **Tested**: `test_androidaudit` (the sources); on an Android 16 phone: not tried here.
+- **0.99.54**: the manifest says so from Android 13 on (`enableOnBackInvokedCallback`): the listener there too, not the key.
+  The system's preview of going home is the app's to ask for (`setBackPreview`): the kit tells the system after each frame
+  whether anything in the app would take Back, and Android leaves the app itself where nothing would. Off until asked for: Back
+  then ends the app, as it always did.
+- **Not done**: the preview of the page under the one going back (the kit's sheets and drawers follow the finger; a
+  `PageStack`'s page slides once it is let go).
+- **Tested**: `test_androidaudit` (the sources), `test_v09954` (who has Back); in Android 14's emulator: Back to the page before, then
+  to the home screen, the app in the background and opened again as it was (`tests/android/auditcheck.nim`, its last phase).
 
 ### Any app could drive a kit app
 
@@ -172,8 +176,8 @@ make it larger or smaller from there.
 
 ## Not tested
 
-- Back on an Android 16 phone (the gesture and the button; a web page; a video full screen), and
-  on Android 13 to 15 (the key, as before).
+- Back on a phone (the gesture and the button; a web page; a video full screen), Android 13 to 16: tried in
+  the emulators alone.
 - A phone held sideways with a camera at its side.
 - The text at Android's largest sizes.
 - A mouse's pointer on a tablet and in DeX.

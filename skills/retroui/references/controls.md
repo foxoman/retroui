@@ -1,10 +1,18 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.53 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.54 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
 of your own, files, settings and CSV.
+
+## New in 0.99.54
+
+- **A pen's or a finger's line**: `for p in pointerPath(): line to (p.x, p.y), p.pressure` while `ui.mouseDown`, not `ui.mx` alone:
+  a quick stroke has several places between two frames. `ui.penButton` (1, 2): the button on its side; `ui.eraser`: its other end.
+- `setBackPreview()` (Android 14 on): Back at the first page shows the home screen and leaves the app in the background. Ask for Back only
+  where you would take it: `if page > 0 and backPressed():`.
+- In a thread or a job of your own: `loadPicture`, `encodePng`, `decodeJpeg`, `addFile` need no `cast(gcsafe)`.
 
 ## New in 0.99.53
 

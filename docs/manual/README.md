@@ -33,4 +33,5 @@ Beside the manual:
 - [The interface guidelines](../hig.md): how an app should behave.
 - [A look of your own](../customizing.md): themes, styles, controls you draw.
 - [Which calls are for every day](../stability.md), and what stays the same from release to release.
+- [Moving an app from an older 0.99](../moving-to-1.0.md): the names that went, what behaves otherwise.
 - [Building](../../BUILDING.md): every platform, step by step.

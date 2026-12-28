@@ -122,6 +122,7 @@ proc next(e: var Event; timeoutMs: int; flags: set[InputFlag]): bool =
               fromMouse: (r.meta and 0x100) != 0)
     if r.pressure >= 0:
       e.pen = true
+      e.penButton = if (r.meta and 0x200) != 0: 1 elif (r.meta and 0x400) != 0: 2 else: 0
       e.pressure = r.pressure
       e.tilt = r.tilt
       e.azimuth = r.azimuth
@@ -134,6 +135,7 @@ proc next(e: var Event; timeoutMs: int; flags: set[InputFlag]): bool =
               fromMouse: (r.meta and 0x100) != 0)
     if r.pressure >= 0:
       e.pen = true
+      e.penButton = if (r.meta and 0x200) != 0: 1 elif (r.meta and 0x400) != 0: 2 else: 0
       e.pressure = r.pressure
       e.tilt = r.tilt
       e.azimuth = r.azimuth

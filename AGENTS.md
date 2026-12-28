@@ -1989,6 +1989,26 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.54 taught** (keep to it):
+  - **`{.gcsafe.}` is part of the API**: a call of a hook (`compressPieces`) or a forward declaration without the pragma takes it from every
+    proc above, and an app that calls one of them in a job no longer builds. A hook is called through a proc that casts
+    (`inPieces`); a proc declared ahead says `{.gcsafe.}` there. `tests/test_v09954.nim` has the ones apps use.
+  - Mine are the apps that find it: `sh tools/apps.sh [Jamra nowplaying ramsa qaws]` before a release (their sources go to build/, never into
+    the repository).
+  - `sh tools/lookdiff.sh` before a release too: a page of every control that no longer looks as it did. A picture that comes and goes
+    between two runs of the same tree is a race in the control, not noise: that was the file picker's focus.
+  - A dialog that waits for something says whose the keys are (`focusNext()` once `canInput()`), or it is whoever is drawn first.
+  - Android's glue is tried on Linux (`tests/android_touch/run.sh`: `android_glue.c` itself with made-up events, under
+    AddressSanitizer): a change to touches or pens starts there.
+  - Android's keyboards (`--ime`) are Android 8's and later: 7 moves their window's picture.
+  - What the lessons' first page says is run (`tests/first/guide.sh`): a block after `<!-- guide: run -->` is a command of the test.
+  - What a view keeps between frames is let go of when it is no longer drawn, the large ones by the clock (`letLargeGo` in
+    `markdown.nim`); `endFrameHooks` stay as they are while they run: a hook that is done sleeps, it does not take itself out.
+  - A folder is listed on the drawing thread nowhere: `folderAsync`, `later`, `askNow` -- `networkDisk(path)` where a local
+    disk is read at once for speed.
+  - `tools/soak.sh` as another user still writes wherever that user may: its app gets folders of its own and sees no others.
+  - A script of the Universal Shaping Engine: its letters' kinds are `tools/genindic.py`'s; where HarfBuzz has one elsewhere than
+    Unicode says it is in `MOVED`.
 - **What 0.99.53 taught** (keep to it):
   - `int` has 32 bits in a browser and on old phones: `int(h)` of a hash is a RangeDefect there. Mask first, then make it an
     `int` (`int(h and uint32(last))`). `sh tests/run32.sh` and a page (`tests/web/run.sh`) after a change to ids or hashes.
@@ -2187,7 +2207,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - The starting apps (`retrokit new`) are seen first, by everyone: every button in them does
     something, nothing is cut off, one scale on a chart. `sh tests/first/run.sh` uses each.
   - A script's syllables are put in order before a font's features and again after
-    (`otindic`); `tools/genindic.py` makes its table; a change is held to HarfBuzz on random lines, not on
+    (`otindic`; `otuse` for Sinhala, Tibetan, Javanese...); `tools/genindic.py` makes its table; a change is held to HarfBuzz on random lines, not on
     words that looked right.
   - A second Vulkan driver finds what one forgives: the tests run on VROOOM too
     (github.com/google/vrooom, `cargo build -p vrooom-icd --release`, `VK_DRIVER_FILES=its.json

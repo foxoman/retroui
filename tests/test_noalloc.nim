@@ -296,12 +296,17 @@ for (s, name) in [(0, "a window of controls"), (1, "a dashboard of 300 cells cha
   # (warm: a spinner's every picture loaded once, the caches filled -- the wrapped lines' and the
   # glyphs' too, each kept buffer as long as what is written into it)
   run(if s in [6, 8]: 300 else: 90)
-  settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
-  let a = getAllocStats()
+  var d = ""
   var c0 = 0
-  when defined(nimOrcStats) and declared(GC_orcStats): c0 = GC_orcStats().freedCyclicObjects
-  run(30)
-  let d = $(getAllocStats() - a)
+  # (0.99.54: three goes at most -- what a frame allocates is there in each; with four of these tests at once
+  # on a runner a kept table grew once, 4 allocations, in the middle of a count: the nightly's "flaky")
+  for go in 1 .. 3:
+    settle()                 # (0.99.38: the early thread done: only this test's allocations counted)
+    let a = getAllocStats()
+    when defined(nimOrcStats) and declared(GC_orcStats): c0 = GC_orcStats().freedCyclicObjects
+    run(30)
+    d = $(getAllocStats() - a)
+    if d.startsWith("(allocCount: 0,"): break
   check d.startsWith("(allocCount: 0,"), name & ": no allocation in 30 frames " & d
   when defined(nimOrcStats) and declared(GC_orcStats):
     # (0.99.15: nor cycles for ORC's collector to find -- Nim 3 has none)

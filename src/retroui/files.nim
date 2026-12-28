@@ -1093,6 +1093,22 @@ proc trashItems*(): seq[TrashItem] =
     except OSError: discard
   result.sort(proc (a, b: TrashItem): int = cmp(b.deleted, a.deleted))
 
+proc trashAsText*(): seq[string] =
+  ## (0.99.54) `trashItems` as text, one an item: what a thread hands over (`later`'s `akTrash`).
+  for it in trashItems():
+    result.add [it.name, it.path, it.info, it.original, (if it.isDir: "d" else: "f"), $it.size,
+                $it.deleted.toUnix].join("\0")
+
+proc trashFromText*(texts: openArray[string]): seq[TrashItem] =
+  ## (0.99.54) What `trashAsText` said, items again.
+  for t in texts:
+    let f = t.split('\0')
+    if f.len != 7: continue
+    try:
+      result.add TrashItem(name: f[0], path: f[1], info: f[2], original: f[3], isDir: f[4] == "d",
+                           size: parseBiggestInt(f[5]), deleted: fromUnix(parseBiggestInt(f[6])))
+    except ValueError: discard
+
 proc restore*(it: TrashItem): string =
   ## Puts `it` back where it was (beside it, under a new name, when that
   ## name is taken now); returns the error, or "".

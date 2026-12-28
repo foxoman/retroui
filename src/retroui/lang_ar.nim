@@ -270,6 +270,7 @@ const toolkitArabic* = [
   ("(empty)", "(فارغ)"),
   ("Reading ", "جارٍ قراءة "),
   ("Searching...", "جارٍ البحث..."),
+  ("Reading the trash...", "تجري قراءة سلة المحذوفات..."),
   ("Nothing matches \"", "لا شيء يطابق \""),
   ("This folder is empty.", "هذا المجلد فارغ."),
   ("Folder", "المجلد"),

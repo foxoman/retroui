@@ -271,7 +271,9 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
         | (secretOf(t) ? 2 : 0)
         | ((info.imeOptions & 0x1000000) != 0 ? 4 : 0)          // IME_FLAG_NO_PERSONALIZED_LEARNING
         | ((t & InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0 ? 8 : 0)
-        | (again ? 16 : 0) | (dark ? 32 : 0);
+        | (again ? 16 : 0) | (dark ? 32 : 0)
+        | ((t & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT                       // (0.99.54, Naqra's)
+           && (t & InputType.TYPE_MASK_VARIATION) == InputType.TYPE_TEXT_VARIATION_PERSON_NAME ? 64 : 0);
     hear("field\t" + kindOf(t) + "\t" + enterOf(info.imeOptions) + "\t" + capsOf(t) + "\t" + flags + "\t"
          + info.initialSelStart + "\t" + info.initialSelEnd + "\t" + flat(info.packageName) + "\t" + flat(info.hintText));
   }

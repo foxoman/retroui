@@ -58,6 +58,7 @@ type
     dark*: bool                ## the phone is in its dark colors
     again*: bool               ## (0.99.51) the same box told again -- its kind, the colors or the screen changed --, not
                                ## another one
+    name*: bool                ## (0.99.54) it is for a person's name: nothing there to correct
     app*: string               ## the app it is in (its package)
     hint*: string              ## the box's gray words
     caret*, anchor*: int       ## where the caret is, and the other end of what is chosen (UTF-16's count)
@@ -126,7 +127,7 @@ proc take(s: string) =
                      enter: KeyboardEnter(clamp(num(p[2]), 0, ord(high(KeyboardEnter)))),
                      caps: KeyboardCaps(clamp(num(p[3]), 0, ord(high(KeyboardCaps)))),
                      lines: flag(f, 1), secret: flag(f, 2), private: flag(f, 4), plain: flag(f, 8), dark: flag(f, 32),
-                     again: flag(f, 16), caret: num(p[6]), anchor: num(p[5]), app: p[7], hint: p[8])
+                     again: flag(f, 16), name: flag(f, 64), caret: num(p[6]), anchor: num(p[5]), app: p[7], hint: p[8])
     fresh = true
     ui.redraw = true
   of "caret":

@@ -1,5 +1,5 @@
-## 0.99.48: India's scripts, Khmer and Myanmar shaped (`retroui/otshape`, `otindic`): words of six of
-## them give the very glyphs, places and advances HarfBuzz gives (tests/data/indic: Noto fonts cut to
+## 0.99.48: India's scripts, Khmer and Myanmar shaped (`retroui/otshape`, `otindic`); 0.99.54: Sinhala, Tibetan,
+## Javanese, Balinese and their like (`otuse`): words of ten of them give the very glyphs, places and advances HarfBuzz gives (tests/data/indic: Noto fonts cut to
 ## those letters, its answers beside them); a line of the interface lays them out from the font that
 ## has them; a caret steps over a syllable whole.
 ##
@@ -44,14 +44,18 @@ for k, n in words: check n >= 9, k & ": " & $n & " words as HarfBuzz shapes them
 # ---- what a character is -----------------------------------------------------------------------------------
 
 check scriptOf(0x0915) == "Deva" and scriptOf(0x0BB0) == "Taml" and scriptOf(0x1780) == "Khmr" and
+      scriptOf(0x0DC3) == "Sinh" and scriptOf(0x0F40) == "Tibt" and scriptOf(0xA98F) == "Java" and scriptOf(0x4E00) == "" and
       scriptOf(0x0964) == "" and scriptOf(ord('a')) == "Latn", "a character's script, a danda any's"
-check "Deva".syllabic and "Mymr".syllabic and not "Arab".syllabic and not "Thai".syllabic,
+check "Deva".syllabic and "Mymr".syllabic and "Tibt".syllabic and "Bali".syllabic and not "Arab".syllabic and not "Thai".syllabic,
       "those drawn a syllable at a time"
 check syllableSign(0x093F) and syllableSign(0x094D) and syllableSign(0x0902) and not syllableSign(0x0915) and
       not syllableSign(ord('a')) and not syllableSign(0x0967), "a vowel sign, a virama, a bindu belong to the letter before"
 
 # ---- a damaged run ends --------------------------------------------------------------------------------------
 
+for (f, s) in [("Tibt", "ྐྐྐྐྐྐྐྐྐྐྐྐ"), ("Java", "꧀꧀꧀ꦿꦿꦶꦶ"), ("Sinh", "්‍්‍්‍"), ("Bali", "᭄᭄ᬾᬾᬾ"),
+               ("Tibt", "ཀ" & "\u0F71\u0F72".repeat(80))]:
+  check font(f).shape(s.letters, rtl = false).len > 0, "signs with no letter in " & f & ": an end"
 for s in ["िििि", "्््", "क्क्क्क्क्क्क्क्क्क्क्क", "़ँ्ा", "र्र्र्र्", "क\u200D\u200C्"]:
   discard font("Deva").shape(s.letters, rtl = false)
 var long: seq[int]
@@ -81,6 +85,9 @@ proc steps(s: string): seq[string] =
 check steps("किताब") == @["कि", "ता", "ब"], "a letter with its vowel sign is one step"
 check steps("क्षत्रिय") == @["क्ष", "त्रि", "य"], "consonants bound by a virama too (" & steps("क्षत्रिय").join("|") & ")"
 check steps("க்க") == @["க்", "க"], "Tamil's virama shows: two"
+check steps("ක්‍රමය") == @["ක්‍ර", "ම", "ය"] and steps("ස්ත") == @["ස්", "ත"], "Sinhala's sign binds with a joiner, shows without"
+check steps("བསྒྲུབས") == @["བ", "སྒྲུ", "བ", "ས"], "Tibetan's letters under a letter are its own"
+check steps("ꦲꦏ꧀ꦱꦫ") == @["ꦲ", "ꦏ꧀ꦱ", "ꦫ"], "Javanese's too"
 check steps("ab") == @["a", "b"] and steps("e\u0301!") == @["e\u0301", "!"], "other letters as before"
 
 echo passed, " checks passed"
