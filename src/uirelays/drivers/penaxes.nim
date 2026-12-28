@@ -56,11 +56,13 @@ proc penLean*(tiltXDeg, tiltYDeg: float; tilt, azimuth: var float32) =
   azimuth = float32(a)
 
 proc setPen*(e: var Event; pressure, tiltXDeg, tiltYDeg, twistDeg: float;
-             eraser: bool) =
+             eraser: bool; button = 0) =
   ## Marks `e` as a pen's and fills in how it is held: `pressure` 0 .. 1,
   ## the lean as for `penLean`, its turn in degrees clockwise, and whether
   ## it is the eraser end (`twist` -1, as the touch drivers have it).
+  ## `button`: the one on its side that is held, 1 the first, 2 the other.
   e.pen = true
+  e.penButton = int8(button)
   e.fromMouse = true          # a pen, not a finger: it hovers
   e.pressure = float32(clampTo(pressure, 0, 1))
   penLean(tiltXDeg, tiltYDeg, e.tilt, e.azimuth)
@@ -91,7 +93,8 @@ proc penFromWindows*(e: var Event; pressure, rotation: uint32;
   let ty = if (penMask and PenMaskTiltY) != 0: float(tiltY) else: 0.0
   let r = if (penMask and PenMaskRotation) != 0: float(rotation) else: 0.0
   setPen(e, p, tx, ty, r,
-         (penFlags and (PenFlagInverted or PenFlagEraser)) != 0)
+         (penFlags and (PenFlagInverted or PenFlagEraser)) != 0,
+         if (penFlags and PenFlagBarrel) != 0: 1 else: 0)
 
 # ---- macOS (NSEvent of a tablet) ----
 
@@ -101,12 +104,12 @@ const CocoaTiltDegrees* = 60.0
   ## 60 degrees; Qt scales by the same).
 
 proc penFromCocoa*(e: var Event; pressure, tiltX, tiltY, rotation: float;
-                   eraser: bool) =
+                   eraser: bool; button = 0) =
   ## A macOS tablet event: `pressure` 0 .. 1, `tilt` x and y -1 .. 1 (+y:
   ## the top leans towards the top of the tablet), `rotation` in degrees
   ## counter-clockwise; `eraser` from the proximity event.
   setPen(e, pressure, tiltX * CocoaTiltDegrees, -tiltY * CocoaTiltDegrees,
-         -rotation, eraser)
+         -rotation, eraser, button)
 
 # ---- SDL3 (SDL_PenAxis) ----
 
@@ -273,10 +276,10 @@ proc rotationDegrees(t: TabletDevice): float =
   else:
     (v.value - v.lo) * 360 / (v.hi - v.lo + 1)
 
-proc penFromTablet*(e: var Event; t: TabletDevice) =
+proc penFromTablet*(e: var Event; t: TabletDevice; button = 0) =
   ## How the pen of tablet device `t` is held now, into `e`.
   let p = t.pressure
   let pressure = if p.number >= 0 and p.hi > p.lo: (p.value - p.lo) / (p.hi - p.lo)
                  else: 1.0
   setPen(e, pressure, tiltDegrees(t.tiltX), tiltDegrees(t.tiltY),
-         rotationDegrees(t), t.eraser)
+         rotationDegrees(t), t.eraser, button)

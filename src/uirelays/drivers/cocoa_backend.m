@@ -58,7 +58,7 @@ typedef struct {
   int button;         /* NE_MB_* */
   int buttons;        /* bitmask: 1=left, 2=right, 4=middle */
   int clicks;
-  int pen;            /* 0: a mouse; 1: a tablet's pen; 2: the pen's eraser end */
+  int pen;            /* 0: a mouse; 1: a tablet's pen; 2: the pen's eraser end; + 4 or 8: the button on its side */
   float pressure;     /* the pen's, 0 .. 1 */
   float tiltX, tiltY; /* the pen's lean, -1 .. 1 each (NSEvent.tilt) */
   float rotation;     /* the pen's turn, degrees (NSEvent.rotation) */
@@ -1032,7 +1032,9 @@ static void withPen(NEEvent *e, NSEvent *event) {
   if (sub == NSEventSubtypeTabletProximity) notePenProximity(event);
   if (sub != NSEventSubtypeTabletPoint) return;
   NSPoint tilt = [event tilt];
-  e->pen = penEraser ? 2 : 1;
+  /* (0.99.54: and the button on its side held: +4 the lower one, +8 the other) */
+  NSEventButtonMask held = [event buttonMask];
+  e->pen = (penEraser ? 2 : 1) | (held & NSEventButtonMaskPenLowerSide ? 4 : held & NSEventButtonMaskPenUpperSide ? 8 : 0);
   e->pressure = [event pressure];
   e->tiltX = (float)tilt.x;
   e->tiltY = (float)tilt.y;

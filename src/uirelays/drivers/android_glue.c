@@ -227,6 +227,7 @@ static UrEvent *push(int kind) {
   g.qLen++;
   memset(e, 0, sizeof *e);
   e->kind = kind;
+  e->pressure = -1;          /* (0.99.54: no pen, unless `withPen` says so: every finger that lifted was one) */
   if (kind >= UR_MOVE && kind <= UR_TEXT) e->time = g_evTime;
   if (kind == UR_MOVE) e->moveUs = g_evUs;
   return e;
@@ -250,9 +251,11 @@ static int pop(UrEvent *out) {
 static int g_mouse;          /* the pointer of the event being read is a mouse */
 static int g_meta;           /* ... and the keyboard's modifiers with it (AMETA_*) */
 
-/* An event's `meta`: the modifiers held, and 0x100 for a mouse or a pen
-   (no AMETA_ bit is 0x100). */
-static int pointerMeta(void) { return (g_meta & ~0x100) | (g_mouse ? 0x100 : 0); }
+static int g_penButton;      /* (0.99.54) the button on a pen's side held: 0x200 the first, 0x400 the other */
+
+/* An event's `meta`: the modifiers held, 0x100 for a mouse or a pen, 0x200 and 0x400 for a pen's
+   buttons (no AMETA_ bit is one of these). */
+static int pointerMeta(void) { return (g_meta & ~0x700) | (g_mouse ? 0x100 : 0) | g_penButton; }
 
 /* The pen of the event being read: pressure, tilt, azimuth, twist. */
 static float g_pen[4] = {-1, 0, 0, 0};
@@ -272,6 +275,8 @@ static void penOf(AInputEvent *ev, size_t i) {
   }
 }
 
+static int isPen(int tool) { return tool == AMOTION_EVENT_TOOL_TYPE_STYLUS || tool == AMOTION_EVENT_TOOL_TYPE_ERASER; }
+
 static void withPen(UrEvent *e) {
   e->pressure = g_pen[0]; e->tilt = g_pen[1]; e->azimuth = g_pen[2]; e->twist = g_pen[3];
 }
@@ -289,6 +294,32 @@ static void pushMove(int x, int y) {
   e->x = x; e->y = y;
   e->meta = pointerMeta();
   withPen(e);
+}
+
+/* (0.99.54) A pen's moves, each a move of its own, those between two frames too: a digitizer says where its pen
+   is two to four times as often as the screen is drawn, and joined into the last one a quick curve had corners.
+   With the queue filling up -- the app busy a good while -- they are joined, as a finger's are. */
+static void pushPenMoves(AInputEvent *ev, size_t i) {
+  size_t n = AMotionEvent_getHistorySize(ev);
+  int64_t us = g_evUs;
+  if (g.qLen + (int)n < QN / 2)
+    for (size_t h = 0; h < n; h++) {
+      g_evUs = AMotionEvent_getHistoricalEventTime(ev, h) / 1000;
+      UrEvent *e = push(UR_MOVE);
+      e->x = (int)(AMotionEvent_getHistoricalX(ev, i, h) - (float)g.surfX);
+      e->y = (int)(AMotionEvent_getHistoricalY(ev, i, h) - (float)g.surfY);
+      e->meta = pointerMeta();
+      withPen(e);
+      e->pressure = AMotionEvent_getHistoricalPressure(ev, i, h);
+      if (e->pressure < 0) e->pressure = 0;
+    }
+  g_evUs = us;
+  if (g.qLen < QN / 2) {
+    UrEvent *e = push(UR_MOVE);
+    e->x = (int)evX(ev, i); e->y = (int)evY(ev, i);
+    e->meta = pointerMeta();
+    withPen(e);
+  } else pushMove((int)evX(ev, i), (int)evY(ev, i));
 }
 
 static void pushResize(void) {
@@ -2202,6 +2233,12 @@ static int translate(AInputEvent *ev) {
   if (type == AINPUT_EVENT_TYPE_MOTION) {
     int action = AMotionEvent_getAction(ev);
     int a = action & AMOTION_EVENT_ACTION_MASK;
+    /* (0.99.54: Samsung's pen with its button held says down, up, move and cancel by numbers of its own) */
+    int buttonHeld = a >= 211 && a <= 214;
+    if (buttonHeld) {
+      static const int as[4] = {AMOTION_EVENT_ACTION_DOWN, AMOTION_EVENT_ACTION_UP, AMOTION_EVENT_ACTION_MOVE, AMOTION_EVENT_ACTION_CANCEL};
+      a = as[a - 211];
+    }
     /* a touch that comes down beside the picture -- a free window's title bar, its edges --:
      * not the app's, the whole of it; the window's own views take it (its buttons, a drag that
      * moves or sizes the window), as they do in other apps */
@@ -2230,11 +2267,37 @@ static int translate(AInputEvent *ev) {
       if (in) return 0;
     }
     int src = AInputEvent_getSource(ev);
-    int tool = AMotionEvent_getToolType(ev, 0);
+    /* (0.99.54: of the pointer that is pressed -- the pen's, where a palm lay on the screen before it) */
+    int at = g.pointerId >= 0 ? pointerIndex(ev) : 0;
+    int tool = AMotionEvent_getToolType(ev, at > 0 ? at : 0);
+    /* a pen that comes down beside a palm, or beside two of its fingers: the pen's from here on, what they
+       were at let go far away. (With nothing pressed too: a pen lifted and put down again while the hand
+       rests comes back before the hand in the list, its place the first) */
+    int penAt = 0;
+    if (a == AMOTION_EVENT_ACTION_POINTER_DOWN && (g.pointerId < 0 || !isPen(tool))) {
+      int k = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+      if (isPen(AMotionEvent_getToolType(ev, k))) {
+        g_mouse = 0;
+        g_penButton = 0;
+        if (g.g2) endGesture();
+        g.g2wait = 0;
+        if (g.pointerId >= 0) {
+          pushMove(-100000, -100000);
+          UrEvent *u = push(UR_UP);
+          u->x = -100000; u->y = -100000;
+          g.pointerId = -1;
+        }
+        penAt = k;
+        tool = AMotionEvent_getToolType(ev, k);
+        a = AMOTION_EVENT_ACTION_DOWN;
+      }
+    }
     /* a mouse, a touchpad or a pen: hovers, clicks, no drag-to-scroll */
-    g_mouse = tool == AMOTION_EVENT_TOOL_TYPE_MOUSE ||
-              tool == AMOTION_EVENT_TOOL_TYPE_STYLUS ||
+    g_mouse = tool == AMOTION_EVENT_TOOL_TYPE_MOUSE || isPen(tool) ||
               (src & AINPUT_SOURCE_MOUSE) == AINPUT_SOURCE_MOUSE;
+    /* (the buttons on a pen's side; before Android 6 they came as a mouse's second and third) */
+    int held = isPen(tool) ? AMotionEvent_getButtonState(ev) : 0;
+    g_penButton = buttonHeld || held & (0x20 | 0x02) ? 0x200 : held & (0x40 | 0x04) ? 0x400 : 0;
     /* the modifiers held with it: a Ctrl let go is let go for the wheel too */
     g_meta = AMotionEvent_getMetaState(ev);
     /* two fingers on the screen (not a mouse, not a pen): a gesture -- the
@@ -2290,9 +2353,9 @@ static int translate(AInputEvent *ev) {
     switch (a) {
     case AMOTION_EVENT_ACTION_DOWN: {
       settleComposed();
-      g.pointerId = AMotionEvent_getPointerId(ev, 0);
-      penOf(ev, 0);
-      int x = (int)evX(ev, 0), y = (int)evY(ev, 0);
+      g.pointerId = AMotionEvent_getPointerId(ev, penAt);
+      penOf(ev, penAt);
+      int x = (int)evX(ev, penAt), y = (int)evY(ev, penAt);
       int64_t t = AMotionEvent_getEventTime(ev) / 1000000;   /* when it happened */
       g.reshow = 1;
       int slop = g.density * 24 / 160;
@@ -2321,7 +2384,8 @@ static int translate(AInputEvent *ev) {
       int i = a == AMOTION_EVENT_ACTION_MOVE ? pointerIndex(ev) : 0;
       if (i >= 0) {
         penOf(ev, i);
-        pushMove((int)evX(ev, i), (int)evY(ev, i));
+        if (a == AMOTION_EVENT_ACTION_MOVE && isPen(tool)) pushPenMoves(ev, i);
+        else pushMove((int)evX(ev, i), (int)evY(ev, i));
       }
       return a == AMOTION_EVENT_ACTION_MOVE ? 1 : hoverHandled();
     }
@@ -2342,10 +2406,12 @@ static int translate(AInputEvent *ev) {
       if (i < 0) i = 0;
       int x = cancelled ? -100000 : (int)evX(ev, i);
       int y = cancelled ? -100000 : (int)evY(ev, i);
+      penOf(ev, i);
       if (!cancelled) pushMove(x, y);
       UrEvent *e = push(UR_UP);
       e->x = x; e->y = y; e->button = g.downButton;
       e->meta = pointerMeta();
+      withPen(e);
       g.pointerId = -1;
       return 1;
     }

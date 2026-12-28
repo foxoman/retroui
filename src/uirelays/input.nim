@@ -136,6 +136,8 @@ type
                            ## clockwise)
     twist*: float32        ## pen: turn about its own axis, degrees (-1: the
                            ## eraser end is in use)
+    penButton*: int8       ## (0.99.54) pen: the button on its side held: 1 the first,
+                           ## 2 the other; 0 none
     scale*: float32        ## GestureEvent: finger distance over that of the
                            ## last event (1 = unchanged)
     dx*, dy*: float32      ## GestureEvent: how far their middle moved.

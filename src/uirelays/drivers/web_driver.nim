@@ -16,7 +16,7 @@
 ## OpenGL ES 2 (`webgles`, the driver's `gpuProc`).
 
 import ../[coords, input, screen, services, access, waitinterrupt]
-import pixbuf, webgles
+import pixbuf, webgles, penaxes
 import std/[strutils, os]
 
 type
@@ -227,6 +227,10 @@ proc pushText(s: string) =
       if i >= s.len or (s[i].uint8 and 0xC0) != 0x80: break
     queue.add te
 
+proc penOf(e: var input.Event; w: WebEvent) =
+  ## (0.99.54: how a pen leans, in `dx` and `dy` in degrees; flags 4 its eraser end, 8 the button on its side)
+  if e.pen: setPen(e, w.pressure, w.dx, w.dy, 0, (w.flags and 4) != 0, (if (w.flags and 8) != 0: 1 else: 0))
+
 proc translate(w: WebEvent) =
   let mods = modsOf(w.mods)
   case w.kind
@@ -234,7 +238,9 @@ proc translate(w: WebEvent) =
     var e = input.Event(kind: MouseMoveEvent, x: w.x, y: w.y, hasMods: true, mods: mods,
                         fromMouse: (w.flags and 1) != 0, pen: (w.flags and 2) != 0,
                         pressure: w.pressure, time: int64(w.time), moveUs: int64(w.time * 1000))
-    if queue.len > 0 and queue[^1].kind == MouseMoveEvent:
+    e.penOf(w)
+    # (a pen's places are kept, each a move of its own: `pointerPath`)
+    if queue.len > 0 and queue[^1].kind == MouseMoveEvent and not (e.pen and queue.len < 256):
       if queue[^1].time > 0: e.time = queue[^1].time   # (the first's time, the latest's place)
       queue[^1] = e
     else: queue.add e
@@ -249,6 +255,7 @@ proc translate(w: WebEvent) =
                         x: w.x, y: w.y, button: b, hasMods: true, mods: mods,
                         fromMouse: (w.flags and 1) != 0, pen: (w.flags and 2) != 0,
                         pressure: w.pressure, time: int64(w.time))
+    e.penOf(w)
     if w.kind == weDown:
       let now = ticks()
       let near = max(4, 4 * winScale div 100)

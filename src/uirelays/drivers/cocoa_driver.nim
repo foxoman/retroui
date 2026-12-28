@@ -47,7 +47,7 @@ type
     button: cint
     buttons: cint
     clicks: cint
-    pen: cint                 ## 0 a mouse, 1 a tablet's pen, 2 its eraser end
+    pen: cint                 ## 0 a mouse, 1 a tablet's pen, 2 its eraser end; + 4 or 8: its side's button
     pressure: cfloat
     tiltX, tiltY: cfloat
     rotation: cfloat
@@ -397,7 +397,7 @@ proc translateNEEvent(ne: NEEvent; e: var input.Event) =
   else: discard
   if ne.pen != 0 and e.kind in {MouseDownEvent, MouseUpEvent, MouseMoveEvent}:
     # a tablet's pen: how it is held
-    penFromCocoa(e, ne.pressure, ne.tiltX, ne.tiltY, ne.rotation, ne.pen == 2)
+    penFromCocoa(e, ne.pressure, ne.tiltX, ne.tiltY, ne.rotation, (ne.pen and 3) == 2, ne.pen.int shr 2)
   e.window = ne.window.int
 
 proc cocoaPollEvent(e: var input.Event; flags: set[InputFlag]): bool =
