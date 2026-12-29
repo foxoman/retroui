@@ -35,10 +35,11 @@ these steps on a clean Linux, Windows and macOS at every push.)
 
 | Command | What it does |
 |---|---|
-| `retrokit new NAME --kind:K` | a folder with `NAME.nim`, `NAME.nimble` (`nimble run`, `small`, `tiny`, `apk`, `web`) and an icon |
+| `retrokit new NAME --kind:K` | a folder with `NAME.nim`, `NAME.nimble` (`nimble run`, `fast`, `small`, `tiny`, `apk`, `web`) and an icon |
 | `retrokit check app.nim` | the app looked over: its source for sizes wrong on a phone and old names (`--fix` mends them), then its window, as a desktop's, in the dark and a phone's, for words cut or too pale, controls with no name or too small for a finger |
 | `retrokit doctor` | checks Nim, the C compiler, the screen libraries, the Android tools, what Retro Designer needs, and says how to fix what is missing |
 | `retrokit run app.nim` | builds in release mode and runs it |
+| `retrokit fast app.nim` | the build to hand out: for speed, as one program (link-time optimization) -- frames a quarter faster, a little smaller, a little longer to build; `--pgo`: taught by a run of the app |
 | `retrokit small app.nim` | the smallest build (optimized for size, stripped), and its size; `--why`: what each module adds to it |
 | `retrokit tiny app.nim` | under a megabyte: the looks you list (`--looks:classic`), the system's font, the processor's drawing; `--gpu`: the graphics card's too, 0.4 MB more ([Sizes](speed-and-size.md)) |
 | `retrokit apk app.nim` | an Android APK (the `retroapk` tool, below); `--tiny`: Hello in 0.7 MB |
@@ -100,7 +101,8 @@ Every task builds with what `nimble install` brought: the APK tasks need
 no Android NDK -- `retroapk` carries Android's headers and libraries (1.3 MB,
 unpacked once into `~/.retro/android-sysroot`) and builds with a clang that
 has lld, or zig; with neither they fetch the NDK once (about 700 MB, into
-`~/.retro/ndk`; `nimble ndk` does it now, `ANDROID_NDK_HOME` uses yours), sign with a key made for you in
+`~/.retro/ndk`; `nimble ndk` does it now, `ANDROID_NDK_HOME` names yours, taken where an app wants more than
+`retroapk` carries), sign with a key made for you in
 `~/.retro/android` (`RETRO_KEYS` another folder), and need no Java, Gradle, SDK, OpenSSL or apksigner. In
 Termux the compiler is installed with `pkg` the first time.
 

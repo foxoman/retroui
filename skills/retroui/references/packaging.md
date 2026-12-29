@@ -1,9 +1,18 @@
 # Build and package
 
-(Retro Nim UI 0.99.56 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.57 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
+
+## New in 0.99.57
+
+- An APK with GeckoView: `retroapk` says "the engine's script mended: a closed page's memory comes back" as it puts `omni.ja` in (Firefox
+  162's window script takes its listeners back; an engine that does it itself goes in as it is). Nothing to do.
+- `retrokit fast app.nim` / `nimble fast`: the build to ship on a computer.
+- `retroapk` builds with Clang, lld and the Android files it carries even where an NDK is (GitHub's machines). An app with C++ or `-lOpenSLES`
+  goes to that NDK by itself, and says so; `--toolchain:ndk` for it from the start, `--toolchain:clang` for never. On GitHub:
+  `sudo apt-get install -y clang lld llvm` before it.
 
 ## New in 0.99.56
 

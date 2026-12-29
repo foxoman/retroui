@@ -6011,6 +6011,10 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       tapAt = true
       ui.redraw = true
     if not ui.mouseDown and not hit.clicked and tapFocus == id: tapFocus = 0
+  # (0.99.57: a finger moves the lines of a box that has more than it shows, whether the keys are in it or not --
+  # the caret goes where it taps, a word is taken by a second tap or a long press)
+  let fingerPans = finger() and multi and maxOff > 0 and ui.clicks < 2 and wordSel.id != id
+  if fingerPans and hit.focused and focusBefore == id and hit.clicked: tapAt = true
   st.caret = clamp(st.caret, 0, s.len)
   st.anchor = clamp(st.anchor, 0, s.len)
   let focusedNow = hit.focused and enabled
@@ -6025,7 +6029,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     let g = lineGeo(s, vl[ln].a, vl[ln].b, pass, tx, inner.w - 6)
     hitOf(s, vl, ln, ui.mx - (g.left - st.scrollX), pass, g)
   if focusedNow:
-    ui.takesText = true
+    ui.takesText = not readOnly           # (0.99.57: no phone's keyboard for what is only read)
     ui.editsText = true
     if multi: ui.takesEnter = true
     # (a phone's keyboard for it: a password's, what the app asked, else letters)
@@ -6038,6 +6042,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       st.caret = hitIndex(st)
       st.anchor = st.caret
       moved = true
+    elif fingerPans: discard
     elif ui.active == id and ui.pressed:
       let i = hitIndex(st)
       st.caret = i

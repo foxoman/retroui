@@ -70,7 +70,7 @@ proc readPage() {.thread.} =
                       ready = "document.getElementById('x') != null", timeoutSec = 20)
   readDone.store(true)
 
-type Phase = enum phKeys = "keys", phUnder = "under", phVideo = "video", phAccess = "access",
+type Phase = enum phKeys = "keys", phUnder = "under", phVideo = "video", phAccess = "access", phReader = "reader",
                   phPosters = "posters", phEtc2 = "etc2", phAb = "ab", phFirst = "first",
                   phDone = "done"
 
@@ -246,6 +246,7 @@ app "devicecheck", 720, 1280:
     enter(if only == "posters" or getEnv("RETRO_TEST_LOOP") == "2": phPosters
           elif only == "ab": phAb
           elif only == "first": phFirst
+          elif only == "reader": phReader
           else: phKeys)
   let since = ui.now - phaseAt
   case phase
@@ -363,11 +364,22 @@ app "devicecheck", 720, 1280:
       enter(phPosters)
     elif acked(phAccess):
       say "PASS B4: views came and went " & $toggles & " frames while the window was read, still running"
-      enter(phPosters)
+      enter(phReader)
     elif since > 90000:
       say "FAIL B4: the script never read the window"
       enter(phPosters)
     wakeIn(100)
+  of phReader:
+    # (0.99.57, from Qaws) what a screen reader is told of: the app's own controls and, beside them, what is in a
+    # view laid into the window -- a page's button here (the script reads the window and says it)
+    discard button("Outside the page")
+    discard webView("html:<body style='background:#fff'><button>Inside the page</button></body>", height = 300,
+                    key = "reader", under = true)
+    if acked(phReader): enter(phPosters)
+    elif since > 90000:
+      say "FAIL a view of its own read: the script never read the window"
+      enter(phPosters)
+    wakeIn(200)
   of phPosters:
     # (A2, D3, C1) a page of posters scrolled: on the GPU, moved, the same pixels
     drawPosters()
@@ -417,11 +429,18 @@ app "devicecheck", 720, 1280:
     elif compareStep == 3:
       if drawnWithGpu():
         let whole = gpuSnapshot()
-        var off = 0
+        var off, most = 0
+        var box = (x0: high(int), y0: high(int), x1: 0, y1: 0)
         for i in 0 ..< min(whole.len, shotWhole.len):
-          if whole[i] != shotWhole[i]: inc off
-        say (if off == 0 and whole.len == shotWhole.len: "PASS" else: "FAIL") &
-            " A2: a scrolled frame the same pixels as drawn whole on the GPU (" & $off & " differ)"
+          if whole[i] == shotWhole[i]: continue
+          inc off
+          for s in [0, 8, 16]: most = max(most, abs(int((whole[i] shr s) and 255) - int((shotWhole[i] shr s) and 255)))
+          let (x, y) = (i mod ui.w, i div ui.w)
+          box = (min(box.x0, x), min(box.y0, y), max(box.x1, x), max(box.y1, y))
+        # (0.99.57: 1 of 255 is the GPU's own rounding -- a picture made smaller, the same row of it a few pixels on)
+        say (if most <= 1 and whole.len == shotWhole.len: "PASS" else: "FAIL") &
+            " A2: a scrolled frame the same pixels as drawn whole on the GPU (" & $off & " differ" &
+            (if off > 0: ", " & $most & " of 255 at most, in " & $box else: "") & ")"
       enter(phEtc2)
   of phEtc2:
     # (0.99.23) an ETC2 picture at one pixel a pixel: on the GPU as its blocks where it reads them

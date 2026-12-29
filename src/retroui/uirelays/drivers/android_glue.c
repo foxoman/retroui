@@ -681,6 +681,14 @@ static void JNICALL nativeCompose(JNIEnv *env, jclass cls, jstring s, jint caret
 static int64_t backKeyAt = 0;         /* the press taken from the input, not let go yet (its time, ns) */
 static int64_t backToldAt = 0;        /* when the listener spoke last */
 static int backTold = 0;              /* its press passed on, its letting go to come */
+static int backLeft = 0;              /* (0.99.57) no listener now: Android has Back (`setBackPreview`), its key too */
+
+static void JNICALL nativeBackLeft(JNIEnv *env, jclass cls, jboolean left) {
+  (void)env; (void)cls;
+  pthread_mutex_lock(&g.mu);
+  backLeft = left ? 1 : 0;
+  pthread_mutex_unlock(&g.mu);
+}
 
 static int64_t monotonicNs(void) {
   struct timespec t;
@@ -709,7 +717,7 @@ static int backOfInput(int down, int64_t at, int repeat) {
   if (at <= 0) at = monotonicNs();
   pthread_mutex_lock(&g.mu);
   if (down) {
-    pass = repeat == 0 && at > backToldAt;   /* (held down it is one Back too) */
+    pass = !backLeft && repeat == 0 && at > backToldAt;   /* (held down it is one Back too) */
     if (pass) backKeyAt = at;
   } else {
     pass = backKeyAt != 0;
@@ -915,6 +923,10 @@ static void registerNatives(JNIEnv *env, jobject activity) {
     { "nativeConfigured", "(I)V", (void *)nativeConfigured },
   };
   if (!service && (*env)->RegisterNatives(env, cls, mc, 1) != 0) jniFailed(env);   /* (an activity without it) */
+  JNINativeMethod mb[] = {
+    { "nativeBackLeft", "(Z)V", (void *)nativeBackLeft },
+  };
+  if (!service && (*env)->RegisterNatives(env, cls, mb, 1) != 0) jniFailed(env);   /* (an activity without it) */
   JNINativeMethod ms1[] = {
     { "nativeSaid", "()I", (void *)nativeSaid },
   };
@@ -2210,9 +2222,10 @@ static int passZone(const AInputEvent *ev) {
 
 /* A mouse's or a pen's hover, the app's and the window's views' too when the activity shows the
  * app's pointer (uirelays_pointer): Android shows the pointer of the view under it, and finds it
- * as the moves go through them. A finger's hover (a screen reader's exploring) stays the app's. */
-static int hoverHandled(void) {
-  return (g.pointerMethod && g_mouse) ? 0 : 1;
+ * as the moves go through them. (0.99.57) A finger's hover too: a screen reader's exploring, which the picture's
+ * view tells it of (RetroAccess.hover). */
+static int hoverHandled(int finger) {
+  return finger || (g.pointerMethod && g_mouse) ? 0 : 1;
 }
 
 /* Game controllers (an InputDevice that is a gamepad or a joystick): their sticks, triggers and
@@ -2446,7 +2459,7 @@ static int translate(AInputEvent *ev) {
     }
     case AMOTION_EVENT_ACTION_HOVER_EXIT:       /* the mouse left the window */
       pushMove(-100000, -100000);
-      return hoverHandled();
+      return hoverHandled(tool == AMOTION_EVENT_TOOL_TYPE_FINGER);
     case AMOTION_EVENT_ACTION_MOVE:
     case AMOTION_EVENT_ACTION_HOVER_ENTER:
     case AMOTION_EVENT_ACTION_HOVER_MOVE: {
@@ -2456,7 +2469,7 @@ static int translate(AInputEvent *ev) {
         if (a == AMOTION_EVENT_ACTION_MOVE && isPen(tool)) pushPenMoves(ev, i);
         else pushMove((int)evX(ev, i), (int)evY(ev, i));
       }
-      return a == AMOTION_EVENT_ACTION_MOVE ? 1 : hoverHandled();
+      return a == AMOTION_EVENT_ACTION_MOVE ? 1 : hoverHandled(tool == AMOTION_EVENT_TOOL_TYPE_FINGER);
     }
     case AMOTION_EVENT_ACTION_POINTER_UP: {
       int i = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>

@@ -109,6 +109,23 @@ to be tried is listed at the end.
   every system below.
 - **Tested**: `test_androidaudit`; the sizes on a phone: not tried here.
 
+### High -- a view laid into the window was not there for TalkBack (0.99.57, from Qaws)
+
+- **What**: a web page, a film or a map an app shows could not be reached with TalkBack: the window's
+  answer named the kit's own controls and no other view.
+- **Why**: accessibility -- all of the screen can be explored and read.
+- **Fix**: each view laid into the window is a child of the kit's node for it, told anew as views come
+  and go; a finger exploring over one is handed to it. A sheet of the app's own over the page is a dialog
+  to it.
+- **Tested**: `tests/android/devicecheck.sh`'s reader phase: a page's button and the kit's in one tree. A small
+  screen reader of the test's own on Android 11, a finger over each: both said. TalkBack itself: not tried here.
+
+### High -- one Back of Android's was the app's too (0.99.57)
+
+- **What**: on Android 16, Back at an app's first page went to Android, and the app heard of it as well.
+- **Fix**: the key that follows a Back left to Android is not the app's.
+- **Tested**: `tests/android_mock`; the audit in GitHub's emulators.
+
 ### Medium -- the mouse's pointer
 
 - **What**: with a mouse or a touchpad -- a tablet's keyboard cover, DeX, Android's desktop
@@ -116,8 +133,8 @@ to be tried is listed at the end.
 - **Why**: adaptive -- a desktop's experience: pointers, keys, tips.
 - **Fix**: the kit's pointer given to the activity (Android 7 on) -- on a touch screen too, while
   a mouse is over the window --; a mouse's moves go through the window's views too, as Android
-  shows the pointer of the view under it. A finger's (a screen reader exploring) stays the app's
-  alone.
+  shows the pointer of the view under it. A finger's (a screen reader exploring) stayed the app's
+  alone until 0.99.57 (above).
 - **Tested**: the sources; with a mouse: not tried here.
 
 ### Low -- left as they are

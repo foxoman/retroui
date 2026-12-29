@@ -71,8 +71,8 @@ check "\"pointer\", \"(I)V\"" in glue and "uirelays_pointer" in glue and
       "the driver's cursor reaches the activity's pointer"
 check "(not ui.touch or ui.hovering)" in core,
       "a touch screen's mouse sets the pointer too (Android is a touch screen with a mouse on it)"
-check "hoverHandled()" in glue and "g.pointerMethod && g_mouse" in glue,
-      "a mouse's hover goes through the window's views too (they show the pointer); a finger's stays the app's"
+check "finger || (g.pointerMethod && g_mouse) ? 0 : 1" in glue,
+      "a mouse's hover goes through the window's views too (they show the pointer), a finger's as well: a screen reader's"
 
 # ---- what other apps can start it with -------------------------------------------------------------------
 

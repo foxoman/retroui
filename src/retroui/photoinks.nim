@@ -144,31 +144,49 @@ proc ensurePrintTable() =
       printGen = inkGen
       atomicStoreN(addr printReady, true, ATOMIC_RELEASE)
 
+const printAt = block:
+  # (an ink's amount: the step of the table under it, and how far to the next, of 255)
+  var a: array[256, tuple[at, part: uint32]]
+  for v in 0 .. 255:
+    let i = min(v * (M4 - 1) div 255, M4 - 2)
+    a[v] = (uint32(i), uint32(v * (M4 - 1) - i * 255))
+  a
+
 proc printedFast*(c, m, y, k: int): uint32 =
   ## `printed`, read from a table (for whole pictures of inks; from any thread).
   ensurePrintTable()
-  let v = [clamp(c, 0, 255) * (M4 - 1), clamp(m, 0, 255) * (M4 - 1), clamp(y, 0, 255) * (M4 - 1),
-           clamp(k, 0, 255) * (M4 - 1)]
-  var i0: array[4, int]
-  var f: array[4, float]
-  for j in 0 .. 3:
-    i0[j] = min(v[j] div 255, M4 - 2)
-    f[j] = (v[j] - i0[j] * 255) / 255
-  var acc = [0.0, 0.0, 0.0]
-  for corner in 0 .. 15:
-    var w = 1.0
-    var idx = 0
-    for j in 0 .. 3:
-      let bit = (corner shr j) and 1
-      w *= (if bit == 1: f[j] else: 1 - f[j])
-      idx = idx * M4 + i0[j] + bit
-    if w <= 0: continue
-    let q = printTable[idx]
-    acc[0] += float((q shr 16) and 255) * w
-    acc[1] += float((q shr 8) and 255) * w
-    acc[2] += float(q and 255) * w
-  0xFF000000'u32 or (uint32(clamp(int(acc[0] + 0.5), 0, 255)) shl 16) or
-    (uint32(clamp(int(acc[1] + 0.5), 0, 255)) shl 8) or uint32(clamp(int(acc[2] + 0.5), 0, 255))
+  # (0.99.57: between the table's sixteen nearest, an ink at a time and in whole numbers, 255 parts each: exact --
+  # 255 x 255 x 255 x 255 is odd, so nothing lies in the middle between two colors)
+  let (c0, fc) = printAt[clamp(c, 0, 255)]
+  let (m0, fm) = printAt[clamp(m, 0, 255)]
+  let (y0, fy) = printAt[clamp(y, 0, 255)]
+  let (k0, fk) = printAt[clamp(k, 0, 255)]
+  let t = cast[ptr UncheckedArray[uint32]](addr printTable[((int(c0) * M4 + int(m0)) * M4 + int(y0)) * M4 + int(k0)])
+  template mix(a, b: uint64; f: uint32): uint64 = a * uint64(255 - f) + b * uint64(f)
+  # (red and blue in the halves of one number, green in another: two steps are 24 bits each)
+  template wide(v, mask: uint32): uint64 = uint64(v and 255) or (uint64((v and mask) shr 16) shl 32)
+  template two(at: int; sh: int; mask: uint32): uint64 =
+    let a = t[at] shr sh
+    let b = t[at + 1] shr sh
+    let a2 = t[at + M4] shr sh
+    let b2 = t[at + M4 + 1] shr sh
+    mix(mix(wide(a, mask), wide(b, mask), fk), mix(wide(a2, mask), wide(b2, mask), fk), fy)
+  const One = 255'u64 * 255 * 255 * 255
+  template ended(a, b, a2, b2: uint64): uint32 =
+    # (the last two steps: 40 bits, one color)
+    uint32((mix(mix(a, b, fm), mix(a2, b2, fm), fc) * 2 + One) div (2 * One))
+  const (Sm, Sc) = (M4 * M4, M4 * M4 * M4)
+  let r0 = two(0, 0, 0xFF0000'u32)
+  let r1 = two(Sm, 0, 0xFF0000'u32)
+  let r2 = two(Sc, 0, 0xFF0000'u32)
+  let r3 = two(Sc + Sm, 0, 0xFF0000'u32)
+  let g0 = two(0, 8, 0'u32)
+  let g1 = two(Sm, 8, 0'u32)
+  let g2 = two(Sc, 8, 0'u32)
+  let g3 = two(Sc + Sm, 8, 0'u32)
+  const Low = 0xFFFFFFFF'u64
+  0xFF000000'u32 or (ended(r0 shr 32, r1 shr 32, r2 shr 32, r3 shr 32) shl 16) or (ended(g0, g1, g2, g3) shl 8) or
+    ended(r0 and Low, r1 and Low, r2 and Low, r3 and Low)
 
 proc blackFor(r, g, b: float; how: BlackGeneration): float =
   ## How much black a color (0..1, sRGB) takes.

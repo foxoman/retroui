@@ -91,18 +91,19 @@ sdk=$(adb shell getprop ro.build.version.sdk < /dev/null 2>/dev/null | tr -d '\r
 # few seconds into this check, 0.99.32 to 0.99.34, "adb: could not connect"; the newer ones'
 # Vulkan runs it)
 oldemu=0
+more=""; [ -n "${ONLY:-}" ] && more="--es RETRO_DEVICECHECK_ONLY $ONLY"      # (0.99.57: ONLY=reader: that phase alone)
 [ "$emu" = 1 ] && [ "${sdk:-99}" -le 30 ] && oldemu=1
 if [ $oldemu -eq 1 ]; then
   echo "devicecheck: Android $sdk's emulator: by OpenGL ES, not Vulkan"
   adb shell am start -W -n "$act" --es RETRO_GPU 1 --es RETRO_GPU_API gl --es RETRO_DEVICECHECK_VIDEO 0 \
-    < /dev/null > /dev/null 2>&1
+    $more < /dev/null > /dev/null 2>&1
 elif [ "$emu" = 1 ]; then
-  adb shell am start -W -n "$act" --es RETRO_GPU 1 --es RETRO_DEVICECHECK_VIDEO 0 < /dev/null > /dev/null 2>&1
+  adb shell am start -W -n "$act" --es RETRO_GPU 1 --es RETRO_DEVICECHECK_VIDEO 0 $more < /dev/null > /dev/null 2>&1
 else
-  adb shell am start -W -n "$act" --es RETRO_GPU 1 < /dev/null > /dev/null 2>&1
+  adb shell am start -W -n "$act" --es RETRO_GPU 1 $more < /dev/null > /dev/null 2>&1
 fi
 extra=""
-looked=0; resized=0; asked=0; gone=0; was=""; start=$(date +%s)
+looked=0; resized=0; asked=0; readers=0; gone=0; was=""; start=$(date +%s)
 for i in $(seq 1 400); do
   finished && break
   # (0.99.35: each phase said as it comes, the seconds since the start -- the log then shows where
@@ -156,6 +157,29 @@ FAIL B5/E2/B6: #$color on the screen ($got pixels, $least at least)"; fi
         done
         asked=1
         ack access
+      fi ;;
+    reader)
+      if [ $readers -eq 0 ]; then
+        # (a page makes its tree when it is first asked for one: a few readings until it is there)
+        readers=1
+        out="" in=""
+        for k in 1 2 3 4 5 6 7 8; do
+          sleep 1
+          adb shell uiautomator dump /data/local/tmp/devicecheck.xml < /dev/null > /dev/null 2>&1
+          seen=$(adb shell cat /data/local/tmp/devicecheck.xml < /dev/null 2>/dev/null)
+          # (an emulator with no KVM takes more than the five seconds Android waits: told to wait)
+          at=$(echo "$seen" | sed -n 's/.*text="Wait"[^>]*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' |
+               awk '{ print int(($1 + $3) / 2), int(($2 + $4) / 2) }')
+          [ -n "$at" ] && adb shell input tap $at < /dev/null
+          case "$seen" in *"Outside the page"*) out=' ' ;; esac
+          case "$seen" in *"Inside the page"*) in=' ' ;; esac
+          [ -n "$out" ] && [ -n "$in" ] && break
+        done
+        if [ -n "$out" ] && [ -n "$in" ]; then extra="$extra
+PASS a screen reader is told of the app's controls and of what is in a view of its own beside them"
+        else extra="$extra
+FAIL a screen reader: the app's control ${out:-not }told of, the page's ${in:-not }told of"; fi
+        ack reader
       fi ;;
   esac
   sleep 1

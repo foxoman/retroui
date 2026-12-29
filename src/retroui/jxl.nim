@@ -1616,20 +1616,24 @@ proc invHSqueeze(img: var MImage; c, rc: int) =
   if res.w == 0: return
   if chin.w != cdiv(chin.w + res.w, 2) or chin.h != res.h: fail("damaged JPEG XL (squeeze)")
   var o = newChannel(chin.w + res.w, chin.h, chin.hshift - 1, chin.vshift)
+  let (cw, rw) = (chin.w, res.w)
+  if chin.px.len < cw * chin.h or res.px.len < rw * chin.h: fail("damaged JPEG XL (squeeze)")
   for y in 0 ..< chin.h:
-    let ri = y * res.w
-    let ai = y * chin.w
-    let oi = y * o.w
-    for x in 0 ..< res.w:
-      let diffMinusTendency = int64(res.px[ri + x])
-      let avg = int64(chin.px[ai + x])
-      let nextAvg = if x + 1 < chin.w: int64(chin.px[ai + x + 1]) else: avg
-      let left = if x > 0: int64(o.px[oi + 2 * x - 1]) else: avg
-      let diff = diffMinusTendency + smoothTendency(left, avg, nextAvg)
+    # (0.99.57: a row at a time, their lengths known: the size checked above)
+    let rp = cast[ptr UncheckedArray[int32]](addr res.px[y * rw])
+    let ap = cast[ptr UncheckedArray[int32]](addr chin.px[y * cw])
+    let op = cast[ptr UncheckedArray[int32]](addr o.px[y * o.w])
+    var avg = int64(ap[0])
+    var left = avg
+    for x in 0 ..< rw:
+      let nextAvg = if x + 1 < cw: int64(ap[x + 1]) else: avg
+      let diff = int64(rp[x]) + smoothTendency(left, avg, nextAvg)
       let A = avg + diff div 2
-      o.px[oi + 2 * x] = int32(A)
-      o.px[oi + 2 * x + 1] = int32(A - diff)
-    if (o.w and 1) == 1: o.px[oi + o.w - 1] = chin.px[ai + chin.w - 1]
+      op[2 * x] = int32(A)
+      left = A - diff
+      op[2 * x + 1] = int32(left)
+      avg = nextAvg
+    if (o.w and 1) == 1: op[o.w - 1] = ap[cw - 1]
   img.ch[c] = move o
 
 proc invVSqueeze(img: var MImage; c, rc: int) =
@@ -1639,15 +1643,23 @@ proc invVSqueeze(img: var MImage; c, rc: int) =
   if chin.h != cdiv(chin.h + res.h, 2) or chin.w != res.w: fail("damaged JPEG XL (squeeze)")
   var o = newChannel(chin.w, chin.h + res.h, chin.hshift, chin.vshift - 1)
   let w = chin.w
+  if w == 0:
+    img.ch[c] = move o
+    return
+  if chin.px.len < w * chin.h or res.px.len < w * res.h: fail("damaged JPEG XL (squeeze)")
   for y in 0 ..< res.h:
+    let rp = cast[ptr UncheckedArray[int32]](addr res.px[y * w])
+    let ap = cast[ptr UncheckedArray[int32]](addr chin.px[y * w])
+    let next = cast[ptr UncheckedArray[int32]](addr chin.px[min(y + 1, chin.h - 1) * w])
+    let above = if y > 0: cast[ptr UncheckedArray[int32]](addr o.px[(2 * y - 1) * w]) else: ap
+    let o0 = cast[ptr UncheckedArray[int32]](addr o.px[2 * y * w])
+    let o1 = cast[ptr UncheckedArray[int32]](addr o.px[(2 * y + 1) * w])
     for x in 0 ..< w:
-      let avg = int64(chin.px[y * w + x])
-      let nextAvg = if y + 1 < chin.h: int64(chin.px[(y + 1) * w + x]) else: avg
-      let top = if y > 0: int64(o.px[(2 * y - 1) * w + x]) else: avg
-      let diff = int64(res.px[y * w + x]) + smoothTendency(top, avg, nextAvg)
+      let avg = int64(ap[x])
+      let diff = int64(rp[x]) + smoothTendency(int64(above[x]), avg, int64(next[x]))
       let v = avg + diff div 2
-      o.px[2 * y * w + x] = int32(v)
-      o.px[(2 * y + 1) * w + x] = int32(v - diff)
+      o0[x] = int32(v)
+      o1[x] = int32(v - diff)
   if (o.h and 1) == 1:
     let y = chin.h - 1
     for x in 0 ..< w: o.px[2 * y * w + x] = chin.px[y * w + x]

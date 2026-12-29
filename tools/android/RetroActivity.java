@@ -217,6 +217,10 @@ public class RetroActivity extends NativeActivity {
   private static Object appBack, appBackAt;
   private static boolean appBackOff;
 
+  /** (0.99.57) Back is Android's now: a press of it as a key, which Android 16 hands to the app's input as well, is
+   *  not the app's too. */
+  static native void nativeBackLeft(boolean left);
+
   void backTakes(final boolean takes) {
     if (Build.VERSION.SDK_INT < 34) return;
     runOnUiThread(new Runnable() {
@@ -228,6 +232,7 @@ public class RetroActivity extends NativeActivity {
           if (takes) d.getMethod("registerOnBackInvokedCallback", int.class, cb).invoke(appBackAt, 0, appBack);
           else d.getMethod("unregisterOnBackInvokedCallback", cb).invoke(appBackAt, appBack);
           appBackOff = !takes;
+          nativeBackLeft(!takes);
         } catch (Throwable t) { }
       }
     });
@@ -348,6 +353,14 @@ public class RetroActivity extends NativeActivity {
    *  after every layout -- a title bar over it, the bars beside it) */
   private void watchPicture(SurfaceView sv) {
     RetroDevice.listenDrops(this, sv);
+    // (0.99.57: a finger exploring with a screen reader on: the native side leaves its hover to the views)
+    sv.setOnHoverListener(new View.OnHoverListener() {
+      public boolean onHover(View v, android.view.MotionEvent e) {
+        return e.getToolType(0) == android.view.MotionEvent.TOOL_TYPE_FINGER &&
+            (e.getSource() & android.view.InputDevice.SOURCE_TOUCHSCREEN) == android.view.InputDevice.SOURCE_TOUCHSCREEN &&
+            RetroAccess.hover(e);
+      }
+    });
     sv.getViewTreeObserver().addOnGlobalLayoutListener(
         new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
           public void onGlobalLayout() {

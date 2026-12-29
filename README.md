@@ -52,6 +52,7 @@ cd myapp && nimble run
 | `retrokit run --watch app.nim` | builds again and shows the new window on every save |
 | `retrokit check app.nim` | your app looked over, on a desktop and a phone: words cut or pale, sizes wrong, controls with no name; `--fix` |
 | `retrokit designer app.nim` | your file's windows drawn with the real controls: drag, drop, set, and the same file is written |
+| `retrokit fast app.nim` | the build to hand out: a quarter faster than `run`'s |
 | `retrokit small app.nim` | the smallest full build; `retrokit tiny app.nim` smaller still |
 | `retrokit apk app.nim`, `aab` | Android, from any system, with no SDK, NDK, Gradle or Java |
 | `retrokit web app.nim` | a web page that installs and works offline |

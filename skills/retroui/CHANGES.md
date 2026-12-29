@@ -3,6 +3,19 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.57 (the CPU's drawing faster, closed web pages let go of)
+
+- Nothing to change in an app. Build it again.
+- **Apps with GeckoView** (`retro_geckoview` 0.5): a closed page stays in memory no more, 0.3 MB each. The engine's own script is mended as
+  `retroapk` makes the APK; drop a script of your own that did it, and any code that let go of delegates after `webClose`.
+- **Android, screen readers**: a view your glue lays into the window (`RetroGlue.view`, `glueView`, `videoView`) is found by TalkBack. Drop a node of
+  your own that stood for it.
+- `editArea(log, lines = -1, readOnly = true)`: a finger scrolls it and no keyboard comes up. No page of labels in its place.
+- `gpuAtlasSides()` beside `gpuAtlasMost`: how big the GPU's textures of letters are now.
+- **`retroapk`** no longer takes the NDK because it is there: Clang with lld and its own files first. An app with C++ or another library of
+  Android's is built with the NDK by itself (packaging.md).
+- `retrokit fast app.nim` (or `nimble fast` in an app made by `retrokit new`) for the build you ship: a quarter faster frames.
+
 ## 0.99.56 (phones that fold, Xcode 27, the GPU's memory)
 
 - **Android 16**: build your app again. One press of the Back button was two there: a dialog and the app closed together.

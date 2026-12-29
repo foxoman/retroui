@@ -35,6 +35,7 @@ on:
 
 env:
   NIM_VERSION: "2.4.4"
+  RETRO_ANDROID_TOOLCHAIN: clang        # (0.99.57: the Android files retroapk carries, not the runner's NDK)
 
 jobs:
   android:
@@ -55,6 +56,7 @@ jobs:
           nim-version: ${{ env.NIM_VERSION }}
       - name: The live check's APK (arm64, for phones)
         run: |
+          sh tools/apt.sh clang lld llvm
           nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
           build/retroapk tests/live/livecheck.nim --abi:arm64-v8a --debuggable \
             --id:org.retro.livecheck --name:Livecheck --nim:--path:src -o:build/livecheck.apk
@@ -95,6 +97,7 @@ jobs:
           nim-version: ${{ env.NIM_VERSION }}
       - name: The device check's APK (arm64, a Game Loop test)
         run: |
+          sh tools/apt.sh clang lld llvm
           nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
           build/retroapk tests/android/devicecheck.nim --abi:arm64-v8a --game-loop \
             --id:org.retro.devicecheck --name:Devicecheck --nim:--path:src -o:build/devicecheck.apk

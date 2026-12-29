@@ -247,13 +247,21 @@ proc unpredict(t: var seq[byte]): seq[byte] =
   ## (each byte stored as the difference from the one before; the bytes of
   ## even places first, then the odd: put back)
   let n = t.len
-  for i in 1 ..< n: t[i] = byte((int(t[i - 1]) + int(t[i]) - 128) and 255)
+  if n == 0: return
+  let s = cast[ptr UncheckedArray[byte]](addr t[0])
+  var sum = uint32(s[0])
+  for i in 1 ..< n:
+    sum += uint32(s[i]) + 128'u32            # (128 more or less: the same byte)
+    s[i] = byte(sum and 255)
   result = newSeqUninit[byte](n)
   let half = (n + 1) div 2
+  let even = cast[ptr UncheckedArray[byte]](addr t[0])
+  let odd = cast[ptr UncheckedArray[byte]](addr s[half])
+  let d = cast[ptr UncheckedArray[byte]](addr result[0])
   for i in 0 ..< n div 2:
-    result[2 * i] = t[i]
-    result[2 * i + 1] = t[half + i]
-  if (n and 1) == 1: result[n - 1] = t[half - 1]
+    d[2 * i] = even[i]
+    d[2 * i + 1] = odd[i]
+  if (n and 1) == 1: d[n - 1] = even[half - 1]
 
 proc predict(raw: openArray[byte]): seq[byte] =
   let n = raw.len
@@ -985,9 +993,10 @@ proc scatter(h: Header; tg: seq[Target]; raw: ptr UncheckedArray[byte]; rawLen: 
                 o.px[q + 1] = v
                 o.px[q + 2] = v
             elif c.kind == 1:
-              for x in a .. b:
-                let at = p + (x - x0) * 2
-                o.px[(row + x) * 4 + t.slot] = halfToFloat(uint16(raw[at]) or (uint16(raw[at + 1]) shl 8))
+              if a <= b:
+                let src = cast[ptr UncheckedArray[byte]](addr raw[p + (a - x0) * 2])
+                let dst = cast[ptr UncheckedArray[float32]](addr o.px[(row + a) * 4 + t.slot])
+                for i in 0 .. b - a: dst[4 * i] = halfToFloat(uint16(src[2 * i]) or (uint16(src[2 * i + 1]) shl 8))
             else:
               for x in a .. b: o.px[(row + x) * 4 + t.slot] = sampleAt(raw, p + (x - x0) * sz, c.kind)
       p += n * sz

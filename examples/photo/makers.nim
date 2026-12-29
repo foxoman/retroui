@@ -366,7 +366,7 @@ proc patternArt(d: Doc): tuple[px: seq[uint32]; w, h: int] =
   ## (the art made a pattern: the current layer's pixels where it has some -- shapes as drawn)
   let L = d.current
   if L.px.len != d.w * d.h: return
-  let r = d.layerBox(L)
+  let r = intersect(d.layerBox(L), d.bounds)     # (0.99.57: a line of type moved past the edge: what is on the canvas)
   if r.w <= 0 or r.h <= 0: return
   result.w = r.w
   result.h = r.h

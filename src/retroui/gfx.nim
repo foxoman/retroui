@@ -3754,8 +3754,10 @@ proc rfillShown(x, y, w, h: int; c: uint32; clip: Rect) =
     return
   let r = intersect(rect(x, y, w, h), clip)
   let p = fbPtr()
+  let stride = fbW
   for yy in r.y ..< r.y + r.h:
-    for xx in r.x ..< r.x + r.w: p[yy * fbW + xx] = blend(p[yy * fbW + xx], c or 0xFF000000'u32, shows)
+    let row = cast[ptr UncheckedArray[uint32]](addr p[yy * stride])
+    for xx in r.x ..< r.x + r.w: row[xx] = blend(row[xx], c or 0xFF000000'u32, shows)
 
 type
   PrepGlyph = object
@@ -5089,64 +5091,141 @@ proc rasterPath(c: Cmd) =
   draw(pathCover)
 
 proc rasterDots(c: Cmd) =
+  ## Every other logical pixel of a frame or (bold: `checker`) of the whole rectangle: clipped once, then its
+  ## rows written (0.99.57).
   let clip = devClip(c.clip)
   let r = c.r
   let s = pxScale
-  if c.bold:                               # `checker`: the whole rectangle
-    let cr = intersect(r, rect(clip.x div max(1, s), clip.y div max(1, s),
-                               clip.w div max(1, s) + 2, clip.h div max(1, s) + 2))
-    for y in cr.y ..< cr.y + cr.h:
-      var x = cr.x + ((cr.x + y) and 1)
-      while x < cr.x + cr.w:
-        rfill(x * s, y * s, s, s, c.color, clip)
+  let q = if s == 1: intersect(r, clip)
+          else: intersect(r, rect(clip.x div s, clip.y div s, clip.w div s + 2, clip.h div s + 2))
+  if q.w <= 0 or q.h <= 0: return
+  let fp = fbPtr()
+  let stride = fbW
+  let col = c.color or 0xFF000000'u32
+  let cx0 = clip.x
+  let cx1 = clip.x + clip.w
+  template dots(line, fromX, toX: int) =
+    var x = fromX + ((fromX + line) and 1)
+    if s == 1:
+      let row = cast[ptr UncheckedArray[uint32]](addr fp[line * stride])
+      while x < toX:
+        row[x] = col
         x += 2
+    else:
+      for yy in max(line * s, clip.y) ..< min(line * s + s, clip.y + clip.h):
+        let row = cast[ptr UncheckedArray[uint32]](addr fp[yy * stride])
+        var d = x * s
+        while d < toX * s:
+          for xx in max(d, cx0) ..< min(d + s, cx1): row[xx] = col
+          d += 2 * s
+  if c.bold:
+    for y in q.y ..< q.y + q.h: dots(y, q.x, q.x + q.w)
     return
-  for i in 0 ..< r.w:
-    if ((r.x + i + r.y) and 1) == 0:
-      rfill((r.x + i) * s, r.y * s, s, s, c.color, clip)
-    if ((r.x + i + r.y + r.h - 1) and 1) == 0:
-      rfill((r.x + i) * s, (r.y + r.h - 1) * s, s, s, c.color, clip)
-  for j in 1 ..< r.h - 1:
-    if ((r.x + r.y + j) and 1) == 0:
-      rfill(r.x * s, (r.y + j) * s, s, s, c.color, clip)
-    if ((r.x + r.w - 1 + r.y + j) and 1) == 0:
-      rfill((r.x + r.w - 1) * s, (r.y + j) * s, s, s, c.color, clip)
+  if q.y == r.y: dots(r.y, q.x, q.x + q.w)
+  if q.y + q.h == r.y + r.h and r.h > 1: dots(r.y + r.h - 1, q.x, q.x + q.w)
+  for y in max(q.y, r.y + 1) ..< min(q.y + q.h, r.y + r.h - 1):
+    if q.x == r.x: dots(y, r.x, r.x + 1)
+    if q.x + q.w == r.x + r.w: dots(y, r.x + r.w - 1, r.x + r.w)
 
 proc rasterLine(c: Cmd) =
-  ## Bresenham, one logical pixel (a `pxScale` square) per step.
+  ## Bresenham, one logical pixel (a `pxScale` square) per step. (0.99.57: only the steps that fall in the clip:
+  ## a tile's row of a long line is not walked to from the line's start.)
   let clip = devClip(c.clip)
   let s = pxScale
-  var x = c.r.x
-  var y = c.r.y
-  let x2 = c.r.w
-  let y2 = c.r.h
-  let dx = abs(x2 - x)
-  let dy = -abs(y2 - y)
-  let sx = if x < x2: 1 else: -1
-  let sy = if y < y2: 1 else: -1
-  var err = dx + dy
-  while true:
-    rfill(x * s, y * s, s, s, c.color, clip)
-    if x == x2 and y == y2: break
-    let e2 = 2 * err
-    if e2 >= dy:
-      err += dy
-      x += sx
-    if e2 <= dx:
-      err += dx
-      y += sy
+  let long = abs(c.r.w - c.r.x) >= abs(c.r.h - c.r.y)          # (more across than down)
+  let most = int64(if long: abs(c.r.w - c.r.x) else: abs(c.r.h - c.r.y))
+  let least = int64(if long: abs(c.r.h - c.r.y) else: abs(c.r.w - c.r.x))
+  let sx = if c.r.x < c.r.w: 1 else: -1
+  let sy = if c.r.y < c.r.h: 1 else: -1
+  # the logical pixels that reach into the clip, counted from the line's start, along it and across it
+  template steps(at, dir, lo, size: int): (int64, int64) =
+    let a = lo div s
+    let b = (lo + size + s - 1) div s
+    if dir > 0: (int64(a - at), int64(b - at)) else: (int64(at - b + 1), int64(at - a + 1))
+  if clip.w <= 0 or clip.h <= 0: return
+  let (ax, bx) = steps(c.r.x, sx, clip.x, clip.w)
+  let (ay, by) = steps(c.r.y, sy, clip.y, clip.h)
+  let (a, b) = if long: (ax, bx) else: (ay, by)
+  let (across0, across1) = if long: (ay, by) else: (ax, bx)
+  # (step n is (2 n least + most) div (2 most) across)
+  let two = 2 * max(most, 1)
+  template firstAt(k: int64): int64 =
+    # (the first step that is `k` across)
+    if k <= 0: 0'i64
+    elif least == 0: most + 1
+    else: (two * k - most + 2 * least - 1) div (2 * least)
+  let n0 = max(max(a, 0), firstAt(across0))
+  let n1 = min(min(b, most + 1), if across1 <= 0: 0'i64 else: firstAt(across1))
+  if n0 >= n1: return
+  let start = 2 * n0 * least + most
+  var k = int(start div two)
+  var rest = start mod two
+  if s == 1:
+    let fp = fbPtr()
+    let stride = fbW
+    let col = c.color or 0xFF000000'u32
+    # (along: a pixel or a row on; across: the other)
+    let along = if long: sx else: sy * stride
+    let aside = if long: sy * stride else: sx
+    var at = (if long: (c.r.y + k * sy) * stride + c.r.x + int(n0) * sx
+              else: (c.r.y + int(n0) * sy) * stride + c.r.x + k * sx)
+    for n in n0 ..< n1:
+      fp[at] = col
+      at += along
+      rest += 2 * least
+      if rest >= two:
+        rest -= two
+        at += aside
+    return
+  # (the steps as far across as the one before: one fill)
+  var from0 = int(n0)
+  for n in int(n0) ..< int(n1):
+    rest += 2 * least
+    let turns = rest >= two
+    if turns or n == int(n1) - 1:
+      let m = n - from0 + 1
+      if long: rfill((if sx > 0: c.r.x + from0 else: c.r.x - n) * s, (c.r.y + k * sy) * s, m * s, s, c.color, clip)
+      else: rfill((c.r.x + k * sx) * s, (if sy > 0: c.r.y + from0 else: c.r.y - n) * s, s, m * s, c.color, clip)
+      from0 = n + 1
+    if turns:
+      rest -= two
+      inc k
+
+proc rasterArt(px: ptr UncheckedArray[uint32]; w, h, ox, oy, f: int; clip: Rect) =
+  ## A picture's pixels, each `f` x `f` of the screen's, those with no alpha left out: clipped once, then row
+  ## by row (0.99.57).
+  let x0 = max(ox, clip.x)
+  let y0 = max(oy, clip.y)
+  let x1 = min(ox + w * f, clip.x + clip.w)
+  let y1 = min(oy + h * f, clip.y + clip.h)
+  if x0 >= x1 or y0 >= y1: return
+  let fp = fbPtr()
+  let stride = fbW
+  if f == 1:
+    for y in y0 ..< y1:
+      let src = cast[ptr UncheckedArray[uint32]](addr px[(y - oy) * w + x0 - ox])
+      let dst = cast[ptr UncheckedArray[uint32]](addr fp[y * stride + x0])
+      for i in 0 ..< x1 - x0:
+        let p = src[i]
+        dst[i] = if (p shr 24) != 0: p or 0xFF000000'u32 else: dst[i]
+    return
+  let i0 = (x0 - ox) div f
+  let i1 = (x1 - ox + f - 1) div f
+  for y in y0 ..< y1:
+    let src = cast[ptr UncheckedArray[uint32]](addr px[((y - oy) div f) * w])
+    let dst = cast[ptr UncheckedArray[uint32]](addr fp[y * stride])
+    for i in i0 ..< i1:
+      let p = src[i]
+      if (p shr 24) == 0: continue
+      for x in max(ox + i * f, x0) ..< min(ox + (i + 1) * f, x1): dst[x] = p or 0xFF000000'u32
 
 proc rasterImage(c: Cmd) =
-  let clip = devClip(c.clip)
   let m = max(1, c.mag.int)
-  let s = pxScale * m
   let w = c.b.int
-  for j in 0 ..< c.r.h div m:
-    for i in 0 ..< w:
-      let p = imgArena[c.a.int + j * w + i]
-      if (p shr 24) != 0:
-        rfill(c.r.x * pxScale + i * s, c.r.y * pxScale + j * s, s, s,
-              p and 0xFFFFFF'u32, clip)
+  let h = c.r.h div m
+  if w <= 0 or h <= 0: return
+  rasterArt(cast[ptr UncheckedArray[uint32]](addr imgArena[c.a.int]), w, h, c.r.x * pxScale, c.r.y * pxScale,
+            pxScale * m, devClip(c.clip))
 
 proc prepPixIcon(c: Cmd) =
   ## (before the tiles are drawn on several threads: the magnified art of
@@ -5171,31 +5250,30 @@ proc rasterPixIcon(c: Cmd) =
   let oy = c.r.y * pxScale + (boxH - size) div 2
   let d0 = max(1, f0 div 2)
   let (ic, f) = hdArt(ic0, c.a.int, big, f0)
+  let px = cast[ptr UncheckedArray[uint32]](unsafeAddr ic.px[0])
   if c.flags != 0:
     # disabled: the dark pixels embossed (white, then gray one pixel up-left)
+    let fp = fbPtr()
+    let stride = fbW
     for pass in 0 .. 1:
       let d = if pass == 0: d0 else: 0
-      let col = if pass == 0: 0xFFFFFF'u32 else: 0x808080'u32
-      for j in 0 ..< ic.h:
-        for i in 0 ..< ic.w:
-          let p = ic.px[j * ic.w + i]
-          if (p shr 24) == 0: continue
-          let luma = ((p shr 16) and 0xFF) * 3 + ((p shr 8) and 0xFF) * 6 + (p and 0xFF)
-          if luma < 1300:
-            rfill(ox + i * f + d, oy + j * f + d, f, f, col, clip)
+      let col = if pass == 0: 0xFFFFFFFF'u32 else: 0xFF808080'u32
+      let x0 = max(ox + d, clip.x)
+      let x1 = min(ox + d + ic.w * f, clip.x + clip.w)
+      for y in max(oy + d, clip.y) ..< min(oy + d + ic.h * f, clip.y + clip.h):
+        let src = cast[ptr UncheckedArray[uint32]](addr px[((y - oy - d) div f) * ic.w])
+        let dst = cast[ptr UncheckedArray[uint32]](addr fp[y * stride + ox + d])
+        template dark(p: uint32): bool =
+          (p shr 24) != 0 and ((p shr 16) and 0xFF) * 3 + ((p shr 8) and 0xFF) * 6 + (p and 0xFF) < 1300
+        if f == 1:
+          for i in x0 - ox - d ..< x1 - ox - d:
+            let p = src[i]
+            dst[i] = if dark(p): col else: dst[i]
+        else:
+          for i in x0 - ox - d ..< x1 - ox - d:
+            if dark(src[i div f]): dst[i] = col
     return
-  for j in 0 ..< ic.h:
-    var i = 0
-    while i < ic.w:
-      let p = ic.px[j * ic.w + i]
-      if (p shr 24) == 0:
-        inc i
-        continue
-      # a run of the same color in one fill
-      var e = i + 1
-      while e < ic.w and ic.px[j * ic.w + e] == p: inc e
-      rfill(ox + i * f, oy + j * f, (e - i) * f, f, p and 0xFFFFFF'u32, clip)
-      i = e
+  rasterArt(px, ic.w, ic.h, ox, oy, f, clip)
 
 var bitmapCols {.threadvar.}: seq[int32]
 
@@ -6494,24 +6572,40 @@ proc cpuBarrier(c: Cmd; d: Rect) {.nimcall.} =
     m.rad = rad
     m.parts = if (c.flags and MaskFade) != 0: [intersect(dr, d), Rect(), Rect(), Rect()]
               else: cornerRects(dr, rad, d)
-    m.px.setLen(0)
+    var n = 0
     for r in m.parts:
+      if r.w > 0 and r.h > 0: n += r.w * r.h
+    m.px = newSeqUninit[uint32](n)
+    n = 0
+    for r in m.parts:
+      if r.w <= 0: continue
       for y in r.y ..< r.y + r.h:
-        for x in r.x ..< r.x + r.w: m.px.add fbMem[y * fbW + x]
+        copyMem(addr m.px[n], addr fbMem[y * fbW + r.x], r.w * 4)
+        n += r.w
   of ckMaskCut:
     # (outside its rounded corners, what was there put back)
     if cpuMasks.len == 0: return
     let m = cpuMasks.pop()
     let fade = (c.flags and MaskFade) != 0
+    let fp = fbPtr()
+    let stride = fbW
     var k = 0
     for r in m.parts:
+      if r.w <= 0: continue
       for y in r.y ..< r.y + r.h:
-        for x in r.x ..< r.x + r.w:
-          var cov = if fade and m.rad < 0.5: 256'u32
-                    else: cornerCover(x, y, m.dr, m.rad, (c.flags and MaskSquircle) != 0)
+        let row = cast[ptr UncheckedArray[uint32]](addr fp[y * stride + r.x])
+        let was = cast[ptr UncheckedArray[uint32]](addr m.px[k])
+        k += r.w
+        if fade and m.rad < 0.5:
+          # (all of it the same: that much of what was drawn)
+          let cov = 256'u32 * uint32(c.mag) div 255
+          if cov < 256:
+            for i in 0 ..< r.w: row[i] = mixPx(was[i], row[i], cov)
+          continue
+        for i in 0 ..< r.w:
+          var cov = cornerCover(r.x + i, y, m.dr, m.rad, (c.flags and MaskSquircle) != 0)
           if fade: cov = cov * uint32(c.mag) div 255   # (a fade: that much of what was drawn)
-          if cov < 256: fbMem[y * fbW + x] = mixPx(m.px[k], fbMem[y * fbW + x], cov)
-          inc k
+          if cov < 256: row[i] = mixPx(was[i], row[i], cov)
   else: discard
 
 proc send(d: Rect) =
@@ -7513,7 +7607,8 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
     frameRuns = @[dr]
     proc pass(clear: uint32) =
       for y in dr.y ..< dr.y + dr.h:
-        for x in dr.x ..< dr.x + dr.w: fbMem[y * fbW + x] = clear
+        let row = cast[ptr UncheckedArray[uint32]](addr fbMem[y * fbW + dr.x])
+        for x in 0 ..< dr.w: row[x] = clear
       bandClip = dr
       cpuMasks.setLen(0)
       for l in 0 ..< MaxLayers:
@@ -7529,21 +7624,28 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
     if back.a == 255:
       pass(pack(back) or 0xFF000000'u32)
       for y in 0 ..< dr.h:
-        for x in 0 ..< dr.w:
-          result.px[(oy + y) * result.w + ox + x] = fbMem[(dr.y + y) * fbW + dr.x + x] or 0xFF000000'u32
+        let src = cast[ptr UncheckedArray[uint32]](addr fbMem[(dr.y + y) * fbW + dr.x])
+        let dst = cast[ptr UncheckedArray[uint32]](addr result.px[(oy + y) * result.w + ox])
+        for x in 0 ..< dr.w: dst[x] = src[x] or 0xFF000000'u32
       result.opaque = true
     else:
       # (drawn on black and on white: how much the two differ is how clear each pixel is)
       pass(0xFF000000'u32)
       var dark = newSeq[uint32](dr.w * dr.h)
       for y in 0 ..< dr.h:
-        for x in 0 ..< dr.w: dark[y * dr.w + x] = fbMem[(dr.y + y) * fbW + dr.x + x]
+        copyMem(addr dark[y * dr.w], addr fbMem[(dr.y + y) * fbW + dr.x], dr.w * 4)
       pass(0xFFFFFFFF'u32)
       let ba = int(back.a)
       for y in 0 ..< dr.h:
+        let onWhite = cast[ptr UncheckedArray[uint32]](addr fbMem[(dr.y + y) * fbW + dr.x])
+        let onBlack = cast[ptr UncheckedArray[uint32]](addr dark[y * dr.w])
+        let dst = cast[ptr UncheckedArray[uint32]](addr result.px[(oy + y) * result.w + ox])
         for x in 0 ..< dr.w:
-          let k = dark[y * dr.w + x]
-          let w = fbMem[(dr.y + y) * fbW + dr.x + x]
+          let k = onBlack[x]
+          let w = onWhite[x]
+          if ((k xor w) and 0xFFFFFF'u32) == 0:
+            dst[x] = k or 0xFF000000'u32          # (the same on both: nothing shows through)
+            continue
           var diff = 0
           for sh in [16, 8, 0]:
             diff += int((w shr sh) and 255) - int((k shr sh) and 255)
@@ -7563,7 +7665,7 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
               q = q or (uint32(if na > 0: (pc * a + bc * t) div na else: 0) shl sh)
             px = q
             a = a + t
-          result.px[(oy + y) * result.w + ox + x] = (uint32(a) shl 24) or px
+          dst[x] = (uint32(a) shl 24) or px
       result.opaque = false
     changed(result)
   finally:

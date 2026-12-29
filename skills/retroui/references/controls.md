@@ -1,6 +1,6 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.56 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.57 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
@@ -385,7 +385,8 @@ stepTrack(["Build", "Test", "Deploy"], [ssDone, ssWorking, ssWaiting], ["42.3s",
 - (0.99.43) Text a user copies from a page of replies: `htmlBlock(html, selectable = true)` --
   dragged over with the mouse, a word by a double click, Ctrl+C; a finger held on a word, then
   its handles; Copy, Select all and Share in its menu. One block's selection at a time. Don't
-  open the text in a read-only `editArea` to let it be chosen. `htmlView` does the same by a finger
+  open the text in a read-only `editArea` to let it be chosen. (A log or a report as plain lines is what that
+  is for: `editArea(log, lines = -1, readOnly = true)` -- a finger scrolls it, no keyboard comes, 0.99.57.) `htmlView` does the same by a finger
   now.
 - (0.99.43) A feed's row held -- a long press, a right click --: `f.held` (as `f.tapped`): its
   menu. Don't read `ui.rpressed` and the row's rect yourself.

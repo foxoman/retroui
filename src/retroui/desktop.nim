@@ -1743,6 +1743,17 @@ proc namedFrames*(report: string): string =
           return
     except CatchableError: discard
 
+proc newestFirst(report: string): string =
+  ## (0.99.57, from Qaws) The log's entries, each begun by its "--- " line, the last one written first: what ended the
+  ## app is what is read, not the first of what went before.
+  var entries: seq[string]
+  for line in report.splitLines(keepEol = true):
+    if entries.len == 0 or line.startsWith("--- "): entries.add line
+    else: entries[^1].add line
+  for i in countdown(entries.high, 0):
+    result.add entries[i].strip(leading = false, chars = {'\n', '\r'})
+    result.add(if i > 0: "\n\n" else: "\n")
+
 proc stoppedPending*(): bool =
   ## The "stopped" screen is to be shown (the last run ended in a crash and
   ## Start was not pressed yet): an app with its own frame loop asks it
@@ -1752,7 +1763,7 @@ proc stoppedPending*(): bool =
     stopped.checked = true
     if lastRunStopped():
       stopped.on = true
-      stopped.text = namedFrames(takeFaults())
+      stopped.text = newestFirst(namedFrames(takeFaults()))
       # (it stopped again within seconds of this screen's Start: in a loop --
       # what it brings back at its start is left out, unless unticked)
       if lastStartMark() == "again":
@@ -1763,7 +1774,7 @@ proc stoppedPending*(): bool =
 proc showStoppedScreen*(report: string) =
   ## Opens the "stopped" screen with `report` (an app that keeps its own
   ## crash reports; a test): shown by `stoppedScreen` until Start.
-  stopped = (true, true, false, false, report)
+  stopped = (true, true, false, false, newestFirst(report))
   ui.redraw = true
 
 proc stoppedScreen*(): bool =
@@ -1778,19 +1789,24 @@ proc stoppedScreen*(): bool =
     msgIcon(miWarning)
     if stopped.again:
       paragraph(app & " stopped again, right after it started. This time it starts without " &
-                "what was open the last time (untick the box to bring it back). What it said " &
-                "is below: copy it or send it to the developer. Your files are as they were.")
+                "what was open the last time (untick the box to bring it back). What it said is " &
+                "below, the newest first: copy it or send it to the developer. Your files are as they were.")
     else:
-      paragraph(app & " stopped the last time it ran. What it said is below: copy it or " &
-                "send it to the developer, so it can be put right. Your files are as they were.")
-  editArea(stopped.text, lines = clamp((ui.h - dp(200)) div max(1, rowHeight()), 5, 24))
+      paragraph(app & " stopped the last time it ran. What it said is below, the newest first: copy it " &
+                "or send it to the developer, so it can be put right. Your files are as they were.")
+  # (what is left of the window but for the box to tick and the buttons; read, not written in: a finger moves it, no
+  # keyboard comes)
+  editArea(stopped.text, lines = -1, readOnly = true)
   checkbox("Start &without what was open the last time", stopped.fresh)
   row:
     let report = stopped.text & "\n" & aboutInfo(app, reportedVersion)
     if button("&Copy", w = dp(80)): putClipboardText(report)
     if button("Send by &Email...", w = dp(140)):
       var body = report
-      if body.len > 1800: body = body[^1800 .. ^1]
+      if body.len > 1800:
+        # (a mail's address is so long at most: the newest of it, and what the app and the system are)
+        let about = aboutInfo(app, reportedVersion)
+        body = stopped.text[0 ..< min(stopped.text.len, max(0, 1800 - about.len))] & "\n" & about
       discard openUrl("mailto:" & RetroEmail & "?subject=" &
                       encodeUrl(app & ": it stopped", usePlus = false) &
                       "&body=" & encodeUrl(body, usePlus = false))

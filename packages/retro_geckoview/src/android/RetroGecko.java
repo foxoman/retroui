@@ -82,6 +82,7 @@ public final class RetroGecko {
     volatile String[] hosts = new String[0];
     String findText = "";
     File art;
+    boolean read;                                // (0.99.57: a screen reader's tree of it was made)
     volatile float zoom = 1f;                    // (0.99.33: its pages' zoom, the content script's)
     final ArrayList<String> notes = new ArrayList<String>();
     final ArrayList<JSONObject> pending = new ArrayList<JSONObject>();   // (told before its port came)
@@ -367,7 +368,10 @@ public final class RetroGecko {
     }, err -> trouble("built-in extension", err));
     try {
       AccessibilityManager m = (AccessibilityManager) c.getSystemService(Context.ACCESSIBILITY_SERVICE);
-      if (m != null) m.addTouchExplorationStateChangeListener(on -> applyPrefs(c));    // (a reader turned on later)
+      if (m != null) {                             // (a reader turned on later)
+        m.addTouchExplorationStateChangeListener(on -> applyPrefs(c));
+        m.addAccessibilityStateChangeListener(on -> applyPrefs(c));
+      }
     } catch (Throwable x) { }
     runtime.warmUp();
   }
@@ -410,7 +414,10 @@ public final class RetroGecko {
       else if (v instanceof Integer) l.add(GeckoPreferenceController.SetGeckoPreference.setIntPref(k, (Integer) v, at));
       else if (v instanceof String) l.add(GeckoPreferenceController.SetGeckoPreference.setStringPref(k, (String) v, at));
     }
-    if (l.size() > 0) GeckoPreferenceController.setGeckoPrefs(l).accept(r -> { }, x -> trouble("preferences", x));
+    if (l.size() > 0) GeckoPreferenceController.setGeckoPrefs(l).accept(r -> {
+      if (GeckoMore.reader(c)) readers(c);
+      else runtime.getSettings().setForceEnableAccessibility(false);
+    }, x -> trouble("preferences", x));
   }
 
   static void sendRules() {
@@ -537,9 +544,45 @@ public final class RetroGecko {
   static void lay(Activity a, Tab t) {
     t.page = new GeckoPage(a, t);
     t.session.getTextInput().setView(t.page);        // (the keyboard on the screen types into this view)
-    t.session.getAccessibility().setView(t.page);
     t.page.take(t.session.acquireDisplay());
     RetroGlue.view(a, "gecko:" + t.key, t.page);
+    readers(a);
+  }
+
+  /** (0.99.57, from Qaws) The pages' trees for a screen reader, made only once one is on: the engine's side of a
+   *  tree holds the page's view and all its delegates for good. Asked for as a page is laid, as a reader comes on
+   *  -- after the preference that forbids them is gone -- and as each page has come: the engine takes the word
+   *  as it begins, too early, and forgets it. */
+  static void readers(Context c) {
+    if (runtime == null || !GeckoMore.reader(c)) return;
+    ArrayList<Tab> l;
+    synchronized (tabs) { l = new ArrayList<Tab>(tabs.values()); }
+    try {
+      for (Tab t : l)
+        if (!t.read && t.page != null && t.session != null) {
+          t.session.getAccessibility().setView(t.page);
+          t.read = true;
+        }
+      runtime.getSettings().setForceEnableAccessibility(true);
+    } catch (Throwable x) { trouble("screen reader", x); }
+  }
+
+  /** (0.99.57) A closed session let go of what it was given: the engine's Java side outlives it a while. */
+  static void quiet(GeckoSession s, boolean read) {
+    try {
+      s.setNavigationDelegate(null);
+      s.setProgressDelegate(null);
+      s.setScrollDelegate(null);
+      s.setContentDelegate(null);
+      s.setSelectionActionDelegate(null);
+      s.setPromptDelegate(null);
+      s.setPermissionDelegate(null);
+      s.setMediaSessionDelegate(null);
+      s.setTranslationsSessionDelegate(null);
+      s.getTextInput().setView(null);
+      if (read) s.getAccessibility().setView(null);
+      if (ext != null) s.getWebExtensionController().setMessageDelegate(ext, null, "retro");
+    } catch (Throwable x) { trouble("quiet", x); }
   }
 
   /** A window the engine asks for -- a page's, an add-on's popup --: a page of the same profile, its
@@ -587,8 +630,12 @@ public final class RetroGecko {
         if (s != null && p.display != null) s.releaseDisplay(p.let());
         RetroGlue.forget(act, "gecko:" + t.key);
       }
-      if (s != null) s.close();
+      if (s != null) {
+        s.close();
+        quiet(s, t.read);
+      }
     } catch (Throwable x) { trouble("let go", x); }
+    t.read = false;
   }
 
   /** Asleep: its history and place kept (its last SessionState), the memory given back; shown again,
@@ -724,7 +771,11 @@ public final class RetroGecko {
         t.security = l.startsWith("https:") ? 1 : l.startsWith("http:") ? 2 : 0;
         wake();
       }
-      @Override public void onPageStop(GeckoSession g, boolean ok) { t.progress = 100; wake(); }
+      @Override public void onPageStop(GeckoSession g, boolean ok) {
+        t.progress = 100;
+        if (t.page != null) readers(t.page.getContext());
+        wake();
+      }
       @Override public void onProgressChange(GeckoSession g, int p) { t.progress = p; wake(); }
       @Override public void onSecurityChange(GeckoSession g, SecurityInformation si) {
         if (si.isException) t.security = 3;

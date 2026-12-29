@@ -38,6 +38,7 @@ type
     limit: int                 ## (0.99.56) the app's (`gpuAtlasMost`) it was made for
     noRoom: bool               ## ... the GPU had no memory for a bigger one: none asked for again
     wiped, busy: int           ## ... emptied in this window frame; frames running it was, too often
+    running: int               ## (0.99.57) ... frames running it was at all
 
   TexTile = object
     tex: Tex
@@ -203,9 +204,10 @@ var gpuAtlasMost* = (mask: 4096, color: 2048)
   ## An app whose pages are full of ink on a big screen gives less -- `gpuAtlasMost = (2048, 1024)` before `app`:
   ## 8 MB for both, not 32 --; what it pays is sending a page's shapes again when it goes back to it. A power of
   ## two (rounded down), never under the start's. Changed while the app runs, it holds from the next frame on. A
-  ## letter, a shape or a picture bigger than its atlas may be is drawn from a texture of its own. A window whose
-  ## frames empty one more than three times each gets it a step bigger, up to the 4096 and 2048 of an app that says
-  ## nothing, until the next long rest ("GPU atlas let past its limit" in the frame report).
+  ## letter, a shape or a picture bigger than its atlas may be is drawn from a texture of its own. An atlas emptied in
+  ## three frames running, or more than three times in each of two, is too small for what the window shows: it gets a
+  ## step bigger, up to the 4096 and 2048 of an app that says nothing, until the next long rest ("GPU atlas let past
+  ## its limit" in the frame report). `gpuAtlasSides` says how big they are now.
 var gpuTally*: tuple[frames, draws, vertices, pixels: int]
 var gpuCoverCut* = true
   ## (0.99.36) A fill or anything else wholly under a later opaque fill is not drawn, and a fill
@@ -347,7 +349,13 @@ proc restAtlases() =
     else:
       a.most = max(a.size, min(atlasLimit(mask), maxTex))
       a.noRoom = false
-      a.busy = 0
+      (a.busy, a.running) = (0, 0)
+
+proc gpuAtlasSides*(): tuple[mask, color: int] =
+  ## (0.99.57, from Daftar) The sides of the GPU's two atlases as they are now, in pixels (`gpuAtlasMost`): `mask` a
+  ## byte a pixel, `color` four. 0 for one that is not made: the GPU does not draw, or gave its memory back.
+  if maskAtlas.tex != Tex(0): result.mask = maskAtlas.size
+  if colorAtlas.tex != Tex(0): result.color = colorAtlas.size
 
 proc atlasLimits() =
   ## (0.99.56, before a frame: `gpuAtlasMost` changed since -- an atlas bigger than it may be is made again at its
@@ -865,14 +873,16 @@ proc resetAtlas(a: var Atlas; grow = false) =
   a.map.clear()
 
 proc atlasGuard() =
-  ## (0.99.56, after a window's frame) An atlas emptied more than three times in it and in the one before is too
-  ## small for what the window shows, whatever the app gave: a step bigger the next time it is full, not past what
-  ## an app that says nothing has. What `pictureOnGpu` drew between frames is not counted: a page drawn once.
+  ## (0.99.56, after a window's frame) An atlas emptied more than three times in it and in the one before -- or, from
+  ## Daftar, in three frames running at all -- is too small for what the window shows, whatever the app gave: a step
+  ## bigger the next time it is full, not past what an app that says nothing has. What `pictureOnGpu` drew between
+  ## frames is not counted: a page drawn once.
   for a in [addr maskAtlas, addr colorAtlas]:
     a.busy = if a.wiped > 3: a.busy + 1 else: 0
+    a.running = if a.wiped > 0: a.running + 1 else: 0
     a.wiped = 0
-    if a.busy < 2: continue
-    a.busy = 0
+    if a.busy < 2 and a.running < 3: continue
+    (a.busy, a.running) = (0, 0)
     let top = min(maxTex, if a.fmt == tkMask: AtlasMaskMost else: AtlasColorMost)
     if a.most >= top or a.noRoom: continue
     a.most = min(a.most * 2, top)

@@ -531,8 +531,8 @@ proc generateAssets(d: Doc) =
             fh = parseInt(p0.split('x')[1])
             spec = parts[1 .. ^1].join(" ")
           except ValueError: discard
-      let r = d.layerBox(L)
-      if r.w <= 0: continue
+      let r = intersect(d.layerBox(L), d.bounds)
+      if r.w <= 0 or r.h <= 0: continue
       # (the layer alone, as it looks: drawn by itself)
       var px = newSeq[uint32](d.w * d.h)
       d.compositeInto(px, r, @[L])
@@ -877,7 +877,7 @@ proc layerTo3d(d: Doc) =
   ## beside the document, for a 3D program, a web page, a printer.
   let L = d.current
   if L == nil or L.px.len != d.w * d.h: return
-  let r = d.layerBox(L)
+  let r = intersect(d.layerBox(L), d.bounds)
   if r.w < 2 or r.h < 2: return
   var src = Img(w: r.w, h: r.h, px: newSeq[uint32](r.w * r.h))
   for y in 0 ..< r.h:

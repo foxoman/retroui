@@ -181,6 +181,9 @@ come out in the order they are drawn: the later one is over (0.99.52; `liesOver(
 surfaces of one window have no order of their own, so the kit tells the later one's SurfaceView;
 there are two levels, not three.
 
+A screen reader finds the view and what is in it, beside the app's own controls, and a finger that explores
+the screen is handed to it (0.99.57): nothing to do for a player or a map with words of its own.
+
 A view an accessibility service reads -- a web engine's page -- must be one that holds others (a
 `FrameLayout` with the surface in it, not a `SurfaceView` of its own): GeckoView takes the view it is
 given as a `ViewParent` when it tells a screen reader of the page, and an app whose view is a plain

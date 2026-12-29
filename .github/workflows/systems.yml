@@ -519,6 +519,10 @@ jobs:
         # the permissions asked for at the moment --; Android 16: Back sent to
         # the app's Back listener, not as a key, the APKs being made for it)
         api: [30, 35, 36]
+    env:
+      # (0.99.57: the APKs built with the Android files retroapk carries, as an app maker's without the NDK are; the
+      # runner has an NDK, which was taken before)
+      RETRO_ANDROID_TOOLCHAIN: clang
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/nim
@@ -536,6 +540,7 @@ jobs:
           restore-keys: retro-maven-
       - name: The live check's APK (x86_64, for the emulator)
         run: |
+          sh tools/apt.sh clang lld llvm
           nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
           build/retroapk tests/live/livecheck.nim --abi:x86_64 --debuggable \
             --id:org.retro.livecheck --name:Livecheck --nim:--path:src -o:build/livecheck.apk
@@ -563,7 +568,7 @@ jobs:
           build/retroapk tools/tinythreads.nim --tiny --abi:x86_64 \
             --id:org.retro.tinythreads --name:Tinythreads --nim:--path:src -o:build/tinythreads.apk
           # (0.99.49: a release build taught by a run of the app here)
-          sh tools/apt.sh xvfb clang llvm
+          sh tools/apt.sh xvfb
           build/retroapk examples/hello.nim --pgo:5 --abi:x86_64 \
             --id:org.retro.hellopgo --name:Hellopgo --nim:--path:src -o:build/hellopgo.apk
           ls -la build/hellotiny.apk build/hellotinygpu.apk build/tinythreads.apk build/hellopgo.apk
@@ -643,6 +648,8 @@ jobs:
     # tests/android/foldcheck.sh)
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      RETRO_ANDROID_TOOLCHAIN: clang             # (as the job above)
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/nim
@@ -650,6 +657,7 @@ jobs:
           nim-version: ${{ env.NIM_VERSION }}
       - name: The check's APK (x86_64, for the emulator)
         run: |
+          sh tools/apt.sh clang lld llvm
           nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
           build/retroapk tests/android/foldcheck.nim --abi:x86_64 --debuggable \
             --id:org.retro.foldcheck --name:Foldcheck --nim:--path:src -o:build/foldcheck.apk

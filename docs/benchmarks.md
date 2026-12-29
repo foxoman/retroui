@@ -621,6 +621,27 @@ on Xvfb; so here:
   4 MB blocks made 3 but set aside 9.2 MB, 1 MB blocks 8 and 7.2 MB -- the kit already packs small
   pictures into atlases, and a phone's driver gives all of a block at once.
 
+## 0.99.57 against 0.99.56: what is drawn by the dot
+
+One thread (`RETRO_THREADS=1`), the CPU's drawing, the two built alike and run in turns, the best of seven, microseconds; each line's
+pixels the same (`RETRO_BENCH_HASH=1`). `tests/bench.nim` first, then scenes of one thing:
+
+| | 0.99.56 | 0.99.57 |
+|---|---|---|
+| a page of controls, drawn whole | 266.5 | 232.0 |
+| 50,000 files as icons, a frame | 687 | 232 |
+| ... under the wheel | 1521 | 573 |
+| 3.1's icons at 100 / 200 / 300 % | 1101 / 4948 / 20646 | 266 / 916 / 2280 |
+| icons that are off, 100 / 200 / 300 % | 2223 / 10745 / 54430 | 533 / 2154 / 6487 |
+| a checker's dots | 768 | 94 |
+| dotted frames | 2229 | 228 |
+| 300 long slanted lines | 4404 | 592 |
+| 450 lines about | 7851 | 903 |
+| small pictures with holes | 2584 | 1088 |
+| fades, 100 / 200 % | 11113 / 48405 | 3644 / 15854 |
+
+The other lines of `tests/bench.nim` are within 2 to 3 % of what they were, all to the better.
+
 ## A limit on the GPU's atlases (0.99.56)
 
 Daftar's heavy notebook, full pages of ink at 3000 x 2000, OpenGL in software; `gpuAtlasMost = (2048, 1024)` against the

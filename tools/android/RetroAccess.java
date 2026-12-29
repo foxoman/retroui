@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
@@ -38,7 +39,7 @@ public class RetroAccess {
       R_IMAGE = 33, R_HEADING = 34;
   static final int S_FOCUSABLE = 1, S_FOCUSED = 2, S_DISABLED = 4, S_CHECKED = 8,
       S_SELECTED = 32, S_EXPANDABLE = 64, S_EXPANDED = 128, S_READONLY = 256,
-      S_PRESSED = 1024, S_MULTILINE = 2048, S_PROTECTED = 4096;
+      S_PRESSED = 1024, S_MULTILINE = 2048, S_PROTECTED = 4096, S_MODAL = 8192;
   static final int A_PRESS = 0, A_FOCUS = 1, A_SET = 2, A_UP = 3, A_DOWN = 4, A_CUSTOM = 10;
   /** (0.99.43) a node's own actions: these ids and the next ones (none of Android's standard
    *  actions is so high) */
@@ -204,6 +205,82 @@ public class RetroAccess {
     }
   }
 
+  /** (0.99.57, from Qaws) The views laid under the app's picture that a reader reads itself -- a web page, a map, a
+   *  view of the app's own (glueView) --: each that says something, or what in it does. None while a dialog waits. */
+  static ArrayList<View> ownViews() {
+    ArrayList<View> out = new ArrayList<View>();
+    for (Node n : nodes) if ((n.states & S_MODAL) != 0) return out;
+    if (Build.VERSION.SDK_INT < 21) return out;
+    for (View v : RetroUnder.views.values()) {
+      if (!v.isShown()) continue;
+      if (v.isImportantForAccessibility()) out.add(v);
+      else v.addChildrenForAccessibility(out);
+    }
+    return out;
+  }
+
+  /** One of them came, went or moved: what is in the window is told again. On the UI thread. */
+  static void viewsChanged() {
+    send(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, View.NO_ID);
+  }
+
+  static int hovered = Integer.MIN_VALUE;       // (the control under the finger that explores)
+  static View hoveredView;                      // (... or the view of its own: a page's)
+
+  /** (0.99.57) A finger that explores the screen (TalkBack): the control it is on is said, the one it left; over a
+   *  view of its own the view is given the finger, and says what in it that is on. `e` in the picture's own pixels.
+   *  Always true once a reader reads: the picture itself is nothing to say. */
+  static boolean hover(MotionEvent e) {
+    if (host == null) return false;
+    int now = Integer.MIN_VALUE;
+    View view = null;
+    int[] in = null;
+    if (e.getActionMasked() != MotionEvent.ACTION_HOVER_EXIT) {
+      Node[] ns = nodes;
+      float x = e.getX(), y = e.getY();
+      boolean modal = false;
+      for (Node n : ns) if ((n.states & S_MODAL) != 0) modal = true;
+      if (!modal)
+        for (java.util.Map.Entry<String, View> v : RetroUnder.views.entrySet()) {
+          int[] p = RetroUnder.places.get(v.getKey());
+          if (p == null || !v.getValue().isShown() || x < p[0] || y < p[1] || x >= p[0] + p[2] || y >= p[1] + p[3]) continue;
+          in = p;
+          view = v.getValue();
+        }
+      // (the last of the list: what is in another, or over it, comes after it. Over a view its own, the controls
+      // drawn on it: those it is not whole in)
+      for (int i = ns.length - 1; i > 0 && now == Integer.MIN_VALUE; i--) {
+        Node n = ns[i];
+        if (x < n.x || y < n.y || x >= n.x + n.w || y >= n.y + n.h) continue;
+        if (in != null && n.x <= in[0] && n.y <= in[1] && n.x + n.w >= in[0] + in[2] && n.y + n.h >= in[1] + in[3]) continue;
+        now = n.id;
+      }
+      if (now != Integer.MIN_VALUE) view = null;
+    }
+    if (hoveredView != null && hoveredView != view) {
+      MotionEvent out = MotionEvent.obtain(e);
+      out.setAction(MotionEvent.ACTION_HOVER_EXIT);
+      hoveredView.dispatchGenericMotionEvent(out);
+      out.recycle();
+    }
+    if (now != hovered) {
+      int was = hovered;
+      hovered = now;
+      if (now != Integer.MIN_VALUE) send(AccessibilityEvent.TYPE_VIEW_HOVER_ENTER, now);
+      if (was != Integer.MIN_VALUE) send(AccessibilityEvent.TYPE_VIEW_HOVER_EXIT, was);
+    }
+    if (view != null) {
+      MotionEvent to = MotionEvent.obtain(e);
+      to.offsetLocation(-in[0], -in[1]);
+      if (hoveredView != view) to.setAction(MotionEvent.ACTION_HOVER_ENTER);
+      else if (to.getActionMasked() == MotionEvent.ACTION_HOVER_ENTER) to.setAction(MotionEvent.ACTION_HOVER_MOVE);
+      view.dispatchGenericMotionEvent(to);
+      to.recycle();
+    }
+    hoveredView = view;
+    return true;
+  }
+
   static final class Provider extends AccessibilityNodeProvider {
     @Override
     public AccessibilityNodeInfo createAccessibilityNodeInfo(int vid) {
@@ -213,6 +290,7 @@ public class RetroAccess {
         host.onInitializeAccessibilityNodeInfo(info);
         for (int k = 1; k < ns.length; k++)
           if (ns[k].parent <= 0) info.addChild(host, ns[k].id);
+        for (View v : ownViews()) info.addChild(v);
         return info;
       }
       int i = indexOf(vid);

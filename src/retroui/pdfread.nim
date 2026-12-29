@@ -26,7 +26,8 @@ type
     ## is encrypted.
 
   PKind = enum pkNull, pkBool, pkNum, pkStr, pkName, pkArr, pkDict, pkRef, pkStream
-  PObj = ref object
+  PObj {.acyclic.} = ref object
+    ## (a file's objects: a tree -- what refers to another says its number, `pkRef`)
     case kind: PKind
     of pkNull: discard
     of pkBool: b: bool
@@ -194,7 +195,7 @@ proc readName(lx: var Lexer): string =
 
 proc parseObj(lx: var Lexer; depth = 0): PObj
 
-proc pdfNumber(s: string): float =
+proc pdfNumber(s: openArray[char]): float =
   ## A PDF number ("12", "-3.5", ".25", "4."): its digits added up as a float -- no integer that
   ## overflows on a hundred digits (the standard library's parse does, in C) --; 0 when it is
   ## not one.
@@ -220,10 +221,10 @@ proc pdfNumber(s: string): float =
   if not any or i != s.len: return 0.0
   if neg: -v else: v
 
-proc parseAfterNumber(lx: var Lexer; first: string): PObj =
-  ## "12" could start "12 0 R".
-  let v = pdfNumber(first)
-  if '.' notin first and first.len > 0 and first[0] in {'0' .. '9'}:
+proc parseAfterNumber(lx: var Lexer; a, b: int): PObj =
+  ## The number at `a` ..< `b`: "12" could start "12 0 R".
+  let v = pdfNumber(lx.s[].toOpenArray(a, b - 1))
+  if lx.s[][a] in {'0' .. '9'} and '.' notin lx.s[].toOpenArray(a, b - 1):
     let save = lx.p
     lx.skipWs()
     if not lx.atEnd and lx.s[][lx.p] in {'0' .. '9'}:
@@ -288,6 +289,10 @@ proc parseObj(lx: var Lexer; depth = 0): PObj =
     inc lx.p
     nullObj
   else:
+    if c in {'0' .. '9', '-', '+', '.'}:
+      let at = lx.p
+      while lx.p < s[].len and s[][lx.p] notin White and s[][lx.p] notin Delim: inc lx.p
+      return lx.parseAfterNumber(at, lx.p)
     let w = lx.readNumberOrWord()
     if w.len == 0:
       inc lx.p
@@ -296,9 +301,7 @@ proc parseObj(lx: var Lexer; depth = 0): PObj =
     of "true": PObj(kind: pkBool, b: true)
     of "false": PObj(kind: pkBool, b: false)
     of "null": nullObj
-    else:
-      if w[0] in {'0' .. '9', '-', '+', '.'}: lx.parseAfterNumber(w)
-      else: PObj(kind: pkName, s: "\x01" & w)      # (an operator: marked)
+    else: PObj(kind: pkName, s: "\x01" & w)        # (an operator: marked)
 
 # ---- objects ---------------------------------------------------------------------------------------------
 

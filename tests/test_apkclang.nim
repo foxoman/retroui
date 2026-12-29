@@ -37,5 +37,40 @@ doAssert "no NDK" in o, "built with clang and the sysroot: " & o
 let z = readFile(apk)
 for abi in ["arm64-v8a", "x86_64"]:
   doAssert "lib/" & abi & "/libmain.so" in z, abi
+
+# (0.99.57) what a failed build wanted of Android
+doAssert lackingIn("a.c:3:10: fatal error: 'SLES/OpenSLES.h' file not found\n#include") == "SLES/OpenSLES.h"
+doAssert lackingIn("ld.lld: error: unable to find library -lOpenSLES\nclang: error") == "libOpenSLES"
+doAssert lackingIn("ld.lld: error: undefined symbol: AThing_new\n>>> referenced by") == "AThing_new"
+doAssert lackingIn("app.nim(3, 1) Error: undeclared identifier: 'x'") == ""
+
+when defined(linux):
+  # (0.99.57) with an NDK on the machine and nothing said, retroapk's own is taken all the same -- GitHub's machines
+  # have one --, and the NDK where the app wants what the sysroot has not: a header here. The NDK is made up: the
+  # same Clang by the NDK's name, with that header
+  let ndk = dir / "ndk"
+  let bin = ndk / "toolchains" / "llvm" / "prebuilt" / "linux-x86_64" / "bin"
+  createDir(bin)
+  createDir(ndk / "more" / "ndkonly")
+  writeFile(ndk / "more" / "ndkonly" / "thing.h", "#define THING 7\n")
+  let made = bin / "aarch64-linux-android24-clang"
+  writeFile(made, "#!/bin/sh\nfor a in \"$@\"; do if [ \"$a\" = -c ]; then exec '" &
+    dir / "work" / "toolchain" / "arm64-v8a-clang-cc" & "' -I'" & ndk / "more" & "' \"$@\"; fi; done\n" &
+    "exec '" & dir / "work" / "toolchain" / "arm64-v8a-clang-ld" & "' \"$@\"\n")
+  setFilePermissions(made, {fpUserRead, fpUserWrite, fpUserExec})
+  putEnv("ANDROID_NDK_HOME", ndk)
+  delEnv("RETRO_ANDROID_TOOLCHAIN")
+  proc built(app: string; flags: varargs[string]): string =
+    let (o, code) = execCmdEx(quoteShellCommand(@[tool, app, "--abi:arm64-v8a", "--tiny", "--nim:--path:" & root / "src",
+      "--work:" & dir / "work2", "--out:" & apk] & @flags))
+    doAssert code == 0, o
+    o
+  let plain = built(root / "examples" / "hello.nim")
+  doAssert "no NDK" in plain and "(NDK " notin plain, plain
+  writeFile(dir / "wants.nim", "import retroui\n{.emit: \"\"\"#include <ndkonly/thing.h>\nint thing(void) { return THING; }\n\"\"\".}\n" &
+    "proc thing(): cint {.importc, nodecl.}\napp \"Wants\", 200, 100:\n  label $thing()\n")
+  let wants = built(dir / "wants.nim")
+  doAssert "have no ndkonly/thing.h: once more, with the NDK" in wants and "(NDK " in wants, wants
+  doAssert "(NDK " in built(root / "examples" / "hello.nim", "--toolchain:ndk"), "asked for, it is the NDK"
 removeDir(dir)
 echo "test_apkclang: ok"

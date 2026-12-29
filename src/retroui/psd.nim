@@ -734,6 +734,10 @@ proc engineDataText*(v: EngineValue): string =
 
 proc unpack(src: ptr UncheckedArray[char]; srcLen: int; o: var seq[byte]; at, n: int): int =
   ## PackBits: `n` bytes into `o` from `at`; the bytes of `src` read.
+  if n <= 0: return 0
+  if at < 0 or n > o.len - at: fail("a row too long")
+  # (0.99.57: a run at a time, its length held to what is left on both sides)
+  let dst = cast[ptr UncheckedArray[byte]](addr o[at])
   var i = 0
   var k = 0
   while k < n and i < srcLen:
@@ -741,17 +745,15 @@ proc unpack(src: ptr UncheckedArray[char]; srcLen: int; o: var seq[byte]; at, n:
     inc i
     if c < 128:
       let run = c + 1
-      for j in 0 ..< run:
-        if k < n and i < srcLen: o[at + k] = byte(src[i])
-        inc k
-        inc i
+      let m = min(run, min(n - k, srcLen - i))
+      if m > 0: copyMem(addr dst[k], addr src[i], m)
+      k += run
+      i += run
     elif c > 128:
-      let run = 257 - c
       let v = if i < srcLen: byte(src[i]) else: 0'u8
       inc i
-      for j in 0 ..< run:
-        if k < n: o[at + k] = v
-        inc k
+      for j in k ..< min(k + 257 - c, n): dst[j] = v
+      k += 257 - c
   i
 
 proc to8(raw: seq[byte]; w, h, depth: int; alpha: bool): seq[byte] =
@@ -916,6 +918,22 @@ proc pixelsOf(mode: PsdColorMode; chans: seq[seq[byte]]; alpha: seq[byte]; n: in
           rp[i] = (a shl 24) or (v and 0xFFFFFF'u32)
       , grain = 16384)
       return
+  if n > 0 and alpha.len in [0, n] and
+      ((mode == pmRGB and chans.len >= 3 and chans[0].len >= n and chans[1].len >= n and chans[2].len >= n) or
+       (mode in {pmGray, pmDuotone, pmBitmap} and chans.len >= 1 and chans[0].len >= n)):
+    # (0.99.57: every channel whole: a pixel is their bytes side by side)
+    let last = if mode == pmRGB: 2 else: 0
+    let rp = cast[ptr UncheckedArray[byte]](unsafeAddr chans[0][0])
+    let gp = cast[ptr UncheckedArray[byte]](unsafeAddr chans[last div 2][0])
+    let bp = cast[ptr UncheckedArray[byte]](unsafeAddr chans[last][0])
+    let o = cast[ptr UncheckedArray[uint32]](addr result[0])
+    if alpha.len == 0:
+      for i in 0 ..< n: o[i] = 0xFF000000'u32 or (uint32(rp[i]) shl 16) or (uint32(gp[i]) shl 8) or uint32(bp[i])
+    else:
+      let ap = cast[ptr UncheckedArray[byte]](unsafeAddr alpha[0])
+      for i in 0 ..< n:
+        o[i] = (uint32(ap[i]) shl 24) or (uint32(rp[i]) shl 16) or (uint32(gp[i]) shl 8) or uint32(bp[i])
+    return
   template ch(k, i: int): int = (if k < chans.len and i < chans[k].len: int(chans[k][i]) else: 0)
   for i in 0 ..< n:
     let a = if alpha.len > 0: int(alpha[i]) else: 255
@@ -1537,27 +1555,35 @@ proc setBe32(o: var string; at, v: int) =
   o[at + 2] = char((v shr 8) and 255); o[at + 3] = char(v and 255)
 
 proc packRow(src: openArray[byte]; o: var string) =
-  ## PackBits of one row.
-  var i = 0
+  ## PackBits of one row. (0.99.57: its room made once, at the most it takes -- a byte more for each 128 -- and what
+  ## is not needed given back.)
   let n = src.len
+  if n == 0: return
+  let start = o.len
+  o.setLen(start + n + n div 128 + 1)
+  let s = cast[ptr UncheckedArray[byte]](unsafeAddr src[0])
+  let d = cast[ptr UncheckedArray[byte]](addr o[start])
+  var i, at = 0
   while i < n:
     # a run of one byte?
     var run = 1
-    while i + run < n and run < 128 and src[i + run] == src[i]: inc run
+    while i + run < n and run < 128 and s[i + run] == s[i]: inc run
     if run >= 3:
-      o.add char(257 - run)
-      o.add char(src[i])
+      d[at] = byte(257 - run)
+      d[at + 1] = s[i]
+      at += 2
       i += run
     else:
-      var lit = 0
       var j = i
-      while j < n and lit < 128:
-        if j + 2 < n and src[j] == src[j + 1] and src[j] == src[j + 2]: break
+      let most = min(n, i + 128)
+      while j < most:
+        if j + 2 < n and s[j] == s[j + 1] and s[j] == s[j + 2]: break
         inc j
-        inc lit
-      o.add char(lit - 1)
-      for k in i ..< i + lit: o.add char(src[k])
-      i += lit
+      d[at] = byte(j - i - 1)
+      copyMem(addr d[at + 1], addr s[i], j - i)
+      at += j - i + 1
+      i = j
+  o.setLen(start + at)
 
 proc rleChannel(plane: openArray[byte]; w, h: int; o: var string; big = false) =
   ## A layer's channel: RLE, its row counts first (4 bytes each in a .psb).
@@ -1606,8 +1632,12 @@ proc planesOf(mode: PsdColorMode; px: openArray[uint32]; cmyk: openArray[uint8])
   case mode
   of pmGray:
     result = @[newSeq[byte](n)]
-    for i, p in px:
-      result[0][i] = byte((int((p shr 16) and 255) * 299 + int((p shr 8) and 255) * 587 + int(p and 255) * 114 + 500) div 1000)
+    if n == 0: return
+    let o = cast[ptr UncheckedArray[byte]](addr result[0][0])
+    let pp = cast[ptr UncheckedArray[uint32]](unsafeAddr px[0])
+    for i in 0 ..< n:
+      let p = pp[i]
+      o[i] = byte((((p shr 16) and 255) * 299 + ((p shr 8) and 255) * 587 + (p and 255) * 114 + 500) div 1000)
   of pmCMYK:
     result = @[newSeq[byte](n), newSeq[byte](n), newSeq[byte](n), newSeq[byte](n)]
     if n == 0: return
@@ -1628,10 +1658,16 @@ proc planesOf(mode: PsdColorMode; px: openArray[uint32]; cmyk: openArray[uint8])
     , grain = 16384)
   else:
     result = @[newSeq[byte](n), newSeq[byte](n), newSeq[byte](n)]
-    for i, p in px:
-      result[0][i] = byte((p shr 16) and 255)
-      result[1][i] = byte((p shr 8) and 255)
-      result[2][i] = byte(p and 255)
+    if n == 0: return
+    let r = cast[ptr UncheckedArray[byte]](addr result[0][0])
+    let g = cast[ptr UncheckedArray[byte]](addr result[1][0])
+    let b = cast[ptr UncheckedArray[byte]](addr result[2][0])
+    let pp = cast[ptr UncheckedArray[uint32]](unsafeAddr px[0])
+    for i in 0 ..< n:
+      let p = pp[i]
+      r[i] = byte((p shr 16) and 255)
+      g[i] = byte((p shr 8) and 255)
+      b[i] = byte(p and 255)
 
 proc beF64(o: var string; v: float) =
   let u = cast[uint64](v)

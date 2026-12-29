@@ -78,7 +78,7 @@ proc plainFill(L: Layer): bool =
   true
 
 proc pictureBlock(d: Doc; L: Layer): PubBlock =
-  let r = d.layerBox(L)
+  let r = intersect(d.layerBox(L), rect(0, 0, d.w, d.h))
   result = PubBlock(kind: pbPicture, x: r.x.float, y: r.y.float, w: r.w.float, h: r.h.float, alt: L.attrs.alt,
                     decorative: L.attrs.artifact or L.attrs.alt.len == 0 and L.isShape)
   if r.w <= 0 or r.h <= 0 or L.px.len != d.w * d.h: return

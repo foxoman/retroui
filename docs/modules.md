@@ -191,7 +191,8 @@ or a layout program calls things.
 ## Building and the GPU
 
 `appicon`, `sign`, `msix`, `macapp`, `apkinfo`, `peres`, `buildjobs`, `hotbuild`,
-`hotreload`, `tinybuild` (what `retrokit tiny` tells the compiler), `appcheck`, `checkrun`
+`hotreload`, `tinybuild` (what `retrokit tiny` tells the compiler), `omnijar` (GeckoView's own
+script, mended in an APK), `appcheck`, `checkrun`
 (`retrokit check`), `applewhy` (`--usage`), `pgolearn` (`--pgo`) are the tools' own. `gpuframes`, `gpubackend`, `gpucompute`,
 `vulkan`, `angle`, `d3dbuilt`, `gpushaders`, `glapi` are the GPU's: the kit
 picks by itself ([which API draws](manual/speed-and-size.md#which-api-draws)).

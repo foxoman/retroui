@@ -793,6 +793,16 @@ int main(void) {
     keyOf((JNIEnv *)&envPtr, NULL, AKEYCODE_BACK, 0);
     LISTENER(); ms(200);
     check(backs == 7, "a press given up, then the gesture: two");
+    /* (0.99.57) Back left to Android (`setBackPreview` on the first page): its key is not the app's too */
+    void (*left)(JNIEnv *, jclass, jboolean) = (void (*)(JNIEnv *, jclass, jboolean))nativeNamed("nativeBackLeft");
+    left((JNIEnv *)&envPtr, NULL, 1);
+    d.downTime = u.downTime = PRESSED(); ms(3);
+    send(q, d); send(q, u); ms(200);
+    check(backs == 7, "Back left to Android: none");
+    left((JNIEnv *)&envPtr, NULL, 0);
+    d.downTime = u.downTime = PRESSED(); ms(3);
+    send(q, d); send(q, u); ms(200);
+    check(backs == 8, "... and taken again: one");
     mockTakesBack = 0;
   }
   /* one more activity while the app runs (made beside it, or in its place):

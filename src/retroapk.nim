@@ -32,7 +32,7 @@
 import std/[os, osproc, strutils, parseopt, algorithm, sequtils, tables, streams]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import std/[xmltree, xmlparser, strtabs, sets]
-import retroui/[appicon, androiddex, rsa, zip, codec, parallel, buildjobs, gluemarks, symbolize, apkinfo, tinybuild, pgolearn]
+import retroui/[appicon, androiddex, rsa, zip, codec, parallel, buildjobs, gluemarks, symbolize, apkinfo, tinybuild, pgolearn, omnijar]
 from retroui/apkinfo import xmlElements
 from retroui/sign import jarSign, SignError
 
@@ -239,13 +239,14 @@ Options:
   --work:DIR         keep them in DIR instead
 
 Compilers, in this order: --cc, $RETRO_ANDROID_CC, Termux's clang (installed
-with pkg when missing), the NDK in $ANDROID_NDK_HOME / $ANDROID_NDK_ROOT /
-$ANDROID_HOME/ndk/* or one fetched before into ~/.retro/ndk; then, with no
-NDK, a clang that has lld (on the PATH; LLVM's folder on Windows; Homebrew's
-llvm on macOS) or zig (on the PATH, or pip's ziglang) with the Android sysroot
-in retroapk (arm64-v8a, x86_64; unpacked once into
-~/.retro/android-sysroot, or $RETRO_SYSROOT_DIR); last, the NDK downloaded into
-~/.retro/ndk ($RETRO_NDK_URL, $RETRO_NDK_DIR).
+with pkg when missing); a clang that has lld (on the PATH; LLVM's folder on
+Windows; Homebrew's llvm on macOS) with the Android sysroot in retroapk
+(arm64-v8a, x86_64; unpacked once into ~/.retro/android-sysroot, or
+$RETRO_SYSROOT_DIR); the NDK in $ANDROID_NDK_HOME / $ANDROID_NDK_ROOT /
+$ANDROID_HOME/ndk/* or one fetched before into ~/.retro/ndk; zig (on the PATH,
+or pip's ziglang) with the sysroot; last, the NDK downloaded into ~/.retro/ndk
+($RETRO_NDK_URL, $RETRO_NDK_DIR). An app that wants what the sysroot has not
+(C++, OpenSL ES) is built with the NDK that is there; --toolchain:ndk asks for it.
 """
 
 var verbose = false
@@ -1866,13 +1867,31 @@ proc ndkToolchain(ndk: string; abi: Abi; minSdk: int): Toolchain =
     if fileExists(cc): return Toolchain(cc: cc, ld: cc, kind: "ndk", what: "NDK " & ndk)
   die "no " & abi.triple & "-clang in " & bin
 
+proc ndkThere(): string =
+  ## (an NDK on this machine, or one fetched before; "" when there is none)
+  result = ndkRoot()
+  if result.len == 0: result = findNdkIn(fetchedNdkHome())
+
+proc lackingIn(output: string): string =
+  ## (what a failed build wanted of Android and did not find: a header, a library, a function; "" when it failed
+  ## for another reason)
+  for l in output.splitLines:
+    if "file not found" in l and "fatal error:" in l and l.count('\'') >= 2: return l.split('\'')[1]
+    for (mark, name) in [("unable to find library -l", "lib"), ("undefined symbol: ", "")]:
+      let at = l.find(mark)
+      if at >= 0: return name & l[at + mark.len .. ^1].strip.split(' ')[0]
+
 proc stripTool(tc: Toolchain): string =
   ## (llvm-strip: the NDK's, beside the compiler, on the PATH or LLVM's own
-  ## folder; "" when there is none -- the library is then linked stripped
-  ## and its names are not kept)
+  ## folder, else that of an NDK that is there; "" when there is none -- the
+  ## library is then linked stripped and its names are not kept)
   if tc.kind == "ndk":
     let s = tc.cc.parentDir / "llvm-strip" & ExeExt
     if fileExists(s): return s
+  if tc.kind == "clang":
+    # (0.99.57: beside the Clang behind the wrapper: LLVM's folder on Windows is on no PATH)
+    let (told, code) = execCmdEx(quoteShellCommand([tc.cc, "-print-prog-name=llvm-strip"]))
+    if code == 0 and fileExists(told.strip): return told.strip
   result = findExe("llvm-strip")
   if result.len > 0: return
   for v in countdown(30, 14):
@@ -1882,11 +1901,14 @@ proc stripTool(tc: Toolchain): string =
         return
     result = findExe("llvm-strip-" & $v)
     if result.len > 0: return
+  let ndk = ndkThere()
+  if ndk.len > 0:
+    for f in walkPattern(ndk / "toolchains" / "llvm" / "prebuilt" / "*" / "bin" / "llvm-strip" & ExeExt): return f
 
 proc compilerFor(abi: Abi; minSdk: int; explicit, choice, work: string): Toolchain =
-  ## The C compiler for `abi`: --cc, $RETRO_ANDROID_CC, Termux's clang, an
-  ## NDK that is there, the sysroot in retroapk with clang + lld or zig,
-  ## else the NDK fetched.
+  ## The C compiler for `abi`: --cc, $RETRO_ANDROID_CC, Termux's clang, the
+  ## sysroot in retroapk with clang + lld, an NDK that is there, the sysroot
+  ## with zig, else the NDK fetched.
   if explicit.len > 0: return Toolchain(cc: explicit, ld: explicit, kind: "cc", what: explicit)
   let env = getEnv("RETRO_ANDROID_CC")
   if env.len > 0: return Toolchain(cc: env, ld: env, kind: "cc", what: env)
@@ -1904,6 +1926,10 @@ proc compilerFor(abi: Abi; minSdk: int; explicit, choice, work: string): Toolcha
       die "Termux's clang builds for this device only (" & hostAbi &
           "); for " & abi.name & " install lld (pkg install lld) or use the Android NDK"
     var cc = findExe("clang")
+    if cc.len > 0 and not dirExists(getEnv("PREFIX") / "lib" / "android"):
+      # (0.99.57: no NDK's headers in this Termux: the ones retroapk carries, before any are installed)
+      let t = noNdkToolchain(abi, minSdk, work, "clang")
+      if t.kind.len > 0: return t
     if cc.len == 0 or not dirExists(getEnv("PREFIX") / "lib" / "android"):
       # (Termux: its clang and the NDK's headers, installed here)
       echo "Installing clang and the NDK's headers (pkg install clang ndk-sysroot)..."
@@ -1911,12 +1937,15 @@ proc compilerFor(abi: Abi; minSdk: int; explicit, choice, work: string): Toolcha
       cc = findExe("clang")
     if cc.len == 0: die "no clang: pkg install clang ndk-sysroot"
     return Toolchain(cc: cc, ld: cc, kind: "termux", what: "Termux's clang")
+  if choice == "auto":
+    # (0.99.57: retroapk's own first. A machine that has an NDK -- GitHub's do -- built with it, and nobody had chosen it)
+    let t = noNdkToolchain(abi, minSdk, work, "clang")
+    if t.kind.len > 0: return t
   if choice in ["auto", "ndk"]:
-    var ndk = ndkRoot()
-    if ndk.len == 0: ndk = findNdkIn(fetchedNdkHome())
+    let ndk = ndkThere()
     if ndk.len > 0: return ndkToolchain(ndk, abi, minSdk)
   if choice != "ndk":
-    let t = noNdkToolchain(abi, minSdk, work, choice)
+    let t = noNdkToolchain(abi, minSdk, work, if choice == "auto": "zig" else: choice)
     if t.kind.len > 0: return t
     let why =
       if abi.name notin SysrootAbis: "the sysroot in retroapk has no " & abi.name
@@ -2843,11 +2872,8 @@ proc main() =
     for a in Abis:
       if a.name == an.strip: (abi = a; found = true)
     if not found: die "unknown ABI " & an
-    let tc = compilerFor(abi, minSdk, cc, toolchain, work)
-    # (the library is linked with its functions' names, kept beside the
-    # package -- <app>-symbols/<abi>/libmain.so, for `retrokit symbolize` --
-    # and stripped in it; --debuggable keeps them in it)
-    let strip = if debuggable: "" else: stripTool(tc)
+    var tc = compilerFor(abi, minSdk, cc, toolchain, work)
+    var strip, cache = ""
     # (a release build optimized as one program, thin -- quick and light on memory -- unless the
     # call says otherwise or --no-lto: 0.97)
     if not debuggable and not noLto and not nimFlags.anyIt(it.toLowerAscii.endsWith(":lto") or
@@ -2859,61 +2885,82 @@ proc main() =
       else: ""
     let lib = work / "lib" / abi.name / "libmain.so"
     createDir(lib.parentDir)
-    echo "Compiling ", src, " for ", abi.name, " (", tc.what, ") ..."
-    var args = @[nim, "c", "--os:android", "--cpu:" & abi.cpu, "--app:lib",
-                 "--noMain", "-d:noSignalHandler", "-d:release", "--cc:clang",
-                 # (0.99.32: std/osproc forks -- Android before 9, the API the APKs are made for, has
-                 # no posix_spawn: an app that runs a command did not build without a .nims of its own)
-                 "-d:useFork",
-                 "--clang.exe:" & tc.cc, "--clang.linkerexe:" & tc.ld,
-                 # replaces Termux's "-landroid-glob" (an app cannot load
-                 # Termux's libraries), strips the library and aligns it for
-                 # phones with 16 KB memory pages -- and keeps the -flto that
-                 # Nim's -d:lto puts there: without it lld still links the
-                 # LTO objects, but with native TLS, which Android before 10
-                 # cannot load (emulated TLS below API 29)
-                 # (--debuggable: not stripped, its functions' names exported,
-                 # so a crash's report names them; Nim's stack traces on)
-                 "--clang.options.linker:" & (if debuggable: "-Wl,--export-dynamic"
-                                              elif strip.len > 0: "" else: "-s") &
-                   " -Wl,-z,max-page-size=16384" & ltoLink,
-                 # (a nimcache for each compiler: Nim reuses an object whose
-                 # C is unchanged, whatever made it -- zig's LTO objects are
-                 # not clang 18's)
-                 "--nimcache:" & work / "nimcache-" & abi.name & "-" & tc.kind,
-                 # (C compilers at once as the memory allows: in Termux a
-                 # build with too many is stopped by Android -- "signal 9")
-                 "--parallelBuild:" & $buildJobs(jobsAsked),
-                 "--hints:off", "-o:" & lib]
-    # (the system's malloc, unless the program asks for Nim's allocator:
-    # with it the app's memory would only grow -- see retroui/memwatch)
-    if not nimFlags.anyIt("retroNimAlloc" in it): args.add "-d:useMalloc"
-    if debuggable: args.add ["--stackTrace:on", "--lineTrace:on"]
-    # (0.99.9: the kit's own packages -- packages/*/src beside a kit cloned from git -- found as an
-    # app imports them, as nimble's installed ones are)
-    for d in walkDirs(currentSourcePath().parentDir.parentDir / "packages" / "*" / "src"):
-      args.add "--path:" & d
-    args.add nimFlags
-    if profile.len > 0:
-      # (0.99.50: by way of its text where this computer's Clang is newer than the NDK's)
-      let read = profileFor(tc.cc, profile, work / "pgo")
-      if read.file.len == 0: die "--pgo: " & tc.what & " does not read the profile: " & read.why
-      args.add profileFlags(read.file)
-    elif kitTaught and not (tiny or small or debuggable):
-      # (0.99.49: the kit's functions that run often, made fast; without it where the compiler
-      # has no llvm-profdata beside it -- zig's -- or does not read one)
-      let kit = kitProfile(tc.cc, src, work)
-      if kit.file.len > 0: args.add profileFlags(kit.file)
-      else: echo "  (built without the kit's profile: ", kit.why, ")"
-    args.add src
-    let cache = work / "nimcache-" & abi.name & "-" & tc.kind
+    while true:
+      # (the library is linked with its functions' names, kept beside the
+      # package -- <app>-symbols/<abi>/libmain.so, for `retrokit symbolize` --
+      # and stripped in it; --debuggable keeps them in it)
+      strip = if debuggable: "" else: stripTool(tc)
+      echo "Compiling ", src, " for ", abi.name, " (", tc.what, ") ..."
+      var args = @[nim, "c", "--os:android", "--cpu:" & abi.cpu, "--app:lib",
+                   "--noMain", "-d:noSignalHandler", "-d:release", "--cc:clang",
+                   # (0.99.32: std/osproc forks -- Android before 9, the API the APKs are made for, has
+                   # no posix_spawn: an app that runs a command did not build without a .nims of its own)
+                   "-d:useFork",
+                   "--clang.exe:" & tc.cc, "--clang.linkerexe:" & tc.ld,
+                   # replaces Termux's "-landroid-glob" (an app cannot load
+                   # Termux's libraries), strips the library and aligns it for
+                   # phones with 16 KB memory pages -- and keeps the -flto that
+                   # Nim's -d:lto puts there: without it lld still links the
+                   # LTO objects, but with native TLS, which Android before 10
+                   # cannot load (emulated TLS below API 29)
+                   # (--debuggable: not stripped, its functions' names exported,
+                   # so a crash's report names them; Nim's stack traces on)
+                   "--clang.options.linker:" & (if debuggable: "-Wl,--export-dynamic"
+                                                elif strip.len > 0: "" else: "-s") &
+                     " -Wl,-z,max-page-size=16384" & ltoLink,
+                   # (a nimcache for each compiler: Nim reuses an object whose
+                   # C is unchanged, whatever made it -- zig's LTO objects are
+                   # not clang 18's)
+                   "--nimcache:" & work / "nimcache-" & abi.name & "-" & tc.kind,
+                   # (C compilers at once as the memory allows: in Termux a
+                   # build with too many is stopped by Android -- "signal 9")
+                   "--parallelBuild:" & $buildJobs(jobsAsked),
+                   "--hints:off", "-o:" & lib]
+      # (the system's malloc, unless the program asks for Nim's allocator:
+      # with it the app's memory would only grow -- see retroui/memwatch)
+      if not nimFlags.anyIt("retroNimAlloc" in it): args.add "-d:useMalloc"
+      if debuggable: args.add ["--stackTrace:on", "--lineTrace:on"]
+      # (0.99.9: the kit's own packages -- packages/*/src beside a kit cloned from git -- found as an
+      # app imports them, as nimble's installed ones are)
+      for d in walkDirs(currentSourcePath().parentDir.parentDir / "packages" / "*" / "src"):
+        args.add "--path:" & d
+      args.add nimFlags
+      if profile.len > 0:
+        # (0.99.50: by way of its text where this computer's Clang is newer than the NDK's)
+        let read = profileFor(tc.cc, profile, work / "pgo")
+        if read.file.len == 0: die "--pgo: " & tc.what & " does not read the profile: " & read.why
+        args.add profileFlags(read.file)
+      elif kitTaught and not (tiny or small or debuggable):
+        # (0.99.49: the kit's functions that run often, made fast; without it where the compiler
+        # has no llvm-profdata beside it -- zig's -- or does not read one)
+        let kit = kitProfile(tc.cc, src, work)
+        if kit.file.len > 0: args.add profileFlags(kit.file)
+        else: echo "  (built without the kit's profile: ", kit.why, ")"
+      args.add src
+      cache = work / "nimcache-" & abi.name & "-" & tc.kind
+      if lastBuildCut(cache): echo cutNote(buildJobs(jobsAsked))
+      buildStarted(cache)
+      # (linked again, whatever changed: the last build's copy is stripped)
+      if strip.len > 0: removeFile(lib)
+      if verbose: echo "+ ", quoteShellCommand(args)
+      let (output, code) = execCmdEx(quoteShellCommand(args))
+      if code == 0:
+        if verbose and output.strip.len > 0: echo output
+        buildEnded(cache)
+        break
+      # (0.99.57: something the sysroot in retroapk has not -- C++, OpenSL ES, a function newer than Android 7's: with an
+      # NDK that is there, when the choice was left to retroapk)
+      let lacks = if tc.kind in ["clang", "zig"]: lackingIn(output) else: ""
+      let ndk = if lacks.len > 0 and toolchain == "auto": ndkThere() else: ""
+      if ndk.len == 0:
+        stderr.write output
+        if lacks.len > 0:
+          echo "(The Android files retroapk carries have no ", lacks, ". Android's own NDK may: --toolchain:ndk",
+               (if ndkThere().len == 0: ", which fetches it once, about 700 MB)" else: ")")
+        die "compiling for " & abi.name & " failed (exit code " & $code & ")"
+      echo "  the Android files retroapk carries have no ", lacks, ": once more, with the NDK"
+      tc = ndkToolchain(ndk, abi, minSdk)
     caches.add cache
-    if lastBuildCut(cache): echo cutNote(buildJobs(jobsAsked))
-    buildStarted(cache)
-    # (linked again, whatever changed: the last build's copy is stripped)
-    if strip.len > 0: removeFile(lib)
-    run(quoteShellCommand(args), "compiling for " & abi.name)
-    buildEnded(cache)
     # (a library linked as a program -- its compiler not given -shared, or given its own start
     # files -- wants libc's start of a program, which Android does not give a library it loads:
     # the app would not start at all)
@@ -2986,7 +3033,17 @@ proc main() =
     if dirExists(a.dir / "assets"):
       for f in walkDirRec(a.dir / "assets"):
         let inZip = "assets/" & f.relativePath(a.dir / "assets").replace('\\', '/')
-        if not assets.anyIt(it[0] == inZip): assets.add (inZip, f)
+        if assets.anyIt(it[0] == inZip): continue
+        if inZip == "assets/omni.ja":
+          # (0.99.57: GeckoView's, a page closed let go of whole: retroui/omnijar)
+          let jar = readFile(f)
+          let better = mendedOmni(jar)
+          if better.len != jar.len:
+            writeFile(work / "omni.ja", better)
+            assets.add (inZip, work / "omni.ja")
+            echo "  the engine's script mended: a closed page's memory comes back"
+            continue
+        assets.add (inZip, f)
   # (what the code uses asks for its permission when it is first used: the
   # manifest lists them, or Android refuses at once)
   if autoPermissions:

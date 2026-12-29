@@ -67,8 +67,8 @@ const usage = """
 retrokit -- start, check and build Retro Nim UI apps
 
   retrokit new NAME [--kind:hello|form|business|files|charts]
-      a folder NAME with NAME.nim, NAME.nimble (nimble run, small, tiny,
-      apk, web) and an icon
+      a folder NAME with NAME.nim, NAME.nimble (nimble run, fast, small,
+      tiny, apk, web) and an icon
   retrokit strings APP.nim [--lang:LL] [--out:FILE]
       the app's texts -- its labels, buttons, menus, titles, tr and trn --
       into APP-LL.txt for a translator ("English = translation" a line;
@@ -139,8 +139,9 @@ retrokit -- start, check and build Retro Nim UI apps
                       11; Metal), the processor where there is none; --gpu:all
                       OpenGL as well
   retrokit fast APP.nim [--pgo] [--seconds:N] [--native] [options]
-      the fastest build (0.97): optimized for speed as one program (LTO; thin
-      in Termux); --pgo: built once to learn, run N seconds (12) as people
+      the build to hand out, the fastest (0.97): optimized for speed as one
+      program (LTO; thin in Termux): a quarter faster than run's, a little
+      smaller, longer to build; --pgo: built once to learn, run N seconds (12) as people
       use it -- its window shown, left alone, clicked and typed at
       (RETRO_SMOKE) --, then built again from what it learned (the
       compiler's profile-guided optimization: GCC or Clang); --native: for
@@ -338,6 +339,7 @@ proc nimbleFor(name: string): string =
   "requires \"retroui\"\n\n# Tasks (nimble run: build and run)\n\n" &
   # (0.99.49: nimble installs a tool on Windows as a .cmd, which only the command shell starts)
   "proc kit(command: string) =\n  exec (if defined(windows): \"cmd /c \" else: \"\") & command\n\n" &
+  "task fast, \"The build to hand out: the fastest, a longer build\":\n  kit \"retrokit fast " & name & ".nim\"\n\n" &
   "task small, \"The smallest full build\":\n  kit \"retrokit small " & name & ".nim\"\n\n" &
   "task tiny, \"Under a megabyte: one look, the system's fonts\":\n  kit \"retrokit tiny " & name &
   ".nim --looks:classic\"\n\n" &
@@ -1918,6 +1920,9 @@ proc main() =
     when defined(linux) or defined(bsd):
       # (0.99.47: what is never called left out in every small build, not a lean one's alone)
       flags.add ["--passC:-ffunction-sections", "--passC:-fdata-sections", "--passL:-Wl,--gc-sections"]
+      # (0.99.57: nothing of the kit unwinds the stack: the tables for it are 5 % of the program. Android's own
+      # crash reports read them, Termux's programs there too)
+      if not existsEnv("TERMUX_VERSION"): flags.add noUnwindFlags
     var rest: seq[string]
     var why = false
     for a in args[2 .. ^1]:

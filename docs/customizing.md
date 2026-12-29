@@ -410,6 +410,7 @@ What 0.99.14 adds (around the frame):
 | a shape fading | a one-color shape keeps its mask on the GPU as its alpha or color changes |
 | a slow call into the system | `offFrame(proc () = ...)` (`retroui/offframe`): on the kit's thread for them, in order |
 | a frame's own work in the report | `FrameProfile.workMs` beside `ms`; late by the screen's refresh: `FrameCount.late`, `lateTwice` |
+| how much of the GPU's memory letters, shapes and icons may take | `gpuAtlasMost = (2048, 1024)`: the sides the GPU's two atlases may grow to; 4096 and 2048 (32 MB) when you say nothing, 8 MB so. Before `app` or while it runs. What does not fit is emptied and sent again: a longer first frame of a page you go back to. A screen that does not fit by itself (emptied in three frames running) gets a step more, until the next long rest. `gpuAtlasSides()` says how big they are now; for devices with little memory only: `if deviceMemory() in 1 .. 6 shl 30:` (`retroui/memwatch`) |
 | where the memory is | `memoryFacts()` (`retroui/memwatch`): the GPU's driver, the dex, the kit's fonts and atlases |
 
 What 0.99.15 adds (from Dial's speed logs and Now Playing):

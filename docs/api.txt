@@ -2824,6 +2824,7 @@ module retroui/gfx
   proc glyphIcon(glyph: string; tint: Color; size = 16): Icon
   proc gpuApi(): GpuApi
   proc gpuApisTried(): seq[GpuApi]
+  proc gpuAtlasSides(): tuple[mask, color: int]
   proc gpuBackend(): ptr GpuBackend
   proc gpuBeginOffscreen(): GLint
   proc gpuBlur(px: openArray[uint32]; w: int; h: int; radius: float): seq[uint32]
@@ -5462,6 +5463,12 @@ module retroui/omemo
   type OmemoNoteKind enum: onSent onFailed onDevices onError
   type OmemoStore fields: account deviceId devices
   type Trust enum: tUndecided tVerified tDistrusted
+
+module retroui/omnijar
+  const OmniScript
+  proc jarFile(jar: string; name: string): string
+  proc mendedOmni(jar: string): string
+  proc withJarFile(jar: string; name: string; data: string): string
 
 module retroui/onnx
   proc attr(n: OnnxNode; name: string): OnnxAttr
@@ -9228,6 +9235,7 @@ module retroui/timezones
   var zoneDirs
 
 module retroui/tinybuild
+  const noUnwindFlags
   proc ownFiles(app: string): seq[string]
   proc tinyFlags(app: string; looks = ""; gpu = tgNone; android = false): seq[string]
   proc tinyUses(app: string): tuple[icons, pixels, syllables: bool]

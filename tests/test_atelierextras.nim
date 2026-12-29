@@ -708,6 +708,18 @@ block aBigPatternPreview:
   run(3)
   check patOpts.prev != nil and patOpts.prev.w <= 600 and patOpts.prev.h <= 600 and patOpts.tw == 3000 and
         patOpts.th == 2500, "the preview small, the tile whole: " & $(patOpts.tw, patOpts.th)
+  # (0.99.57, the nightly's random input: a line of type half past the canvas's top -- its box is, its pixels are not)
+  var st = defaultStyle()
+  st.size = 30
+  var T: Layer
+  d.layersChange("type"): T = d.addTextLayer(newText("Past the top", st, -20, 4))
+  d.cur = d.layers.find(T)
+  let whole = d.layerBox(T)
+  let art = d.patternArt
+  check whole.y < 0 and whole.x < 0 and art.w == whole.x + whole.w and art.h == whole.y + whole.h,
+        "type past the canvas's edge: the part on it made the pattern (" & $whole & ", " & $(art.w, art.h) & ")"
+  patOpts.key = ""
+  run(2)
   togglePanel("patternoptions")
   patOpts.w = 0
   patOpts.h = 0

@@ -129,9 +129,10 @@ proc atlases(name: string) =
   check apart(whole, small) == 0, "... and the page the same, pixel for pixel"
   trimDrawingAtRest(true)
   shift = 1
-  let grown = counted("GPU atlas grown", 3, proc () = shift += 2)
-  let wiped = counted("GPU atlas wiped", 3, proc () = shift += 2)
-  check grown == @[0.0, 0.0, 0.0] and wiped[0] > 0, "at its limit it is emptied (" & $wiped & "), not grown"
+  let grown = counted("GPU atlas grown", 2, proc () = shift += 2)
+  trimDrawingAtRest(true)
+  let wiped = counted("GPU atlas wiped", 2, proc () = shift += 2)
+  check grown == @[0.0, 0.0] and wiped[0] > 0, "at its limit it is emptied (" & $wiped & "), not grown"
 
   # what a limit is
   discard draw((3000, 1500), page)

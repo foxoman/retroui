@@ -111,7 +111,7 @@ same pixels and bytes either way); NEON on ARM; nothing to add.
 built with SIMD128 (`retrokit web` passes `-msimd128` itself; every
 browser of the last years runs it).
 
-**The fastest build** (0.97): `retrokit fast app.nim` -- for speed (`-O3`), link-time
+**The build to ship on a computer, the fastest** (0.97; `nimble fast` in an app made by `retrokit new`, 0.99.57): `retrokit fast app.nim` -- for speed (`-O3`), link-time
 optimization (thin in Termux and where memory is short), stripped; `--pgo` builds it twice, the
 first one run for `--seconds:N` (12) with `RETRO_SMOKE` clicking through it, and the compiler
 uses what that run taught it of which way the branches go (GCC's `-fprofile-use`, clang's
@@ -768,15 +768,23 @@ services as on Linux, and draws on the CPU.
 ### How the compiler is chosen
 
 1. `--cc:PATH` or `RETRO_ANDROID_CC` (a compiler of your own);
-2. Termux's clang, in Termux;
-3. an NDK that is there: `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`,
-   `ANDROID_HOME/ndk/*`, or one fetched before into `~/.retro/ndk`;
-4. **no NDK:** a clang with lld -- Homebrew's llvm (macOS), the PATH's
+2. Termux's clang, in Termux (with Termux's `ndk-sysroot`; where that is not
+   installed, with the sysroot below, 0.99.57);
+3. **no NDK:** a clang with lld -- Homebrew's llvm (macOS), the PATH's
    clang (ccache's links to it too, 0.99.13), `C:\Program Files\LLVM\bin`
-   (Windows), `clang-18` and the like --,
-   then zig (on the PATH, or pip's `ziglang`), each with the sysroot;
-5. none of these: the NDK is fetched into `~/.retro/ndk` (Windows' own
+   (Windows), `clang-18` and the like -- with the sysroot in `retroapk`;
+4. an NDK that is there: `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`,
+   `ANDROID_HOME/ndk/*`, or one fetched before into `~/.retro/ndk`;
+5. zig (on the PATH, or pip's `ziglang`) with the sysroot;
+6. none of these: the NDK is fetched into `~/.retro/ndk` (Windows' own
    `curl` and `tar`, the .dmg with `hdiutil` on a Mac, `unzip` on Linux).
+
+Until 0.99.57 an NDK that was there came first: GitHub's machines have one, so apps built there were built
+with it though nobody had asked for it.
+
+**What the sysroot has not** -- C++, OpenSL ES, AAudio, the headers of EGL and zlib, a function of
+`libandroid` newer than Android 7's --: `retroapk` says which header, library or function is wanting and
+builds once more with the NDK, when one is there. With none it says so and stops: `--toolchain:ndk` fetches it.
 
 `--toolchain:clang`, `--toolchain:zig` or `--toolchain:ndk` (or
 `RETRO_ANDROID_TOOLCHAIN`) picks one. The sysroot has arm64-v8a (phones
@@ -929,12 +937,16 @@ In the app: `import retro_geckoview` and `useWebEngine("gecko")` (Retro Navigato
 Engine). A Java folder's `assets/` go in the APK (the package's built-in web extension). CI builds
 it so, and tries its pages in the emulator (0.99.52): `sh tests/android/gecko.sh APK DIR` presses and
 types in a page of its own with adb, on a phone or a tablet too (`tests/android/geckocheck.nim` has the line
-that builds it).
+that builds it). `retroapk` mends the engine's own window script as it packs `omni.ja` (0.99.57,
+`src/retroui/omnijar.nim`: a closed page is let go of), and says so.
 
 **An emulator without KVM** (a container, a virtual machine): Android's runs there too, slowly -- Android 11's
 starts in six minutes on two cores. `ANDROID_I_WANT_MY_TCG=yes emulator -avd NAME -accel off -no-window
 -no-snapshot -gpu swiftshader_indirect`, an image of the same processor (x86_64), 2.5 GB for it; then
-`adb shell settings put global hide_error_dialogs 1`, or its "isn't responding" takes the touches.
+`adb shell settings put global hide_error_dialogs 1`, or its "isn't responding" takes the touches. Android 11 then ends an app
+that keeps it waiting five seconds, as a first web page does there: 0 for those checks. From Android 12 on it waits longer when it is asked:
+`adb root`, `adb shell "stop; setprop ro.hw_timeout_multiplier 30; start"`. An emulator grows by its pictures, past 4 GB after a
+hundred web pages: start it anew.
 
 A release APK (no `--debuggable`) is built with thin link-time optimization (0.97): smaller
 and faster code for a minute more of building; `--no-lto` leaves it out. Its library is
@@ -1127,7 +1139,8 @@ Device Platform, on Google Cloud); the job moves there before then.
   again (or `nimble ndk`). Behind a proxy, set `HTTPS_PROXY`; with no
   internet, download the NDK zip yourself and set `RETRO_NDK_URL=file:///path/to/android-ndk-r27c-linux.zip`.
 - **You already have an NDK:** set `ANDROID_NDK_HOME` to it (any r23 or
-  newer); it is used first and nothing is downloaded.
+  newer); it is taken for the 32-bit ABIs and for an app that wants more than the
+  sysroot has, for all with `--toolchain:ndk`, and nothing is downloaded.
 - **"App not installed" on the phone:** the app is already there signed
   with another key (uninstall it first), or the `--code` is lower than the
   installed one's.
@@ -1643,7 +1656,8 @@ sh tests/android/devicecheck.sh build/devicecheck.apk live/tablet
 ```
 
 (0.99.43) It reads a page with no window (`webRead`, W1) on a thread of its own as it starts, and
-asks the keyboard again at 10 s when none has connected (B1: 30 s in all).
+asks the keyboard again at 10 s when none has connected (B1: 30 s in all). `ONLY=reader sh tests/android/devicecheck.sh ...` does
+one phase (`posters`, `reader`, `first`).
 
 (0.99.23) It ends with what only a real GPU shows: an ETC2 picture drawn as its blocks where the
 GPU reads them -- Vulkan's `textureCompressionETC2` on a phone not seen before -- against the
@@ -1944,6 +1958,7 @@ starts.
 | `RETRO_LANG=pseudo` | every text stretched a third and marked ("[Šåvé ··]"): the layouts too tight for longer words, and the words not translated, seen at once (`setUiLanguage("pseudo")`) |
 | `RETRO_BENCH=SCENE`, `RETRO_BENCH_OUT=FILE` | tools/bench.nim's scene (rest, list, dashboard, document, type, phone, feed, gallery, bunnymark, springs, spinner, memo; `all`: one after another, the default on Android and in a page) and where its numbers go (`python3 tools/bench.py` runs them all; `--compare REF --check` against another commit) |
 | `RETRO_BENCH_FACTS=1` | tools/bench.nim at rest prints the memory's parts to stderr -- the process's (libraries, the heap, the GPU's driver) beside the kit's (fonts, pictures, the GPU's textures and buffers): `memoryFacts`, 0.99.30 |
+| `RETRO_BENCH_HASH=1` | (0.99.57) tests/bench.nim says a hash of the pixels beside each line: two builds that draw the same say the same |
 | `RETRO_BENCH_REST=MS` | how long tools/bench.nim's window rests before a scene (5000) |
 | `RETRO_KNOBS=1` | (0.99.37) the knobs of `retroui/knobs` in a release build too: F11 shows their panel, their values kept in the app's knobs.txt (`setKnobs`; on in a debug build) |
 | `RETRO_STRICT=1` | each frame over 8 ms, each file read or download started in a frame, said on the standard error with where it was (0.97; `strictOn`) |

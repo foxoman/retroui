@@ -1990,6 +1990,28 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.57 taught** (keep to it):
+  - **A change for speed is kept when it is 3 % at least and the pixels are the same.** Two trees, the old and the new, run in turns on
+    one thread (`RETRO_THREADS=1`), best of seven, nothing else at work; `RETRO_BENCH_HASH=1` gives `tests/bench.nim` a hash of each line's pixels. What
+    was tried and left is said in the CHANGELOG, so nobody tries it again.
+  - What is drawn by the dot (`rasterDots`, `rasterLine`, `rasterArt`) is clipped once, then goes along rows with a pointer. `rfill` for one pixel, or
+    the global `fbW` read in the inner loop, is what made icons four times slower than they had to be.
+  - **A slanted line's steps in the clip are found by division, not walked to**: step n is (2n * least + most) div (2 * most) across.
+    `tests/test_v09957.nim` holds it to a plain reference at 100, 200 and 300 %.
+  - `layerBox` of a layer of words may go past the canvas: whoever reads `px` by it takes `intersect(d.layerBox(L), d.bounds)`.
+  - An object made by the hundred thousand with no way back to itself (`PObj`) is `{.acyclic.}`; as a value it was slower: its copies.
+  - **A view of Android's laid into the window needs two things for a screen reader**: `info.addChild(view)` in the kit's answer for
+    the window, and the finger's hover handed to it (`RetroAccess.hover`). `uiautomator` and `adb shell input` go past TalkBack's way of
+    touching: only `adb emu event mouse` shows it.
+  - GeckoView forgets that a screen reader is on when it is told as it begins: `readers` tells it again as each page has come. `uiautomator`
+    turns the readers off while it looks, so it never sees a page of the engine's: a small AccessibilityService of one's own that logs the window's
+    words does. Its `onMotionEvent` takes a source of `SOURCE_TOUCHSCREEN` alone; a screen with a pen says more.
+  - Back is the app's or Android's, said once: the key that comes after it was left to Android is not the app's (`nativeBackLeft`).
+  - What a machine happens to have is no choice of the user's: `retroapk` took GitHub's NDK because it was there. The kit's own way comes first,
+    the other where that one lacks something (`lackingIn`), and it is said. The kit's jobs name theirs (`RETRO_ANDROID_TOOLCHAIN: clang`).
+  - What an engine keeps is counted, not guessed: `am dumpheap`, the instances of a class, after 48 pages opened and closed. The process's
+    size alone goes up and down by more than that.
+  - A lines-box is a page to a finger: it pans what is longer than it shows, a tap puts the caret (`fingerPans` in `editAt`).
 - **What 0.99.56 taught** (keep to it):
   - **A texture is asked for where it is drawn from, never kept from the frame's start.** `maskNow` was the mask atlas as the frame
     began; the long rest made another, and a picture made between frames drew from a texture that was gone. What changes what an atlas holds moves

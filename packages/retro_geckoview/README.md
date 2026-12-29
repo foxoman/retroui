@@ -83,6 +83,18 @@ The engine is several processes. What an app does not need is not started:
 An app whose first page comes in the first ten seconds has the engine begun with its process the next time, while its
 window is made: the page asks the network sooner. One that opens a page now and then holds nothing for it.
 
+A page closed (`webClose`) is let go of (0.5). Firefox 162 keeps it for good, some 0.3 MB each: it forgets the window before the window's
+Java side, and the window's script never takes its listeners back. `retroapk` puts five lines that do into that script,
+`chrome/geckoview/content/geckoview.js` in the APK's `omni.ja` (Mozilla's, MPL 2.0; the lines and what puts them in are
+[`src/retroui/omnijar.nim`](../../src/retroui/omnijar.nim)), and the package lets go of its own part. Of 48 pages opened and closed,
+2 are there, not 48. An engine that does it itself goes in as it is.
+
+### Screen readers
+
+With TalkBack, a braille line, Switch or Voice Access on, the page is read: its tree stands beside the app's own controls, a finger that explores
+the screen hears what of the page is under it, a double tap presses it. The tree is made only then, for each page open; a launcher's or a cleaner's
+helper service is no reason for it.
+
 ## Building
 
 Its Java is built against GeckoView, from Mozilla's Maven; GeckoView itself goes in the APK by

@@ -67,6 +67,9 @@ type TinyGpu* = enum
   ## Windows, Metal on macOS and iOS), OpenGL too for older machines (`tiny --gpu:all`).
   tgNone, tgOwn, tgAll
 
+const noUnwindFlags* = ["--passC:-fno-asynchronous-unwind-tables", "--passC:-fno-unwind-tables", "--passC:-fno-ident"]
+  ## (0.99.57) A program without the tables that unwind its stack: `retrokit tiny`'s, and `small`'s on Linux.
+
 proc tinyFlags*(app: string; looks = ""; gpu = tgNone; android = false): seq[string] =
   ## The compiler's flags of `retrokit tiny`: what `small --lean` has, and `-d:retroTiny` -- the
   ## processor draws, no renderer of a GPU's in it --, the icons only where the app names one, only
@@ -89,12 +92,11 @@ proc tinyFlags*(app: string; looks = ""; gpu = tgNone; android = false): seq[str
   if looks.len > 0: result.add "-d:retroLooks=" & looks
   const
     sections = ["--passC:-ffunction-sections", "--passC:-fdata-sections", "--passL:-Wl,--gc-sections"]
-    noUnwind = ["--passC:-fno-asynchronous-unwind-tables", "--passC:-fno-unwind-tables", "--passC:-fno-ident"]
     clangSmall = ["--passC:-Oz", "--passC:-flto", "--passC:-fmerge-all-constants", "--passL:-Oz",
                   "--passL:-flto", "--passL:-Wl,--icf=all", "--passL:-Wl,-O2"]
   if android:
     result.add sections
-    result.add noUnwind
+    result.add noUnwindFlags
     result.add clangSmall
     return
   when defined(linux) or defined(bsd):
@@ -102,7 +104,7 @@ proc tinyFlags*(app: string; looks = ""; gpu = tgNone; android = false): seq[str
     result.add ["-d:x11", "--passC:-fno-pie", "--passL:-no-pie", "--passL:-Wl,--build-id=none",
                 "--passL:-Wl,-z,norelro"]
     result.add sections
-    result.add noUnwind
+    result.add noUnwindFlags
     if findExe("clang").len > 0 and findExe("ld.lld").len > 0:
       result.add ["--cc:clang", "--passL:-fuse-ld=lld"]
       result.add clangSmall

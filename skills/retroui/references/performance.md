@@ -1,6 +1,6 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.56 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.57 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
@@ -398,7 +398,8 @@ first frame made 88 glyphs and sent 138 masks in it, 13 ms).
 **The GPU's memory** (0.99.56): letters, shapes and small pictures lie in two textures that grow as they fill, to
 16 MB each. `gpuAtlasMost = (2048, 1024)` before `app` stops them at 4 MB each, for an app with full pages of ink or
 hundreds of big shapes; going back to a page sends its shapes again. The frame report's "GPU atlas wiped" says how often one was
-emptied, "GPU atlas let past its limit" that a window needs more than it was given: raise it.
+emptied, "GPU atlas let past its limit" that a window needs more than it was given (one emptied in three frames running gets a step
+more until the next long rest): raise it. `gpuAtlasSides()` (0.99.57): how big the two are now.
 
 ## In detail
 

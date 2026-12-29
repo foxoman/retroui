@@ -1,5 +1,90 @@
 # Changes
 
+## 0.99.57
+
+Speed, measured: the CPU's drawing of icons, dots, lines and pictures, Photoshop's and OpenEXR's files, PDF pages. And what Qaws, Daftar and GitHub
+found in 0.99.55 and 0.99.56. Nothing here looks other than it did: every number below is of the same pixels.
+
+**Drawing on the CPU**
+
+Microseconds of one thread, the best of seven runs, the old kit and the new in turns.
+
+| | Before | Now |
+|---|---|---|
+| a page of controls drawn whole (`tests/bench.nim`) | 267 | 232 |
+| 50,000 files as icons: a frame | 687 | 232 |
+| ... under the wheel | 1521 | 573 |
+| 3.1's pixel icons, 100 % / 200 % / 300 % | 1101 / 4948 / 20646 | 266 / 916 / 2280 |
+| ... disabled | 2223 / 10745 / 54430 | 533 / 2154 / 6487 |
+| dotted frames | 2229 | 228 |
+| 300 slanted lines, most of them out of sight | 4404 | 592 |
+| small pictures | 2584 | 1088 |
+| fades, 100 % / 200 % | 11113 / 48405 | 3644 / 15854 |
+
+- **What is drawn by the dot is clipped once**, then goes along its rows; each dot had asked where the clip was. It is my patch for icons and
+  dots, taken on to 200 % and 300 %, to disabled icons, lines, masks and fades.
+
+**Files**
+
+Milliseconds, a picture of 1600 x 1200, one thread.
+
+| | Before | Now |
+|---|---|---|
+| a Photoshop document read: RGB / gray / CMYK | 91 / 81 / 610 | 45 / 41 / 299 |
+| ... written | 137 / 74 / 304 | 82 / 60 / 255 |
+| OpenEXR read: zip / piz / plain | 95 / 95 / 43 | 71 / 91 / 40 |
+| JPEG XL read, quality 90 / 60 | 145 / 87 | 137 / 79 |
+| a PDF page of 6,000 shapes | 16.0 | 14.9 |
+
+- `retrokit small` on Linux and the BSDs leaves the unwind tables out, as `tiny` did: 4.63 to 4.41 MB.
+- **`retrokit fast app.nim` is the build to ship**: frames 24 % faster and the program 7.5 % smaller, for 90 s of building in place of 79. It was
+  there; `retrokit new` gives an app a `nimble fast` for it now. `retrokit run` is as quick as it was.
+- Measured and left as it was: OpenEXR's predictor (1.3 %), JPEG XL's lossless reader without its checks (0), an HTML page's boxes
+  told to ORC as free of cycles (2.5 %), a PDF's objects as plain values (13 % slower), what a frame of 50,000 icons asks memory for (183 times, under 0.5 % of it).
+
+**Pages of GeckoView (from Qaws)**
+
+- **A closed page is let go of.** Of 48 pages opened and closed 48 stayed, some 0.3 MB each; 2 do now, and the app holds no more after 48 than after 8.
+  Firefox 162 forgets a page's window before it lets go of its Java side, and the window's own script never takes its listeners back:
+  `retroapk` puts the lines that do into the engine's `omni.ja` as it makes the APK. Build the app again; nothing to change in it.
+- **A page is read to a screen reader** (`retro_geckoview` 0.5). The first page of an app had no words for one: the engine is told of the reader as it
+  begins, too early, and forgets it. It is told again as each page has come. A finger that explores the page hears its buttons, links and boxes,
+  on a screen that takes a pen as well, where the engine listened to none. The tree of a page is made once a reader is on, not before.
+
+**Screen readers on Android (from Qaws)**
+
+- **What an app lays into the window itself is there for a screen reader**: a web page, a film, a map. The kit's answer for the window named its own
+  controls and nothing else. TalkBack goes from one to the other, and a finger that explores the screen hears what is under it, in the page too.
+
+**An app that stopped (from Qaws)**
+
+- **The page that says so shows the newest lines first**, and a finger scrolls it. It began with the oldest, in a box that took a finger for the
+  start of a choice and brought the keyboard up.
+- **A finger moves the lines of any `editArea` that holds more than it shows.** A tap puts the caret. A box that is read, not written in, brings
+  no keyboard.
+
+**APKs without the NDK**
+
+- **`retroapk` takes the Android files it carries before an NDK that is on the machine.** GitHub's machines have one, so every app built there was
+  built with it and nobody had asked for it. Clang with lld builds arm64-v8a and x86_64; armeabi-v7a and x86 have the NDK as
+  before. In Termux too, where `ndk-sysroot` is not installed: nothing is installed for it any more (not tried on a phone yet).
+- **An app that wants more than they have** -- C++, OpenSL ES, a newer function -- is built once more with the NDK that is there, and `retroapk` says
+  what was wanting. With no NDK it says so and what to do. `--toolchain:ndk` asks for it from the start.
+- LLVM's own folder is looked in for the tools beside its Clang (`llvm-strip`, `llvm-profdata`): on Windows an APK built this way had no
+  profile of the kit's and no names for a crash.
+- The kit's own APKs on GitHub are built so.
+
+**The GPU's memory (from Daftar)**
+
+- `gpuAtlasSides()`: how big the textures of letters and shapes are now. One emptied in three frames running gets a step past `gpuAtlasMost`
+  until the next long rest, as one emptied more than three times in each of two frames has since 0.99.56.
+
+**Mended**
+
+- **Back at the first page of an app is Android 16's.** The app heard of it too, after it had left it to the system. GitHub's Android 16 found it.
+- **Retro Atelier stopped in a pattern's options** when the layer's words went over the edge of the canvas. The nightly's
+  presses found it. Three more places read such a layer the same way: the files made of its layers, a layer as a 3D file, and a picture on a published page.
+
 ## 0.99.56
 
 Phones that fold, on Android and on iOS; an iOS app that starts when it is built with Xcode 27; and a limit an app sets on what its shapes and

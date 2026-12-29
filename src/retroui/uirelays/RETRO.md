@@ -200,6 +200,8 @@ is in `docs/uirelays-pr.md`.
 - Android (0.99.56): one Back for a press of the key (Android 16 tells of it twice: the key pressed, the listener as it is let go);
   `services.nim`: `SystemRelays.configured`, how often the system said that something of its configuration changed, and the
   night mode it told.
+- Android (0.99.57): a Back left to Android is not the app's as well (`nativeBackLeft`); a finger's hover -- a screen reader's
+  exploring -- goes on to the window's views.
 - Driver fixes: WinAPI (Alt shortcuts, mouse capture, signed coordinates,
   surrogate pairs, the client size, the size Windows suggests at a change
   of density, CR LF in the clipboard, 64-bit ticks), X11 (the scale

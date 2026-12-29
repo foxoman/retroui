@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Build;
 import android.os.SystemClock;
 import android.view.Display;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.PointerIcon;
@@ -178,8 +179,18 @@ final class GeckoPage extends FrameLayout implements SurfaceHolder.Callback {
     tab.session.getPanZoomController().onMotionEvent(e);
     return true;
   }
+  @Override public boolean onInterceptHoverEvent(MotionEvent e) { return true; }     // (its surface has nothing to say)
   @Override public boolean onHoverEvent(MotionEvent e) {
     if (tab.session == null) return false;
+    if (tab.read && e.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) {
+      // (0.99.57: a screen reader's finger exploring: the engine says what of the page is under it. It takes a touch
+      // screen's alone, by its exact name; one that takes a pen too has another)
+      MotionEvent m = MotionEvent.obtain(e);
+      m.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+      boolean said = tab.session.getAccessibility().onMotionEvent(m);
+      m.recycle();
+      if (said) return true;
+    }
     tab.session.getPanZoomController().onMotionEvent(e);
     return true;
   }

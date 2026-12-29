@@ -80,6 +80,7 @@ for v in sorted(used):
 tasks = set(re.findall(r"^task (\w+),", read("retroui.nimble"), re.M))
 tasks |= {"install", "test", "build", "develop", "c", "cpp", "js", "refresh", "search", "list",
           "uninstall", "dump", "init", "publish", "check", "path", "setup", "doc", "run"}
+tasks |= set(re.findall(r'"task (\w+),', read("src/retrokit.nim")))      # (those `retrokit new` gives an app)
 for page, t in texts.items():
     for m in re.finditer(r"\bnimble (\w+)\b", t):
         w = m.group(1)

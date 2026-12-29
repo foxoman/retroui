@@ -42,8 +42,8 @@ final class RetroUnder {
    *  its surface not made yet). On the
    *  UI thread. (0.99.3) A view over the app's drawing is laid here too -- the app leaves its
    *  place clear over all it draws but its menus and dialogs --: one parent for its whole life,
-   *  over or under only how the app draws round it. `under`: a screen reader leaves it alone
-   *  (it is under the app's controls, which it reads); over, it reads the view. */
+   *  over or under only how the app draws round it. (0.99.57: a screen reader reads it either way,
+   *  after the app's controls: `RetroAccess.ownViews`.) */
   static boolean place(Activity a, String key, View v, int x, int y, int w, int h, boolean under) {
     if (!(a instanceof RetroActivity) || ((RetroActivity) a).surface == null) return false;
     pictureOver(a);
@@ -69,18 +69,20 @@ final class RetroUnder {
       if (was == null || was.width != lp.width || was.height != lp.height ||
           was.leftMargin != lp.leftMargin || was.topMargin != lp.topMargin) v.setLayoutParams(lp);
     }
-    int ia = under ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO;
-    if (v.getImportantForAccessibility() != ia) v.setImportantForAccessibility(ia);
+    int[] was = places.put(key, new int[] {x, y, w, h});
+    boolean came = views.put(key, v) != v || v.getVisibility() != View.VISIBLE || was == null || was[0] != x ||
+        was[1] != y || was[2] != w || was[3] != h;
     v.setVisibility(View.VISIBLE);
-    views.put(key, v);
-    places.put(key, new int[] {x, y, w, h});
+    if (came) RetroAccess.viewsChanged();
     return true;
   }
 
   /** The view `key` hidden (kept: shown again where it is placed next). On the UI thread. */
   static void hide(String key) {
     View v = views.get(key);
-    if (v != null) v.setVisibility(View.GONE);
+    if (v == null || v.getVisibility() == View.GONE) return;
+    v.setVisibility(View.GONE);
+    RetroAccess.viewsChanged();
   }
 
   /** The view `key` taken out of the window. On the UI thread. */
@@ -88,6 +90,7 @@ final class RetroUnder {
     View v = views.remove(key);
     places.remove(key);
     if (v != null && v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
+    if (v != null) RetroAccess.viewsChanged();
   }
 
   public static String call(final Activity a, String what, final String[] args) throws Exception {

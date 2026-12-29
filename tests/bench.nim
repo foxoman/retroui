@@ -11,6 +11,10 @@
 ## (glFinish) so that its time is the GPU's work too. Built with
 ## `-d:nimAllocStats`, each line also says how many blocks of memory a frame
 ## takes (0 is the aim for a frame where little changed).
+##
+## `RETRO_BENCH_HASH=1`: each line ends with a number made of every pixel sent
+## (0.99.57): a change that is only to be faster has the same ones, before and
+## after. (The times are then not a frame's: the pixels are read for it.)
 
 import std/[monotimes, times, strutils, os]
 import retroui/uirelays/[coords, screen, input, eglload]
@@ -21,7 +25,9 @@ const H = 600
 
 var
   pixelsOut = 0
+  pixelHash = 0xCBF29CE484222325'u64
   ticks = 0
+let hashPixels = getEnv("RETRO_BENCH_HASH") == "1"
 
 windowRelays.createWindow = proc (l: var ScreenLayout; icon: pointer; n: int) =
   l.width = W; l.height = H; l.scaleX = 1; l.scaleY = 1; l.uiScale = 100
@@ -31,6 +37,9 @@ windowRelays.setCursor = proc (c: CursorKind) = discard
 drawRelays.blitRGBA = proc (p: ptr UncheckedArray[uint32]; w, h: int;
                             dst: Rect; f: RGBAFormat): bool =
   pixelsOut += w * h
+  if hashPixels:
+    for v in [dst.x, dst.y, w, h]: pixelHash = (pixelHash xor uint64(v)) * 0x100000001B3'u64
+    for i in 0 ..< w * h: pixelHash = (pixelHash xor uint64(p[i])) * 0x100000001B3'u64
   true
 var pending: seq[Event]
 var pendingAt = 0
@@ -211,6 +220,7 @@ proc measure(label: string; n: int; prep: proc ()) =
              formatFloat(framesRun / n, ffDecimal, 1).align(5) & " frames" &
              ($(pixelsOut div n)).align(8) & " px sent"
   when defined(nimAllocStats): line.add formatFloat(allocs, ffDecimal, 1).align(8) & " allocs"
+  if hashPixels: line.add "  " & toHex(pixelHash)
   echo line
 
 proc at(r: Rect): Event = Event(kind: MouseMoveEvent, x: r.x + r.w div 2, y: r.y + r.h div 2)

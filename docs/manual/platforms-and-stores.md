@@ -56,7 +56,7 @@ retroapk ledger.nim --name:Ledger --install    # the installer asks to confirm
 
 **On a desktop** -- Windows, macOS, Linux or a BSD -- with a clang that has
 lld, or zig: no NDK (`retroapk` carries Android's headers and libraries;
-an NDK in `ANDROID_NDK_HOME` is used when it is there, and fetched once when
+an NDK in `ANDROID_NDK_HOME` is used for what they lack, and fetched once when
 there is no compiler at all). `adb` installs and starts the app:
 
 ```sh
@@ -148,7 +148,9 @@ shown. Going from one to the other moves nothing -- the same view, its
 player playing on. The app's picture is on top of the window (with alpha
 once a view is under it), so whatever the window's views draw under it
 shows: a view's own subtitles, a page, the window's ground in a freeform
-window. A view under the drawing is left out of a screen reader's tree.
+window. TalkBack finds what is in such a view -- a page's links, a player's
+buttons -- as it finds the app's own controls, and a finger that explores
+the screen hears it.
 
 **On a phone or tablet,** a build runs as many C compilers as the memory
 allows, at most four in Termux (Android stops builds with too many:

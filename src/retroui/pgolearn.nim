@@ -23,6 +23,9 @@ proc merger(clang: string): string =
   ## (Clang's own llvm-profdata: beside it, or by its version's name)
   result = (try: clang.expandFilename except OSError: clang).parentDir / "llvm-profdata".addFileExt(ExeExt)
   if fileExists(result): return
+  # (0.99.57: a script round it, as retroapk's: the Clang behind it says where its own tools are)
+  let (told, ok) = execCmdEx(quoteShellCommand([clang, "-print-prog-name=llvm-profdata"]))
+  if ok == 0 and fileExists(told.strip): return told.strip
   if defined(macosx):
     let (path, code) = execCmdEx("xcrun -f llvm-profdata")
     if code == 0 and fileExists(path.strip): return path.strip
