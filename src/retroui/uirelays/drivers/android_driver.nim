@@ -68,6 +68,7 @@ proc androidKey(code: int32): KeyCode =
 
 proc urHeat(): cint {.importc: "uirelays_heat", cdecl.}
 proc urJavaPosted(): cint {.importc: "uirelays_java_posted", cdecl, gcsafe.}
+proc urConfigured(night: ptr cint): cint {.importc: "uirelays_configured", cdecl, gcsafe.}
 proc urWebChanged(): cint {.importc: "uirelays_web_changed", cdecl, gcsafe.}
 proc urMemoryWarning(): cint {.importc: "uirelays_memory_warning", cdecl.}
 proc urGlStart(): cint {.importc: "uirelays_gl_start", cdecl.}
@@ -167,6 +168,10 @@ proc initAndroidDriver*() =
   # how hot the device is (Android 11 on: its thermal status, asked every 5 s)
   systemRelays.heatLevel = proc (): int = int(urHeat())
   systemRelays.javaPosted = proc (): int {.gcsafe.} = int(urJavaPosted())
+  systemRelays.configured = proc (): tuple[count, night: int] {.gcsafe.} =
+    var night: cint
+    result.count = int(urConfigured(addr night))
+    result.night = int(night)
   systemRelays.webChanged = proc (): int {.gcsafe.} = int(urWebChanged())
   systemRelays.nativeKeyOf = proc (key: int): int {.gcsafe.} =
     # (0.99.33: AKEYCODE_ of ours -- the first that maps to it)

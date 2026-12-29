@@ -227,6 +227,24 @@ public class CheckIme {
           "unlocked: its own folder from now on, the program told", s);
     q.opened.onReceive(q, new android.content.Intent("unlocked"));
     check(!Natives.take().contains("moved"), "... once", "");
+    // (0.99.56) a foldable: the fold across the keys, held as a book; over them, held as a laptop
+    androidx.window.extensions.Phone phone = androidx.window.extensions.WindowExtensionsProvider.one;
+    check(phone.told.containsValue(q), "its window's fold watched", phone.told.size());
+    w.w = 1840;
+    w.h = 700;
+    w.y = 1508;
+    Natives.take();
+    phone.fold(new androidx.window.extensions.layout.FoldingFeature(new android.graphics.Rect(910, 0, 930, 2208), 2, 2));
+    check(Natives.take().contains("nativeWake"), "folded: the keyboard's program woken", "");
+    String fold = new String(q.uirelaysCall("fold.info", ""));
+    check(fold.equals("2\t2\t910\t0\t20\t700"), "held as a book: the hinge down the keys", fold);
+    phone.fold(new androidx.window.extensions.layout.FoldingFeature(new android.graphics.Rect(0, 1104, 1840, 1104), 1, 2));
+    fold = new String(q.uirelaysCall("fold.info", ""));
+    check(fold.equals(""), "held as a laptop: the fold is over the keys, not across them", fold);
+    q.onDestroy();
+    check(!phone.told.containsValue(q), "the keyboard gone: watched no more", phone.told.size());
+    phone.fold();
+    RetroFold.seen = false;
     System.out.println("android keyboard tests passed (" + passed + ")");
   }
 }

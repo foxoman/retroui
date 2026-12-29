@@ -3,6 +3,21 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.56 (phones that fold, Xcode 27, the GPU's memory)
+
+- **Android 16**: build your app again. One press of the Back button was two there: a dialog and the app closed together.
+- **Foldables, Android and iOS 27.1**: nothing to do for split views, `listDetail`, dialogs, sheets, menus, lists, `videoView`. Of your own:
+  `foldState()`, `foldHalves()`, `foldHalf(x, y)`; `popupRoom(by)` for a menu or a card (not `ui.h`); `aboveFold(r)` / `belowFold(r)` for a player;
+  `foldColumns(w)` for two columns. Drop code that moved a split's `pos` back after the fold.
+- `hingeAngle()` for an effect that follows the hand, never for a layout. `isFoldable()`, `cameraHoles()`, `outerScreen()`.
+- Try it: `RETRO_FOLD=tabletop:400:20 ./app`, `simulateFold("book:600")` in a test.
+- **iOS**: build again with this release before Xcode 27 does: an app of an older one is stopped at its start. An Info.plist of your own needs
+  `UIApplicationSceneManifest` (packaging.md).
+- `gpuAtlasMost = (2048, 1024)` before `app`: an app with full pages of ink or many big shapes on a big screen, 24 MB less of the GPU's memory.
+  Not for a list or a form: they never fill what they start with.
+- **Android**: ask `systemDarkMode()`, `systemLanguage()`, `battery()` in each frame if you like: they are kept. Drop a
+  `ComponentCallbacks` or a cache of your own round them. `javaCall` and its like find a method once.
+
 ## 0.99.55 (one name for one thing, before 1.0)
 
 `retrokit check app.nim --fix` writes all of these; the old ones build with a warning until 1.0.

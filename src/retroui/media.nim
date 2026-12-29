@@ -695,6 +695,9 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
   ## Foundation, AVFoundation, the browser). `title`: the name shown (and
   ## read by screen readers) instead of the file's.
   ##
+  ## On a foldable held as a laptop (0.99.56) a video its fold crosses shows its picture above the
+  ## fold and its controls under it; an app's own controls, drawn at the foot of the view, are there too.
+  ##
   ## **What the app draws after `videoView` is on the picture, on every system** (0.99.55: Android
   ## too, with nothing asked for): its own buttons, Skip Intro, a card, the subtitles. A menu or a
   ## dialog over it leaves it playing; a press no control takes there goes to the view.
@@ -724,7 +727,11 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
   let barH = if controls: CtrlH + dp(6) else: 0
   let hh = if height < 0: fillH() else: height
   let r = place(if w > 0: w else: 0, hh, fill = w <= 0)
-  let area = rect(r.x, r.y, r.w, max(dp(20), r.h - barH))
+  # (0.99.56: a foldable held as a laptop, its fold across the video: the picture above it, the controls under it)
+  let rest = if audio: rect(r.x, r.y + r.h, r.w, 0) else: belowFold(r)
+  let parted = rest.h >= barH and rest.h > 0
+  let area = if parted: aboveFold(r) else: rect(r.x, r.y, r.w, max(dp(20), r.h - barH))
+  if parted: fill(rect(r.x, area.y + area.h, r.w, r.h - area.h), color(0, 0, 0))
   let id = idOfLabel("video:", k)
   let hit = interact(id, area)
   if hit.focused: focusFrame(r)
@@ -813,7 +820,7 @@ proc videoView*(path: string; height = -1; w = 0; autoplay = false; controls = t
   if hit.focused: focusDots(inset(area, 2))
   # the controls
   if controls:
-    let bar = rect(r.x, area.y + area.h, r.w, barH)
+    let bar = if parted: rect(r.x, rest.y, r.w, barH) else: rect(r.x, area.y + area.h, r.w, barH)
     # (the controls are not mirrored in a right-to-left interface: play
     # points right and time runs to the right, as on every player)
     beginKeepSides(bar)

@@ -6831,7 +6831,8 @@ proc popupList(id: Id; r: Rect; items: openArray[string]; sel: var int;
   let lumen = lumenLook()
   let rowH = if lumen: comboRowH() else: ItemH
   let pad = if lumen: dp(4) else: 1                 # (over its first row)
-  let vis = min(items.len, if lumen: 12 else: 8)
+  # (0.99.56: as many as its place has room for -- half of a foldable)
+  let vis = min(min(items.len, if lumen: 12 else: 8), max(1, (r.h - 2 * pad) div rowH))
   let viewH = vis * rowH
   let maxOff = max(0, items.len * rowH - viewH)
   var off = clamp(st.scrollY, 0, maxOff)
@@ -7119,22 +7120,31 @@ proc combo*(items: openArray[string]; sel: var int; w = 0;
     arrow(btn.x + btn.w div 2 + o, btn.y + btn.h div 2 - 2 + o, dDown, c)
     hline(btn.x + btn.w div 2 - 3 + o, btn.y + btn.h div 2 + 3 + o, 7, c)
   if ui.popup == id:
-    let vis = min(items.len, 8)
+    let room = popupRoom(r)
+    let foot = room.y + room.h
+    let vis = min(min(items.len, 8), max(3, (room.h - dp(8)) div ItemH))
     # (Gloss: a popover's frame and arrow between it and the box)
     let gap = if glossLook(): glossMenuEdge() + max(6, dp(9)) + dp(2) elif glassLook(): dp(3) else: 0
     var pr = rect(r.x, r.y + r.h - 1 + gap, r.w, vis * ItemH + 2)
     var up = true
-    if pr.y + pr.h + glossMenuEdge() > popupFoot():
+    var over = false
+    if pr.y + pr.h + glossMenuEdge() > foot:
       pr.y = r.y - pr.h + 1 - gap
       up = false
+      if pr.y < room.y:
+        # (0.99.56: no room over it either -- half of a foldable, a low window --: on the box, as far down as
+        # there is; it had gone over the window's top)
+        pr.y = max(room.y, foot - pr.h - glossMenuEdge())
+        over = true
     if lumenLook():
       # (0.99.46: as WinUI's -- over the box, its chosen row on it, kept in the window)
-      let rows = min(items.len, 12)
+      let rows = min(min(items.len, 12), max(3, (room.h - dp(16)) div comboRowH()))
       let ph = rows * comboRowH() + 2 * dp(4)
       pr = rect(r.x, r.y + r.h div 2 - dp(4) - (comboRowH() + 1) div 2 - comboRowH() * clamp(sel, 0, max(0, rows - 1)), r.w, ph)
-      pr.y = clamp(pr.y, dp(4), max(dp(4), popupFoot() - ph - dp(4)))
-      if not open: comboPress = (id + 17, ui.mx, ui.my)
-    if popupList(id + 17, pr, items, sel, preview, if glossLook(): r.x + r.w div 2 else: -1, up):
+      pr.y = clamp(pr.y, room.y + dp(4), max(room.y + dp(4), foot - ph - dp(4)))
+      over = true
+    if over and not open: comboPress = (id + 17, ui.mx, ui.my)
+    if popupList(id + 17, pr, items, sel, preview, if glossLook() and not over: r.x + r.w div 2 else: -1, up):
       result = true
 
 # ---- values -------------------------------------------------------------------
@@ -7684,9 +7694,14 @@ proc numberSpin*(v: var float; lo, hi: float; step = 1.0; decimals = 1; w = 90;
     for i, s in sizes:
       names.add numberText(s, decimals)
       if abs(s - v) < 1e-6: pick = i
-    let lh = min(sizes.len, 8) * ItemH
+    let room = popupRoom(r)
+    let lh = min(min(sizes.len, 8), max(3, (room.h - dp(8)) div ItemH)) * ItemH + 2
     var pr = rect(r.x, r.y + r.h - 1, r.w, lh)
-    if pr.y + pr.h > ui.h: pr.y = max(0, r.y - lh + 1)
+    if pr.y + pr.h > room.y + room.h:
+      pr.y = r.y - lh + 1
+      if pr.y < room.y:
+        pr.y = max(room.y, room.y + room.h - lh)
+        if not open: comboPress = (listId, ui.mx, ui.my)
     var sel = pick
     if popupList(listId, pr, names, sel) and sel >= 0:
       nv = sizes[sel]
@@ -7820,9 +7835,10 @@ proc popupSlider*(v: var int; lo, hi: int; w = 0; unit = "%";
     let pw = max(r.w, dp(170))
     let ph = if fingers(): dp(40) else: dp(28)
     var pr = rect(r.x + r.w - pw, r.y + r.h - 1, pw, ph)
-    if pr.x < 0: pr.x = 0
-    if pr.x + pr.w > ui.w: pr.x = max(0, ui.w - pr.w)
-    if pr.y + pr.h > popupFoot(): pr.y = r.y - ph + 1
+    let room = popupRoom(r)
+    if pr.x < room.x: pr.x = room.x
+    if pr.x + pr.w > room.x + room.w: pr.x = max(room.x, room.x + room.w - pr.w)
+    if pr.y + pr.h > room.y + room.h: pr.y = r.y - ph + 1
     let tw = if fingers(): dp(16) else: dp(9)
     let chan = rect(pr.x + dp(8) + tw div 2, pr.y + ph div 2 - dp(2), pr.w - dp(16) - tw, dp(4))
     let span = max(1, hi - lo)
@@ -9666,10 +9682,11 @@ template menubar*(body: untyped) =
   body
   endMenubar()
 
-proc menuCols(st: WState; y: int; fixedTop: bool): int =
-  ## (how many columns a menu opened at `y` takes, by last frame: one unless
-  ## it is taller than the room it has)
-  let room = if fixedTop: popupFoot() - dp(6) - y else: popupFoot() - dp(8)
+proc menuCols(st: WState; x, y: int; fixedTop: bool): int =
+  ## (how many columns a menu opened at `x`, `y` takes, by last frame: one unless
+  ## it is taller than the room it has -- 0.99.56: a foldable half open, in the half it is opened in)
+  let area = popupRoom(rect(x, y, 0, 0))
+  let room = if fixedTop: area.y + area.h - dp(6) - y else: area.h - dp(8)
   if st.caret == 0 or st.caret <= room: 1 else: max(1, st.anchor)
 
 var menuSeen: Table[Id, tuple[frame, at: int]]   # (menus drawn: the frame last, when they opened)
@@ -9692,8 +9709,9 @@ proc beginPopupMenu(id: Id; x, y: int; level = 0; fixedTop = false; arrowAt = -1
   # needs (by last frame's height in one column); only one taller than the
   # whole screen -- or a menu bar's, which stays under its title -- goes on
   # in columns beside.
-  let top = dp(2)
-  let bottom = popupFoot() - dp(6)           # (0.99.53, Qaws': over the keyboard, not behind it)
+  let area = popupRoom(rect(x, y, 0, 0))     # (0.99.56: the half it is opened in, a foldable half open)
+  let top = area.y + dp(2)
+  let bottom = area.y + area.h - dp(6)       # (0.99.53, Qaws': over the keyboard, not behind it)
   let nh = st.caret
   var y = y0
   if menuBeside.id == id and id != 0 and level == 0:
@@ -9707,7 +9725,7 @@ proc beginPopupMenu(id: Id; x, y: int; level = 0; fixedTop = false; arrowAt = -1
         else: max(top, bottom - h)
   elif not fixedTop and nh > 0 and y + nh > bottom: y = max(top, bottom - nh)
   # (a phone's menu in its looks: as wide as a thumb's reach wants it, 0.87)
-  let minW = if fingers() and phoneLook(): min(dp(250), ui.w - dp(24)) else: dp(120)
+  let minW = if fingers() and phoneLook(): min(dp(250), area.w - dp(24)) else: dp(120)
   var m = PopMenu(id: id, x: x, y: y, w: max(st.aux, minW), cy: y + MenuPad,
                   level: level, subAt: -1, fixedTop: fixedTop,
                   arrowX: if edge > 0 and arrowAt >= 0: arrowAt else: 0)
@@ -9723,9 +9741,10 @@ proc beginPopupMenu(id: Id; x, y: int; level = 0; fixedTop = false; arrowAt = -1
       m.bottom = min(bottom, y + MenuPad + t + MenuRowH + dp(9))
   m.cols = 1
   m.maxCy = m.cy
-  let cols = menuCols(st, y, fixedTop)
-  if m.x + m.w * cols + 3 + edge > ui.winX + ui.w:
-    m.x = max(ui.winX + edge, ui.winX + ui.w - m.w * cols - 3 - edge)
+  let cols = menuCols(st, x, y, fixedTop)
+  let (left, right) = if area.w < ui.w: (max(ui.winX, area.x), min(ui.winX + ui.w, area.x + area.w))
+                      else: (ui.winX, ui.winX + ui.w)
+  if m.x + m.w * cols + 3 + edge > right: m.x = max(left + edge, right - m.w * cols - 3 - edge)
   m.colX = m.x
   pushLayer(LayerPopup)
   m.mark = cmdMark()
@@ -10387,8 +10406,8 @@ proc beginSubmenu*(label: string; enabled = true): bool =
   # Right of the whole menu (all its columns), else left of it, else on the
   # side with more room
   let st = state(id)
-  let sw = max(st.aux, dp(120)) * menuCols(st, r.y - 3, false)
-  let mw = pm.w * max(menuCols(state(pm.id), pm.y, pm.fixedTop), pm.cols)
+  let sw = max(st.aux, dp(120)) * menuCols(st, r.x, r.y - 3, false)
+  let mw = pm.w * max(menuCols(state(pm.id), pm.x, pm.y, pm.fixedTop), pm.cols)
   let edge = glossMenuEdge()
   var x = pm.x + mw - 3 + edge
   let right = ui.winX + ui.w
@@ -11672,25 +11691,27 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
     result = beginPageDialog(open, title, id, st)
     state(id) = st
     return
-  let w = min(dp(width), ui.w - 8)
+  var w = min(dp(width), ui.w - 8)
   # (the window's height, a box's in a `windowBox`; 0.99.53: over the keyboard, a tablet's dialog)
-  let room = ui.h - ui.winY - keyboardRect().h
+  var room = ui.h - ui.winY - keyboardRect().h
   # (0.99.46, Lumen: WinUI's measures -- 24 all round, a title of 20 in 28)
   let lumen = lumenLook()
   let TitleH = if lumen: dp(39) else: TitleH
   let CardPad = if lumen: dp(24) - 5 else: CardPad
   let titleSt = if lumen: style(bold = true, size = 1.43) else: style(bold = true)
   var h = if lumen: TitleH + 6 + CardPad + st.aux + dp(24) else: TitleH + 10 + st.aux + 2 * CardPad
-  let tall = h > room - 4               # taller than the screen: it scrolls
+  var tall = h > room - 4               # taller than the screen: it scrolls
   if tall: h = room - 4
   var x = ui.winX + (ui.w - w) div 2 + st.scrollX
   var y = ui.winY + (room - h) div 2 + st.scrollY
   x = clamp(x, ui.winX, ui.winX + max(0, ui.w - w))
   y = clamp(y, ui.winY, ui.winY + max(0, room - h))
   if st.scrollX == 0 and st.scrollY == 0:
-    # (0.99.44: a foldable's fold across it: the dialog in the half it is most in)
+    # (0.99.44: a foldable's fold across it: the dialog in the half it is most in; 0.99.56: no bigger than that
+    # half -- it went on over the fold, held as a laptop --, scrolling where it is taller)
     let off = clearOfFold(rect(x, y, w, h))
-    (x, y) = (off.x, off.y)
+    (x, y, w) = (off.x, off.y, off.w)
+    if off.h < h: (h, tall, room) = (off.h, true, off.h + 4)
   let r = rect(x, y, w, h)
   notePlaced(r)
   let bar = rect(x + 5, y + 5, w - 10, TitleH)

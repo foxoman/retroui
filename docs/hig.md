@@ -361,6 +361,7 @@ over the page.
 | What is wrong with a field said once it is left, then at every change; every field's on Save | `inputField(check = ..., required = true)`, `checkFields()` |
 | A row moved without dragging: its menu | `editRow`'s Move Up, Move Down, Move to Top, Move to Bottom |
 | On a tablet: the list and the page side by side; on a phone the page over the list, Back to it | `listDetail`, `sidePane` |
+| On a phone that folds, half open: nothing across the fold; held as a book a page on each side, held as a laptop what is looked at above and what is touched under it | the kit's own controls; `foldState`, `aboveFold`, `belowFold`, `popupRoom` for yours |
 | Turned on its side: more of the content, not the same bigger | `adaptive`, `isCompact`, `sizeClass` |
 
 Back is also the phone's Back button and a swipe from the left edge (the kit takes both:
@@ -686,6 +687,7 @@ scheme, or More contrast, in Appearance. An app keeps it so:
 - [ ] Modal sheets with Cancel and Done; alerts only when they must
 - [ ] Placeholders while loading; an empty state that says what to do
 - [ ] Upright and on its side; a tablet's two panes
+- [ ] Folded: `RETRO_FOLD=book:400` and `RETRO_FOLD=tabletop:400`, nothing you draw yourself across the fold
 
 **Before you keep a choice** (0.94) -- a section, a control, an effect, a color:
 

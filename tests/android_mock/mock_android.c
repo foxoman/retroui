@@ -27,6 +27,8 @@
 #include <stddef.h>
 
 static int realErr = 2;
+static volatile int backs;            /* (0.99.56: the Backs the app took) */
+volatile int mockTakesBack;           /* (the app takes them now: else one ends it) */
 static volatile int sawClick, sawText, sawPause, finished, kbShown, kbHidden;
 static volatile int sawArabic, clicks2, lastHandled = -1;
 static volatile int sawCompose, sawKey;
@@ -50,6 +52,7 @@ int __android_log_write(int prio, const char *tag, const char *text) {
   if (strstr(text, "composing ok")) sawCompose = 1;
   if (strstr(text, "key ok")) sawKey = 1;
   if (strstr(text, "clicked 2")) clicks2 = 1;
+  if (strstr(text, "gone back ")) backs = atoi(strstr(text, "gone back ") + 10);
   if (strstr(text, "the app starts")) starts++;
   const char *t = strstr(text, "the text: ");
   if (t) snprintf((char *)nameNow, sizeof nameNow, "%s", t + 10);
@@ -136,6 +139,8 @@ int ALooper_pollOnce(int timeoutMillis, int *outFd, int *outEvents, void **outDa
 struct AInputEvent {
   int type, source, action, keyCode, meta;
   float x, y;
+  int64_t downTime;
+  int repeat;
 };
 
 struct AInputQueue { int rd, wr; ALooper *looper; };
@@ -222,9 +227,9 @@ int32_t AKeyEvent_getFlags(const AInputEvent *e) { (void)e; return 0; }
 int32_t AKeyEvent_getKeyCode(const AInputEvent *e) { return e->keyCode; }
 int32_t AKeyEvent_getAction(const AInputEvent *e) { return e->action; }
 int32_t AKeyEvent_getMetaState(const AInputEvent *e) { return e->meta; }
-int64_t AKeyEvent_getDownTime(const AInputEvent *e) { (void)e; return 0; }
+int64_t AKeyEvent_getDownTime(const AInputEvent *e) { return e->downTime; }
 int64_t AKeyEvent_getEventTime(const AInputEvent *e) { (void)e; return 0; }
-int32_t AKeyEvent_getRepeatCount(const AInputEvent *e) { (void)e; return 0; }
+int32_t AKeyEvent_getRepeatCount(const AInputEvent *e) { return e->repeat; }
 
 /* ---- window ------------------------------------------------------------------ */
 
@@ -705,6 +710,18 @@ int main(void) {
   check(win.px[(size_t)590 * (win.w + 16) + 790] == 0xFFFFFFFFu,
         "the frame fills the turned window");
 
+  {                                             /* (0.99.56) the night mode told, and that something changed */
+    int uirelays_configured(int *night);
+    void (*configured)(JNIEnv *, jclass, jint) = (void (*)(JNIEnv *, jclass, jint))nativeNamed("nativeConfigured");
+    int night = 9, before = uirelays_configured(&night);
+    check(configured != NULL && night == -1, "the night mode: not told yet");
+    if (configured) {
+      configured((JNIEnv *)&envPtr, NULL, 1);
+      check(uirelays_configured(&night) == before + 1 && night == 1, "... dark, told by the activity");
+      configured((JNIEnv *)&envPtr, NULL, 0);
+      check(uirelays_configured(&night) == before + 2 && night == 0, "... and light again");
+    }
+  }
   {                                             /* insets from the Java side */
     void (*insets)(JNIEnv *, jclass, jint, jint, jint, jint) =
       (void (*)(JNIEnv *, jclass, jint, jint, jint, jint))nativeNamed("nativeInsets");
@@ -744,6 +761,39 @@ int main(void) {
       surfaceAt((JNIEnv *)&envPtr, NULL, 0, 0);
       ms(300);
     }
+  }
+  {                                             /* (0.99.56) one press of Back is one Back */
+    void (*keyOf)(JNIEnv *, jclass, jint, jboolean) =
+      (void (*)(JNIEnv *, jclass, jint, jboolean))nativeNamed("nativeKey");
+    struct AInputEvent d = { AINPUT_EVENT_TYPE_KEY, AINPUT_SOURCE_KEYBOARD, AKEY_EVENT_ACTION_DOWN, AKEYCODE_BACK, 0, 0, 0, 0, 0 };
+    struct AInputEvent u = d;
+    u.action = AKEY_EVENT_ACTION_UP;
+    struct timespec t;
+#define PRESSED() (clock_gettime(CLOCK_MONOTONIC, &t), (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec)
+#define LISTENER() (keyOf((JNIEnv *)&envPtr, NULL, AKEYCODE_BACK, 1), keyOf((JNIEnv *)&envPtr, NULL, AKEYCODE_BACK, 0))
+    mockTakesBack = 1;
+    d.downTime = u.downTime = PRESSED();
+    send(q, d); send(q, u); ms(200);
+    check(backs == 1, "Back as a key, whole: one");
+    LISTENER(); ms(200);
+    check(backs == 2, "the gesture, told by its listener: one");
+    d.downTime = PRESSED(); ms(3);
+    send(q, d); ms(200);
+    int atPress = backs;
+    LISTENER(); ms(200);
+    check(atPress == 3 && backs == 3, "Android 16's buttons, the press to the input and the letting go to the listener: one");
+    d.downTime = PRESSED(); ms(3);
+    LISTENER(); send(q, d); ms(200);
+    check(backs == 4, "... the same with the listener heard first");
+    d.downTime = u.downTime = PRESSED(); ms(3);
+    send(q, d); d.repeat = 1; send(q, d); send(q, d); send(q, u); d.repeat = 0; ms(200);
+    check(backs == 5, "held down: one");
+    d.downTime = PRESSED(); ms(3);
+    send(q, d); ms(100);
+    keyOf((JNIEnv *)&envPtr, NULL, AKEYCODE_BACK, 0);
+    LISTENER(); ms(200);
+    check(backs == 7, "a press given up, then the gesture: two");
+    mockTakesBack = 0;
   }
   /* one more activity while the app runs (made beside it, or in its place):
    * the app goes on in it, the first one finished */

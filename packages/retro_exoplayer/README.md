@@ -44,6 +44,8 @@ if s.ended: streamPreload(nextUrl, "tv")  # the next one opened and held: it sta
   keys, a card, the subtitles are on it --, or with `texture`, while frames are drawn with the GPU,
   drawn by the kit as any picture of its own (rounded, under glass, scaled: the kit's
   `videoSurface`). `shape`: whole (black round it), filling its place, or stretched.
+- **On a phone that folds** (0.6), held as a laptop: a stream that fills the window has its picture above the fold, black
+  under it, where the app's keys at the foot of the window are.
 - **Sound and subtitles:** `StreamEvent.tracks` (each named by its language, what kind of sound
   beside it: "Dolby Digital 5.1"), `streamChoose`, `streamTextOff`; `audioLanguage`,
   `textLanguage` asked for first ("off": none). The subtitles' words in `StreamEvent.cue`, drawn

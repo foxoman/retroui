@@ -1,5 +1,65 @@
 # Changes
 
+## 0.99.56
+
+Phones that fold, on Android and on iOS; an iOS app that starts when it is built with Xcode 27; and a limit an app sets on what its shapes and
+letters take of the GPU's memory.
+
+**Back on Android 16**
+
+- **One press of Back is one Back.** Where Back is a key -- the three buttons under the screen, a remote's, a keyboard's --, Android 16 told the app of it
+  twice, as it was pressed and as it was let go of: the first closed the dialog, the second the app. The gesture was right all along. Every app made with
+  the kit had it there. GitHub's check of Android 16 had seen the app end and called it passed until 0.99.54.
+
+**Foldables**
+
+- **iPhones that fold** (an iPhone Duo, iOS 27.1 on) as Android's: `foldState()` says where the fold is and how the phone is held, from the
+  system's own reserved regions and hinge. An older Xcode builds the app all the same.
+- **What crosses the fold of a phone half open keeps to one side of it.** Split views and dialogs did; now menus, drop-down lists,
+  calendars, sheets from below, alerts, popovers and the banner of `toast` do too, in the half that asked for them. A dialog too tall for its half
+  scrolls (it went on over the fold). A split's bar covers a hinge with a width, and the app's own place for the bar is kept: open flat again, the panes
+  are as they were. `listDetail` has the list on one page, the details on the other.
+- **A video plays above the fold**, its controls under it, on a phone held as a laptop: `videoView`, and `retro_exoplayer` 0.6's
+  `streamView`. For a player of your own: `aboveFold(r)`, `belowFold(r)`.
+- `hingeAngle()`: how far it is open, in degrees. `isFoldable()`: it folds, shut too. `cameraHoles()`: the places a camera covers.
+  `outerScreen()`, `showOnOuterScreen()`: the app on the screen outside, for a selfie with the good cameras (Android's rear display).
+  `foldHalf(x, y)`, `popupRoom(r)`, `foldColumns(w)`: where a card, a menu, two columns of your own go.
+- A keyboard app knows the fold across its keys: `foldState()` there.
+- `simulateFold("book:600:20:110,hole:900:0:40:40")` (or `RETRO_FOLD`) tries all of it on any computer.
+
+**iOS**
+
+- **An app built with Xcode 27 starts.** iOS 27's SDK stops an app whose window comes from no scene: the kit's comes from one now, and
+  `retroios` says so in the Info.plist. A link that opens the app, the background and the way back come through it.
+- The window's own screen and its scale are asked for, not the main screen's: an iPhone Duo has two, an iPad may have another. Pickers, the share
+  sheet, printing and web pages open over the app's window, not over the "key window" iOS no longer keeps.
+
+**The GPU's memory (from Daftar)**
+
+- **`gpuAtlasMost = (2048, 1024)`** before `app`: how big the textures that hold letters, shapes and small pictures may get. They grew to 4096
+  and 2048, 32 MB, on an app with full pages of ink. Full at its most, one is emptied and filled again. Daftar, turning pages: 86 MB of the GPU's memory before,
+  62 after; the page just left takes 160 to 240 ms to come back, not 57 to 67. A window that needs more all the time gets a step more until the next
+  long rest. An app that says nothing has what it had.
+- **A picture made with `pictureOnGpu` right after a long rest had no words in it.** Its letters were looked for in the texture
+  there was before the rest.
+- A picture, an emoji or a line of the system's text bigger than those textures may be was not drawn at all; it is, from a texture of its own.
+- OpenGL is asked whether there was memory for a texture grown: without it, what went into it was never seen.
+
+**Calls into Android (from Qaws's speed log)**
+
+- **`systemDarkMode()` is no call any more**: the activity says the night mode when it changes. It was asked of Android again after every word from
+  Java, 5 to 28 ms of a frame, and an app whose glue talks had one at nearly every frame: two thirds of Qaws's own work.
+- **A Java method is looked for once.** `javaActivity`, `javaCall` and `javaStatic` went through all the methods of the class at each call, several
+  hundred of an activity's; what was found is kept, by class, name and number of arguments.
+- `systemLanguage()` is kept until the system says that something changed. `battery()` and `batteryLevel()` wait for Android the first
+  time only, the next answers come beside the frames; `battery().charging` is told in an Android app too.
+
+**Also**
+
+- A drop-down list in a window too low for it, over or under its box, was cut off at the window's top: it lies on its box, and scrolls.
+- `tools/uikitcheck.py` reads the iOS driver on any computer; GitHub tries it on an iPhone Duo too.
+- `retrokit tiny --gpu`'s Hello is 6 KB more (1.43 MB): what a fold crosses, and the watch over the GPU's textures.
+
 ## 0.99.55
 
 The last look at the names before 1.0. `retrokit check app.nim --fix` writes the new ones into your files; the old ones build until

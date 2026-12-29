@@ -244,7 +244,8 @@ The audit ran on Linux, in a window kept in memory:
   own keyboard (the same code, its keys pressed on Linux).
 - **On an iPhone and an iPad**: the text size category read from the system, and changed while
   the app runs; Darker Colors; VoiceOver and Voice Control; an iPad's pointer.
-- **Apple's folding iPhone**: its two displays and a fold (no device).
+- **Apple's folding iPhone** (0.99.56: its fold, hinge and cameras are read, and the controls keep to its halves): the
+  live check runs on the Simulator's iPhone Duo in CI, no device was held.
 - **Apple Pay, Sign in with Apple, widgets, Live Activities**: the kit draws none of them; an app
   that adds them follows Apple's own buttons and rules, not the kit's.
 

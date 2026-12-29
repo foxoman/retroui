@@ -202,6 +202,22 @@ goes by the window, under 600 across or under 480 down. Menus, drop-down lists, 
 and dialogs stay above the on-screen keyboard, a web page's too; for a card of your own,
 `popupFoot()` is how far down there is room.
 
+## Phones that fold
+
+A Galaxy Z Fold, a Pixel Fold, an iPhone Duo: the window changes its size as the phone opens and shuts, and the app goes on
+where it was. Half open, the fold parts the window in two, and what the kit draws goes by it:
+
+- held as a book, a split view's bar lies on the fold, `listDetail` has the list on one page and the details on the other;
+- held as a laptop, a video's picture is above the fold and its controls under it;
+- a dialog, a sheet, a menu, a drop-down list opens in the half that asked for it, never across the fold.
+
+Your own layout asks `foldState()`: how the phone is held (`fpBook`, `fpTabletop`, `fpFlat`) and where the fold is.
+`foldHalves()` are the two halves, `aboveFold(r)` and `belowFold(r)` a player's two parts, `popupRoom(r)` the place for a card. How far it is
+open is `hingeAngle()`, for a light or a page that follows the hand.
+
+No foldable is needed to see it: `RETRO_FOLD=book:600 ./app` folds a window on any computer 600 pixels in
+(`tabletop:400` across; `:20` more, a hinge 20 wide).
+
 ## iOS
 
 On a Mac with Xcode:
@@ -222,6 +238,9 @@ app asks the user for (the camera, the place, the contacts...) is given a reason
 in the kit's words; the store's reviewers want yours:
 `--usage:"camera=Reads the code on your ticket; place=Shows the gate nearest you"`
 (`retrokit mac` takes it too).
+
+The window is a scene's, as iOS 27's SDK asks of every app: `retroios` writes it into the Info.plist. With an Info.plist
+of your own, copy `UIApplicationSceneManifest` from the one it writes.
 
 ## Apps as web pages
 

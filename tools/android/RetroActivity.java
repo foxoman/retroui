@@ -115,7 +115,8 @@ public class RetroActivity extends NativeActivity {
     gameLoop(getIntent());
     super.onCreate(state);
     pictureInView();
-    watchFold();
+    RetroFold.watch(this);                                                           // (0.99.44)
+    configured(getResources().getConfiguration());
     placeActions();
     takeShared(getIntent());
     takeAction(getIntent());
@@ -128,6 +129,7 @@ public class RetroActivity extends NativeActivity {
             windowInsets[2] = in.getSystemWindowInsetBottom();
             windowInsets[3] = in.getSystemWindowInsetRight();
             cutoutInsets(in, windowInsets);
+            RetroFold.holesOf(in);
             sendInsets();
             return v.onApplyWindowInsets(in);
           }
@@ -202,64 +204,6 @@ public class RetroActivity extends NativeActivity {
   static volatile float backFar;
   static volatile int backEdge;
 
-  /** (0.99.44) The fold of a foldable across the window -- "state\ttype\tx\ty\tw\th" in the window's
-   *  pixels (state 1 flat, 2 half open; type 1 a fold, 2 a hinge), "" when none: the phone's window
-   *  extensions (androidx.window.extensions, on every foldable's system), asked by reflection --
-   *  no AndroidX in the app. Each change told to the native side, which asks for it then. */
-  static volatile String foldInfo = "";
-
-  void watchFold() {
-    try {
-      Class<?> prov = Class.forName("androidx.window.extensions.WindowExtensionsProvider");
-      Object ext = prov.getMethod("getWindowExtensions").invoke(null);
-      if (ext == null) return;
-      Object comp = ext.getClass().getMethod("getWindowLayoutComponent").invoke(ext);
-      if (comp == null) return;
-      Method add = null;
-      for (Method m : comp.getClass().getMethods()) {
-        Class<?>[] p = m.getParameterTypes();
-        if (m.getName().equals("addWindowLayoutInfoListener") && p.length == 2 && p[1].isInterface()
-            && p[0].isAssignableFrom(RetroActivity.class)) {
-          // (the newer one, a Context and the extensions' own Consumer, first; else the first)
-          if (add == null || p[0] == Context.class) add = m;
-        }
-      }
-      if (add == null) return;
-      final Class<?> consumer = add.getParameterTypes()[1];
-      Object listener = java.lang.reflect.Proxy.newProxyInstance(consumer.getClassLoader(),
-          new Class<?>[] { consumer }, new java.lang.reflect.InvocationHandler() {
-            public Object invoke(Object proxy, Method m, Object[] args) {
-              if (m.getName().equals("accept") && args != null && args.length == 1) foldChanged(args[0]);
-              else if (m.getName().equals("hashCode")) return System.identityHashCode(proxy);
-              else if (m.getName().equals("equals")) return proxy == args[0];
-              return null;
-            }
-          });
-      add.invoke(comp, this, listener);
-    } catch (Throwable t) {
-      // (no window extensions: not a foldable -- or an old one: the window's size alone)
-    }
-  }
-
-  static void foldChanged(Object info) {
-    String now = "";
-    try {
-      java.util.List<?> feats = (java.util.List<?>) info.getClass().getMethod("getDisplayFeatures").invoke(info);
-      for (Object f : feats) {
-        if (!f.getClass().getName().endsWith("FoldingFeature")) continue;
-        android.graphics.Rect b = (android.graphics.Rect) f.getClass().getMethod("getBounds").invoke(f);
-        int state = (Integer) f.getClass().getMethod("getState").invoke(f);
-        int type = (Integer) f.getClass().getMethod("getType").invoke(f);
-        now = state + "\t" + type + "\t" + b.left + "\t" + b.top + "\t" + b.width() + "\t" + b.height();
-        break;
-      }
-    } catch (Throwable t) { }
-    if (!now.equals(foldInfo)) {
-      foldInfo = now;
-      posted();
-    }
-  }
-
   static void backEvent(Object e) {
     try {
       backFar = (Float) e.getClass().getMethod("getProgress").invoke(e);
@@ -314,7 +258,10 @@ public class RetroActivity extends NativeActivity {
               if (n.equals("onBackCancelled")) {
                 backOn = 0;
                 backFar = 0;
-                try { nativeWake(); } catch (UnsatisfiedLinkError e) { }
+                try {
+                  nativeWake();
+                  nativeKey(4, false);               // (0.99.56: no Back to come after a key of it)
+                } catch (UnsatisfiedLinkError e) { }
                 return null;
               }
               if (n.equals("onBackInvoked")) {
@@ -543,7 +490,15 @@ public class RetroActivity extends NativeActivity {
     RetroDevice.pipChanged(in);
   }
 
-  private int nightSeen = -1;
+  /** (0.99.56, from Qaws) The night mode and that something changed, told to the native side: it keeps what it asked
+   *  -- the look, the language -- until then. Each `posted()` had it ask for the night mode again, 5 to 28 ms. */
+  static native void nativeConfigured(int night);
+
+  static void configured(android.content.res.Configuration c) {
+    try {
+      nativeConfigured((c.uiMode & 0x30) == 0x20 ? 1 : 0);
+    } catch (UnsatisfiedLinkError e) { }           // (not there yet: it asks, once)
+  }
 
   @Override
   public void onConfigurationChanged(android.content.res.Configuration c) {
@@ -552,13 +507,10 @@ public class RetroActivity extends NativeActivity {
     } catch (UnsatisfiedLinkError e) { }
     super.onConfigurationChanged(c);
     underBars(!inMultiWindow());                 // (into split screen or a small window, or out)
-    // (0.99.43: the night mode among what changed -- the native side woken to ask, an app at rest
-    // drew no frame to see it in)
-    int night = c.uiMode & 0x30;
-    if (night != nightSeen) {
-      nightSeen = night;
-      posted();
-    }
+    // (0.99.43: the night mode among what changed -- the native side woken, an app at rest drew no frame to see
+    // it in; the language too)
+    configured(c);
+    posted();
   }
 
   @Override
@@ -1026,11 +978,15 @@ public class RetroActivity extends NativeActivity {
   // another app to it stopped. Android 15's and 16's emulators took the window's focus before)
   boolean started;
   @Override protected void onStart() { started = true; super.onStart(); }
+  @Override protected void onDestroy() {
+    RetroFold.unwatch(this);
+    super.onDestroy();
+  }
   @Override protected void onPause() {
     try { RetroInput.settle(this); } catch (Throwable t) { }
     super.onPause();
   }
-  @Override protected void onStop() { started = false; super.onStop(); }
+  @Override protected void onStop() { started = false; RetroFold.rest(); super.onStop(); }
 
   @Override protected void onNewIntent(Intent i) {
     // (0.99.40: counted -- Home pressed with a launcher already in front comes so, and nothing
@@ -1241,7 +1197,6 @@ public class RetroActivity extends NativeActivity {
 
   private String call(String name, String arg) throws Exception {
     if (name.equals("backNow")) return backOn + "\t" + backFar + "\t" + backEdge;   // (0.99.43)
-    if (name.equals("fold.info")) return foldInfo;                                   // (0.99.44)
     if (name.equals("backTakes")) { backTakes(arg.equals("1")); return ""; }         // (0.99.54)
     String[] a = arg.split("\t", -1);
     ContentResolver cr = getContentResolver();

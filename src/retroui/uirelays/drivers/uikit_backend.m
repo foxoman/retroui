@@ -14,7 +14,9 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <CoreText/CoreText.h>
+#include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -125,6 +127,40 @@ static struct { int x, y, w, h; } textCaret = {0, 0, 1, 16};   /* the box's care
 @class UrViewController;
 static UrViewController *gController;
 static BOOL fullScreenOn = NO;         /* (`fullScreenWindow`) */
+static int scenesOn;                   /* (0.99.56: the window came from a scene, `UrSceneDelegate`) */
+
+/* The screen the window is on (0.99.56: an iPhone Duo's inner or outer one, an iPad's second), and its scale:
+ * the window's own, not the main screen's. */
+static UIScreen *ourScreen(void) {
+  UIScreen *s = gWindow.screen;
+  return s ? s : UIScreen.mainScreen;
+}
+static CGFloat ourScale(void) {
+  CGFloat k = gWindow.traitCollection.displayScale;
+  if (k <= 0) k = ourScreen().scale;
+  return k > 0 ? k : 1;
+}
+
+/* ---- a fold across the window (0.99.56) ---------------------------------------------------------
+ * An iPhone that folds, iOS 27.1 on: where the fold parts the window and where a camera covers it
+ * (UIView's reserved regions), how far it is open (UIHingeInteraction). Asked by name as the app runs
+ * -- an older Xcode's SDK has none of it, and the app is built with it all the same --: UrView reads
+ * them, core.nim's foldState, hingeAngle, isFoldable and cameraHoles take them from here. */
+@protocol UrHinges
+- (instancetype)initWithUpdateHandler:(void (^)(id interaction, id update))handler;
+@end
+@protocol UrRegions
+- (NSArray *)reservedRegionsOfKind:(id)kind options:(NSUInteger)options;
+@end
+@protocol UrRegionKinds
++ (id)divisionRegionKind;
++ (id)occlusionRegionKind;
+@end
+enum { HINGE_NONE = -1, HINGE_UNKNOWN, HINGE_SHUT, HINGE_HALF, HINGE_OPEN };
+static int hingeIs = HINGE_NONE;        /* UIHinge's status; -1: no hinge */
+static double hingeTurned = -1;         /* its angle, degrees: 0 shut, 180 flat */
+static char foldSays[96];               /* "state\ttype\tx\ty\tw\th" in the window's pixels, as Android's; "" none */
+static char holesSay[256];              /* "x\ty\tw\th" a line: the places a camera covers */
 
 static void ensureShadow(void) {
   if (framePx && shW == winW && shH == winH) return;
@@ -190,6 +226,7 @@ static int gPointerKind;   /* (0.99.34) the cursor the app asks for (uirelays_po
   NSMutableString *marked;          /* what an input method composes now */
   NSRange markedSel;                /* ... its selection (the caret: empty) */
   id<UITextInputTokenizer> tok;
+  id hinges;                        /* (0.99.56) the hinge's interaction, where there is one */
 }
 
 - (instancetype)initWithFrame:(CGRect)f {
@@ -250,7 +287,7 @@ static volatile int memWarn;
 - (UIView *)inputView { return wantText ? nil : noKeyboard; }
 
 - (void)updateMetrics {
-  gScale = self.window ? self.window.screen.scale : UIScreen.mainScreen.scale;
+  gScale = ourScale();
   self.layer.contentsScale = gScale;
   CGSize s = self.bounds.size;
   winW = (int)(s.width * gScale + 0.5);
@@ -266,8 +303,113 @@ static volatile int memWarn;
   e->x = winW; e->y = winH;
 }
 
-- (void)layoutSubviews { [super layoutSubviews]; [self updateMetrics]; }
-- (void)safeAreaInsetsDidChange { [super safeAreaInsetsDidChange]; [self updateMetrics]; }
+- (void)layoutSubviews { [super layoutSubviews]; [self updateMetrics]; [self readFold]; }
+- (void)safeAreaInsetsDidChange { [super safeAreaInsetsDidChange]; [self updateMetrics]; [self readFold]; }
+
+/* (0.99.56) The hinge listened to once the view is in a window. The regions are read in
+ * `updateConstraints`: UIKit runs it again when one it gave there changes -- no other call says so. */
+- (void)didMoveToWindow {
+  [super didMoveToWindow];
+  if (!self.window) return;
+  Class c = NSClassFromString(@"UIHingeInteraction");
+  if (c && !hinges && [c instancesRespondToSelector:@selector(initWithUpdateHandler:)]) {
+    __weak UrView *me = self;
+    hinges = [(id<UrHinges>)[c alloc] initWithUpdateHandler:^(id interaction, id update) {
+      (void)interaction;
+      [me hingeMoved:update];
+    }];
+    if (hinges) [self addInteraction:(id<UIInteraction>)hinges];
+  }
+  [self setNeedsUpdateConstraints];
+}
+
++ (BOOL)requiresConstraintBasedLayout { return NSClassFromString(@"UIHingeInteraction") != nil; }
+
+- (void)updateConstraints {
+  [self readFold];
+  [super updateConstraints];
+}
+
+- (void)hingeMoved:(id)update {
+  int is = HINGE_NONE;
+  double turned = -1;
+  @try {
+    id hinge = [update valueForKey:@"hinge"];          /* (nil: this window is on no screen that folds) */
+    if (hinge) {
+      is = (int)[[hinge valueForKey:@"status"] integerValue];
+      turned = [[hinge valueForKey:@"angle"] doubleValue] * 180 / M_PI;
+    }
+  } @catch (NSException *e) { (void)e; }
+  BOOL other = is != hingeIs;
+  BOOL far = turned < 0 || hingeTurned < 0 || fabs(turned - hingeTurned) >= 1;    /* (not a hand's tremble) */
+  hingeIs = is;
+  if (!other && !far) return;
+  hingeTurned = turned;
+  if (other) {
+    /* (the regions say it a moment after the hinge: read now, and once more when it has settled) */
+    [self setNeedsUpdateConstraints];
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(readFold) object:nil];
+    [self performSelector:@selector(readFold) withObject:nil afterDelay:0.3];
+    [self readFold];
+  }
+  [self foldChanged];
+}
+
+/* The app told: it asks for the fold then. */
+- (void)foldChanged {
+  UrEvent *e = push(UR_RESIZE);
+  e->x = winW; e->y = winH;
+}
+
+- (NSArray *)regions:(BOOL)division {
+  Class kinds = NSClassFromString(@"UIViewReservedRegionKind");
+  if (!kinds || ![self respondsToSelector:@selector(reservedRegionsOfKind:options:)]) return nil;
+  SEL which = division ? @selector(divisionRegionKind) : @selector(occlusionRegionKind);
+  if (![kinds respondsToSelector:which]) return nil;
+  id kind = division ? [(Class<UrRegionKinds>)kinds divisionRegionKind] : [(Class<UrRegionKinds>)kinds occlusionRegionKind];
+  /* (1: those not in use now too -- the fold of a phone lying open) */
+  return kind ? [(id<UrRegions>)self reservedRegionsOfKind:kind options:division ? 1 : 0] : nil;
+}
+
+static BOOL regionRect(id region, CGRect *r, BOOL *active) {
+  @try {
+    *r = [[region valueForKey:@"frame"] CGRectValue];
+    *active = [[region valueForKey:@"active"] boolValue];
+    return r->size.width > 0 || r->size.height > 0;
+  } @catch (NSException *e) { (void)e; }
+  return NO;
+}
+
+- (void)readFold {
+  char fold[sizeof foldSays] = "", holes[sizeof holesSay] = "";
+  for (id region in [self regions:YES]) {
+    CGRect r;
+    BOOL active = NO;
+    if (!regionRect(region, &r, &active)) continue;
+    /* (open flat by the hinge, its region still in use for a moment: flat) */
+    BOOL half = active && hingeIs != HINGE_OPEN;
+    /* (flat, the fold is a line: nothing keeps clear of it) */
+    if (!half && r.size.width <= r.size.height) { r.origin.x += r.size.width / 2; r.size.width = 0; }
+    else if (!half) { r.origin.y += r.size.height / 2; r.size.height = 0; }
+    snprintf(fold, sizeof fold, "%d\t1\t%d\t%d\t%d\t%d", half ? 2 : 1, (int)lround(r.origin.x * gScale),
+             (int)lround(r.origin.y * gScale), (int)lround(r.size.width * gScale), (int)lround(r.size.height * gScale));
+    break;
+  }
+  size_t n = 0;
+  for (id region in [self regions:NO]) {
+    CGRect r;
+    BOOL active = NO;
+    if (!regionRect(region, &r, &active) || !active) continue;
+    int m = snprintf(holes + n, sizeof holes - n, "%s%d\t%d\t%d\t%d", n ? "\n" : "", (int)floor(r.origin.x * gScale),
+                     (int)floor(r.origin.y * gScale), (int)ceil(r.size.width * gScale), (int)ceil(r.size.height * gScale));
+    if (m < 0 || n + (size_t)m >= sizeof holes) { holes[n] = 0; break; }
+    n += (size_t)m;
+  }
+  if (!strcmp(fold, foldSays) && !strcmp(holes, holesSay)) return;
+  memcpy(foldSays, fold, sizeof foldSays);
+  memcpy(holesSay, holes, sizeof holesSay);
+  [self foldChanged];
+}
 
 - (CGPoint)pixelOf:(UITouch *)t {
   /* An Apple Pencil: how hard, how far it leans and which way, kept for
@@ -738,7 +880,7 @@ static BOOL typesText(long usage) {
 @implementation UrViewController
 - (void)loadView {
   noKeyboard = [[UIView alloc] initWithFrame:CGRectZero];
-  gView = [[UrView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+  gView = [[UrView alloc] initWithFrame:ourScreen().bounds];
   self.view = gView;
   gController = self;
 }
@@ -771,6 +913,19 @@ void uirelays_full_screen(int on) {
    taken by uirelays_take_link (retroui/device's takeLink) */
 static NSMutableArray *openedLinks = nil;
 
+/* The app's window, `w`, with its one view -- the same as before when the system made the scene
+ * again --, and the app started, once. */
+static void openWindow(UIWindow *w) {
+  if (!gController) gController = [[UrViewController alloc] init];
+  if (gWindow && gWindow != w) {
+    gWindow.hidden = YES;
+    gWindow.rootViewController = nil;
+  }
+  gWindow = w;
+  w.rootViewController = gController;
+  [w makeKeyAndVisible];
+}
+
 static void keepLink(NSURL *url) {
   if (url == nil || url.isFileURL) return;
   @synchronized ([UrAppDelegate class]) {
@@ -800,23 +955,35 @@ const char *uirelays_take_link(void) {
 
 - (BOOL)application:(UIApplication *)app didFinishLaunchingWithOptions:(NSDictionary *)opts {
   keepLink(opts[UIApplicationLaunchOptionsURLKey]);
+  if ([NSBundle.mainBundle objectForInfoDictionaryKey:@"UIApplicationSceneManifest"]) {
+    /* (0.99.56: the window comes with its scene, `UrSceneDelegate` -- an app built with iOS 27's SDK must have
+       one --, and the app starts with it. Started by the system to check for news, no scene comes: started a
+       moment after without one, its view there and in no window) */
+    scenesOn = 1;
+    [self performSelector:@selector(runApp) withObject:nil afterDelay:1];
+    return YES;
+  }
   self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-  gWindow = self.window;
-  self.window.rootViewController = [[UrViewController alloc] init];
-  [self.window makeKeyAndVisible];
+  openWindow(self.window);
   /* The app runs after this returns, inside the run loop it pumps. */
   [self performSelector:@selector(runApp) withObject:nil afterDelay:0];
   return YES;
 }
 
 - (void)runApp {
+  if (launched) return;
   launched = 1;
+  if (!gController) {
+    gController = [[UrViewController alloc] init];
+    [gController loadViewIfNeeded];
+  }
   [gView becomeFirstResponder];     /* for hardware keys; no keyboard yet */
   [gView updateMetrics];
   NimMain();
   exit(0);    /* the app's window was closed */
 }
 
+/* (with scenes these are the scene's, below: UIKit calls none of the four then) */
 - (void)applicationDidEnterBackground:(UIApplication *)app { push(UR_PAUSE); }
 - (void)applicationWillEnterForeground:(UIApplication *)app {
   push(UR_RESUME);
@@ -825,6 +992,52 @@ const char *uirelays_take_link(void) {
 - (void)applicationDidBecomeActive:(UIApplication *)app { push(UR_FOCUS); }
 - (void)applicationWillResignActive:(UIApplication *)app { push(UR_UNFOCUS); }
 - (void)applicationWillTerminate:(UIApplication *)app { push(UR_QUIT); }
+
+@end
+
+/* (0.99.56) The app's one window as a scene: retroios names this class in the Info.plist
+ * (UIApplicationSceneManifest). An app built with iOS 27's SDK is stopped at its start without it. */
+@interface UrSceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property (strong, nonatomic) UIWindow *window;
+@end
+
+@implementation UrSceneDelegate {
+  BOOL away;                  /* (it went to the background: the first way to the front is no return) */
+}
+
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session
+      options:(UISceneConnectionOptions *)options {
+  if (![scene isKindOfClass:[UIWindowScene class]]) return;
+  for (UIOpenURLContext *c in options.URLContexts) keepLink(c.URL);
+  self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+  openWindow(self.window);
+  id app = UIApplication.sharedApplication.delegate;
+  if (!launched && [app respondsToSelector:@selector(runApp)]) {
+    /* (after this returns, inside the run loop it pumps) */
+    [NSObject cancelPreviousPerformRequestsWithTarget:app selector:@selector(runApp) object:nil];
+    [app performSelector:@selector(runApp) withObject:nil afterDelay:0];
+  } else if (launched) {
+    /* (the system let go of the scene of an app in the background, and it is opened again) */
+    [gView becomeFirstResponder];
+    [gView updateMetrics];
+    push(UR_RESUME);
+    dirty = 1;
+  }
+}
+
+- (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)contexts {
+  for (UIOpenURLContext *c in contexts) keepLink(c.URL);
+}
+
+- (void)sceneDidEnterBackground:(UIScene *)scene { away = YES; push(UR_PAUSE); }
+- (void)sceneWillEnterForeground:(UIScene *)scene {
+  if (!away) return;
+  away = NO;
+  push(UR_RESUME);
+  dirty = 1;
+}
+- (void)sceneDidBecomeActive:(UIScene *)scene { push(UR_FOCUS); }
+- (void)sceneWillResignActive:(UIScene *)scene { push(UR_UNFOCUS); }
 
 @end
 
@@ -877,7 +1090,7 @@ static void beatRate(int fast) {
   if (!gLink || fast == gBeatFast) return;
   gBeatFast = fast;
   if (@available(iOS 15.0, *)) {
-    float top = (float)UIScreen.mainScreen.maximumFramesPerSecond;
+    float top = (float)ourScreen().maximumFramesPerSecond;
     gLink.preferredFrameRateRange = fast && top > 60 ? CAFrameRateRangeMake(60, top, top)
                                                      : CAFrameRateRangeDefault;
   }
@@ -948,6 +1161,16 @@ void uirelays_layout(int *w, int *h, int *density, int *top, int *left, int *bot
   *density = (int)(160 * gScale);   /* 2x screens: 200%, 3x: 300% */
   *top = safe.top; *left = safe.left; *bottom = safe.bottom; *right = safe.right;
 }
+
+/* (0.99.56) The app's window, for what shows a page of the system's own over it (a picker, a share). */
+void *uirelays_window(void) { return (__bridge void *)gWindow; }
+
+/* (0.99.56) What core.nim asks of a foldable: the fold, the hinge's degrees, whether there is one, the places a
+ * camera covers. */
+const char *uirelays_fold_info(void) { return foldSays; }
+const char *uirelays_camera_holes(void) { return holesSay; }
+double uirelays_hinge_angle(void) { return hingeIs == HINGE_NONE ? -1 : hingeTurned; }
+int uirelays_foldable(void) { return hingeIs != HINGE_NONE || foldSays[0] != 0; }
 
 int uirelays_blit(const uint32_t *p, int w, int h, int dx, int dy) {
   ensureShadow();
@@ -1440,6 +1663,7 @@ void uirelays_access_update(const UrAccessNode *nodes, int n, int focus) {
    shown (presentRenderbuffer); before it, and if it fails, the CPU's frames as before. */
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#if __has_include(<OpenGLES/EAGL.h>)
 #import <OpenGLES/EAGL.h>
 #import <OpenGLES/ES2/gl.h>
 #import <OpenGLES/ES2/glext.h>
@@ -1526,6 +1750,14 @@ int uirelays_gl_swap(void) {
 }
 
 void *uirelays_gl_proc(const char *name) { return dlsym(RTLD_DEFAULT, name); }
+#else
+/* (0.99.56: an SDK without OpenGL ES, which Apple calls deprecated: Metal draws, or the CPU) */
+int uirelays_gl_ready(void) { return 0; }
+int uirelays_gl_start(void) { return 0; }
+void uirelays_gl_stop(void) {}
+int uirelays_gl_swap(void) { return 0; }
+void *uirelays_gl_proc(const char *name) { (void)name; return NULL; }
+#endif
 
 /* (0.99.5) The app's view: a GPU's API that draws on it itself (Metal) lays its layer there. */
 void *uirelays_main_view(void) { return (__bridge void *)gView; }

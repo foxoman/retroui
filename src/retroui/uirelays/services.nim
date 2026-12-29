@@ -55,6 +55,11 @@ type
       ## notification's button, a share, a package's event, a media key (Android: Java woke the
       ## native loop for it) --, counted from the start; `askJava` asks for them only when it
       ## changed. nil: not said here (asked as before).
+    configured*: proc (): tuple[count, night: int] {.gcsafe, nimcall.}
+      ## (0.99.56) How many times the system told the app that its configuration changed -- the night
+      ## mode, the language, the screen --, counted from the start, and the night mode it told (1 dark,
+      ## 0 light, -1 not told): what was asked of the platform's side holds until the count moves.
+      ## nil: not said here.
     nativeKeyOf*: proc (key: int): int {.gcsafe, nimcall.}
       ## (0.99.33) The system's own code of a key (`ord` of a KeyCode; Android: its KEYCODE_), -1
       ## when it has none: what a web view is told of the app's shortcuts it keeps from its page.

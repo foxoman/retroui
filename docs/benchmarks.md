@@ -621,6 +621,20 @@ on Xvfb; so here:
   4 MB blocks made 3 but set aside 9.2 MB, 1 MB blocks 8 and 7.2 MB -- the kit already packs small
   pictures into atlases, and a phone's driver gives all of a block at once.
 
+## A limit on the GPU's atlases (0.99.56)
+
+Daftar's heavy notebook, full pages of ink at 3000 x 2000, OpenGL in software; `gpuAtlasMost = (2048, 1024)` against the
+4096 and 2048 of an app that says nothing:
+
+| | as it was | with the limit |
+|---|---|---|
+| the kit's memory on the GPU, turning pages | 86 MB | 62 MB |
+| at rest | 29 MB | 29 MB |
+| going back to the page just left, that frame's own work | 57 to 67 ms | 160 to 240 ms |
+| ink under the pen, the median | 14.5 ms | 15.4 ms |
+
+A full page empties an atlas once or twice as it is drawn.
+
 ## 0.99.25 against 0.99.24
 
 Both built and run in turn at one sitting on this machine (`python3 tools/bench.py --compare

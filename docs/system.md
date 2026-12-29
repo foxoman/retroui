@@ -374,6 +374,31 @@ with its pressure (0 to 1), how far it leans (0 upright, 1 lying flat) and which
 theirs, with a pressure of 1. `ui.pen` says it is a pen, `ui.eraser` its other end. A hand resting on the screen beside a
 pen draws nothing. Android, iPadOS, X11, Wayland, macOS, Windows and the web.
 
+## A foldable
+
+```nim
+let f = foldState()
+if f.posture == fpTabletop:                # half open on the table, as a laptop
+  drawPicture aboveFold(page)              # above the fold
+  drawButtons belowFold(page)              # under it
+elif f.posture == fpBook:
+  drawPages foldHalves()                   # half open, as a book
+```
+
+The kit's own controls need nothing: split views and `listDetail` put a side on each page, dialogs, sheets, menus and lists
+stay in one half, a video plays above the fold with its controls under it. `foldHalves()` are the two halves, `popupRoom(r)`
+where a card that hangs from `r` may be.
+
+| Call | Android | iOS |
+|---|---|---|
+| `foldState`, `isFoldable` | ✓ the window extensions of every foldable | ✓ 27.1 on (an iPhone Duo) |
+| `hingeAngle` (0 shut, 180 flat) | ✓ 11 on, where the hinge has a sensor | ✓ 27.1 on |
+| `cameraHoles`: the places a camera covers | ✓ 9 on | ✓ 27.1 on |
+| `outerScreen`, `showOnOuterScreen`: the app on the screen outside, for a selfie with the good cameras | ✓ where the phone lets an app | – |
+| a keyboard app's `foldState`: the fold across its keys | ✓ | – |
+
+`RETRO_FOLD=tabletop:400 ./app` tries it on a computer (0.99.44, 0.99.56).
+
 ## Sharing
 
 ```nim

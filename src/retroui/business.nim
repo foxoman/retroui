@@ -588,8 +588,9 @@ proc datePicker*(d: var Date; w = 0; enabled = true): bool {.discardable.} =
   if ui.popup == popId:
     let (cw, chh, _, _) = calendarSize()
     var pr = rect(r.x, r.y + r.h - 1, cw, chh)
-    if pr.y + pr.h > popupFoot(): pr.y = max(0, r.y - chh + 1)
-    if pr.x + pr.w > ui.w: pr.x = max(0, ui.w - pr.w)
+    let room = popupRoom(r)
+    if pr.y + pr.h > room.y + room.h: pr.y = max(room.y, r.y - chh + 1)
+    if pr.x + pr.w > room.x + room.w: pr.x = max(room.x, room.x + room.w - pr.w)
     pushLayer(LayerPopup)
     ui.popupRectNow = pr
     if canInput() and (dropKey() or (ui.key == KeyUp and AltPressed in ui.mods and keyHit(KeyUp))):
@@ -3187,8 +3188,16 @@ proc progressBox*(open: var bool; title, message: string; value: float;
 
 var splitStack: seq[tuple[r: Rect; pos: int; vert: bool; id: Id; focused: bool; grab: Rect]]
 
+proc splitThick(r: Rect; vert: bool): int =
+  ## (how thick a split's bar is; 0.99.56: a foldable's hinge across it, all of the hinge)
+  result = if fingers(): dp(10) else: dp(5)
+  if foldCrosses(r):
+    let h = foldState().hinge
+    if vert and h.w > h.h: result = max(result, h.h)
+    elif not vert and h.h > h.w: result = max(result, h.w)
+
 proc splitRects(r: Rect; pos: int; vert: bool): tuple[a, bar, b: Rect] =
-  let k = if fingers(): dp(10) else: dp(5)
+  let k = splitThick(r, vert)
   if vert:
     (rect(r.x, r.y, r.w, pos), rect(r.x, r.y + pos, r.w, k),
      rect(r.x, r.y + pos + k, r.w, r.h - pos - k))
@@ -3278,7 +3287,7 @@ proc beginSplit*(pos: var int; height: int; vertical = false; minFirst = 0; minS
   ## move it (Shift: further), Home and End to its ends; a finger takes it from 14 points beside it.
   let r = place(0, if height < 0: fillH() else: height, fill = true)
   let total = if vertical: r.h else: r.w
-  let k = if fingers(): dp(10) else: dp(5)
+  let k = splitThick(r, vertical)
   template px(v: int): int = (if design: dp(v) else: v)
   # (0.99.46: when both leasts don't fit, the first side gives way)
   let least = if minFirst > 0: px(minFirst) else: 30
@@ -3286,13 +3295,16 @@ proc beginSplit*(pos: var int; height: int; vertical = false; minFirst = 0; minS
   let before = pos
   var at = clamp(px(pos), min(least, most), most)
   # (0.99.44: a foldable half open, its fold across the split: the divider on the fold, each pane
-  # on one side of it -- as a book's two pages)
+  # on one side of it -- as a book's two pages; 0.99.56: it stays there, and `pos` as the app had it: the
+  # phone open flat again, the panes are as they were)
+  var onFold = -1
   if foldCrosses(r):
     let f = foldState()
-    if not vertical and f.hinge.h > f.hinge.w:
-      at = clamp(f.hinge.x + f.hinge.w div 2 - r.x - k div 2, min(least, most), most)
-    elif vertical and f.hinge.w > f.hinge.h:
-      at = clamp(f.hinge.y + f.hinge.h div 2 - r.y - k div 2, min(least, most), most)
+    if not vertical and f.hinge.h > f.hinge.w: onFold = f.hinge.x + f.hinge.w div 2 - r.x - k div 2
+    elif vertical and f.hinge.w > f.hinge.h: onFold = f.hinge.y + f.hinge.h div 2 - r.y - k div 2
+  if onFold >= 0:
+    onFold = clamp(onFold, min(least, most), most)
+    at = onFold
   let id = idOf(pos, "split")
   let bar = splitRects(r, at, vertical).bar
   # (what takes the press: the bar and a little beside it -- a finger's 14 points each side, over
@@ -3301,8 +3313,8 @@ proc beginSplit*(pos: var int; height: int; vertical = false; minFirst = 0; minS
   let grab = if vertical: rect(bar.x, bar.y - wide, bar.w, bar.h + 2 * wide)
              else: rect(bar.x - wide, bar.y, bar.w + 2 * wide, bar.h)
   let hit = interact(id, grab, focusable = false, drags = true)
-  if hit.hover or hit.dragging: ui.cursor = if vertical: curSizeNS else: curSizeWE
-  if hit.dragging:
+  if onFold < 0 and (hit.hover or hit.dragging): ui.cursor = if vertical: curSizeNS else: curSizeWE
+  if hit.dragging and onFold < 0:
     if ui.pressed:
       splitGrab = (if vertical: ui.my - r.y else: ui.mx - r.x) - at
       ui.focus = id
@@ -3311,7 +3323,7 @@ proc beginSplit*(pos: var int; height: int; vertical = false; minFirst = 0; minS
     at = clamp((if vertical: ui.my - r.y else: ui.mx - r.x) - splitGrab, min(least, most), most)
   # (the keyboard: a stop of its own, between its panes -- `splitNext` --, the arrows along it)
   let focused = ui.focus == id
-  if focused and canInput() and not ui.keyUsed:
+  if focused and canInput() and not ui.keyUsed and onFold < 0:
     let step = dp(if ShiftPressed in ui.mods: 48 else: 12)
     let (less, more) = if vertical: (KeyUp, KeyDown) elif ui.rtl: (KeyRight, KeyLeft) else: (KeyLeft, KeyRight)
     var to = at
@@ -3326,7 +3338,8 @@ proc beginSplit*(pos: var int; height: int; vertical = false; minFirst = 0; minS
   if accessOn and accessValueFor(id):
     at = clamp(px(int(accessSet.num)), min(least, most), most)
   # (kept as the app has it: in design pixels a half of one is not a move)
-  let kept = if design: (if at == clamp(dp(before), min(least, most), most): (if dp(before) == at: before else: at * 100 div max(1, dp(100)))
+  let kept = if onFold >= 0: pos
+             elif design: (if at == clamp(dp(before), min(least, most), most): (if dp(before) == at: before else: at * 100 div max(1, dp(100)))
                          else: at * 100 div max(1, dp(100)))
              else: at
   if kept != pos: pos = kept

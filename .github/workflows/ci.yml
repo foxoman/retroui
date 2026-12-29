@@ -69,6 +69,8 @@ jobs:
       - name: C and Objective-C declared before it is called (Apple's clang stops there, nothing else does)
         if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/corder.py
+      - name: The iOS driver, read by clang (0.99.56)
+        run: python3 tools/uikitcheck.py
       - name: No add that reads its own seq from the end (Nim 2.4 reads it after it moved)
         if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/addcheck.py

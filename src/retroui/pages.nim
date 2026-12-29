@@ -251,7 +251,7 @@ template listDetail*(showDetail: var bool; listW: int; list, detail: untyped) =
   ## the list `listW` wide, where the window has room (`sizeClass` medium
   ## or wide); on a phone the list alone, then the details over it while
   ## `showDetail` is true, with a Back (and the phone's Back) that brings
-  ## the list back.
+  ## the list back. (0.99.56) A foldable held as a book: the list on one page, the details on the other.
   if sizeClass() == scCompact:
     if showDetail:
       row:
@@ -263,8 +263,12 @@ template listDetail*(showDetail: var bool; listW: int; list, detail: untyped) =
     else:
       list
   else:
-    row([listW, -1]):
-      col:
-        list
-      col:
-        detail
+    let cols = foldColumns(dp(listW))
+    if cols.hinge > 0: beginRowPx([cols.first, cols.hinge, -1]) else: beginRowPx([cols.first, -1])
+    col:
+      list
+    if cols.hinge > 0:
+      col: discard
+    col:
+      detail
+    endRow()

@@ -1114,7 +1114,7 @@ proc printPdf*(path: string; jobName = ""; printer = ""; pages = 0): tuple[ok: b
           type PrintRect {.bycopy.} = object
             x, y, w, h: float64
           let device = objcSend(ObjcId, objcClass("UIDevice"), "currentDevice")
-          let window = objcSend(ObjcId, objcSend(ObjcId, objcClass("UIApplication"), "sharedApplication"), "keyWindow")
+          let window = iosWindow()
           if device != nil and objcSend(int, device, "userInterfaceIdiom") == 1 and window != nil:
             let b = objcSend(PrintRect, window, "bounds")
             shown = if objcSend(bool, pc, "presentFromRect:inView:animated:completionHandler:",

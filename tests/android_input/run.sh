@@ -1,5 +1,5 @@
 #!/bin/sh
-# (0.99.50) The Java of an Android app's keyboards run on a made-up Android (fake/) on any computer with a
+# (0.99.50) The Java of an Android app's keyboards -- and of a foldable's fold, 0.99.56 -- run on a made-up Android (fake/) on any computer with a
 # JDK: RetroInput.java, what a keyboard sees of a box's text; RetroIme.java, an app that is a keyboard.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -17,10 +17,12 @@ sed -E 's/^  static native void ([A-Za-z]+)\((.*)\);.*/  static void \1(\2) { Na
          for (i = 1; i <= n; i++) { split(p[i], w, " "); r = r (i > 1 ? ", " : "") w[2] }
          $0 = substr($0, 1, RSTART - 1) r substr($0, RSTART + RLENGTH) } gsub(/", \);/, "\");"); print }' > "$work/src/RetroIme.java"
 sed -i.bak 's/", )/")/' "$work/src/RetroIme.java"
-javac -encoding UTF-8 -nowarn -d "$work/out" $(find "$here/fake" -name '*.java') "$here/Check.java" "$here/CheckIme.java" \
-  "$here/../../tools/android/RetroInput.java" "$work/src/RetroIme.java"
+javac -encoding UTF-8 -nowarn -d "$work/out" $(find "$here/fake" -name '*.java') "$here/Check.java" "$here/CheckIme.java" "$here/CheckFold.java" "$here/CheckNative.java" \
+  "$here/../../tools/android/RetroInput.java" "$here/../../tools/android/RetroFold.java" "$here/../../tools/android/RetroNative.java" "$work/src/RetroIme.java"
 java -cp "$work/out" org.retro.Check
 java -cp "$work/out" org.retro.CheckIme
+java -cp "$work/out" org.retro.CheckFold          # (0.99.56: a foldable)
+java -cp "$work/out" org.retro.CheckNative        # (0.99.56: a method found once)
 # (0.99.51) RetroDevice.java names much of Android: built against the SDK's android.jar where there is one
 # ($ANDROID_JAR, or the newest of $ANDROID_HOME), run with the made-up Intent before the jar's
 jar=${ANDROID_JAR:-$(ls "${ANDROID_HOME:-/usr/lib/android-sdk}"/platforms/*/android.jar 2>/dev/null | sort -V | tail -1)}

@@ -1027,6 +1027,7 @@ module retroui/core
   iterator controlPlaces(): Rect
   iterator widgetStates(): (Id, WState)
   macro joinText(parts: varargs[untyped]): untyped
+  proc aboveFold(r: Rect): Rect
   proc accessActions(names: openArray[string]; more: openArray[string] = []): int
   proc accessBegin(role: AccessRole; name = ""; r: Rect = ui.lastRect; id: Id = 0; states: set[AccessState] = {}; takesLabel = false): int
   proc accessDropLast()
@@ -1081,9 +1082,11 @@ module retroui/core
   proc beginRowPx(widths: openArray[int] = []; rowH = CtrlH; scaled = false)
   proc beginWindow(open: var bool; title: string; w: int; h: int; key = ""): bool
   proc beginWindowBox(r: Rect): WindowBoxState
+  proc belowFold(r: Rect): Rect
   proc besideColumns(): tuple[before, after: bool]
   proc bringIntoSight(r: Rect)
   proc byAgent(): bool
+  proc cameraHoles(): seq[Rect]
   proc canClassicFrame(): bool
   proc canHover(): bool
   proc canInput(): bool
@@ -1151,7 +1154,9 @@ module retroui/core
   proc focusFrame(r: Rect)
   proc focusInControls(): bool
   proc focusNext()
+  proc foldColumns(first: int): tuple[first, hinge: int]
   proc foldCrosses(r: Rect): bool
+  proc foldHalf(x: int; y: int): Rect
   proc foldHalves(): tuple[a, b: Rect]
   proc foldState(): FoldState
   proc frameBottom(): int
@@ -1180,6 +1185,7 @@ module retroui/core
   proc heldFor(): int
   proc helpMode(): bool
   proc helpText(text: string)
+  proc hingeAngle(): float
   proc hitOnTop(id: Id; r: Rect)
   proc holdTyped()
   proc hover(r: Rect): bool
@@ -1198,6 +1204,7 @@ module retroui/core
   proc interact(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false; whole = false; drags = false; sideways = false; holdToo = false): Hit
   proc invalidate()
   proc isCompact(): bool
+  proc isFoldable(): bool
   proc judderStats(): tuple[n: int, median, p95, most: float]
   proc keepOneLine()
   proc keepPress()
@@ -1296,6 +1303,7 @@ module retroui/core
   proc popFrame(): int
   proc popId()
   proc popupFoot(): int
+  proc popupRoom(by: Rect): Rect
   proc pressWarningsSaid(): seq[string]
   proc pressedBeside(r: Rect): bool
   proc pseudoText(s: string): string
@@ -1823,12 +1831,14 @@ module retroui/device
   proc inPictureInPicture(): bool
   proc isTv(): bool
   proc motion(): Motion
+  proc outerScreen(): OuterScreen
   proc pictureInPicture(aspectW = 0; aspectH = 0): bool
   proc pipChanged(): bool
   proc registerLinks(schemes: openArray[string]; app = ""): bool
   proc setAutoPip(on: bool; aspectW = 16; aspectH = 9)
   proc shaken(): bool
   proc sharedFolder(group = ""): string
+  proc showOnOuterScreen(on = true): bool
   proc singleInstance(id = ""): bool
   proc startMotion(): bool
   proc stopMotion()
@@ -1843,6 +1853,7 @@ module retroui/device
   type AppDrop fields: files texts at
   type LockAnswer enum: laNone laAsking laOk laFailed laUnavailable
   type Motion fields: ok tiltX tiltY gravity jolt
+  type OuterScreen enum: ouNone ouNotNow ouReady ouShown
   type Product fields: id title price description
   type Purchase fields: token products state orderId
   type StoreEvent fields: kind product purchase code
@@ -3022,6 +3033,7 @@ module retroui/gfx
   var framePresenter
   var frameShown
   var glyphCacheBudget
+  var gpuAtlasMost
   var gpuBatchesJoined
   var gpuCoverCut
   var gpuCut
@@ -9826,7 +9838,7 @@ module retroui/uirelays/services
   type FrameRelays fields: setSystemFrame dragWindow setMaximized maximized setFullScreen active menuItem menuItemChosen setUnified titleRoom setResizable
   type JavaAsked
   type KeptPlace fields: found x y w h
-  type SystemRelays fields: dataDir openUrl platform openFile places storageAccess requestStorageAccess memoryWarning heatLevel decodeImage minimize activate call javaPosted nativeKeyOf webChanged
+  type SystemRelays fields: dataDir openUrl platform openFile places storageAccess requestStorageAccess memoryWarning heatLevel decodeImage minimize activate call javaPosted configured nativeKeyOf webChanged
   type TitleButton enum: tbNone tbMinimize tbMaximize tbClose
   type TitleButtons
   type WindowPart enum: wpClient wpCaption wpLeft wpRight wpTop wpBottom wpTopLeft wpTopRight wpBottomLeft wpBottomRight wpMaxButton

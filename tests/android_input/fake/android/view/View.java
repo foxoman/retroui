@@ -13,7 +13,10 @@ public class View {
   public boolean hasFocus() { return focus; }
   public Object getWindowToken() { return null; }
   public static final int SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR = 16;
-  public int w, h;
+  public int w, h, x, y;                        // (its size, its place on the screen)
+  public int getWidth() { return w; }
+  public int getHeight() { return h; }
+  public void getLocationOnScreen(int[] at) { at[0] = x; at[1] = y; }
   public static class MeasureSpec { public static int getSize(int s) { return s; } }
   protected void onMeasure(int a, int b) { }
   public void measure(int a, int b) { onMeasure(a, b); }

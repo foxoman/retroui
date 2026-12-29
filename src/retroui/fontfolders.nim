@@ -146,8 +146,7 @@ when defined(ios):
         objc_registerClassPair(cls)
       iosDelegate = objcSend(ObjcId, objcSend(ObjcId, cls, "alloc"), "init")
     objcSend(void, vc, "setDelegate:", iosDelegate)
-    let app = objcSend(ObjcId, objcClass("UIApplication"), "sharedApplication")
-    var window = objcSend(ObjcId, app, "keyWindow")
+    let window = iosWindow()
     if window == nil: return false
     let root = objcSend(ObjcId, window, "rootViewController")
     if root == nil: return false

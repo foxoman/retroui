@@ -27,7 +27,11 @@ rates()
 echo "the rates are the screen's"
 let viewNow = getEnv("MOCK_VIEW") == "1"
 
+var takesBack {.importc: "mockTakesBack", nodecl, volatile.}: cint
+{.emit: "extern volatile int mockTakesBack;".}
+
 var
+  backs = 0
   clicks = 0
   name = "abc"
   wasPaused = false
@@ -36,6 +40,10 @@ var
   keyed = false
 
 app "mock", 300, 200:
+  if takesBack != 0 and ui.key == KeyEsc and not ui.keyUsed:
+    ui.keyUsed = true
+    inc backs
+    echo "gone back ", backs
   if viewNow: underView("page", rect(200, 150, 50, 30))
   if button("Press me"):
     inc clicks

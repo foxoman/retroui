@@ -17,6 +17,7 @@
 
 extern int uirelays_service;                   /* (android_glue.c: no activity to end, no keyboard to ask for) */
 
+void uirelays_config_told(int night);
 #define IME(ret, name) JNIEXPORT ret JNICALL Java_org_retro_RetroIme_##name
 
 /* (the system's own part of an activity follows its public one: room for it, zeros) */
@@ -78,6 +79,7 @@ IME(void, resized)(JNIEnv *env, jclass cls) {
 }
 
 IME(void, configured)(JNIEnv *env, jclass cls) {
+  uirelays_config_told(-1);            /* (0.99.56: the night mode, the language asked anew, once) */
   (void)env; (void)cls;
   if (heard.onConfigurationChanged) heard.onConfigurationChanged(&own.a);
 }

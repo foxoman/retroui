@@ -128,8 +128,9 @@ to be tried is listed at the end.
   only, to the app it hands them to.
 - Android's keyboard shortcuts list (Meta+/) doesn't list the app's: holding Ctrl shows the kit's
   own sheet of every menu's keys.
-- Foldables: a hinge's place isn't read (only Jetpack's WindowManager says it); the layouts follow
-  the screen's size as it opens and folds.
+- Foldables (0.99.44, 0.99.56): the fold's place, how the phone is held, the hinge's angle and the outer screen are read
+  (`foldState`, `hingeAngle`, `outerScreen`), and what crosses the fold keeps to one side of it. Tried on a made-up Android
+  (tests/android_input) and on Android 16's emulator as a phone that folds (`tests/android/foldcheck.sh`), not on a real one.
 
 ## The system's text size, everywhere
 
@@ -197,4 +198,5 @@ nim c -r tests/test_androidaudit.nim
 nim c -r tests/test_systemtext.nim
 nim c -r tests/test_apk.nim
 sh tests/android/auditcheck.sh          # on a running emulator or phone (adb)
+sh tests/android/foldcheck.sh           # on an emulator that folds (a Pixel Fold's)
 ```

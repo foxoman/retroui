@@ -90,6 +90,8 @@ proc infoPlist(name, id, exe, version, code, minIos: string; simulator: bool;
               "</string><key>CFBundleURLSchemes</key><array>"
     for l in links: modes.add "<string>" & xmlEscape(l.split(':')[0]) & "</string>"
     modes.add "</array></dict></array>\n"
+  # (0.99.56: the window's scene, UIApplicationSceneManifest below: an app built with iOS 27's SDK is stopped at
+  # its start without one -- uikit_backend.m's UrSceneDelegate)
   # (what the app asks for: a reason the system shows. 0.99.48: retroui/applewhy's -- the place's was
   # missing, and iOS refused `location()` without asking)
   modes.add appleWhyKeys(name, why)
@@ -114,6 +116,15 @@ $8  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></ar
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
   <key>UILaunchScreen</key><dict/>
   <key>UIRequiresFullScreen</key><false/>
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key><false/>
+    <key>UISceneConfigurations</key>
+    <dict><key>UIWindowSceneSessionRoleApplication</key><array><dict>
+      <key>UISceneConfigurationName</key><string>Default</string>
+      <key>UISceneDelegateClassName</key><string>UrSceneDelegate</string>
+    </dict></array></dict>
+  </dict>
   <key>UIStatusBarStyle</key><string>UIStatusBarStyleDefault</string>
   <key>UISupportedInterfaceOrientations</key>
   <array>

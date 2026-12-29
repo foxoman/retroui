@@ -1,6 +1,6 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.55 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.56 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
@@ -394,6 +394,11 @@ Java objects kept (Android), the pictures kept, the profiler's frames.
 nothing moves (a 2048 x 2048 texture made in a frame cost a Maleoon 18 ms); `warmText(lines,
 style)` makes a page's glyphs -- and on the GPU sends them -- before the page shows (a page's
 first frame made 88 glyphs and sent 138 masks in it, 13 ms).
+
+**The GPU's memory** (0.99.56): letters, shapes and small pictures lie in two textures that grow as they fill, to
+16 MB each. `gpuAtlasMost = (2048, 1024)` before `app` stops them at 4 MB each, for an app with full pages of ink or
+hundreds of big shapes; going back to a page sends its shapes again. The frame report's "GPU atlas wiped" says how often one was
+emptied, "GPU atlas let past its limit" that a window needs more than it was given: raise it.
 
 ## In detail
 

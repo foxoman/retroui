@@ -138,7 +138,7 @@ proc screenBrightness*(): float =
     try: parseFloat(javaStatic("org.retro.RetroHardware", "brightness", jactivity()))
     except ValueError: -1.0
   elif defined(ios):
-    try: float(objcSend(float, objcSend(ObjcId, objcClass("UIScreen"), "mainScreen"), "brightness"))
+    try: float(objcSend(float, iosScreen(), "brightness"))
     except CatchableError: -1.0
   elif defined(windows):
     if epochTime() - brightCache.at < 5: return brightCache.v
@@ -166,7 +166,7 @@ proc setScreenBrightness*(v: float): bool {.discardable.} =
     javaAvailable() and javaStatic("org.retro.RetroHardware", "setBrightness", jactivity(), v) == "1"
   elif defined(ios):
     try:
-      objcSend(void, objcSend(ObjcId, objcClass("UIScreen"), "mainScreen"), "setBrightness:",
+      objcSend(void, iosScreen(), "setBrightness:",
                float(clamp(v, 0.0, 1.0)))
       true
     except CatchableError: false

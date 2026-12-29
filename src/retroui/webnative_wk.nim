@@ -300,11 +300,7 @@ proc hostView(): ObjcId =
   ## The view the pages go into: the window's content (macOS), its root
   ## view (iOS).
   when defined(ios):
-    let app = objcSend(ObjcId, objcClass("UIApplication"), "sharedApplication")
-    var win = objcSend(ObjcId, app, "keyWindow")
-    if win == nil:
-      let wins = objcSend(ObjcId, app, "windows")
-      if wins != nil and objcSend(int, wins, "count") > 0: win = objcSend(ObjcId, wins, "firstObject")
+    let win = iosWindow()
     if win == nil: return nil
     let root = objcSend(ObjcId, win, "rootViewController")
     if root != nil: objcSend(ObjcId, root, "view") else: win
@@ -320,8 +316,7 @@ proc frameFor(host: ObjcId; r: Rect): CGRect =
   ## Window pixels as the host view's points (macOS counts from the bottom
   ## unless the view is flipped).
   when defined(ios):
-    let scale = objcSend(float64, objcSend(ObjcId, objcClass("UIScreen"), "mainScreen"), "scale")
-    let k = if scale > 0: scale else: 1.0
+    let k = iosScale()
     CGRect(x: float(r.x) / k, y: float(r.y) / k, w: float(r.w) / k, h: float(r.h) / k)
   else:
     let win = objcSend(ObjcId, host, "window")
@@ -505,7 +500,7 @@ proc webNativeShow*(key: string; r: Rect; url: string; zoom: float) =
     objcSend(void, wkViews[i].view, "setHidden:", false)
     wkViews[i].shown = true
     # (WebKit sizes pages for the screen's scale itself; this is the app's zoom)
-    let scale = when defined(ios): objcSend(float64, objcSend(ObjcId, objcClass("UIScreen"), "mainScreen"), "scale")
+    let scale = when defined(ios): iosScale()
                 else: objcSend(float64, objcSend(ObjcId, host, "window"), "backingScaleFactor")
     let z = if zoom > 0: zoom / max(1.0, scale) else: 1.0
     if z != wkViews[i].zoom and respondsTo(wkViews[i].view, "setPageZoom:"):

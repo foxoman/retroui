@@ -401,6 +401,28 @@ when defined(macosx) or defined(ios):
     ## newer than the oldest system the app runs on).
     obj != nil and objcSend(bool, obj, "respondsToSelector:", sel(selector))
 
+  when defined(ios):
+    proc uirelaysWindow(): ObjcId {.importc: "uirelays_window", cdecl.}   # (uikit_backend.m)
+
+    proc iosWindow*(): ObjcId = uirelaysWindow()
+      ## (0.99.56) The app's UIWindow, for a page of the system's own over it (a picker, a share):
+      ## `objcSend(ObjcId, iosWindow(), "rootViewController")` shows it. nil before the window is there.
+      ## UIApplication's `keyWindow`, which iOS no longer keeps for an app of scenes, is not asked.
+
+    proc iosScreen*(): ObjcId =
+      ## (0.99.56) The UIScreen the app's window is on now -- an iPhone that folds has two --; the
+      ## main one before there is a window.
+      let w = iosWindow()
+      if w != nil: result = objcSend(ObjcId, w, "screen")
+      if result == nil: result = objcSend(ObjcId, objcClass("UIScreen"), "mainScreen")
+
+    proc iosScale*(): float =
+      ## (0.99.56) The pixels of a point in the app's window: 2.0, 3.0.
+      let w = iosWindow()
+      if w != nil: result = float(objcSend(float64, objcSend(ObjcId, w, "traitCollection"), "displayScale"))
+      if result <= 0: result = float(objcSend(float64, iosScreen(), "scale"))
+      if result <= 0: result = 1.0
+
   proc processInfo(): ObjcId = objcSend(ObjcId, objcClass("NSProcessInfo"), "processInfo")
 
 # ---- Windows: Win32 and COM ---------------------------------------------------------------------
@@ -734,12 +756,25 @@ proc batteryLevelRead(): int
 proc batteryLevel*(): int =
   ## The battery's charge in percent, -1 when unknown (no battery, a desktop
   ## without the information, macOS; a browser that does not tell). (0.99.19) Asked of the
-  ## system at most every 5 seconds: shown each frame, it read a file each frame.
+  ## system at most every 5 seconds: shown each frame, it read a file each frame. (0.99.56) In an
+  ## Android app only the first is waited for; the next are asked off the frame, the last answer given.
   {.cast(gcsafe).}:
     let now = getMonoTime()
     if not batteryKept.made or (now - batteryKept.at).inMilliseconds >= 5000:
-      batteryKept = (now, batteryLevelRead(), true)
-    batteryKept.level
+      when androidApp:
+        if batteryKept.made:
+          batteryKept.at = now
+          offFrame(proc () {.gcsafe.} =
+            {.cast(gcsafe).}: atomicStoreN(addr batteryKept.level, batteryLevelRead(), ATOMIC_RELAXED), "system: battery")
+        else: batteryKept = (now, batteryLevelRead(), true)
+      else: batteryKept = (now, batteryLevelRead(), true)
+    atomicLoadN(addr batteryKept.level, ATOMIC_RELAXED)
+
+when androidApp:
+  var batteryCharges: bool
+
+  proc batteryCharging*(): bool = atomicLoadN(addr batteryCharges, ATOMIC_RELAXED)
+    ## (0.99.56, `retroui/system`'s `battery`) Whether it charged when `batteryLevel` was asked last.
 
 proc batteryLevelRead(): int =
   when defined(wasm):
@@ -766,11 +801,10 @@ proc batteryLevelRead(): int =
       else:
         when androidApp:
           if javaAvailable():
-            let bm = javaActivityObj("getSystemService", "batterymanager")
-            if bm.isNil: return -1
-            let v = javaCall(bm, "getIntProperty", 4)      # BATTERY_PROPERTY_CAPACITY
-            javaRelease(bm)
-            return (try: parseInt(v) except ValueError: -1)
+            # (0.99.56: one call, whether it charges with it)
+            let v = javaStatic("org.retro.RetroHardware", "battery", jactivity()).split(' ')
+            atomicStoreN(addr batteryCharges, v.len > 1 and v[1] == "1", ATOMIC_RELAXED)
+            return (try: parseInt(v[0]) except ValueError: -1)
         if inTermux():
           let j = termuxApi("battery-status")
           if j.len > 0: return jsonNumber(j, "percentage")
@@ -808,7 +842,7 @@ proc pretendSystemDark*(dark: bool; on = true) =
   darkSaid = if not on: "" elif dark: "1" else: "0"
 
 when androidApp:
-  var darkPosted = -1   # (Java's word count when the night mode was last asked)
+  var darkConfigured = -1   # (how many times the configuration had changed when the night mode was last asked)
 
 proc askSystemLookAgain*() =
   ## (0.99.43) The system's light or dark asked anew at the next `systemDarkMode`, not kept its 5
@@ -816,6 +850,7 @@ proc askSystemLookAgain*() =
   ## draws no frame to ask it in, and one back from the background stayed in the old look until
   ## touched (Jamra).
   if darkCache.at >= 0: darkCache.at = min(darkCache.at, epochTime() - 10)
+  when androidApp: darkConfigured = -1
 
 proc systemLookPending*(): bool =
   ## (0.99.43) The system's light or dark is being asked in the background (GNOME's, a program
@@ -845,18 +880,21 @@ proc systemDarkMode*(): bool =
     var kept = now - darkCache.at < 5
     when androidApp:
       # (0.99.43: the activity told of a configuration changed -- the night mode among them,
-      # `onConfigurationChanged` -- and woke the frames: asked now)
-      if systemRelays.javaPosted != nil:
-        let g = systemRelays.javaPosted()
-        if g != darkPosted:
-          darkPosted = g
-          kept = false
+      # `onConfigurationChanged` -- and woke the frames. 0.99.56, from Qaws: it says the mode itself, no call; it was
+      # asked at every word from Java, 5 to 28 ms, in an app whose glue talks at nearly every frame)
+      if systemRelays.configured != nil:
+        let c = systemRelays.configured()
+        if c.night >= 0:
+          darkCache = (now, c.night == 1)
+          return c.night == 1
+        kept = c.count == darkConfigured and darkCache.at >= 0 and now - darkCache.at < 600
+        darkConfigured = c.count
     if kept: return darkCache.v
     var dark = false
     try:
       when defined(ios):
-        let screen = objcSend(ObjcId, objcClass("UIScreen"), "mainScreen")
-        let traits = objcSend(ObjcId, screen, "traitCollection")
+        let win = iosWindow()
+        let traits = objcSend(ObjcId, (if win != nil: win else: iosScreen()), "traitCollection")
         dark = traits != nil and objcSend(int, traits, "userInterfaceStyle") == 2
       elif defined(macosx):
         # (0.99.35: read anew from the system's preferences -- NSUserDefaults kept the app's first
@@ -881,6 +919,7 @@ proc systemDarkMode*(): bool =
             let mode = try: parseInt(javaCall(conf, "uiMode")) except ValueError: 0
             javaRelease(conf, res)
             dark = (mode and 0x30) == 0x20
+          else: darkConfigured = -1                     # (too early to ask: again the next time)
         if not dark:
           let gtk = getEnv("GTK_THEME").toLowerAscii
           if "dark" in gtk: dark = true

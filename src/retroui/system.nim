@@ -431,8 +431,7 @@ proc share*(text = ""; url = ""; files: openArray[string] = []; title = ""): boo
           if u != nil: objcSend(void, items, "addObject:", u)
         if objcSend(int, items, "count") == 0: return false
         when defined(ios):
-          let app = objcSend(ObjcId, objcClass("UIApplication"), "sharedApplication")
-          let win = objcSend(ObjcId, app, "keyWindow")
+          let win = iosWindow()
           let root = if win != nil: objcSend(ObjcId, win, "rootViewController") else: ObjcId(nil)
           if root == nil: return false
           let vc = objcSend(ObjcId, objcSend(ObjcId, objcClass("UIActivityViewController"), "alloc"),
@@ -1296,7 +1295,13 @@ proc systemLanguage*(): string =
     when defined(wasm):
       result = systemCall("language", "")
     elif androidApp:
+      # (0.99.56, from Qaws: kept until the system says its configuration changed; it was a call into Java each time.
+      # Kept by each thread for itself)
+      var kept {.threadvar.}: tuple[count: int; text: string]
+      let count = if systemRelays.configured != nil: systemRelays.configured().count else: -1
+      if kept.text.len > 0 and count >= 0 and kept.count == count: return kept.text
       if javaAvailable(): result = javaStatic("org.retro.RetroSystem", "language")
+      if result.len > 0 and result != "\0": kept = (count, result)
     elif defined(ios) or defined(macosx):
       autoreleasePool:
         let langs = objcSend(ObjcId, objcClass("NSLocale"), "preferredLanguages")
@@ -1321,7 +1326,8 @@ proc battery*(): Battery =
   ## is charging (as far as the system tells).
   result.level = batteryLevel()
   try:
-    when defined(wasm):
+    when androidApp: result.charging = batteryCharging()          # (0.99.56)
+    elif defined(wasm):
       result.charging = "charging" in systemCall("battery", "")
     elif defined(linux) and not androidApp:
       for kind, dir in walkDir("/sys/class/power_supply"):

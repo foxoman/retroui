@@ -34,7 +34,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.55"
+const RetroVersion* = "0.99.56"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1967,7 +1967,8 @@ proc keyboardRect*(): Rect =
 
 proc popupFoot*(): int = ui.h - keyboardRect().h
   ## (0.99.53) How far down a menu, a drop-down list, a card of your own may reach: the window's foot, or the
-  ## top of the on-screen keyboard while it is up. (The kit's menus and lists stay over it.)
+  ## top of the on-screen keyboard while it is up. (The kit's menus and lists stay over it. 0.99.56: where one that
+  ## hangs from a control may be on a foldable too: `popupRoom`.)
 
 proc upright*(): bool = ui.h > ui.w
   ## (0.99.9) The window is taller than it is wide: a phone or a tablet held upright.
@@ -9993,55 +9994,151 @@ type
 
 var
   foldNow: FoldState
-  foldAsked: JavaAsked
+  foldSaid = ""                    # (what the system said of it, and the pixels a logical one had then)
+  foldRatio = 0.0
+  foldAsked, hingeAsked, foldableAsked, holesAsked: JavaAsked
   foldEnvSeen = false
   foldEnv = ""
+  hingeNow = -1.0
+  hingeAskedAt = -1                # (the frame `hingeAngle` was asked in last: the sensor on; -1 off)
+  foldableNow = false
+  holesNow: seq[Rect]
+
+when defined(ios):
+  proc uirelaysFoldInfo(): cstring {.importc: "uirelays_fold_info", cdecl.}      # (uikit_backend.m)
+  proc uirelaysCameraHoles(): cstring {.importc: "uirelays_camera_holes", cdecl.}
+  proc uirelaysHingeAngle(): cdouble {.importc: "uirelays_hinge_angle", cdecl.}
+  proc uirelaysFoldable(): cint {.importc: "uirelays_foldable", cdecl.}
+
+proc numberOf(s: string): int = (try: parseInt(s) except ValueError: 0)
 
 proc readFold(s: string; devToLogical: float): FoldState =
-  ## (Java's "state\ttype\tx\ty\tw\th" in device pixels, or RETRO_FOLD's "book:X[:W]" and
-  ## "tabletop:Y[:H]" in logical ones -- 1 flat, 2 half open; 1 a fold, 2 a hinge)
+  ## (the system's "state\ttype\tx\ty\tw\th" in device pixels, or RETRO_FOLD's "book:X[:W[:A]]" and
+  ## "tabletop:Y[:H[:A]]" in logical ones -- 1 flat, 2 half open; 1 a fold, 2 a hinge)
   if s.len == 0: return
   if s.startsWith("book:") or s.startsWith("tabletop:") or s.startsWith("flat:"):
     let p = s.split(':')
-    let at = (try: parseInt(p[1]) except ValueError: 0)
-    let wide = if p.len > 2: (try: parseInt(p[2]) except ValueError: 0) else: 0
+    let at = numberOf(p[1])
+    let wide = if p.len > 2: numberOf(p[2]) else: 0
     case p[0]
     of "book": return FoldState(posture: fpBook, hinge: rect(at - wide div 2, 0, wide, ui.h), separating: true)
     of "tabletop": return FoldState(posture: fpTabletop, hinge: rect(0, at - wide div 2, ui.w, wide), separating: true)
     else: return FoldState(posture: fpFlat, hinge: rect(at, 0, 0, ui.h))
   let f = s.split('\t')
   if f.len < 6: return
-  let state = (try: parseInt(f[0]) except ValueError: 0)
-  let kind = (try: parseInt(f[1]) except ValueError: 0)
-  template lg(i: int): int = int(round(float((try: parseInt(f[i]) except ValueError: 0)) / devToLogical))
+  let state = numberOf(f[0])
+  template lg(i: int): int = int(round(float(numberOf(f[i])) / devToLogical))
   let r = rect(lg(2), lg(3), lg(4), lg(5))
   let across = r.w >= r.h
   result.hinge = r
-  result.separating = state == 2 or (kind == 2 and (r.w > 0 and r.h > 0))
+  result.separating = state == 2 or (numberOf(f[1]) == 2 and (r.w > 0 and r.h > 0))
   result.posture = if state == 2: (if across: fpTabletop else: fpBook) else: fpFlat
 
-proc foldState*(): FoldState =
-  ## (0.99.44) The fold of a foldable across the window now -- Android's (its window extensions:
-  ## a Galaxy Z Fold's, a Pixel Fold's, a Mate's), or $RETRO_FOLD's to try an app's layouts on any
-  ## system: "book:600" (a fold down the window 600 pixels in, half open), "tabletop:400",
-  ## "flat:600"; ":20" after it a hinge's width. `fpNone` and an empty `hinge` elsewhere. The kit's
-  ## split views put their divider on it, its dialogs and sheets keep to one side of it.
+proc foldTried(): string =
+  ## ($RETRO_FOLD's, `simulateFold`'s: the fold's part of it, before a ",")
   if not foldEnvSeen:
     foldEnvSeen = true
     foldEnv = getEnv("RETRO_FOLD")
-  if foldEnv.len > 0: return readFold(foldEnv, 1.0)
-  when androidApp:
-    if askJava(foldAsked, 10_000):
-      let s = systemCall("fold.info", "")
-      foldNow = if s == "\0" or ui.w <= 0: FoldState()
-                else: readFold(s, max(0.25, float(ui.devW) / float(max(1, ui.w))))
+  let k = foldEnv.find(',')
+  result = if k >= 0: foldEnv[0 ..< k] else: foldEnv
+  if result.startsWith("hole:"): result = ""
+
+proc devToLogical(): float = max(0.25, float(ui.devW) / float(max(1, ui.w)))
+
+proc foldState*(): FoldState =
+  ## (0.99.44) The fold of a foldable across the window now: Android's (its window extensions:
+  ## a Galaxy Z Fold's, a Pixel Fold's, a Mate's), an iPhone Duo's (0.99.56: iOS 27.1 on), or
+  ## $RETRO_FOLD's to try an app's layouts on any system: "book:600" (a fold down the window 600
+  ## pixels in, half open), "tabletop:400", "flat:600"; ":20" after it a hinge's width. `fpNone` and
+  ## an empty `hinge` elsewhere, and on a foldable's outer screen. The kit's split views put their
+  ## divider on it, its dialogs, sheets, menus and lists keep to one side of it, a video plays above it.
+  if not foldEnvSeen or foldEnv.len > 0:
+    let tried = foldTried()
+    if tried.len > 0: return readFold(tried, 1.0)
+    if foldEnv.len > 0: return
+  when androidApp or defined(ios):
+    if ui.w <= 0: return
+    let ratio = devToLogical()
+    when defined(ios):
+      let said = uirelaysFoldInfo()
+      if said != foldSaid.cstring or ratio != foldRatio:
+        foldSaid = $said
+        foldRatio = ratio
+        foldNow = readFold(foldSaid, ratio)
+    else:
+      let asked = askJava(foldAsked, 10_000)
+      if asked:
+        let s = systemCall("fold.info", "")
+        foldSaid = if s == "\0": "" else: s
+      if asked or ratio != foldRatio:
+        foldRatio = ratio
+        foldNow = readFold(foldSaid, ratio)
   foldNow
 
 proc simulateFold*(spec: string) =
-  ## (0.99.44) A fold as $RETRO_FOLD says one -- "book:600", "tabletop:400:20" --, for a test or a
-  ## preview of the app's layouts on a foldable; "" none (the system's again).
+  ## (0.99.44) A fold as $RETRO_FOLD says one -- "book:600", "tabletop:400:20", 0.99.56: a third
+  ## number how far it is open, "book:600:20:120", and ",hole:300:0:40:40" the place of a camera --,
+  ## for a test or a preview of the app's layouts on a foldable; "" none (the system's again).
   (foldEnvSeen, foldEnv) = (true, spec)
   ui.force = true
+
+proc isFoldable*(): bool =
+  ## (0.99.56) The device folds: a Galaxy Z Fold or Flip, a Pixel Fold, a Mate X, an iPhone Duo --
+  ## shut too, the app on its outer screen, where `foldState` has no fold.
+  if foldTried().len > 0: return true
+  when androidApp:
+    if not foldableNow and askJava(foldableAsked, 600_000): foldableNow = systemCall("fold.has", "") == "1"
+    foldableNow
+  elif defined(ios): uirelaysFoldable() != 0
+  else: false
+
+proc hingeAngle*(): float =
+  ## (0.99.56) How far a foldable is open, in degrees: 0 shut, 180 flat; -1 where nothing says it
+  ## (Android 11 on, by the hinge's sensor; an iPhone Duo; $RETRO_FOLD's third number). For what
+  ## follows the hand -- a light, a page that turns --, asked in each frame drawn so: the sensor is on
+  ## while it is asked, and each degree draws a frame. A layout goes by `foldState`, not by this.
+  let tried = foldTried()
+  if tried.len > 0:
+    let p = tried.split(':')
+    return if p.len > 3: float(numberOf(p[3])) elif p[0] == "flat": 180.0 else: 110.0
+  when androidApp:
+    hingeAskedAt = ui.frameNo
+    if askJava(hingeAsked, 1000):
+      hingeNow = (try: parseFloat(systemCall("fold.angle", "")) except ValueError: -1.0)
+    hingeNow
+  elif defined(ios): float(uirelaysHingeAngle())
+  else: -1.0
+
+when androidApp:
+  endFrameHooks.add proc () {.nimcall.} =
+    # (the hinge's sensor off once nothing drawn asks for it)
+    if hingeAskedAt >= 0 and ui.frameNo - hingeAskedAt > 30:
+      hingeAskedAt = -1
+      hingeNow = -1
+      hingeAsked = JavaAsked()
+      discard systemCall("fold.angleOff", "")
+
+proc cameraHoles*(): seq[Rect] =
+  ## (0.99.56) The places of the window a camera covers, logical pixels: a cutout's (Android 9 on), an
+  ## iPhone Duo's (iOS 27.1); none elsewhere. The safe margins keep a page clear of them all the way
+  ## across; a page of your own that fills the screen can go beside them.
+  if foldTried().len > 0 or foldEnv.len > 0:
+    for part in foldEnv.split(','):
+      let p = part.split(':')
+      if p.len == 5 and p[0] == "hole": result.add rect(numberOf(p[1]), numberOf(p[2]), numberOf(p[3]), numberOf(p[4]))
+    return
+  when androidApp or defined(ios):
+    if askJava(holesAsked, 10_000):
+      let s = when defined(ios): $uirelaysCameraHoles() else: systemCall("fold.holes", "")
+      holesNow.setLen(0)
+      let k = devToLogical()
+      for line in s.splitLines:
+        let f = line.split('\t')
+        if f.len < 4: continue
+        let (x, y) = (int(float(numberOf(f[0])) / k), int(float(numberOf(f[1])) / k))
+        holesNow.add rect(x, y, int(ceil(float(numberOf(f[0]) + numberOf(f[2])) / k)) - x,
+                          int(ceil(float(numberOf(f[1]) + numberOf(f[3])) / k)) - y)
+  holesNow
 
 proc foldHalves*(): tuple[a, b: Rect] =
   ## (0.99.44) The window parted at a fold that parts it (`foldState().separating`): the top and
@@ -10078,6 +10175,59 @@ proc clearOfFold*(r: Rect): Rect =
   result.h = min(r.h, half.h - 16)
   result.x = half.x + (half.w - result.w) div 2
   result.y = half.y + (half.h - result.h) div 2
+
+proc foldHalf*(x, y: int): Rect =
+  ## (0.99.56) The half of the window the point `x`, `y` is in, a fold parting it (`foldState`); the
+  ## whole window where nothing does.
+  let (a, b) = foldHalves()
+  if b.w <= 0 or b.h <= 0: a
+  elif b.y > a.y: (if y >= foldState().hinge.y: b else: a)
+  else: (if x >= foldState().hinge.x: b else: a)
+
+proc popupRoom*(by: Rect): Rect =
+  ## (0.99.56) Where a menu, a list or a card of your own that hangs from `by` may be: the window over
+  ## the on-screen keyboard (`popupFoot`) and, on a foldable half open, the half `by` is in -- unless the
+  ## keyboard leaves too little of that one: then the window over it.
+  result = foldHalf(by.x + by.w div 2, by.y + by.h div 2)
+  result.h = max(0, min(result.y + result.h, popupFoot()) - result.y)
+  if result.h < dp(140) and result.y > 0: result = rect(0, 0, ui.w, popupFoot())
+
+proc aboveFold*(r: Rect): Rect =
+  ## (0.99.56) What there is of `r` above the fold of a phone held as a laptop (`fpTabletop`): the
+  ## place for a video's picture, its buttons under it in `belowFold(r)`. All of `r` where no such
+  ## fold crosses it, where `r` is less than two thirds of the window high -- one picture of a page that
+  ## scrolls --, or too little of it is above.
+  result = r
+  let f = foldState()
+  if f.posture != fpTabletop or r.h * 3 < ui.h * 2 or not foldCrosses(r): return
+  let h = f.hinge.y - r.y
+  if h * 4 >= r.h: result.h = h
+
+proc belowFold*(r: Rect): Rect =
+  ## (0.99.56) The rest of `r`, under the fold `aboveFold(r)` ends at; empty where that is all of `r`.
+  if aboveFold(r).h == r.h: return rect(r.x, r.y + r.h, r.w, 0)
+  let f = foldState().hinge
+  rect(r.x, f.y + f.h, r.w, max(0, r.y + r.h - f.y - f.h))
+
+proc foldColumns*(first: int): tuple[first, hinge: int] =
+  ## (0.99.56) Two columns that keep to the two pages of a foldable held as a book: how wide the first is
+  ## for the second to start past the fold, and the hinge between them past the row's own gap (0: none, or
+  ## within it) -- `beginRowPx([c.first, c.hinge, -1])`. `first` as it was given, and 0, where no fold goes
+  ## down the line now. In logical pixels. (`listDetail` and the splits do it by themselves.)
+  result = (first, 0)
+  if ui.frames.len == 0: return
+  let f = foldState()
+  if not f.separating or f.posture == fpTabletop or f.hinge.h < f.hinge.w: return
+  let (x0, x1) = (top().x, top().x + top().w)
+  let (a, b) = (f.hinge.x, f.hinge.x + f.hinge.w)
+  if a <= x0 + dp(80) or b >= x1 - dp(80): return
+  # (in a right-to-left interface the first column is the right one)
+  let (near, far) = if ui.rtl: (x1 - b, x1 - a) else: (a - x0, b - x0)
+  let gap = Gap
+  if far - near <= gap: result.first = near - (gap - (far - near)) div 2
+  else: result = (near, max(0, far - near - 2 * gap))
+  # (a hinge a little wider than the gap: the second column past it all the same)
+  if result.hinge == 0 and far - near > gap: result.hinge = 1
 
 proc backPressed*(): bool =
   ## The close request of this frame is the phone's Back button (not a

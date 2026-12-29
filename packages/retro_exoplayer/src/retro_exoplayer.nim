@@ -348,6 +348,9 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
   ## as it plays. Beside a picture narrower than its place (`ssFit`) is black -- the player's own
   ## view's box, or the kit's fill under a texture --: what the app draws there after
   ## `streamView` is on it.
+  ##
+  ## 0.6: on a foldable held as a laptop a stream that fills the window shows its picture above the
+  ## fold, black under it (the kit's `aboveFold`): the app's keys at the foot of `r` are under the fold.
   when not defined(android):
     pushFrame(rect(r.x, r.y, r.w, 0))
     let v = videoView(url, height = r.h, w = r.w, autoplay = autoplay, controls = false, key = key,
@@ -389,6 +392,9 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
     if e == nil:
       e = Exo()
       players[key] = e
+    let rest = belowFold(r)
+    if rest.h > 0: fill(rect(r.x, rest.y, r.w, rest.h), color(0, 0, 0))
+    let r = aboveFold(r)
     let pr = pictureRect(r, e.w, e.h, shape)
     var tex = texture
     if tex:

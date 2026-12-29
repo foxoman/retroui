@@ -482,7 +482,8 @@ then another: Nim 2.4.4 still leaks the first; `docs/nim-bugs.md` 5) and
 tools/pragmacheck.py` (0.99.48: no `{.threadvar.}` or `{.global.}` after a list of names: it is the
 last name's alone), `python3
 tools/maccheck.py` (0.99.49: the C made for macOS and iOS compiled here by zig, `pip install
-ziglang==0.15.2`), `sh tools/stackcheck.sh` (0.99.49: nothing of over 48 KB on the stack), `python3
+ziglang==0.15.2`), `python3 tools/uikitcheck.py` (0.99.56: the iOS driver read by clang, Apple's names declared in
+`tools/uikit/UIKit.h`), `sh tools/stackcheck.sh` (0.99.49: nothing of over 48 KB on the stack), `python3
 tools/scalecheck.py` (no row's column, dialog or form given `dp(...)`: design pixels already, scaled
 twice on a tablet) and `python3
 tools/arabiccheck.py` (every text Retro Atelier shows has its Arabic in
@@ -1266,6 +1267,10 @@ up in App Store Connect. An app that calls `scheduleBackgroundCheck`
 (`<bundle id>.check` in `BGTaskSchedulerPermittedIdentifiers`) by itself; one that calls
 `pictureInPicture` or `setAutoPip` (0.99.12) the `audio` background mode (the small window plays
 on in the background), as one that plays sounds does.
+The window comes from a scene (0.99.56): an app built with iOS 27's SDK (Xcode 27) is stopped at its start without
+one. `retroios` writes `UIApplicationSceneManifest` and names the kit's `UrSceneDelegate` in it; an Info.plist of your own
+needs the same lines. An iPhone Duo's fold and hinge are read on iOS 27.1 whatever Xcode built the app; edge to edge on its
+inner screen is for one built with 27.1's SDK.
 Without a Mac, `retroios app.nim --sdk:iPhoneOS.sdk` (an iOS SDK copied
 from a Mac, and LLVM's `lld`) links an unsigned bundle -- to check that
 the app compiles for iOS.

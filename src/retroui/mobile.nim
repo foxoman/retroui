@@ -1509,6 +1509,7 @@ var
   sheetMotion: Table[Id, tuple[lastY, lastT: int; vel: float; fromY, t0: int; closing: bool]]
     # (0.99.44: a bottom sheet dragged by a finger -- its speed as it goes; let go, it springs back
     # or slides away from `fromY`, since `t0`)
+  sheetFrom: Table[Id, tuple[x, y: int]]               # (0.99.56: where the press was that opened each: its half of a foldable)
   sheets: seq[tuple[id: Id; was: Id; r: Rect; round: float]]   # (those being drawn, one in another)
   sheetRect: Rect                                      # (where the one begun last is: its caller draws its face)
 
@@ -1552,16 +1553,26 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
     st.aux2 = ui.now
     st.scrollY = 0
     sheetMotion.del id
+    sheetFrom[id] = (ui.mx, ui.my)
   sheetSeen[id] = ui.frameNo
   let was = ui.curDialog
   ui.curDialog = id
   ui.dialogTopNow = id
   pushLayer(LayerDialog)
   let top0 = if ui.winY == 0: ui.captionH else: ui.winY     # (under the kit's own title bar)
-  let room = rect(ui.winX, top0, ui.w, ui.h - top0)
+  var room = rect(ui.winX, top0, ui.w, ui.h - top0)
+  # (0.99.56: a foldable half open: a sheet from below, an alert and a popover in the half that asked for it --
+  # held as a laptop, a sheet from below in the lower one)
+  let whole = room
+  if kind in {skBottom, skMiddle, skPopover}:
+    let half = if kind == skPopover: foldHalf(anchor.x + anchor.w div 2, anchor.y + anchor.h div 2)
+               elif kind == skBottom and foldState().posture == fpTabletop: foldHalves().b
+               else: (let at = sheetFrom.getOrDefault(id); foldHalf(at.x, at.y))
+    if half.w < ui.w or half.h < ui.h: room = intersect(room, half)
+  let atFoot = room.y + room.h >= whole.y + whole.h
   let handleH = if handle: dp(18) else: 0
   let titleH = if title.len > 0: FontH + dp(12) else: 0
-  let below = if kind == skBottom: ui.safe.bottom else: 0
+  let below = if kind == skBottom and atFoot: ui.safe.bottom else: 0
   # (Gloss's popover: a dark frame round its white inside, as tablets had it then)
   let edge = if glossLook() and kind == skPopover and drawFace: dp(7) else: 0
   let fullForm = kind == skForm and (sizeClass() == scCompact or room.w < dp(width) + 2 * dp(24))

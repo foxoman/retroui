@@ -1,9 +1,16 @@
 # Build and package
 
-(Retro Nim UI 0.99.55 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.56 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
+
+## New in 0.99.56
+
+- iOS: the app's window is a scene's. `retroios` writes it in the Info.plist; one of your own needs
+  `UIApplicationSceneManifest` with `UIApplicationSupportsMultipleScenes` false and, under
+  `UIWindowSceneSessionRoleApplication`, a configuration whose `UISceneDelegateClassName` is `UrSceneDelegate`.
+  Without it an app built with iOS 27's SDK is stopped at its start.
 
 ## New in 0.99.49
 

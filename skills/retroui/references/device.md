@@ -1,6 +1,6 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.55 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.56 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
@@ -24,15 +24,23 @@ of paNone: label "No camera here."
 - Name the part itself, never a variable: `retroapk` adds the permission of the parts it finds.
 - `iconProgress(0.42)`, `iconProgress(-1)`: long work on the taskbar's button, the dock's icon.
 
-## New in 0.99.44
+## Foldables (0.99.44, 0.99.56)
 
-- Foldables: the kit's split views put their divider on the fold, its dialogs and form sheets keep
-  to one side of it -- nothing to do. A layout of your own reads `foldState()` (`posture`:
-  `fpNone`, `fpFlat`, `fpTabletop` held as a laptop, `fpBook` held as a book; `hinge`, logical
-  pixels; `separating`) and `foldHalves()` (top and bottom, or left and right), `foldCrosses(r)`,
-  `clearOfFold(r)`. Android's window extensions say it (a Galaxy Z Fold, a Pixel Fold); elsewhere
-  `fpNone`. Try it anywhere: `RETRO_FOLD=book:600 ./app` (`tabletop:400`, `flat:600`, `:20` a
-  hinge), `simulateFold("book:600")` in a test.
+Android's (a Galaxy Z Fold, a Pixel Fold) and an iPhone Duo (iOS 27.1, built with Xcode 27.1 or an older one).
+
+- By themselves: split views, `listDetail`, dialogs, sheets, alerts, popovers, menus and lists keep to one
+  side of a fold that parts the window; `videoView` and `streamView` play above it on a phone held as a laptop.
+- `foldState()`: `posture` (`fpNone`, `fpFlat`, `fpTabletop` held as a laptop, `fpBook` held as a book), `hinge` in
+  logical pixels, `separating`. `foldHalves()`, `foldHalf(x, y)`, `foldCrosses(r)`, `clearOfFold(r)`.
+- A menu or a card of your own: inside `popupRoom(control)`, not `ui.h`. Two columns:
+  `let c = foldColumns(dp(280))`, then `beginRowPx([c.first, c.hinge, -1])` (or without the middle one where it is 0).
+- A player or a camera of your own: `aboveFold(r)` for the picture, `belowFold(r)` for its buttons.
+- `hingeAngle()` (degrees, -1 not told) only for what moves with the hand; `isFoldable()`; `cameraHoles()`.
+- `outerScreen() == ouReady` and `showOnOuterScreen()` (`retroui/device`, Android): the app on the screen outside,
+  the phone open: a selfie with the main cameras. `ouShown` while there; `showOnOuterScreen(false)` back.
+- Try it anywhere: `RETRO_FOLD=book:600 ./app` (`tabletop:400`, `flat:600`; `:20` a hinge's width, `:110` its degrees;
+  `,hole:900:0:40:40` a camera), `simulateFold("book:600")` in a test.
+- The window's size changes as it opens and shuts, while the app runs: lay out by `sizeClass()`, keep nothing by it.
 
 ## New in 0.99.40
 

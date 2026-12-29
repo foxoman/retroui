@@ -35,6 +35,9 @@ type
     sky: seq[tuple[x, y, w: int]]   ## the skyline, left to right, all of the width
     map: Table[uint64, AtlasEntry]
     ahead: Tex                 ## (0.99.15) its next size, made between frames as it filled
+    limit: int                 ## (0.99.56) the app's (`gpuAtlasMost`) it was made for
+    noRoom: bool               ## ... the GPU had no memory for a bigger one: none asked for again
+    wiped, busy: int           ## ... emptied in this window frame; frames running it was, too often
 
   TexTile = object
     tex: Tex
@@ -83,7 +86,7 @@ const
                        ## texel's width there; mode's byte its edges: `coverQuad`)
   AtlasMaskSize = 1024        ## the atlases' sides to start with ...
   AtlasColorSize = 512
-  AtlasMaskMost = 4096         ## ... and at most (as the GPU allows)
+  AtlasMaskMost = 4096         ## ... and at most, where the app says nothing (`gpuAtlasMost`)
   AtlasColorMost = 2048
   MaxParts = 8                 ## rectangles a frame's change is drawn in
   QuadsPerDraw = 16384         ## rectangles a draw call takes at most (16-bit indices: 65,536 corners)
@@ -119,7 +122,10 @@ var
   gpuLosses: int               ## (times the GPU was lost: tried again, three times at most)
   gpuRetryIn: int              ## (frames until it is tried again)
   maskAtlas, colorAtlas: Atlas
-  maskNow: Tex                 ## the mask atlas, or a mask too big for it drawn now
+  asideMask, asideColor: Tex   ## (a mask or a picture too big for its atlas, drawn now from a texture of its own)
+  atlasMark = 0                ## (0.99.56: goes up when what an atlas held is gone: a frame drawn from it before
+                               ## cannot be drawn again, `gpuOverlay`)
+  lastMark = 0                 ## ... as it was when the last frame shown was drawn
   texCache: Table[pointer, TexEntry]
   picPages: seq[Atlas]         ## (0.99.21) pages of small pictures: `TexTile.page`
   pageLive: seq[int]           ## ... the pictures in each (none: its texture given back)
@@ -188,6 +194,18 @@ when defined(wasm) and not defined(useOpenGl) and not tinyNoGpu:
   import webgpu as webGpuBackendModule
   {.pop.}
 
+var gpuAtlasMost* = (mask: 4096, color: 2048)
+  ## (0.99.56) The GPU's atlases' sides at most, in pixels: `mask` holds letters and shapes, a byte a pixel (16 MB
+  ## at 4096), `color` icons, emoji and small pictures, four (16 MB at 2048). They start at 1024 and 512, grow as
+  ## they fill, and are small again after a long rest. Full at its most, one is emptied and filled again, not made
+  ## bigger.
+  ##
+  ## An app whose pages are full of ink on a big screen gives less -- `gpuAtlasMost = (2048, 1024)` before `app`:
+  ## 8 MB for both, not 32 --; what it pays is sending a page's shapes again when it goes back to it. A power of
+  ## two (rounded down), never under the start's. Changed while the app runs, it holds from the next frame on. A
+  ## letter, a shape or a picture bigger than its atlas may be is drawn from a texture of its own. A window whose
+  ## frames empty one more than three times each gets it a step bigger, up to the 4096 and 2048 of an app that says
+  ## nothing, until the next long rest ("GPU atlas let past its limit" in the frame report).
 var gpuTally*: tuple[frames, draws, vertices, pixels: int]
 var gpuCoverCut* = true
   ## (0.99.36) A fill or anything else wholly under a later opaque fill is not drawn, and a fill
@@ -285,10 +303,67 @@ proc tileUv(t: TexTile; u, v: float32): (float32, float32) {.inline.} =
 proc initAtlas(a: var Atlas; size, most: int; fmt: TexKind) =
   a.size = min(size, maxTex)
   a.most = max(a.size, min(most, maxTex))
+  a.limit = most
+  a.noRoom = false
+  a.wiped = 0
+  a.busy = 0
   a.fmt = fmt
   a.tex = newTex(a.size, a.size, fmt, nil)
   a.sky = @[(0, 0, a.size)]
   a.map.clear()
+  inc atlasMark
+
+proc atlasLimit(mask: bool): int =
+  ## (`gpuAtlasMost`, a power of two, not under the size an atlas starts with)
+  result = if mask: AtlasMaskSize else: AtlasColorSize
+  let asked = if mask: gpuAtlasMost.mask else: gpuAtlasMost.color
+  while result <= asked div 2: result *= 2
+
+proc dropAhead(a: var Atlas) =
+  if a.ahead != Tex(0): be.freeTexture(a.ahead)
+  a.ahead = Tex(0)
+
+proc startAtlas(mask: bool; size = 0) =
+  ## (an atlas made, or made again: as big as one starts, or `size`)
+  template a: untyped = (if mask: maskAtlas else: colorAtlas)
+  let least = if mask: AtlasMaskSize else: AtlasColorSize
+  if mask: maskAtlas.initAtlas(max(size, least), atlasLimit(true), tkMask)
+  else: colorAtlas.initAtlas(max(size, least), atlasLimit(false), tkColor)
+  if a.tex == Tex(0) and a.size > least:
+    # (no room for that much: the size it starts with, and it stays there)
+    if mask: maskAtlas.initAtlas(least, least, tkMask) else: colorAtlas.initAtlas(least, least, tkColor)
+    if mask: maskAtlas.limit = atlasLimit(true) else: colorAtlas.limit = atlasLimit(false)
+    if mask: maskAtlas.noRoom = true else: colorAtlas.noRoom = true
+
+proc restAtlases() =
+  ## (the atlases back to their first size when they grew, and to the app's limit when they were let past it)
+  for mask in [true, false]:
+    let a = if mask: addr maskAtlas else: addr colorAtlas
+    dropAhead(a[])
+    if a.tex == Tex(0): continue
+    if a.size > min(if mask: AtlasMaskSize else: AtlasColorSize, maxTex):
+      be.freeTexture(a.tex)
+      startAtlas(mask)
+    else:
+      a.most = max(a.size, min(atlasLimit(mask), maxTex))
+      a.noRoom = false
+      a.busy = 0
+
+proc atlasLimits() =
+  ## (0.99.56, before a frame: `gpuAtlasMost` changed since -- an atlas bigger than it may be is made again at its
+  ## new size, empty)
+  for mask in [true, false]:
+    let a = if mask: addr maskAtlas else: addr colorAtlas
+    let limit = atlasLimit(mask)
+    if limit == a.limit: continue
+    dropAhead(a[])
+    if a.size > limit:
+      be.freeTexture(a.tex)
+      startAtlas(mask, limit)
+    else:
+      a.limit = limit
+      a.noRoom = false
+      a.most = max(a.size, min(limit, maxTex))
 
 var
   partScissor: Rect
@@ -449,7 +524,7 @@ proc dropGpuState() =
   dropFilterState()
   maskAtlas = Atlas()
   colorAtlas = Atlas()
-  maskNow = Tex(0)
+  inc atlasMark
   texCache.clear()
   picPages.setLen(0)
   pageLive.setLen(0)
@@ -511,16 +586,7 @@ proc gpuTrimAtRest(deep = true) =
     texCache.del k
   if profOn: profCount("GPU textures let go of at rest", float(gone.len))
   if not deep: return
-  for a in [addr maskAtlas, addr colorAtlas]:
-    if a.ahead != Tex(0):
-      be.freeTexture(a.ahead)
-      a.ahead = Tex(0)
-  if maskAtlas.tex != Tex(0) and maskAtlas.size > min(AtlasMaskSize, maxTex):
-    be.freeTexture(maskAtlas.tex)
-    maskAtlas.initAtlas(AtlasMaskSize, AtlasMaskMost, tkMask)
-  if colorAtlas.tex != Tex(0) and colorAtlas.size > min(AtlasColorSize, maxTex):
-    be.freeTexture(colorAtlas.tex)
-    colorAtlas.initAtlas(AtlasColorSize, AtlasColorMost, tkColor)
+  restAtlases()
   # (the kept frame and a scroll's rows: a screen's worth each, made again when the next frame
   # comes -- drawn whole then; Vulkan's own image of the frame the same, `be.trim`)
   if keptTex != Tex(0): be.freeTexture(keptTex)
@@ -580,16 +646,7 @@ proc trimGpuCaches() =
   # (0.99.38: the atlases too, back to their first size when they grew -- their glyphs and masks
   # made again as they are next drawn: an app in the background, or short of memory, held them
   # at their most)
-  for a in [addr maskAtlas, addr colorAtlas]:
-    if a.ahead != Tex(0):
-      be.freeTexture(a.ahead)
-      a.ahead = Tex(0)
-  if maskAtlas.tex != Tex(0) and maskAtlas.size > min(AtlasMaskSize, maxTex):
-    be.freeTexture(maskAtlas.tex)
-    maskAtlas.initAtlas(AtlasMaskSize, AtlasMaskMost, tkMask)
-  if colorAtlas.tex != Tex(0) and colorAtlas.size > min(AtlasColorSize, maxTex):
-    be.freeTexture(colorAtlas.tex)
-    colorAtlas.initAtlas(AtlasColorSize, AtlasColorMost, tkColor)
+  restAtlases()
   be.trim()
 
 # ---- drawing ------------------------------------------------------------------------------------
@@ -680,8 +737,12 @@ proc flushDraw(blend = blOver) =
     batches.setLen(0)
     return
   if blend == blOver and gpuJoinBatches: joinBatches()
-  if insts.len > 0: be.drawInst(verts, insts, batches, maskNow, colorAtlas.tex, blend)
-  else: be.draw(verts, batches, maskNow, colorAtlas.tex, blend)
+  # (0.99.56: the atlases asked for here, not kept from the frame's start: one made again after a long rest was
+  # not the one kept, and a picture made on the GPU before the next frame missed its words)
+  let mt = if asideMask != Tex(0): asideMask else: maskAtlas.tex
+  let ct = if asideColor != Tex(0): asideColor else: colorAtlas.tex
+  if insts.len > 0: be.drawInst(verts, insts, batches, mt, ct, blend)
+  else: be.draw(verts, batches, mt, ct, blend)
   inc gpuTally.draws, be.drawCalls()
   # (0.99.23: the corners drawn -- a record is four --, and the bytes sent for them)
   inc gpuTally.vertices, verts.len + 4 * insts.len
@@ -771,14 +832,15 @@ proc resetAtlas(a: var Atlas; grow = false) =
   ## (the atlas emptied -- `grow`: made twice as big, up to its most -- what was drawn from it
   ## drawn first)
   flushDraw()
+  inc atlasMark
   if grow and a.size < a.most:
     # (0.99.45: a span of its own -- what was in it is sent again after: a page's letters in a new
     # size that filled it made the frame long, and the report said nothing of why)
     let t0 = profBegin("gpu: an atlas grown")
-    defer: profEnd("gpu: an atlas grown to " & $min(a.size * 2, a.most) & " px, what was in it sent again", t0)
-    let wasMask = maskNow == a.tex
     if a.tex != Tex(0): be.freeTexture(a.tex)
+    let before = a.size
     a.size = min(a.size * 2, a.most)
+    defer: profEnd("gpu: an atlas grown to " & $a.size & " px, what was in it sent again", t0)
     if a.ahead != Tex(0):
       # (0.99.15: made between frames as it filled -- a texture of 2048 x 2048 made in a frame cost
       # a Maleoon's Vulkan 18 ms of it)
@@ -787,11 +849,34 @@ proc resetAtlas(a: var Atlas; grow = false) =
       if profOn: profCount("GPU atlas grown (made ahead)", 1)
     else:
       a.tex = newTex(a.size, a.size, a.fmt, nil)
-      if profOn: profCount("GPU atlas grown", 1)
-    if wasMask: maskNow = a.tex
-  elif profOn: profCount("GPU atlas wiped", 1)
+      if a.tex == Tex(0):
+        # (0.99.56: the GPU has no memory for it: as big as it was, for good)
+        a.size = before
+        a.most = before
+        a.noRoom = true
+        a.tex = newTex(a.size, a.size, a.fmt, nil)
+        inc a.wiped
+        if profOn: profCount("GPU atlas wiped", 1)
+      elif profOn: profCount("GPU atlas grown", 1)
+  else:
+    inc a.wiped
+    if profOn: profCount("GPU atlas wiped", 1)
   a.sky = @[(0, 0, a.size)]
   a.map.clear()
+
+proc atlasGuard() =
+  ## (0.99.56, after a window's frame) An atlas emptied more than three times in it and in the one before is too
+  ## small for what the window shows, whatever the app gave: a step bigger the next time it is full, not past what
+  ## an app that says nothing has. What `pictureOnGpu` drew between frames is not counted: a page drawn once.
+  for a in [addr maskAtlas, addr colorAtlas]:
+    a.busy = if a.wiped > 3: a.busy + 1 else: 0
+    a.wiped = 0
+    if a.busy < 2: continue
+    a.busy = 0
+    let top = min(maxTex, if a.fmt == tkMask: AtlasMaskMost else: AtlasColorMost)
+    if a.most >= top or a.noRoom: continue
+    a.most = min(a.most * 2, top)
+    if profOn: profCount("GPU atlas let past its limit", 1)
 
 proc atlasFilled(a: Atlas): float =
   ## (how much of the atlas is taken, 0 .. 1: the area under its skyline)
@@ -887,6 +972,22 @@ proc lcdPut(key: uint64; m: ptr Mask; lut: ptr array[256, uint8]): AtlasEntry =
     scratchPx[i] = 0xFF000000'u32 or (uint32(r) shl 16) or (uint32(g) shl 8) or uint32(b)
   colorAtlas.atlasPut(key, m.w, m.h, addr scratchPx[0])
 
+template drawnAside(kind: TexKind; w, h: int; data: pointer; draw: untyped) =
+  ## (bigger than its atlas may be: a texture of its own, for this frame. What was drawn from the atlas before it
+  ## drawn first, `draw`'s quads -- the whole texture, 0 to 1 -- at once, then the atlas again. 0.99.56: pictures,
+  ## emoji, coloured letters and the system's text too: they were not drawn at all)
+  flushDraw()
+  let own = newTex(w, h, kind, data)
+  if own != Tex(0):
+    tempTextures.add own
+    inc atlasMark
+    if kind == tkMask: asideMask = own else: asideColor = own
+    draw
+    flushDraw()
+    asideMask = Tex(0)
+    asideColor = Tex(0)
+    if profOn: profCount("GPU pictures drawn from textures of their own", 1)
+
 proc lcdQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
              lut: ptr array[256, uint8]; alpha = 255'u8): bool =
   ## A glyph in the screen's color strips (`Mask.lcd`) at `x`, `y`: its
@@ -896,7 +997,11 @@ proc lcdQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
   result = true
   if m.w <= 0 or m.h <= 0 or m.a.len < 3 * m.w * m.h: return
   let e = lcdPut(key, m, lut)
-  if e.w < 0: return
+  if e.w < 0:
+    drawnAside(tkColor, m.w, m.h, addr scratchPx[0]):
+      quad(float32(x), float32(y), float32(x + m.w), float32(y + m.h), 0, 0, 1, 1, 0xFFFFFF'u32, alpha, ModeColor,
+           clip, lcd = (col and 0xFFFFFF'u32) or (1'u32 shl 24))
+    return
   colorAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), 0xFFFFFF'u32, alpha,
                        clip, lcd = (col and 0xFFFFFF'u32) or (1'u32 shl 24))
 
@@ -1022,18 +1127,8 @@ proc maskQuad(key: uint64; m: ptr Mask; x, y: int; col: uint32; clip: Rect;
     data = addr scratchBytes[0]
   let e = maskAtlas.atlasPut(key, m.w, m.h, data)
   if e.w < 0:
-    # (bigger than the atlas: a texture of its own, for this frame -- what
-    # was drawn from the atlas before it drawn first, while it is bound)
-    flushDraw()
-    let t = newTex(m.w, m.h, tkMask, data)
-    if t == Tex(0): return
-    tempTextures.add t
-    maskNow = t
-    quad(float32(x), float32(y), float32(x + m.w), float32(y + m.h), 0, 0, 1, 1, col, alpha,
-         ModeMask, clip)
-    # (drawn at once with the texture as the mask atlas, then the atlas again)
-    flushDraw()
-    maskNow = maskAtlas.tex
+    drawnAside(tkMask, m.w, m.h, data):
+      quad(float32(x), float32(y), float32(x + m.w), float32(y + m.h), 0, 0, 1, 1, col, alpha, ModeMask, clip)
     return
   maskAtlas.atlasQuad(e, float32(x), float32(y), float32(m.w), float32(m.h), col, alpha, clip)
 
@@ -1376,8 +1471,13 @@ proc gpuSysText(c: Cmd; clip: Rect) =
   for ch in sysTextNow: key = (key xor ord(ch).uint64) * 0x100000001B3'u64
   key = (7'u64 shl 56) xor (key shr 8) xor uint64(FontH * pxScale)
   let e = maskAtlas.atlasPut(key, run.w, run.h, addr run.cover[0])
-  if e.w < 0: return
   let y = c.r.y * pxScale + max(0, (c.r.h * pxScale - run.h) div 2)
+  if e.w < 0:
+    let x = float32(c.r.x * pxScale)
+    drawnAside(tkMask, run.w, run.h, addr run.cover[0]):
+      quad(x, float32(y), x + float32(run.w), float32(y + run.h), 0, 0, 1, 1, c.color and 0xFFFFFF'u32,
+           uint8(textShows(c.color)), ModeMask, clip)
+    return
   maskAtlas.atlasQuad(e, float32(c.r.x * pxScale), float32(y), float32(run.w), float32(run.h),
                       c.color and 0xFFFFFF'u32, uint8(textShows(c.color)), clip)
 
@@ -1425,6 +1525,10 @@ proc gpuVText(c: Cmd; clip: Rect) =
       let p = addr emojiPics[EmojiSlot - g.slot]
       let e = emojiPut(p.key, p.w, p.h, p.px)
       if e.w >= 0: colorAtlas.atlasQuad(e, float32(g.x), float32(g.y), float32(p.w), float32(p.h), 0, shows, clip)
+      else:
+        drawnAside(tkColor, p.w, p.h, addr scratchPx[0]):
+          quad(float32(g.x), float32(g.y), float32(g.x) + float32(p.w), float32(g.y) + float32(p.h), 0, 0, 1, 1, 0,
+               shows, ModeColor, clip)
       continue
     if whole: continue
     let m = maskAt(g.slot)
@@ -1715,8 +1819,12 @@ proc gpuImage(c: Cmd; clip: Rect) =
   for i in 0 ..< w * h: key = (key xor uint64(imgArena[c.a.int + i])) * 0x100000001B3'u64
   key = (5'u64 shl 56) xor (key shr 8) xor uint64(w)
   let e = colorAtlas.atlasOr(key, makeImage(key, w, h, c.a.int))
-  if e.w < 0: return
   let s = pxScale * m
+  if e.w < 0:
+    let (x, y) = (float32(c.r.x * pxScale), float32(c.r.y * pxScale))
+    drawnAside(tkColor, w, h, addr scratchPx[0]):
+      quad(x, y, x + float32(w * s), y + float32(h * s), 0, 0, 1, 1, 0, 255, ModeColor, cl)
+    return
   colorAtlas.atlasQuad(e, float32(c.r.x * pxScale), float32(c.r.y * pxScale), float32(w * s),
                        float32(h * s), 0, 255, cl)
 
@@ -1739,8 +1847,13 @@ proc gpuPixIcon(c: Cmd; clip: Rect) =
     # disabled: the dark pixels embossed (white, then gray one pixel up-left)
     let key = (7'u64 shl 56) or (uint64(c.a) shl 1) or uint64(ord(big)) or hk
     let e = maskAtlas.atlasOr(key, makePixEmboss(key, ic))
-    if e.w < 0: return
     let d = float32(d0)
+    if e.w < 0:
+      drawnAside(tkMask, iw, ih, addr scratchBytes[0]):
+        for (by, col) in [(d, 0xFFFFFF'u32), (0'f32, 0x808080'u32)]:
+          let (x, y) = (float32(ox) + by, float32(oy) + by)
+          quad(x, y, x + float32(iw * f), y + float32(ih * f), 0, 0, 1, 1, col, 255, ModeMask, cl)
+      return
     maskAtlas.atlasQuad(e, float32(ox) + d, float32(oy) + d, float32(iw * f), float32(ih * f),
                         0xFFFFFF'u32, 255, cl)
     maskAtlas.atlasQuad(e, float32(ox), float32(oy), float32(iw * f), float32(ih * f),
@@ -1748,7 +1861,11 @@ proc gpuPixIcon(c: Cmd; clip: Rect) =
     return
   let key = (6'u64 shl 56) or (uint64(c.a) shl 1) or uint64(ord(big)) or hk
   let e = colorAtlas.atlasOr(key, makePix(key, ic))
-  if e.w < 0: return
+  if e.w < 0:
+    let (x, y) = (float32(ox), float32(oy))
+    drawnAside(tkColor, iw, ih, addr scratchPx[0]):
+      quad(x, y, x + float32(iw * f), y + float32(ih * f), 0, 0, 1, 1, 0, 255, ModeColor, cl)
+    return
   colorAtlas.atlasQuad(e, float32(ox), float32(oy), float32(iw * f), float32(ih * f), 0, 255, cl)
 
 proc uploadRows(t: TexTile; px: ptr UncheckedArray[uint32]; pw: int; y0, y1: int; full: bool) =
@@ -2718,11 +2835,11 @@ proc beginGpuFrame(): bool =
     gpuGen = g
   let began = be.begin(fbW, fbH, transparentFrame)
   if not began: return false
-  if maskAtlas.tex == Tex(0):
-    maskAtlas.initAtlas(AtlasMaskSize, AtlasMaskMost, tkMask)
-    colorAtlas.initAtlas(AtlasColorSize, AtlasColorMost, tkColor)
-    if maskAtlas.tex == Tex(0) or colorAtlas.tex == Tex(0): return false
-  maskNow = maskAtlas.tex
+  if maskAtlas.tex != Tex(0) and colorAtlas.tex != Tex(0): atlasLimits()
+  else:
+    if maskAtlas.tex == Tex(0): startAtlas(mask = true)
+    if colorAtlas.tex == Tex(0): startAtlas(mask = false)
+  if maskAtlas.tex == Tex(0) or colorAtlas.tex == Tex(0): return false
   inc gpuFrame
   verts.setLen(0)
   insts.setLen(0)
@@ -3091,6 +3208,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   if not keepTried: tryKeep()
   # (0.99.7: this frame's room for new pictures and shapes -- `gpuUploadBudget`)
   budgetLeft = if gpuUploadBudget > 0: gpuUploadBudget else: high(int) div 2
+  (maskAtlas.wiped, colorAtlas.wiped) = (0, 0)       # (what a picture emptied since the last frame: not this one's)
   swap(heldBefore, gpuDeferred)
   gpuDeferred.setLen(0)
   heldBefore.add madeShapes
@@ -3193,6 +3311,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
   lastVerts.setLen(0)
   lastInsts.setLen(0)
   lastBatches.setLen(0)
+  lastMark = atlasMark
   inc frameNo
   glyphsMadeKinds = 0              # (0.99.17: this frame's glyphs made, counted afresh)
   prepGlyphs.setLen(0)
@@ -3246,6 +3365,7 @@ proc gpuPresent(force: bool; shown: var bool): bool =
     elif part: blitKept([screenR])
     else: blitKept()
   profEnd("GPU: draw", tDraw)
+  atlasGuard()
   if gpuDebugOn:
     gpuDebug("frame: age " & $age & (if intoKept: ", kept" else: "") & (if big: ", whole" else: "") &
              ", changed " & $partsNow & (if blit and blitParts: ", put back " & $partsDrawn
@@ -3307,6 +3427,13 @@ proc gpuOverlay(r: Rect) =
     discard endGpuFrame()
     screenStale = true
     return
+  if lastMark != atlasMark:
+    # (0.99.56: an atlas emptied since that frame was begun, or made again after a long rest: its letters are not
+    # where its rectangles say -- the window's ground under what is shown, not other letters)
+    lastVerts.setLen(0)
+    lastInsts.setLen(0)
+    lastBatches.setLen(0)
+    lastMark = atlasMark
   let keepV = lastVerts
   let keepI = lastInsts
   let keepB = lastBatches
@@ -3453,7 +3580,9 @@ proc gpuWarmStep*(): bool =
         # (0.99.15: an atlas past 60 % full: its next size made now, nothing moving -- not in the
         # frame that fills it)
         a.ahead = newTex(min(a.size * 2, a.most), min(a.size * 2, a.most), a.fmt, nil)
-        if a.ahead == Tex(0): a.most = a.size    # (no room for it: it grows no more)
+        if a.ahead == Tex(0):                    # (no room for it: it grows no more)
+          a.most = a.size
+          a.noRoom = true
         profEnd("GPU: warm", t)
         return true
     if be.warm != nil and (gpuFrame - warmIdleAt > 600 or gpuPassesComing):

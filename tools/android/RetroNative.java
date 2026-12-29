@@ -172,30 +172,67 @@ public class RetroNative {
     }
   }
 
+  /** A method found, with what a call of it asks for: its types, the same method as a public class has it. */
+  private static final class Found {
+    final Method m, open;
+    final Class<?>[] types;
+    final boolean fixed;
+    Found(Method m) {
+      this.m = m;
+      types = m.getParameterTypes();
+      fixed = Modifier.isStatic(m.getModifiers());
+      open = publicMethod(m);
+    }
+  }
+
+  /** (0.99.56, from Qaws) The methods of a class by name and number of arguments, looked for once: `getMethods` of an
+   *  Activity copies several hundred of them, 5 to 28 ms at each call. */
+  private static final java.util.concurrent.ConcurrentHashMap<Class<?>, java.util.concurrent.ConcurrentHashMap<String, Found[]>> known =
+      new java.util.concurrent.ConcurrentHashMap<Class<?>, java.util.concurrent.ConcurrentHashMap<String, Found[]>>();
+  static int looked;                               // (how many times a class was gone through: the tests')
+
+  private static Found[] methods(Class<?> cls, String member, int n) {
+    java.util.concurrent.ConcurrentHashMap<String, Found[]> of = known.get(cls);
+    if (of == null) {
+      of = new java.util.concurrent.ConcurrentHashMap<String, Found[]>();
+      java.util.concurrent.ConcurrentHashMap<String, Found[]> was = known.putIfAbsent(cls, of);
+      if (was != null) of = was;
+    }
+    String key = n + member;
+    Found[] all = of.get(key);
+    if (all == null) {
+      looked++;
+      java.util.ArrayList<Found> l = new java.util.ArrayList<Found>();
+      for (Method m : cls.getMethods())
+        if (m.getName().equals(member) && m.getParameterTypes().length == n) l.add(new Found(m));
+      all = l.toArray(new Found[0]);
+      of.put(key, all);
+    }
+    return all;
+  }
+
   /** Calls `member` of `target` (or of the class `cls`, static) with `args`;
    *  without a method of that name, reads (no argument) or writes (one) the
    *  field of that name. */
   static Object invoke(Class<?> cls, Object target, String member, Arg[] args,
                        boolean[] isVoid) throws Exception {
-    Method best = null;
+    Found best = null;
     Object[] bestVals = null;
     int bestScore = Integer.MAX_VALUE;
     int[] score = new int[1];
-    for (Method m : cls.getMethods()) {
-      if (!m.getName().equals(member)) continue;
-      if (target == null && !Modifier.isStatic(m.getModifiers())) continue;
-      Object[] vals = convert(m.getParameterTypes(), args, score);
+    for (Found f : methods(cls, member, args.length)) {
+      if (target == null && !f.fixed) continue;
+      Object[] vals = convert(f.types, args, score);
       if (vals != null && score[0] < bestScore) {
-        best = m;
+        best = f;
         bestVals = vals;
         bestScore = score[0];
       }
     }
     if (best != null) {
-      isVoid[0] = best.getReturnType() == void.class;
-      if (target != null) best = publicMethod(best);
+      isVoid[0] = best.m.getReturnType() == void.class;
       try {
-        return best.invoke(target, bestVals);
+        return (target != null ? best.open : best.m).invoke(target, bestVals);
       } catch (InvocationTargetException e) {
         Throwable c = e.getCause();
         throw c instanceof Exception ? (Exception) c : new Exception(String.valueOf(c));

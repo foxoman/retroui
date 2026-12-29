@@ -588,9 +588,17 @@ proc glNewTexture(w, h: int; kind: TexKind; data: pointer): Tex {.nimcall.} =
   gl.bindTexture(GL_TEXTURE_2D, id)
   glNearest(id)
   gl.pixelStorei(GL_UNPACK_ALIGNMENT, align)
+  # (0.99.56: a big empty one -- an atlas grown -- asked whether there was room for it, as the other backends say:
+  # it was taken for made, and what went into it was never seen. Not each picture: the question waits for the GPU)
+  let big = data == nil and w * h >= 2048 * 2048
+  if big: discard gl.getError()
   gl.texImage2D(GL_TEXTURE_2D, 0, GLint(fmt), GLsizei(w), GLsizei(h), 0, fmt, typ, data)
+  let full = big and gl.getError() == GL_OUT_OF_MEMORY
   gl.pixelStorei(GL_UNPACK_ALIGNMENT, 4)
   gl.bindTexture(GL_TEXTURE_2D, 0)
+  if full:
+    gl.deleteTextures(1, addr id)
+    return Tex(0)
   result = Tex(id)
   glTexSize[id] = (w, h, kind)
   if kind == tkTarget and glFbo(result) == 0:

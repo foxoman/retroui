@@ -1,7 +1,7 @@
 ## The device's features an app reaches past its window: the links it is opened with, one copy of
 ## it running at a time, the screen lock asked before something private (fingerprint, face or
-## PIN), how the device is held and shaken, picture in picture, drag and drop with the app beside
-## it, and purchases in the app.
+## PIN), how the device is held and shaken, picture in picture, a foldable's outer screen, drag and
+## drop with the app beside it, and purchases in the app.
 ##
 ## ```nim
 ## let link = takeLink()                 # "myapp://song/12": opened by a link (each once)
@@ -807,6 +807,42 @@ proc inPictureInPicture*(): bool =
   elif defined(ios): iosPipOn()
   elif defined(wasm): false
   else: pipOn
+
+# ---- a foldable's outer screen (0.99.56) --------------------------------------------------------------
+
+type OuterScreen* = enum
+  ## (0.99.56) A foldable's outer screen for the app, the phone open (`outerScreen`).
+  ouNone,       ## none, or none an app may have: every phone that does not fold, an iPhone Duo
+  ouNotNow,     ## not now: the phone shut, another app on it
+  ouReady,      ## `showOnOuterScreen` puts the app on it
+  ouShown       ## the app is on it
+
+when androidApp:
+  var
+    outerNow = ouNone
+    outerAsked: JavaAsked
+
+proc outerScreen*(): OuterScreen =
+  ## Whether the app can be on the screen outside of a foldable that is open -- a selfie with the good
+  ## cameras, the picture seen by who is in it --, or is there now. Android's window extensions say it
+  ## (a Pixel Fold's, a Galaxy Z Fold's); `ouNone` elsewhere.
+  when androidApp:
+    if askJava(outerAsked, 10_000):
+      outerNow = (try: OuterScreen(clamp(parseInt(systemCall("fold.outer", "")), 0, 3)) except ValueError: ouNone)
+    outerNow
+  else: ouNone
+
+proc showOnOuterScreen*(on = true): bool {.discardable.} =
+  ## The app moved to the outer screen (`outerScreen` is `ouReady`), or back (`on` false): Android asks
+  ## the person to turn the phone over, the window takes that screen's size, and `outerScreen` is
+  ## `ouShown` while it is there. False when it can't.
+  ##
+  ## ```nim
+  ## if outerScreen() == ouReady and button("&Selfie with the Good Cameras"): showOnOuterScreen()
+  ## if outerScreen() == ouShown and button("&Back Inside"): showOnOuterScreen(false)
+  ## ```
+  when androidApp: systemCall("fold.outerOn", if on: "1" else: "0") == "1"
+  else: false
 
 # ---- drag and drop with other apps (Android) ---------------------------------------------------------
 

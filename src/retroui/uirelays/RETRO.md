@@ -194,6 +194,12 @@ is in `docs/uirelays-pr.md`.
   `titleRoom`, the room of the system's own buttons on the app's bar (Cocoa puts them in its
   middle); `canUnifyTitle`, `unifyTitle`, `appDrawsButtons`, `systemKeepsBorders`; `TitleButton`,
   `titleButtonsOf` (a desktop's button order as GTK writes it).
+- UIKit (0.99.56): the window from a scene (`UrSceneDelegate`; iOS 27's SDK stops an app without one), its own
+  screen and scale, not the main screen's; the fold, the hinge and what a camera covers, asked by name as it runs, so
+  an older SDK builds it (`uirelays_fold_info`, `uirelays_hinge_angle`, `uirelays_camera_holes`).
+- Android (0.99.56): one Back for a press of the key (Android 16 tells of it twice: the key pressed, the listener as it is let go);
+  `services.nim`: `SystemRelays.configured`, how often the system said that something of its configuration changed, and the
+  night mode it told.
 - Driver fixes: WinAPI (Alt shortcuts, mouse capture, signed coordinates,
   surrogate pairs, the client size, the size Windows suggests at a change
   of density, CR LF in the clipboard, 64-bit ticks), X11 (the scale

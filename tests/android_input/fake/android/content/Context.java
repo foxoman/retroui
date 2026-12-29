@@ -3,12 +3,14 @@ import java.io.File;
 public class Context {
   public static final String INPUT_METHOD_SERVICE = "input_method";
   public static final String USER_SERVICE = "user";
+  public static final String SENSOR_SERVICE = "sensor";
   public static final int MODE_PRIVATE = 0;
   public static final java.util.ArrayList<String> started = new java.util.ArrayList<String>();
   SharedPreferences kept = new SharedPreferences();
   static Context safe;                                    // (the storage read before the phone is unlocked)
   static final File safeDir = new File(System.getProperty("java.io.tmpdir"), "retro-android-input/safe");
   public Object getSystemService(String n) {
+    if (n.equals(SENSOR_SERVICE)) return android.hardware.SensorManager.one;
     return n.equals(USER_SERVICE) ? android.os.UserManager.one : android.view.inputmethod.InputMethodManager.one;
   }
   public Context createDeviceProtectedStorageContext() {

@@ -196,6 +196,15 @@ public final class RetroHardware {
     } catch (Throwable t) { return "0"; }
   }
 
+  /** (0.99.56) The battery's charge in percent, -1 not told, and "1" when it charges: "83 1". */
+  public static String battery(Activity a) {
+    try {
+      android.os.BatteryManager b = (android.os.BatteryManager) a.getSystemService(Context.BATTERY_SERVICE);
+      int level = b.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY);
+      return (level < 0 || level > 100 ? -1 : level) + (b.isCharging() ? " 1" : " 0");
+    } catch (Throwable t) { return "-1 0"; }
+  }
+
   public static String powerSaving(Activity a) {
     try {
       PowerManager pm = (PowerManager) a.getSystemService(Context.POWER_SERVICE);

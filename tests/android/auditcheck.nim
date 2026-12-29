@@ -109,7 +109,14 @@ windowRelays.setCursor = proc (c: CursorKind) =
   cursors.add c
   if setCursorWas != nil: setCursorWas(c)
 
-enter phWebview
+# (0.99.56: RETRO_AUDIT_FROM=back: from that phase on -- an emulator with no KVM is too slow for a WebView, whose own
+# watch ends the app)
+block:
+  let first = getEnv("RETRO_AUDIT_FROM")
+  for p in Phase:
+    if $p == first: phase = p
+  dialogOpen = phase == phBack
+enter phase
 app "Auditcheck", 400, 600:
   let since = ui.now - phaseAt
   case phase

@@ -84,7 +84,12 @@ for i in $(seq 1 240); do
       # person's first Back would, and never reached the app: "the dialog is still open")
       if a shell dumpsys input_method 2>/dev/null | grep -q "mInputShown=true"; then
         a shell input keyevent KEYCODE_BACK
-        sleep 1
+        # (0.99.56: five seconds for the app to say that it was the one -- one was too few for Android 16's emulator
+        # on a busy runner, and the second Back ended the app all the same)
+        for w in 1 2 3 4 5; do
+          sleep 1
+          a shell run-as $pkg ls files/dialogshut > /dev/null 2>&1 && break
+        done
       fi
       # (0.99.55: unless that one reached the app -- the page's field gone, its keyboard on its way out and
       # still said to be there: Android 16's emulator, and the second Back ended the app, no results)
@@ -170,6 +175,11 @@ a exec-out run-as $pkg cat files/results.txt > "$dir/results.txt" 2>/dev/null
 a logcat -d 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|$pkg|retro *:|uirelays" | tail -80 > "$dir/logcat.txt"
 a shell am force-stop $pkg
 # (0.99.53: "no such file" is what Android 11's `cat` answers on the same line: that was taken for a pass)
-grep -q '^PASS' "$dir/results.txt" || { echo "FAIL no results from the audit check (phase $(phase))"; exit 1; }
+if ! grep -q '^PASS' "$dir/results.txt"; then
+  echo "FAIL no results from the audit check (phase $(phase))"
+  # (0.99.56: what the app and Android said last, in the job's log too)
+  tail -40 "$dir/logcat.txt"
+  exit 1
+fi
 cat "$dir/results.txt"
 ! grep -q '^FAIL' "$dir/results.txt"

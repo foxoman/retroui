@@ -1729,8 +1729,11 @@ proc drawToast() {.nimcall.} =
     let left = toastUntil - ui.now
     let k = clamp(min(float(age), float(left)) / 250.0, 0, 1)
     let y = ui.safe.top - int(float(slide) * (1 - (1 - pow(1 - k, 3)))) + (if glass: dp(8) else: 0)
-    let r = if glass: rect(ui.safe.left + dp(8), y, ui.w - ui.safe.left - ui.safe.right - dp(16), h)
-            else: rect(0, y, ui.w, h)
+    # (0.99.56: a foldable held as a book: over its first page, not across the fold)
+    let half = foldHalves().a
+    let sideR = if half.w < ui.w: 0 else: ui.safe.right
+    let r = if glass: rect(ui.safe.left + dp(8), y, half.w - ui.safe.left - sideR - dp(16), h)
+            else: rect(0, y, half.w, h)
     toastRect = r
     let rad = float(dp(22))
     if glass:

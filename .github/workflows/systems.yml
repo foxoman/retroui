@@ -21,13 +21,14 @@ name: Every system
 #            by Windows itself (tests/store/windows.ps1)
 #   macOS    the same with Cocoa and WKWebView; an .app signed in Nim,
 #            checked by codesign and run (tests/store/mac.sh)
-#   iOS      the live check in the iOS Simulator (UIKit, WKWebView)
+#   iOS      the live check in the iOS Simulator (UIKit, WKWebView): an iPhone, and (0.99.56)
+#            an iPhone Duo, which folds, with iOS 27.1's SDK
 #   Android  the live check in the Android emulator (the APK's driver and
 #            its WebView; Android 11, 15 and 16 -- Back pressed, as the
 #            system sends it, once the check is done); the Java check
 #            (0.99.16, tests/android/javacheck.sh): the cache folder, a sound
 #            off the frame, no Java garbage from the polls, notifyAt with the
-#            app's process killed
+#            app's process killed; (0.99.56) a phone that folds, folded
 #
 #   First    (0.99.48, tests/first/run.sh, on Linux, Windows and macOS) a
 #            newcomer's first five minutes: nimble's install, `retrokit new`,
@@ -441,7 +442,16 @@ jobs:
             build/smoke/*.txt
 
   ios:
-    runs-on: macos-latest
+    # (0.99.56: an iPhone, and the one that folds -- an iPhone Duo of iOS 27.1, the app built with that iOS's SDK,
+    # which stops an app whose window comes from no scene)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: macos-latest, phone: "iPhone", folds: "" }
+          - { on: xcode-27, phone: "iPhone Duo", folds: "1" }
+    name: ios (${{ matrix.phone }})
+    runs-on: ${{ matrix.on }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
@@ -449,19 +459,28 @@ jobs:
         with:
           nim-version: ${{ env.NIM_VERSION }}
       - name: A Simulator
+        env:
+          PHONE: ${{ matrix.phone }}
         run: |
+          xcodebuild -version
+          # (the first of that name, of the SDK's own iOS where it has one)
           dev=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
+          import json, os, subprocess, sys
           d = json.load(sys.stdin)["devices"]
-          print(next(x["udid"] for r in d for x in d[r] if "iOS" in r and "iPhone" in x["name"]))')
+          sdk = subprocess.run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], capture_output=True, text=True)
+          own = "iOS-" + sdk.stdout.strip().replace(".", "-")
+          found = [(not r.endswith(own), x["udid"]) for r in d for x in d[r] if "iOS" in r and os.environ["PHONE"] in x["name"]]
+          print(min(found, key=lambda f: f[0])[1])')
           echo "SIM=$dev" >> "$GITHUB_ENV"
           xcrun simctl boot "$dev"
           xcrun simctl bootstatus "$dev" -b
       - name: Live check in the Simulator
+        env:
+          FOLDS: ${{ matrix.folds }}
         run: |
           nim c -d:release --hints:off -o:build/retroios src/retroios.nim
           # (0.99.3: the GPU renderer must draw -- OpenGL ES in the Simulator)
-          SIMCTL_CHILD_RETRO_LIVE_GPU_NEED=1 \
+          SIMCTL_CHILD_RETRO_LIVE_GPU_NEED=1 SIMCTL_CHILD_RETRO_LIVE_FOLD_NEED=$FOLDS \
           build/retroios tests/live/livecheck.nim --simulator --id:org.retro.livecheck --name:Livecheck \
             --nim:--path:src --run
           data=$(xcrun simctl get_app_container booted org.retro.livecheck data)
@@ -484,7 +503,7 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: live-ios
+          name: live-ios${{ matrix.folds }}
           path: live/
 
   android:
@@ -617,4 +636,37 @@ jobs:
         if: always()
         with:
           name: live-android-${{ matrix.api }}
+          path: live/
+
+  android-folds:
+    # (0.99.56: a phone that folds -- a Pixel Fold of the emulator's --, opened, half opened and shut:
+    # tests/android/foldcheck.sh)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/nim
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+      - name: The check's APK (x86_64, for the emulator)
+        run: |
+          nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
+          build/retroapk tests/android/foldcheck.nim --abi:x86_64 --debuggable \
+            --id:org.retro.foldcheck --name:Foldcheck --nim:--path:src -o:build/foldcheck.apk
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: sh tools/retry.sh sh tools/emuimage.sh 35
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          profile: pixel_fold
+          script: sh tests/android/foldcheck.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: live-android-folds
           path: live/

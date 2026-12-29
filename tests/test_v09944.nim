@@ -219,14 +219,17 @@ block:
   let moved = clearOfFold(rect(220, 100, 200, 120))
   check moved.x + moved.w <= 310 or moved.x >= 330, "a dialog moved off it"
   var pos = 200
+  var second: Rect
   view = proc () =
     beginSplit(pos, 200)
     label "left"
     splitNext()
     label "right"
+    second = ui.lastRect
     endSplit()
   run(2)
-  check abs(pos - 320) <= 12, "a split's divider on the fold: " & $pos
+  check second.x >= 330 and second.x < 350 and pos == 200,
+        "a split's divider on the fold (its second pane at " & $second.x & "), its place kept as it was"
   simulateFold("tabletop:200")
   check foldState().posture == fpTabletop and foldHalves().a.h == 200, "a laptop's fold"
   simulateFold("")

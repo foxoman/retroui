@@ -581,7 +581,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   `widgets.nim` (`webStyleOf`, `webStyles` in `beginFrameHooks`), its sizes in `fitMetrics`
   (`webRoomy`); a DESIGN.md's tokens read into them in `designmd.nim` (`readDesignMd`,
   `useDesignMd`; awesome-design-md's files are read, none kept here). The parts of web apps are `parts.nim`; the fold's API is in `core.nim`
-  (`foldState`, `simulateFold`), Android's side in `RetroActivity.java` (`watchFold`, `fold.info`).
+  (`foldState`, `hingeAngle`, `popupRoom`, `aboveFold`, `foldColumns`, `simulateFold`), Android's side in `RetroFold.java` ("fold.info"
+  and the like), iOS's in `uikit_backend.m` (`readFold`, `hingeMoved`), `tests/test_foldables.nim`.
 - Maps (0.99.43): the world's shapes in `worlddata.nim` (tools/genworld.py), a country's regions
   in `src/retroui/regions/<alpha-2>.bin` (tools/genregions.py: Natural Earth's admin-1 through
   mapshaper), read by `regionShapes` with `staticRead` -- only what an app names is linked.
@@ -1176,7 +1177,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
    push to `main` (the only branch: no `next` to try it first).
 4. Before a release, run the tests under the sanitizers too (the command
    is at the top of `tests/lsan.supp`); a leak found goes into
-   `test_hardening`. Also `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/pragmacheck.py`, `python3 tools/maccheck.py`, `sh tools/stackcheck.sh`, `python3 tools/arabiccheck.py`
+   `test_hardening`. Also `python3 tools/writecheck.py`, `python3 tools/addcheck.py`, `python3 tools/pragmacheck.py`, `python3 tools/maccheck.py`, `python3 tools/uikitcheck.py`, `sh tools/stackcheck.sh`, `python3 tools/arabiccheck.py`
    and `python3 tools/namescheck.py` (every module the docs name, imported together: no type,
    constant or variable under one name in two of them -- a new one takes a name of its own,
    `PBox` beside Board's `Box`), `python3 tools/exportdocs.py` (0.99.20: every exported routine
@@ -1989,6 +1990,25 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.56 taught** (keep to it):
+  - **A texture is asked for where it is drawn from, never kept from the frame's start.** `maskNow` was the mask atlas as the frame
+    began; the long rest made another, and a picture made between frames drew from a texture that was gone. What changes what an atlas holds moves
+    `atlasMark` on, and a frame kept to be drawn again (`gpuOverlay`) looks at it.
+  - What does not fit an atlas goes through `drawnAside`, in every proc that puts something in one: `if e.w < 0: return` draws nothing.
+  - What hangs from a control is placed in `popupRoom(control)`; `ui.h` and `ui.w` are the window's, half of which may be past a fold.
+    `tests/test_foldables.nim` has each kind: add a new one there.
+  - **An app's own number is not written over by where the kit had to put something** (a split's `pos` on a fold).
+  - iOS's names newer than the oldest Xcode in use are asked for as the app runs (`NSClassFromString`, `valueForKey:` in a `@try`), typed by a
+    protocol of the driver's own: the file builds with every SDK. `python3 tools/uikitcheck.py` reads it here; a call it does not know is looked
+    up in Apple's documentation and declared in `tools/uikit/UIKit.h`.
+  - **A check that ends with no results has failed.** The audit on Android 16 never got past Back; its script took "no such file" for its
+    results for many releases. And a check that fails on GitHub's emulator twice at the same place is not "a slow machine": it was the
+    kit. An emulator of that Android can be run here, with no KVM, given its time (`ro.hw_timeout_multiplier`, an image with no Google apps).
+  - One press can reach an app from two sides (Android 16's Back: the input queue and the listener): the glue keeps when each spoke
+    (`backOfInput`, `backOfListener`), `tests/android_mock` has all their orders.
+  - What is asked of Java and changes with the phone's settings is kept until `systemRelays.configured().count` moves on, never by
+    `javaPosted()`: that one moves with every word from an app's glue.
+  - Another part of Android asked by reflection has a class of its own (`RetroFold.java`) and a made-up phone in `tests/android_input/fake`.
 - **What 0.99.55 taught** (keep to it):
   - **A parameter's name is part of the API.** A new one beside the old: an overload with `[S: string](caption: S; ...)` and
     `{.deprecated.}` -- a call by its place goes to the other, only one that writes `caption =` comes there --, `oldParameters` of

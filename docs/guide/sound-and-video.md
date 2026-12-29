@@ -185,6 +185,9 @@ the system's player plays it (Android's sounds, GStreamer, Media
 Foundation, AVFoundation, the browser). `title`: the name shown (and
 read by screen readers) instead of the file's.
 
+On a foldable held as a laptop (0.99.56) a video its fold crosses shows its picture above the
+fold and its controls under it; an app's own controls, drawn at the foot of the view, are there too.
+
 **What the app draws after `videoView` is on the picture, on every system** (0.99.55: Android
 too, with nothing asked for): its own buttons, Skip Intro, a card, the subtitles. A menu or a
 dialog over it leaves it playing; a press no control takes there goes to the view.

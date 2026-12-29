@@ -83,7 +83,7 @@ and [llms.txt](llms.txt): the kit in the words it needs.
   groups, filters and arranges, forms with checks,
   trees, property grids, calendars, 21 kinds of chart, reports and PDF, a rich
   text and a code editor, maps, a 3D view, a canvas -- and a phone's own
-  controls: bars, sheets, swipes, wheels, pull to refresh.
+  controls: bars, sheets, swipes, wheels, pull to refresh, on phones that fold too.
 - **Six looks, light and dark.** Classic (3.1), Glass (today's iOS), Gloss
   (iOS 6), Harmony (flat), Web (shadcn/ui's way) and Lumen (Windows 11's), in
   43 color schemes or your own. The user can choose, and you decide whether

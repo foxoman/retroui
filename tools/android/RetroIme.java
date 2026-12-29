@@ -108,6 +108,7 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
     // can be read: until then its folder is the one that always can, and it is told when the phone is unlocked)
     open = unlocked(this);
     start(this, getAssets(), (open ? this : safe(this)).getFilesDir().getPath(), Build.VERSION.SDK_INT);
+    RetroFold.watch(this);                               // (0.99.56: a foldable's fold, across the keys)
     if (!open) {
       registerReceiver(opened, new IntentFilter("android.intent.action.USER_UNLOCKED"));
       if (unlocked(this)) opened.onReceive(this, null);     // (just now, before it was listened for)
@@ -147,6 +148,8 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
   @Override public void onDestroy() {
     main.removeCallbacks(gone);
     main.removeCallbacks(looked);
+    RetroFold.unwatch(this);
+    RetroFold.rest();
     try { unregisterReceiver(told); } catch (RuntimeException e) { }
     try { unregisterReceiver(opened); } catch (RuntimeException e) { }
     super.onDestroy();
@@ -441,10 +444,26 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
 
   public byte[] uirelaysCall(final String name, final String arg) {
     try {
+      if (name.startsWith("fold.")) return bytes(fold(name.substring(5)));      // (0.99.56)
       if (!name.startsWith("ime.")) return RetroBackground.uirelaysCall(name, arg);
       String r = asked(name.substring(4), arg);
       return r == null ? null : bytes(r);
     } catch (Throwable t) { return null; }
+  }
+
+  /** (0.99.56) What RetroFold says, for the keys: the fold where it goes across them -- a foldable held as a book,
+   *  a keyboard's halves apart --; none where it lies over them, a phone held as a laptop. */
+  String fold(String what) {
+    int[] at = new int[2];
+    if (pane != null) pane.getLocationOnScreen(at);
+    String r = RetroFold.asked(this, what, at[0], at[1]);
+    if (r == null || r.length() == 0 || pane == null || !what.equals("info")) return r == null ? "" : r;
+    String[] f = r.split("\t");
+    int x = Integer.parseInt(f[2]), y = Integer.parseInt(f[3]), w = Integer.parseInt(f[4]), h = Integer.parseInt(f[5]);
+    int y1 = Math.min(pane.getHeight(), y + h);
+    y = Math.max(0, y);
+    if (x + w < 0 || x > pane.getWidth() || y1 <= y) return "";
+    return f[0] + "\t" + f[1] + "\t" + x + "\t" + y + "\t" + w + "\t" + (y1 - y);
   }
 
   String asked(final String what, final String arg) {

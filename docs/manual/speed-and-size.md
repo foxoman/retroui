@@ -182,6 +182,12 @@ lines' letters are made in the time each frame leaves over, and what background 
 over its frames, 4 ms in each. `retrokit fast app.nim` builds with
 link-time optimization (`--pgo`: taught by a run of the app).
 
+**The GPU's own memory.** Letters, shapes and small pictures are sent once and kept in two textures, a byte a pixel and four.
+They start at 1 MB each, grow as they fill, to 16 MB each at most, and are small again after a long rest. An app whose
+pages are full of ink on a big screen can say less: `gpuAtlasMost = (2048, 1024)` before `app` is 8 MB for both. Turning
+the pages of a heavy notebook then takes 62 MB of the GPU's memory where it took 86. The price: a page you go back to is sent again,
+160 to 240 ms of that frame where it was 57 to 67. A window that needs more in each frame gets it.
+
 **Taught by how it runs.** Every release build of `retroapk` is given the kit's own profile: which of
 its functions run often, learned from the examples in every look (`tools/kitprofile.py`). Clang makes
 those fast: 3 to 10 % less of the processor's time a frame and 0.6 MB less memory, measured on a

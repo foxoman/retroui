@@ -16,7 +16,8 @@
 ##
 ## $RETRO_LIVE_WEB=need makes a missing browser engine a failure (CI
 ## installs one everywhere), $RETRO_LIVE_VIDEO_NEED=1 a missing video
-## player, $RETRO_LIVE_GPU_NEED=1 frames not drawn by the GPU (0.99.3); $RETRO_LIVE_ONLY=web,grid only those pages; $RETRO_LIVE_VIDEO the
+## player, $RETRO_LIVE_GPU_NEED=1 frames not drawn by the GPU (0.99.3), $RETRO_LIVE_FOLD_NEED=1 a phone
+## the system does not say folds (0.99.56); $RETRO_LIVE_ONLY=web,grid only those pages; $RETRO_LIVE_VIDEO the
 ## video it plays (tests/data/media/live.mp4).
 ##
 ## (0.99.23) What only a real GPU shows, said as it goes: an ETC2 picture drawn as its blocks
@@ -203,6 +204,12 @@ app "Live check", 800, 600:
       if page == pgControls:
         # (0.99.3: what draws the frames; RETRO_LIVE_GPU_NEED=1: the GPU must)
         note("INFO", "drawn by", gpuDescription())
+        # (0.99.56: a foldable's fold as the system says it -- the iPhone Duo of the Simulator, an emulator's)
+        let f = foldState()
+        note("INFO", "the window", $ui.w & "x" & $ui.h & ", safe " & $ui.safe & ", fold " & $f.posture & " " & $f.hinge &
+             (if f.separating: " parting it" else: "") & ", " & $hingeAngle() & " degrees, cameras " & $cameraHoles())
+        if getEnv("RETRO_LIVE_FOLD_NEED") == "1":
+          note(if isFoldable(): "PASS" else: "FAIL", "a phone that folds")
         if getEnv("RETRO_LIVE_GPU_NEED") == "1":
           note(if drawnWithGpu(): "PASS" else: "FAIL", "drawn by the GPU renderer", gpuDescription())
       save(($page)[2 .. ^1].toLowerAscii)

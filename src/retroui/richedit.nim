@@ -2326,8 +2326,9 @@ proc colorPopup(d: var RichDoc; id: Id; at: Rect; cur: Color) =
   let w = cols * cell + dp(8)
   let h = autoH + 4 * cell + dp(10)
   var pr = rect(at.x, at.y + at.h, w, h)
-  if pr.y + pr.h > popupFoot(): pr.y = max(0, at.y - h)
-  if pr.x + pr.w > ui.w: pr.x = max(0, ui.w - w)
+  let room = popupRoom(at)
+  if pr.y + pr.h > room.y + room.h: pr.y = max(room.y, at.y - h)
+  if pr.x + pr.w > room.x + room.w: pr.x = max(room.x, room.x + room.w - w)
   pushLayer(LayerPopup)
   ui.popupRectNow = pr
   fill(pr, th.face)
