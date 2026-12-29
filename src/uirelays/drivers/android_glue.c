@@ -625,6 +625,24 @@ static void JNICALL nativeDensity(JNIEnv *env, jclass cls, jint d) {
   if (d > 0) __atomic_store_n(&g.toldDensity, (int)d, __ATOMIC_RELEASE);
 }
 
+/* (0.99.56, from Qaws) What the activity was told of its configuration: the night mode (1 dark, 0 light, -1 not told
+ * here), and how many times it was told of anything -- the language among it. Nim keeps what it asked until then: each
+ * word from Java had asked for the night mode again, 5 to 28 ms of a frame. */
+static volatile int nightTold = -1, configTold = 0;
+void uirelays_config_told(int night) {
+  __atomic_store_n(&nightTold, night, __ATOMIC_RELEASE);
+  __atomic_add_fetch(&configTold, 1, __ATOMIC_RELEASE);
+}
+int uirelays_configured(int *night) {
+  int n = __atomic_load_n(&configTold, __ATOMIC_ACQUIRE);
+  *night = __atomic_load_n(&nightTold, __ATOMIC_ACQUIRE);
+  return n;
+}
+static void JNICALL nativeConfigured(JNIEnv *env, jclass cls, jint night) {
+  (void)env; (void)cls;
+  uirelays_config_told((int)night);
+}
+
 /* RetroActivity.nativeSurfaceAt, on the UI thread: where the app's picture is in its window
  * (the insets it sends are the picture's already) */
 static void JNICALL nativeSurfaceAt(JNIEnv *env, jclass cls, jint x, jint y) {
@@ -655,8 +673,55 @@ static void JNICALL nativeCompose(JNIEnv *env, jclass cls, jstring s, jint caret
 }
 
 /* RetroActivity.nativeKey, on the UI thread */
+/* (0.99.56) One press of Back is one Back. An app made for Android 16 hears it through its listener
+ * (OnBackInvokedCallback: RetroActivity's onBack, `nativeKey` here) as the key is let go -- but where Back is a key, the
+ * buttons under the screen, a remote's, the press itself comes to the app's input as before: a dialog closed at
+ * the press, and the app at the letting go. (The gesture is no key: it was never two.) Whichever comes first is taken, the
+ * other left: a listener's after a press that was taken, a press that began before the listener spoke. */
+static int64_t backKeyAt = 0;         /* the press taken from the input, not let go yet (its time, ns) */
+static int64_t backToldAt = 0;        /* when the listener spoke last */
+static int backTold = 0;              /* its press passed on, its letting go to come */
+
+static int64_t monotonicNs(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+static int backOfListener(int down) {
+  int pass;
+  pthread_mutex_lock(&g.mu);
+  if (down) {
+    pass = backKeyAt == 0;
+    backToldAt = monotonicNs();
+    backTold = pass;
+  } else {
+    pass = backKeyAt != 0 || backTold;       /* (a gesture given up says only this: nothing to let go of) */
+    backKeyAt = 0;
+    backTold = 0;
+  }
+  pthread_mutex_unlock(&g.mu);
+  return pass;
+}
+
+static int backOfInput(int down, int64_t at, int repeat) {
+  int pass;
+  if (at <= 0) at = monotonicNs();
+  pthread_mutex_lock(&g.mu);
+  if (down) {
+    pass = repeat == 0 && at > backToldAt;   /* (held down it is one Back too) */
+    if (pass) backKeyAt = at;
+  } else {
+    pass = backKeyAt != 0;
+    backKeyAt = 0;
+  }
+  pthread_mutex_unlock(&g.mu);
+  return pass;
+}
+
 static void JNICALL nativeKey(JNIEnv *env, jclass cls, jint code, jboolean down) {
   (void)env; (void)cls;
+  if (code == AKEYCODE_BACK && !backOfListener(down ? 1 : 0)) return;
   const char said[4] = { INBOX_KEY, down ? 1 : 0, (char)(code & 255), (char)((code >> 8) & 255) };
   pthread_mutex_lock(&g.mu);
   inboxAdd(said, 4);
@@ -846,6 +911,10 @@ static void registerNatives(JNIEnv *env, jobject activity) {
     { "nativeDensity", "(I)V", (void *)nativeDensity },
   };
   if (!service && (*env)->RegisterNatives(env, cls, md, 1) != 0) jniFailed(env);   /* (an activity without it) */
+  JNINativeMethod mc[] = {
+    { "nativeConfigured", "(I)V", (void *)nativeConfigured },
+  };
+  if (!service && (*env)->RegisterNatives(env, cls, mc, 1) != 0) jniFailed(env);   /* (an activity without it) */
   JNINativeMethod ms1[] = {
     { "nativeSaid", "()I", (void *)nativeSaid },
   };
@@ -2454,6 +2523,8 @@ static int translate(AInputEvent *ev) {
     /* the keyboard a view's under the picture (keysAway): the window's views take the keys --
      * the one with the focus -- but Back and Esc, which give it back */
     if (g_keysAway && code != AKEYCODE_BACK && code != AKEYCODE_ESCAPE) return 0;
+    if (code == AKEYCODE_BACK && action != AKEY_EVENT_ACTION_MULTIPLE &&
+        !backOfInput(action == AKEY_EVENT_ACTION_DOWN, AKeyEvent_getDownTime(ev), AKeyEvent_getRepeatCount(ev))) return 1;
     switch (code) {        /* keys for the system and for other apps */
     case AKEYCODE_VOLUME_UP: case AKEYCODE_VOLUME_DOWN: case AKEYCODE_VOLUME_MUTE:
     case AKEYCODE_HOME: case AKEYCODE_POWER: case AKEYCODE_CAMERA:
