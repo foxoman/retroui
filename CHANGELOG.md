@@ -1,5 +1,49 @@
 # Changes
 
+## 0.99.58
+
+A keyboard app is read by TalkBack, has its name in each language, and is typed on in GitHub's emulators.
+
+**Apps that are a keyboard (from Naqra)**
+
+- **TalkBack reads the keys.** Apps told a screen reader what is on them, a keyboard told nothing: it was silent. The finger that explores hears each
+  key now, and the one it is lifted from is typed -- or typed by a double tap, as the user chose in TalkBack; one that does more when held is held by
+  resting on it. Buttons need nothing; a key drawn by hand needs `accessNode(arButton, "a", id = id, r = r)`, with the
+  state `asExpandable` when holding it does more. The press comes as a finger's, in `imeFingers` too.
+- In a password box the names stay as they are: since Android 8 the reader decides what is said aloud there, not the keyboard.
+
+**The browser, and 32-bit phones**
+
+- **A number that changes by a fraction is seen to change.** Where an `int` has 32 bits Nim's hash of 10.0 and of 10.5 is the same, so what is kept
+  until its number changes was kept too long: a part in `memo` whose inputs have a fraction, a text of `keptText` keyed by one, an app's own effect
+  (`drawEffect`), an animated gradient of a Lottie. `hashOf(x)` is for an app's own: `hash(x)` with every fraction whole.
+
+- **A page whose text has a very long character number** (`&#xFFFFFFFF;`) no longer stops the app there. Found by the nightly's fuzzing. A number
+  with many zeros before it is read whole, as browsers do.
+
+**Screen readers on Android**
+
+- **On Android 8 and 9 a web page, a film or a map is reached from the app's controls**, one after the other. 0.99.57 did it for Android 10 and later;
+  before that a view in one that answers for itself was heard under the finger alone.
+
+**`retroapk`**
+
+- **The app's name by language**: `--name:Naqra --name:ar:"نقرة"`, one more for each language, in an APK and an App Bundle. It is the name under the
+  icon, in the phone's settings, over its widget and in the list of keyboards; the plain `--name` is every other language's.
+- **More of Android without the NDK**: a C library of an app's own can use EGL, OpenGL ES 2 and 3, OpenSL ES, zlib, Vulkan, a bitmap's
+  pixels and the codecs with the files `retroapk` carries, and with `--min-sdk:26` AAudio and hardware buffers. They are 280 KB more in
+  `retroapk`, nothing in an app. C++ still goes to the NDK that is there.
+
+**Checked in more places**
+
+- **A keyboard app on Android 8 and Android 16, in every run on GitHub**: turned on and chosen, a field typed in and read back, the screen
+  turned, the keys read and typed by a screen reader's finger, the phone locked with a password, started again and unlocked by typing it. Android 7's
+  blank keyboard went unseen for lack of one.
+- **A page of GeckoView read by a screen reader**, on Android 15: its words told, a button said as the finger comes over it.
+- The checks have a small screen reader of their own (`tests/android/reader`): it explores as TalkBack does, and nothing is installed for it.
+- **The GPU's drawing in the 32-bit run**: its tests skipped themselves on GitHub, there being no 32-bit OpenGL. They found the numbers above. Mesa's
+  llvmpipe, 32-bit, leaves some rounded corners square, and its softpipe draws them right: a failure is tried with that one before it is the kit's.
+
 ## 0.99.57
 
 Speed, measured: the CPU's drawing of icons, dots, lines and pictures, Photoshop's and OpenEXR's files, PDF pages. And what Qaws, Daftar and GitHub

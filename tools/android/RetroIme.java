@@ -12,6 +12,7 @@ import android.inputmethodservice.InputMethodService;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.UserManager;
 import android.provider.Settings;
 import android.text.InputType;
@@ -49,6 +50,7 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
   static native void nativeTouch(int kind, int x, int y);
   static native void nativeText(String text);          // (never called here: given with the next one)
   static native void nativeInsets(int top, int left, int bottom, int right);
+  static native void nativeAccess(int action, int id, String text, double num);
 
   static final String TOLD = ".RETRO_IME_TOLD";
   static final int MOST = 512;
@@ -157,6 +159,7 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
 
   @Override public View onCreateInputView() {
     pane = new Pane(this);
+    if (RetroAccess.keys != null) RetroAccess.attach(pane);       // (0.99.58: a screen reader's keys, in the new window)
     return pane;
   }
 
@@ -362,6 +365,11 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
       else hear(s);
     }
 
+    /** (0.99.58) A finger that explores the keys (TalkBack): the one it is on is said. */
+    @Override protected boolean dispatchHoverEvent(MotionEvent e) {
+      return RetroAccess.keys != null && RetroAccess.nodes.length > 1 && RetroAccess.hover(e) || super.dispatchHoverEvent(e);
+    }
+
     /** Every finger told ("finger": 0 down, 1 moved, 2 up, 3 all let go of), and one of them the program's
      *  pointer, so that a page of ordinary buttons is a keyboard: the next finger down lets the one before
      *  go -- a letter is typed as fast as two thumbs overlap. */
@@ -401,6 +409,20 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
       return true;
     }
   }
+
+  /** (0.99.58) A key pressed by a screen reader: a finger comes down there and is lifted -- or held a while --, told
+   *  as a real one's is. */
+  void tap(final int x, final int y, boolean hold) {
+    hear("finger\t0\t" + READER + "\t" + x + "\t" + y + "\t" + SystemClock.uptimeMillis());
+    nativeTouch(0, x, y);
+    main.postDelayed(new Runnable() {
+      @Override public void run() {
+        hear("finger\t2\t" + READER + "\t" + x + "\t" + y + "\t" + SystemClock.uptimeMillis());
+        nativeTouch(2, x, y);
+      }
+    }, hold ? 700 : 20);
+  }
+  static final int READER = 31;           // (no hand has so many fingers)
 
   /** (the window drawn in: a turned phone makes the keyboard's view again, and may take the old one down
    *  after the new one is up) */
@@ -445,6 +467,10 @@ public class RetroIme extends InputMethodService implements SurfaceHolder.Callba
   public byte[] uirelaysCall(final String name, final String arg) {
     try {
       if (name.startsWith("fold.")) return bytes(fold(name.substring(5)));      // (0.99.56)
+      if (name.startsWith("access.")) {                                         // (0.99.58)
+        String r = RetroAccess.ofKeys(this, name.substring(7), arg);
+        return r == null ? null : bytes(r);
+      }
       if (!name.startsWith("ime.")) return RetroBackground.uirelaysCall(name, arg);
       String r = asked(name.substring(4), arg);
       return r == null ? null : bytes(r);

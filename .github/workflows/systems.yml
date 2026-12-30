@@ -28,7 +28,8 @@ name: Every system
 #            system sends it, once the check is done); the Java check
 #            (0.99.16, tests/android/javacheck.sh): the cache folder, a sound
 #            off the frame, no Java garbage from the polls, notifyAt with the
-#            app's process killed; (0.99.56) a phone that folds, folded
+#            app's process killed; (0.99.56) a phone that folds, folded; (0.99.58) a keyboard app on Android 8
+#            and 16: typed on, turned, read by a screen reader, and on the lock screen after a restart
 #
 #   First    (0.99.48, tests/first/run.sh, on Linux, Windows and macOS) a
 #            newcomer's first five minutes: nimble's install, `retrokit new`,
@@ -259,6 +260,8 @@ jobs:
           sudo dpkg --add-architecture i386
           sh tools/apt.sh gcc-multilib libx11-6:i386 libxext6:i386 libxrandr2:i386 \
             libxcursor1:i386 libxi6:i386 libxfixes3:i386 libxrender1:i386 libssl3t64:i386
+          # (0.99.58: the GPU's drawing too, whose tests skipped themselves here; without the packages they still do)
+          sh tools/apt.sh libegl1:i386 libgles2:i386 libgl1-mesa-dri:i386 || echo "::warning::no 32-bit OpenGL: the GPU's tests skipped"
           RETRO_SHARD=${{ matrix.part }}/3 sh tests/run32.sh
 
   windows:
@@ -615,6 +618,8 @@ jobs:
             --permission:INTERNET --cleartext --debuggable --min-sdk:26 --abi:x86_64 \
             --maven-repo:https://maven.mozilla.org/maven2 --maven:org.mozilla.geckoview:geckoview-x86_64:$GECKOVIEW \
             --nim:--path:src --nim:--path:packages/retro_geckoview/src -o:build/geckocheck.apk
+          # (0.99.58: and the page read by a screen reader)
+          sh tests/android/reader/build.sh
           ls -la build/dhakira.apk build/navigator-gecko.apk build/geckocheck.apk
       - name: The apps' APKs (x86_64, for the emulator), and the tour that drives them
         run: |
@@ -677,4 +682,50 @@ jobs:
         if: always()
         with:
           name: live-android-folds
+          path: live/
+
+  android-keyboard:
+    # (0.99.58: a keyboard app -- turned on and chosen, a field typed in and read back, the screen turned, its keys told to
+    # a screen reader and typed by touch and lift, the phone locked with a password, started again and unlocked by it:
+    # tests/android/keyscheck.sh. Android 7's keyboard was blank in the hand for months, no check having one.)
+    name: android-keyboard (${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 36]
+    env:
+      RETRO_ANDROID_TOOLCHAIN: clang             # (as the android job)
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/nim
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+      - name: The keyboard's APK (x86_64, for the emulator), and the small screen reader
+        run: |
+          sh tools/apt.sh clang lld llvm
+          nim c -d:release --hints:off -o:build/retroapk src/retroapk.nim
+          build/retroapk tests/android/keyscheck.nim --abi:x86_64 --debuggable --ime:en_US,ar \
+            --id:org.retro.keyscheck --name:Keyscheck --nim:--path:src -o:build/keyscheck.apk
+          # (Android's libraries an app's own C may use, linked without the NDK: do they answer)
+          build/retroapk tests/android/libscheck.nim --abi:x86_64 --debuggable --min-sdk:26 \
+            --id:org.retro.libscheck --name:Libscheck --nim:--path:src -o:build/libscheck.apk
+          nim c -d:release --hints:off --path:src -o:build/colorcount tests/android/colorcount.nim
+          sh tests/android/reader/build.sh
+      - name: KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: sh tools/retry.sh sh tools/emuimage.sh ${{ matrix.api }}
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          script: sh tests/android/libscheck.sh; libs=$?; sh tests/android/keyscheck.sh build/keyscheck.apk live/keys && [ $libs = 0 ]
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: live-android-keyboard-${{ matrix.api }}
           path: live/

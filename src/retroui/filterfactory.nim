@@ -103,6 +103,7 @@ proc primary(p: var Parser) =
     if p.s.continuesWith("0x", p.pos) or p.s.continuesWith("0X", p.pos):
       p.pos += 2
       while p.pos < p.s.len and p.s[p.pos] in HexDigits:
+        if v > high(int) shr 4: p.fail("a number too big")
         v = v * 16 + parseHexInt($p.s[p.pos])
         inc p.pos
     else:

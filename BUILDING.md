@@ -4,7 +4,7 @@ Retro builds its own Android packages: `retroapk` compiles the app and
 writes and signs the APK itself. You do **not** need the Android SDK,
 Android Studio, Java, Gradle, OpenSSL or apksigner -- and not the Android
 NDK either: `retroapk` carries Android's headers and libraries inside
-itself (a 1.3 MB sysroot) and builds with any **clang that has lld**, or
+itself (a 1.6 MB sysroot) and builds with any **clang that has lld**, or
 with **zig**. Only when neither is there does it fetch the NDK (about
 700 MB) once, as a fallback.
 
@@ -607,7 +607,7 @@ compiler; clang + lld or zig compile the app for Android):
    ```
 
    The first build unpacks the sysroot into
-   `%USERPROFILE%\.retro\android-sysroot` (once, about 8 MB), then makes
+   `%USERPROFILE%\.retro\android-sysroot` (once, about 13 MB), then makes
    `app.apk` next to `app.nim`.
 5. **Put it on the phone:** see [Installing on the phone](#installing-on-the-phone).
 
@@ -782,8 +782,11 @@ services as on Linux, and draws on the CPU.
 Until 0.99.57 an NDK that was there came first: GitHub's machines have one, so apps built there were built
 with it though nobody had asked for it.
 
-**What the sysroot has not** -- C++, OpenSL ES, AAudio, the headers of EGL and zlib, a function of
-`libandroid` newer than Android 7's --: `retroapk` says which header, library or function is wanting and
+A C library of your own can use EGL, OpenGL ES 2 and 3, OpenSL ES, AAudio, zlib, Vulkan, a bitmap's pixels
+(`jnigraphics`), the codecs (`mediandk`) and hardware buffers with it (0.99.58): `-lEGL`, `-lGLESv2`,
+`-lGLESv3`, `-lOpenSLES`, `-lz`... AAudio, `nativewindow` and what else came with Android 8 need `--min-sdk:26`.
+
+**What the sysroot has not** -- C++, the libraries and functions newer than Android 8's --: `retroapk` says which header, library or function is wanting and
 builds once more with the NDK, when one is there. With none it says so and stops: `--toolchain:ndk` fetches it.
 
 `--toolchain:clang`, `--toolchain:zig` or `--toolchain:ndk` (or
@@ -798,10 +801,12 @@ library).
 The sysroot: bionic's headers and the kernel's uapi headers, the NDK's
 `android/*.h`, `log.h`, `jni.h`, Vulkan's C headers (`vulkan/`,
 `vk_video/`: 1.3.275, the ones NDK r27c has); for each ABI the crt objects, stubs of
-`libc.so`, `libm.so`, `libdl.so`, `liblog.so` and `libandroid.so` (made from
+`libc`, `libm`, `libdl`, `liblog`, `libandroid`, and (0.99.58) `libEGL`, `libGLESv2`,
+`libGLESv3`, `libOpenSLES`, `libz`, `libjnigraphics`, `libvulkan`, `libmediandk`, with
+`libaaudio` and `libnativewindow` for `--min-sdk:26` (made from
 Android's own symbol lists, as the NDK's are; the phone has the real
-ones), and LLVM's compiler-rt builtins. `libEGL` and `libGLESv2` are not
-linked: the kit opens them at run time. It is unpacked once into
+ones), and LLVM's compiler-rt builtins. The kit itself links none of the graphics ones:
+it opens them at run time. It is unpacked once into
 `~/.retro/android-sysroot/api24-<checksum>` (`RETRO_SYSROOT_DIR` puts it, or
 a sysroot of your own, elsewhere). `tools/android/mksysroot.sh` makes it
 again from the AOSP, LLVM and Khronos sources at pinned revisions (same
@@ -825,6 +830,10 @@ retroapk app.nim --name:"My App" --id:com.me.myapp \
   --orientation:landscape \            # or portrait (default: any)
   -o:build/MyApp.apk
 ```
+
+The name in each language (0.99.58), as the phone is set: `--name:"Naqra" --name:ar:"نقرة"`, repeatable, a
+language as Android writes it (`ar`, `pt-BR`, `zh-TW`): under the icon, in the phone's lists, at the head of its
+widget and in the list of keyboards; every other language shows the plain `--name`. The same in an App Bundle.
 
 An app that runs a command (`std/osproc`: `execCmdEx`, `startProcess`, the kit's `runAsRoot`)
 builds as it is (0.99.32): `retroapk` passes `-d:useFork` itself -- Android before 9, the API the
@@ -853,7 +862,8 @@ keyboard, `--ime:en_US,ar` one that types those languages: a service only the sy
 `configChanges` (Android 12 on: its view left as it is when the screen turns or its density changes; Android 16 does
 not find it, so the service does not ask); the program asks `isIme()` which of the two
 it is (`retroui/ime`, examples/keys.nim). It needs Android 8 (`--min-sdk:26` by itself, 0.99.54: Android 7 puts the
-picture of a keyboard's window too low). `--overlay` lets it
+picture of a keyboard's window too low; tests/android/keyscheck.sh has one typed on in the emulator, turned, read by a
+screen reader and used on the lock screen). `--overlay` lets it
 float its window over the other apps (`retroui/floating`'s
 `setFloatingWindow`; added by itself when the code floats), `--float-only`
 makes an app that is only a floating window (its activity see-through,

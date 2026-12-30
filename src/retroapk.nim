@@ -43,6 +43,9 @@ retroapk -- build an Android APK from a retro app
 
 Options:
   --name:TEXT        app name on the launcher (default: file name)
+  --name:ar:TEXT     (0.99.58) ... where the phone's language is Arabic; as often as
+                     needed (ar, ckb, zh-TW): the launcher, Settings, the list
+                     of keyboards. Any other language has --name's
   --id:PACKAGE       package id, e.g. org.me.myapp (default: org.retro.<file>)
   --version:X.Y      version name (default 1.0); --code:N version code (default 1)
   --variant:NAME     (0.99.7) one build of several of the same app (a player of
@@ -246,7 +249,7 @@ $RETRO_SYSROOT_DIR); the NDK in $ANDROID_NDK_HOME / $ANDROID_NDK_ROOT /
 $ANDROID_HOME/ndk/* or one fetched before into ~/.retro/ndk; zig (on the PATH,
 or pip's ziglang) with the sysroot; last, the NDK downloaded into ~/.retro/ndk
 ($RETRO_NDK_URL, $RETRO_NDK_DIR). An app that wants what the sysroot has not
-(C++, OpenSL ES) is built with the NDK that is there; --toolchain:ndk asks for it.
+(C++, say) is built with the NDK that is there; --toolchain:ndk asks for it.
 """
 
 var verbose = false
@@ -861,6 +864,7 @@ type
     path: string
     data: uint32
     cfg: ResConfig
+    lang: string          ## (0.99.58) a string's language ("ar", "zh-TW"): "" any
   ResOptions = object
     ## (what the app's resources hold besides the icon)
     widget*: bool          ## --widget: its views' ids, its layout and its info
@@ -870,6 +874,8 @@ type
     ime*: bool                ## --ime: what the system reads of the keyboard
     backup*: bool             ## --backup:off, --backup-not: what Android leaves out of its copies
     notify*: bool             ## --notify-icon, or --icon-fg's shape: the notifications' small icon
+    name*: string             ## (0.99.58) the app's name, where it has others for some languages
+    names*: seq[(string, string)]   ## ... --name:LANGUAGE:NAME: those
 
 const
   WidgetIds = ["box", "icon", "title", "text", "button1", "button2", "picture"]
@@ -913,9 +919,12 @@ proc resTypes(o: ResOptions): seq[(string, seq[ResEntry])] =
     xmls.add ResEntry(key: "retro_backup", kind: TString, path: BackupXml)
     xmls.add ResEntry(key: "retro_transfer", kind: TString, path: TransferXml)
   if xmls.len > 0: result.add ("xml", xmls)
-  if o.shortcuts.len > 0:
+  if o.shortcuts.len > 0 or o.names.len > 0:
     var labels: seq[ResEntry]
     for i, l in o.shortcuts: labels.add ResEntry(key: "shortcut" & $i, kind: TString, path: l)
+    if o.names.len > 0:
+      labels.add ResEntry(key: "app_name", kind: TString, path: o.name)
+      for (l, n) in o.names: labels.add ResEntry(key: "app_name", kind: TString, path: n, lang: l)
     result.add ("string", labels)
 
 proc resTypes(widget: bool): seq[(string, seq[ResEntry])] = resTypes(ResOptions(widget: widget))
@@ -937,8 +946,23 @@ proc widgetId(name: string): int = 0x7f020000 + WidgetIds.find(name)
 const WidgetLayoutRes = 0x7f030000
 const WidgetInfoRes = 0x7f040000
 
-proc configBytes(c: ResConfig): Bytes =
-  ## (a ResTable_config: its density at 14, its SDK version at 24)
+proc nameIn(val: string): tuple[lang, name: string] =
+  ## (--name's value: "ar:\u0646\u0642\u0631\u0629" a name for a language -- "ar", "ckb", "zh-TW" --, else the name itself)
+  let at = val.find(':')
+  if at < 2 or at == val.high or val[at + 1] == ' ': return ("", val)
+  let p = val[0 ..< at].split({'-', '_'})
+  if p.len > 2 or p[0].len notin 2 .. 3 or not p[0].allCharsInSet({'a'..'z'}): return ("", val)
+  if p.len == 2 and (p[1].len != 2 or not p[1].allCharsInSet({'A'..'Z', 'a'..'z'})): return ("", val)
+  (p[0] & (if p.len == 2: "-" & p[1].toUpperAscii else: ""), val[at + 1 .. ^1])
+
+proc langsOf(lang: string): seq[string] =
+  ## (a language as Android looks for it: Hebrew, Indonesian and Yiddish by their old codes as well)
+  result = @[lang]
+  for (now, old) in [("he", "iw"), ("id", "in"), ("yi", "ji")]:
+    if lang == now or lang.startsWith(now & "-"): result.add old & lang[2 .. ^1]
+
+proc configBytes(c: ResConfig; lang = ""): Bytes =
+  ## (a ResTable_config: its language at 8, its country at 10, its density at 14, its SDK version at 24)
   result = newSeq[byte](64)
   result[0] = 64
   let density = case c
@@ -948,6 +972,14 @@ proc configBytes(c: ResConfig): Bytes =
     of rcDense: 640
   result[14] = byte(density and 0xFF); result[15] = byte(density shr 8)
   if c == rcV26: result[24] = 26
+  if lang.len > 0:
+    let p = lang.split('-')
+    if p[0].len == 2: (result[8], result[9]) = (byte(p[0][0]), byte(p[0][1]))
+    else:
+      # (three letters in two bytes, the first bit set: as Android packs them)
+      let (a, b, d) = (ord(p[0][0]) - 97, ord(p[0][1]) - 97, ord(p[0][2]) - 97)
+      (result[8], result[9]) = (byte(0x80 or (d shl 2) or (b shr 3)), byte(((b shl 5) or a) and 0xFF))
+    if p.len > 1: (result[10], result[11]) = (byte(p[1][0]), byte(p[1][1]))
 
 proc resourceTable(pkg: string; o: ResOptions): Bytes =
   let types = resTypes(o)
@@ -972,22 +1004,27 @@ proc resourceTable(pkg: string; o: ResOptions): Bytes =
       var flags = 0
       for e in es:
         if e.key == k:
+          if e.lang.len > 0: flags = flags or 0x0004
           case e.cfg
           of rcAny: discard
           of rcNoDpi, rcDense: flags = flags or 0x0100
           of rcV26: flags = flags or 0x0500
       spec.u32(flags)
     chunks.add spec
-    for c in ResConfig:
+    var configs: seq[(ResConfig, string)]
+    for c in ResConfig: configs.add (c, "")
+    for e in es:
+      if e.lang.len > 0 and (e.cfg, e.lang) notin configs: configs.add (e.cfg, e.lang)
+    for (c, lang) in configs:
       var here: seq[ResEntry]
       for e in es:
-        if e.cfg == c: here.add e
+        if e.cfg == c and e.lang == lang: here.add e
       if here.len == 0: continue
       var typ: Bytes
       let hdr = 20 + 64
       typ.u16(0x0201); typ.u16(hdr); typ.u32(hdr + 4 * n + 16 * here.len)
       typ.u8(ti + 1); typ.u8(0); typ.u16(0); typ.u32(n); typ.u32(hdr + 4 * n)
-      typ.add configBytes(c)
+      typ.add configBytes(c, lang)
       var at = 0
       for k in tk:                                # offsets of the entries (none: not here)
         var found = false
@@ -1265,7 +1302,8 @@ proc protoResources(pkg: string; o: ResOptions): Bytes =
         else:
           item.pbBytes(6, @[])                    # Id
         value.pbBytes(4, item)
-        case e.cfg                                # Configuration: density 18, sdk_version 24
+        if e.lang.len > 0: cfg.pbStr(3, e.lang)   # Configuration: locale 3, density 18, sdk_version 24
+        case e.cfg
         of rcAny: discard
         of rcNoDpi: cfg.pbInt(18, 0xFFFF)
         of rcDense: cfg.pbInt(18, 640)
@@ -1803,7 +1841,9 @@ proc noNdkToolchain(abi: Abi; minSdk: int; work, choice: string): Toolchain =
   # as the NDK's clang: position-independent; 16 KB pages; the library's
   # own name (DT_SONAME)
   let linking = @["-Wl,-z,max-page-size=16384", "-Wl,-z,noexecstack",
-                  "-Wl,-soname,libmain.so", "-L" & lib]
+                  "-Wl,-soname,libmain.so", "-L" & lib] &
+    # (0.99.58: AAudio and the libraries that came with Android 8, for an app made for no older one)
+    (if max(minSdk, SysrootApi) >= 26: @["-L" & sys / "usr" / "lib" / abi.dir / "26"] else: @[])
   # Android before 10 (API 29) has no ELF TLS: emulated TLS, also for the
   # code an LTO link makes
   let tls = if parseInt(api) < 29: @["-Wl,-plugin-opt=-emulated-tls"] else: @[]
@@ -2219,7 +2259,10 @@ proc linkAars(aars: seq[Aar]; res: ResOptions; id: string; minSdk, targetSdk: in
       if t == "id": values.add "  <item type=\"id\" name=\"" & key & "\"/>\n"
       if t == "string":
         for e in es:
-          if e.key == key: values.add "  <string name=\"" & key & "\">" & xmlText(e.path) & "</string>\n"
+          if e.key != key: continue
+          let line = "  <string name=\"" & key & "\">" & xmlText(e.path) & "</string>\n"
+          if e.lang.len == 0: values.add line
+          else: put("res/values-" & e.lang.replace("-", "-r") & "/retro.xml", "<resources>\n" & line & "</resources>\n")
   writeFile(dir / "app" / "values" / "retro.xml", values & "</resources>\n")
   writeFile(dir / "ids.txt", ids)
   run(quoteShellCommand([aapt2, "compile", "--dir", dir / "app", "-o", dir / "app.zip"]),
@@ -2650,6 +2693,7 @@ proc main() =
     tiles: seq[(string, string)]       ## (0.99.34: --tile, label and action)
     boot = false                       ## (0.99.34: --boot)
     imeLangs: seq[string]              ## (0.99.50: --ime, the languages it types)
+    names: seq[(string, string)]       ## (0.99.58: --name:LANGUAGE:NAME)
     launchersSeen = false              ## (0.99.34: the launchers' apps in <queries>: sysmon's names)
     voices = false                     ## (0.99.51: the voices' in <queries>: `speak` found none on Android 11)
     notifyIcon = ""
@@ -2662,7 +2706,12 @@ proc main() =
     of cmdArgument: src = key
     of cmdLongOption, cmdShortOption:
       case key.normalize.replace("-", "")   # (--min-sdk, --fetch-ndk: as minsdk, fetchndk)
-      of "name": name = val
+      of "name":
+        let (lang, n) = nameIn(val)               # (0.99.58: --name:ar:..., the name where the phone speaks Arabic)
+        if lang.len == 0: name = val
+        else:
+          names.keepItIf(it[0] notin langsOf(lang))
+          for l in langsOf(lang): names.add (l, n)
       of "id": id = val
       of "version": version = val
       of "variant":
@@ -3079,14 +3128,18 @@ proc main() =
       die "--notify-icon: " & notifyIcon & " has nothing clear round its shape: the status bar would show a square"
   let res = ResOptions(widget: widget, adaptive: iconFg.len > 0, banner: bannerPath.len > 0,
                        shortcuts: shortcuts.mapIt(it[0]), ime: imeLangs.len > 0, notify: statusIcon.len > 0,
+                       name: name, names: names,
                        backup: noBackup or backupNot.len > 0)
+  # (the name: a text, or -- a name for each language -- the resource Android reads in the phone's own)
+  let labeled = if names.len == 0: sAttr("label", 0x01010001, name)
+                else: iAttr("label", 0x01010001, resId(res, "string", "app_name"), TRef)
   let orient = case orientation
     of "portrait": 7         # sensorPortrait
     of "landscape": 6        # sensorLandscape
     else: -1
   var activity = XNode(name: "activity", attrs: @[
     sAttr("name", 0x01010003, "org.retro.RetroActivity"),
-    sAttr("label", 0x01010001, name),
+    labeled,
     # every configuration change is the app's (rotation, size, language,
     # font size, dark mode...): the activity is never recreated
     iAttr("configChanges", 0x0101001f, 0x5000FFFF, THex),
@@ -3183,7 +3236,7 @@ proc main() =
         f.kids.add XNode(name: "data", attrs: @[sAttr("mimeType", 0x01010026, t)])
       activity.kids.add f
   var app = XNode(name: "application", attrs: @[
-    sAttr("label", 0x01010001, name),
+    labeled,
     iAttr("icon", 0x01010002, int(IconRes), TRef),
     bAttr("hasCode", 0x0101000c, true),     # classes.dex: RetroActivity
     bAttr("largeHeap", 0x0101035a, true),   # room to decode big photos
@@ -3244,7 +3297,7 @@ proc main() =
     # the widget: the launcher asks the receiver to draw it (onUpdate); the
     # app sets what it shows (homeWidget)
     app.kids.add XNode(name: "receiver", attrs: @[
-      sAttr("label", 0x01010001, name),
+      labeled,
       sAttr("name", 0x01010003, "org.retro.RetroWidget"),
       bAttr("exported", 0x01010010, false)],
       kids: @[
@@ -3295,7 +3348,7 @@ proc main() =
     # (0.99.50) a keyboard: the service only the system binds, in a process of its own -- the app's
     # window, its settings, is another run of the same program
     app.kids.add XNode(name: "service", attrs: @[
-      sAttr("label", 0x01010001, name),
+      labeled,
       iAttr("icon", 0x01010002, int(IconRes), TRef),
       sAttr("name", 0x01010003, "org.retro.RetroIme"),
       sAttr("permission", 0x01010006, "android.permission.BIND_INPUT_METHOD"),

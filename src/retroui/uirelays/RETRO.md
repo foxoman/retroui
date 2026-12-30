@@ -202,6 +202,7 @@ is in `docs/uirelays-pr.md`.
   night mode it told.
 - Android (0.99.57): a Back left to Android is not the app's as well (`nativeBackLeft`); a finger's hover -- a screen reader's
   exploring -- goes on to the window's views.
+- Android (0.99.58): a keyboard's service is told what a screen reader does with its keys too (`nativeAccess`).
 - Driver fixes: WinAPI (Alt shortcuts, mouse capture, signed coordinates,
   surrogate pairs, the client size, the size Windows suggests at a change
   of density, CR LF in the clipboard, 64-bit ticks), X11 (the scale

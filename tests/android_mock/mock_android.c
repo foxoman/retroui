@@ -500,7 +500,7 @@ int main(void) {
   Java_org_retro_RetroIme_start(E, NULL, (jobject)&service, (jobject)&assets, (jstring)&files, 34);
   ms(200);
   check(nativeNamed("nativeWake") != NULL && nativeNamed("nativeTouch") != NULL, "the service is the program's activity");
-  check(methodsAsked == 0 && !nativeNamed("nativeAccess") && !nativeNamed("nativeKey") && !nativeNamed("nativeWebChanged"),
+  check(methodsAsked == 0 && nativeNamed("nativeAccess") && !nativeNamed("nativeKey") && !nativeNamed("nativeWebChanged"),
         "nothing of an activity's looked for in it: no error in the log for each (0.99.51)");
   ANativeWindow w;
   memset(&w, 0, sizeof w);

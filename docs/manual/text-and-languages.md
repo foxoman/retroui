@@ -393,6 +393,10 @@ click. An open drop-down's items are read and pressed; a control the
 screen reader asks to see is scrolled to in every view that scrolls
 (`wantSeen()` for a view of your own).
 
+**An app that is a keyboard** (Android, 0.99.58) is read too: TalkBack says the key under the finger and types the one
+it is lifted from. Its buttons need nothing; a key drawn by hand needs `accessNode(arButton, "a", id = id, r = r)`
+([system](../system.md#an-app-that-is-a-keyboard)).
+
 **The keyboard alone.** Tab stops at every control, in the order they
 are drawn (`tabStops()`; a range slider's two ends are two stops), and
 Shift+Tab goes back; `tabIndex 1`, `tabIndex 2`... before controls put

@@ -87,7 +87,7 @@ iterator flagsIn(kind: FlagKind; s: openArray[char]): int32 =
     while i < s.len:
       var n = 0'i32
       while i < s.len and s[i] in '0' .. '9':
-        n = n * 10 + int32(ord(s[i]) - 48)
+        if n < 100_000_000: n = n * 10 + int32(ord(s[i]) - 48)
         inc i
       yield n
       inc i
@@ -111,7 +111,7 @@ proc has(d: SpellDict; flags: openArray[char]; f: int32): bool =
     var n = 0
     for c in flags:
       if c notin '0' .. '9': break
-      n = n * 10 + ord(c) - 48
+      if n < 100_000_000: n = n * 10 + ord(c) - 48
     if n < 1 or n > d.aliases.len: return false
     for g in flagsIn(d.kind, d.aliases[n - 1]):
       if g == f: return true

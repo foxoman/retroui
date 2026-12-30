@@ -1,6 +1,6 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.57 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.58 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
@@ -263,7 +263,7 @@ vertices, pixels sent).
 
 `keptText(key, body)` makes a text once for its key at its place in the code and gives the kept
 one after: `label(keptText(n, "Pressed " & $n & " times"))`, `beginArea(keptText(i, "row" & $i))`
--- no `(n, text)` of your own to keep. The key is anything `hash` takes -- several as `hash(a) !& hash(b)`
+-- no `(n, text)` of your own to keep. The key is anything `hash` takes -- several as `hashOf(a) !& hashOf(b)` (`hashOf`, 0.99.58: a fraction in it counts in the browser too)
 (a tuple of texts copies them); the texts are kept for the app's life, so key them by what is shown, not by time.
 More that allocates every frame without looking like it: `for i, x in aSeq` copies each `x` (read
 `aSeq[i]` by index, or `template x: untyped = aSeq[i]`); `let x = aSeq[i]` copies; a text made

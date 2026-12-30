@@ -299,6 +299,8 @@ retroui/gfx gpuWarpMesh
 retroui/gfx grainAt
 retroui/gfx guardAway
 retroui/gfx guardCheck
+retroui/gfx hashFractions
+retroui/gfx hashWhole
 retroui/gfx hdText
 retroui/gfx holeAtEnd
 retroui/gfx layerDepth

@@ -888,7 +888,7 @@ static void registerNatives(JNIEnv *env, jobject activity) {
   JNINativeMethod ma[] = {
     { "nativeAccess", "(IILjava/lang/String;D)V", (void *)nativeAccess },
   };
-  if (!service && (*env)->RegisterNatives(env, cls, ma, 1) != 0) jniFailed(env);  /* (an activity without it) */
+  if ((*env)->RegisterNatives(env, cls, ma, 1) != 0) jniFailed(env);  /* (an activity without it; 0.99.58: a keyboard's too) */
   JNINativeMethod mw[] = {
     { "nativeSurfaceAt", "(II)V", (void *)nativeSurfaceAt },
   };

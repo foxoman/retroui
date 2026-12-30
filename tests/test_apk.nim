@@ -1,12 +1,13 @@
 ## Unit checks of the APK builder's own SHA-256, CRC-32 and PNG writer, and
 ## of the Android sysroot it carries (APKs without the NDK).
 
-import std/[strutils, os, osproc, algorithm, sequtils, sets]
+import std/[strutils, os, osproc, algorithm, sequtils, sets, tables, importutils]
 import ../src/retroapk {.all.}
 import retroui/[appicon, rsa, zip, androiddex, buildjobs]
 from retroui/sign import jarSign
 from retroui/sha2 import sha256Hex
 import retroui/symbolize
+from retroui/apkinfo {.all.} as apkRead import nil
 
 proc hex(b: Bytes): string =
   for x in b: result.add x.toHex(2).toLowerAscii
@@ -856,3 +857,26 @@ block home:
   doAssert e[0].attrs[2].resId == 0x01010016'u32 and e[0].attrs[2].kind == TBool
   doAssert e[0].attrs[3].resId == 0x01010015'u32 and e[0].attrs[4].resId == 0x01010017'u32
   echo "apk: --home and a launcher's manifest attributes ok"
+
+# ---- (0.99.58) the app's name by language: --name:ar:... ----
+doAssert nameIn("Naqra") == ("", "Naqra")
+doAssert nameIn("ar:\u0646\u0642\u0631\u0629") == ("ar", "\u0646\u0642\u0631\u0629")
+doAssert nameIn("zh-tw:X") == ("zh-TW", "X") and nameIn("zh_TW:X") == ("zh-TW", "X") and nameIn("ckb:X") == ("ckb", "X")
+doAssert nameIn("Retro: Files") == ("", "Retro: Files") and nameIn("to: do") == ("", "to: do") and nameIn("x:y") == ("", "x:y")
+doAssert langsOf("he") == @["he", "iw"] and langsOf("ar") == @["ar"] and langsOf("id-ID") == @["id-ID", "in-ID"]
+block:
+  let o = ResOptions(shortcuts: @["New"], name: "Naqra", names: @[("ar", "\u0646\u0642\u0631\u0629"), ("ckb", "K"), ("zh-TW", "Z")])
+  doAssert resId(o, "string", "app_name") == resId(o, "string", "shortcut0") + 1
+  doAssert configBytes(rcAny, "ar")[8 .. 11] == @[byte('a'), byte('r'), 0'u8, 0'u8]
+  doAssert configBytes(rcAny, "zh-TW")[8 .. 11] == @[byte('z'), byte('h'), byte('T'), byte('W')]
+  # (three letters packed in two bytes, as Android's own does: c k b)
+  doAssert configBytes(rcAny, "ckb")[8 .. 9] == @[0x85'u8, 0x42'u8]
+  let table = resourceTable("org.retro.nm", o)
+  let (values, res) = apkRead.resources(table.toStr)
+  privateAccess(apkRead.ResValue)
+  var said: seq[(string, string)]
+  for v in res[uint32(resId(o, "string", "app_name"))]: said.add (v.language, values[int(v.data)])
+  doAssert ("", "Naqra") in said and ("ar", "\u0646\u0642\u0631\u0629") in said, $said
+  let pb = protoResources("org.retro.nm", o).toStr
+  doAssert "\x1a\x02ar" in pb and "\x1a\x05zh-TW" in pb and "\u0646\u0642\u0631\u0629" in pb
+echo "apk: a name for each language ok"

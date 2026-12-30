@@ -118,7 +118,18 @@ to be tried is listed at the end.
   and go; a finger exploring over one is handed to it. A sheet of the app's own over the page is a dialog
   to it.
 - **Tested**: `tests/android/devicecheck.sh`'s reader phase: a page's button and the kit's in one tree. A small
-  screen reader of the test's own on Android 11, a finger over each: both said. TalkBack itself: not tried here.
+  screen reader of the test's own on Android 8 (0.99.58: there a view of its own answers for the window, for before
+  Android 10 what is in the one that answers was never found), 11 and 16, a finger over each: both said. TalkBack itself: not tried here.
+
+### High -- a keyboard's keys were silent to TalkBack (0.99.58, from Naqra)
+
+- **What**: an app that is a keyboard (`--ime`) told a screen reader nothing of its keys: who does not see the screen
+  could not type with it, nor the phone's password after a restart.
+- **Why**: accessibility -- every control named, and a keyboard typed on by touch and lift.
+- **Fix**: its window answers as an app's does; its buttons are told as keys of a keyboard (`isTextEntryKey`; before Android 10
+  by the mark AndroidX leaves for TalkBack), so the one the finger is lifted from is typed; a held key's more by a long press.
+- **Tested**: `tests/android/keyscheck.sh` on Android 8 and 16, a small screen reader's finger over the keys, on the lock screen
+  too; `tests/android_input`, `tests/android_mock`. TalkBack itself, on a phone: not tried here.
 
 ### High -- one Back of Android's was the app's too (0.99.57)
 
@@ -216,4 +227,5 @@ nim c -r tests/test_systemtext.nim
 nim c -r tests/test_apk.nim
 sh tests/android/auditcheck.sh          # on a running emulator or phone (adb)
 sh tests/android/foldcheck.sh           # on an emulator that folds (a Pixel Fold's)
+sh tests/android/keyscheck.sh           # a keyboard app: typed on, turned, read, on the lock screen (an emulator)
 ```

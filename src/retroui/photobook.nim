@@ -575,10 +575,10 @@ proc lookOf(b: Book; pg: BookPage; L: Layer): Hash =
       k += 97
   elif L.isShape:
     let s = L.shape
-    h = h !& hash((ord(s.fill.kind), s.fill.color, s.fill.color2, s.fill.stops.len, s.fill.angle, s.fill.style,
+    h = h !& hashOf((ord(s.fill.kind), s.fill.color, s.fill.color2, s.fill.stops.len, s.fill.angle, s.fill.style,
                    ord(s.stroke.kind), s.stroke.color, int(s.strokeWidth * 16)))
     for sub in s.path.subs:
-      for q in sub.pts: h = h !& hash((q.p, q.inH, q.outH))
+      for q in sub.pts: h = h !& hashOf((q.p, q.inH, q.outH))
   # (... and its pixels on its page: any change that shows)
   if L.px.len == d.w * d.h:
     var x = 2166136261'u32

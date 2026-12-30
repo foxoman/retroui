@@ -38,6 +38,17 @@ let z = readFile(apk)
 for abi in ["arm64-v8a", "x86_64"]:
   doAssert "lib/" & abi & "/libmain.so" in z, abi
 
+# (0.99.58) an app that calls EGL, OpenGL ES, OpenSL ES, AAudio, zlib, a codec...: built with what retroapk carries (min-sdk 26:
+# AAudio and the hardware buffers came with Android 8); for Android 7 AAudio is said to be wanting
+block:
+  let more = dir / "libs.apk"
+  proc libs(sdk: string): (string, int) = execCmdEx(quoteShellCommand([tool, root / "tests" / "android" / "libscheck.nim",
+    "--toolchain:clang", "--min-sdk:" & sdk, "--abi:arm64-v8a", "--nim:--path:" & root / "src", "--work:" & dir / "work3", "--out:" & more]))
+  let (o, code) = libs("26")
+  doAssert code == 0 and fileExists(more) and "no NDK" in o, o
+  let (p, wrong) = libs("24")
+  doAssert wrong != 0 and "aaudio" in p, p
+
 # (0.99.57) what a failed build wanted of Android
 doAssert lackingIn("a.c:3:10: fatal error: 'SLES/OpenSLES.h' file not found\n#include") == "SLES/OpenSLES.h"
 doAssert lackingIn("ld.lld: error: unable to find library -lOpenSLES\nclang: error") == "libOpenSLES"

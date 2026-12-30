@@ -312,7 +312,8 @@ when desktopData:
     var inTime = false
     for c in v:
       case c
-      of '0' .. '9': num = num * 10 + (ord(c) - ord('0'))
+      of '0' .. '9':
+        if num < 10_000_000: num = num * 10 + (ord(c) - ord('0'))
       of 'T': inTime = true
       of 'W': (result = result + initDuration(weeks = num); num = 0)
       of 'D': (result = result + initDuration(days = num); num = 0)

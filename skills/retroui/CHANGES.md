@@ -3,6 +3,16 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.58 (keyboards read by TalkBack, names by language)
+
+- **A keyboard app** (`retroui/ime`): build it again and TalkBack reads its buttons and types by touch and lift. A key you draw and follow with `imeFingers`
+  needs `accessNode(arButton, "a", id = id, r = r)` in each frame, `states = {asExpandable}` when holding it does more. Do not blank the names in a password box.
+- **The app's name by language**: `retroapk --name:Naqra --name:ar:"نقرة"`. Drop a `strings.xml` or a manifest of your own that did it.
+- **Web pages and 32-bit phones**: build again. `memo` and `keptText` with a fraction among what they are told changed too late there. A key of your own
+  made of floats: `hashOf(x)`, not `hash(x)`.
+- **C code of your own on Android** may link `-lEGL -lGLESv2 -lGLESv3 -lOpenSLES -lz -lvulkan -ljnigraphics -lmediandk` without the NDK, `-laaudio
+  -lnativewindow` with `--min-sdk:26`.
+
 ## 0.99.57 (the CPU's drawing faster, closed web pages let go of)
 
 - Nothing to change in an app. Build it again.

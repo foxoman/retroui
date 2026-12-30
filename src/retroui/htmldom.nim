@@ -127,10 +127,13 @@ proc decodeEntities*(t: string; inAttr = false): string =
         inc j
       var v = 0
       var n = 0
-      while j < t.len and n < 8 and (if hex: t[j] in HexDigits else: t[j] in Digits):
-        v = v * (if hex: 16 else: 10) +
-            (if t[j] in Digits: ord(t[j]) - ord('0')
-             else: ord(t[j].toLowerAscii) - ord('a') + 10)
+      # (0.99.58: all its digits, as browsers read them, no further than there are letters: eight hex digits
+      # are past an `int` of 32 bits -- a page with "&#xFFFFFFFF;" stopped an app in the browser)
+      while j < t.len and (if hex: t[j] in HexDigits else: t[j] in Digits):
+        if v <= 0x10FFFF:
+          v = v * (if hex: 16 else: 10) +
+              (if t[j] in Digits: ord(t[j]) - ord('0')
+               else: ord(t[j].toLowerAscii) - ord('a') + 10)
         inc j
         inc n
       if n == 0:

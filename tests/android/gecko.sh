@@ -1,7 +1,8 @@
 #!/bin/sh
 # GeckoView's pages in the emulator (tests/android/geckocheck.nim, 0.99.52): its page served from here
 # (adb reverse), what the check asks for -- a press, words, a swipe, a key -- done with adb, its
-# results.txt fetched into DIR. Fails when a check failed or no results came.
+# results.txt fetched into DIR. Then the page read by a screen reader (0.99.58; build/reader.dex, tests/android/reader).
+# Fails when a check failed or no results came.
 #
 #   sh tests/android/gecko.sh [APK] [DIR]
 #
@@ -12,6 +13,7 @@ dir=${2:-live/gecko}
 pkg=org.retro.geckocheck
 here=$(dirname "$0")
 mkdir -p "$dir"
+rm -f "$dir/asked.txt"
 a() { timeout "${LIMIT:-120}" ${ADB:-adb} "$@" < /dev/null; }
 (cd "$here/geckosite" && exec python3 -m http.server 8099 --bind 127.0.0.1) > "$dir/server.txt" 2>&1 &
 server=$!
@@ -60,6 +62,10 @@ a shell run-as $pkg "sed -i 's/name=.soon. value=.false./name=\"soon\" value=\"t
 a shell run-as $pkg touch files/again.txt
 a shell run-as $pkg rm -f files/results.txt files/phase.txt > /dev/null 2>&1
 a logcat -c
+# (a screen reader on before the app is: the page's words are told to it, and each as the finger comes over it)
+. "$here/reader/reader.sh"
+reading=no
+reader_on "$dir" 900 && reading=yes
 a shell am start -n "$act" > /dev/null 2>&1
 for i in $(seq 1 "${TURNS:-700}"); do
   a shell run-as $pkg cat files/results.txt 2>/dev/null | tr -d '\r' > "$dir/again.txt"
@@ -67,6 +73,17 @@ for i in $(seq 1 "${TURNS:-700}"); do
   sleep 1
 done
 a shell run-as $pkg rm -f files/again.txt > /dev/null 2>&1
+if [ $reading = yes ]; then
+  if [ "$(heard '^WINDOW app.*Confirm')" = yes ]; then echo "PASS a screen reader is told of the page's words" >> "$dir/results.txt"
+  else echo "FAIL a screen reader is told of the page's words" >> "$dir/results.txt"; fi
+  set -- $(grep "^INFO Confirm at " "$dir/again.txt")
+  if [ $# -eq 5 ]; then finger $(($4 - 12)) "$5" 1; finger "$4" "$5" 1; finger $(($4 + 6)) "$5" 1; fi
+  if [ "$(heard '^SAY Confirm ')" = yes ]; then echo "PASS ... and says the button under the finger" >> "$dir/results.txt"
+  else echo "FAIL ... and says the button under the finger ($(grep '^SAY' "$dir/reader.txt" | tr '\n' ' '))" >> "$dir/results.txt"; fi
+  [ $# -eq 5 ] && finger "$4" "$5" 0
+  a exec-out screencap -p > "$dir/read.png" 2>/dev/null
+  reader_off
+fi
 if grep -q "^DONE" "$dir/again.txt" && a logcat -d 2>/dev/null | grep -q "the engine begun with the app's process"; then
   grep "^PASS" "$dir/again.txt" >> "$dir/results.txt"
 else echo "FAIL the engine begun with the app's process: no page came, or it was not" >> "$dir/results.txt"; fi

@@ -30,6 +30,12 @@
 ## After a restart the keyboard types the phone's password (0.99.51): `imeUnlocked` is false until then, and the
 ## app's own files -- `dataDir`, learned words -- cannot be read; `imeUnlockedNow` says when they can.
 ##
+## A screen reader (0.99.58) is told of the keys as TalkBack wants them: the finger that explores hears each key, the
+## one it is lifted from is typed, or typed by a double tap, as its user chose. Buttons are told by themselves; a key you
+## draw is told by `accessNode(arButton, "a", id, r)`, one that does more when held with the state `asExpandable`. The
+## press comes as any finger's, in `imeFingers` too. In a password box the keys keep their names: Android has the
+## reader decide what is said aloud there.
+##
 ## On a computer the same page runs in a window and writes in a field of its own (`imeTried`): a keyboard is
 ## made and tried there, then built for the phone. `RETRO_IME=1` starts it as the keyboard.
 ##

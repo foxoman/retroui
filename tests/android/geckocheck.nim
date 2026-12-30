@@ -103,14 +103,24 @@ let steps: seq[Step] = @[
      # (the extension that counts begins with the engine, a while after the first page on a slow emulator)
      if ui.now - tried > 25_000:
        tried = ui.now
+       said.setLen(0)
        webReload("p")
-     keptOut > 0 and heard("injected")),
+     # (0.99.58: and loaded whole, its controls told again: a box pressed while the page is still coming is pressed
+     # for nothing, and what is typed goes nowhere)
+     keptOut > 0 and heard("injected") and said.anyIt(it.startsWith("at file "))),
   ("its text box pressed: the keyboard is the page's, what is typed is in it", proc () = tap("text"),
    proc (): bool =
      if underHasKeys().len > 0 and ui.now - max(begun, tried) > 4000 and said.countIt(it == "asked") < 5:
        tried = ui.now + 10_000
-       said.add "asked"
-       ask "text hello"
+       if said.countIt(it == "asked") == 2 and "pressed again" notin said:
+         # (0.99.58: as a person would; what the page says has the keys goes in the failure's line)
+         said.add "pressed again"
+         discard webRun("p", "retro.post('keys: ' + (document.activeElement ? document.activeElement.id || document.activeElement.tagName : 'none') + ' ' + document.hasFocus())")
+         say "INFO typed twice and nothing came: the box pressed again"
+         tap "text"
+       else:
+         said.add "asked"
+         ask "text hello"
      said.anyIt(it.startsWith("typed ") and "hello" in it)),
   ("the keyboard put away", proc () = ask("key 4"), proc (): bool = ui.now - begun > 2500),
   ("a list pressed: asked, still asked two seconds later, the answer in the page", proc () = tap("list"),
@@ -178,6 +188,7 @@ app "Geckocheck", 900, 600:
   if again:
     if at.len == 7 and step == 0:
       step = steps.len
+      say "INFO Confirm at " & $(page.x + at["ask"][0]) & " " & $(page.y + at["ask"][1])
       say "PASS the engine begun with the app's process: the page is there"
       say "DONE 1 of 1"
   elif step < steps.len:

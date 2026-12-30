@@ -245,6 +245,33 @@ public class CheckIme {
     check(!phone.told.containsValue(q), "the keyboard gone: watched no more", phone.told.size());
     phone.fold();
     RetroFold.seen = false;
+    // (0.99.58) a screen reader: the keys are asked for, a finger that explores them handed on, one pressed is a
+    // finger's press -- told to keys that follow the fingers themselves too --, held where it is asked
+    RetroIme r = new RetroIme();
+    r.pane = r.new Pane(r);
+    check(!r.pane.explored(new MotionEvent(9, 0, 0, 5, 5)) && RetroAccess.hovers == 0, "no reader: a hover is nobody's", RetroAccess.hovers);
+    check(new String(r.uirelaysCall("access.enabled", "")).equals("1") && RetroAccess.keys == r, "a reader asked for", RetroAccess.asked);
+    r.uirelaysCall("access.update", "keys\t-1");
+    check(RetroAccess.asked.equals("enabled[] update[keys\t-1] "), "its keys told", RetroAccess.asked);
+    RetroAccess.nodes = new Object[2];
+    check(r.pane.explored(new MotionEvent(9, 0, 0, 5, 5)) && RetroAccess.hovers == 1, "a finger over the keys handed on", RetroAccess.hovers);
+    r.onCreateInputView();
+    check(RetroAccess.at == r.pane, "the window made again: its keys read there", RetroAccess.at);
+    ask(r, "heard", "");
+    Natives.take();
+    r.tap(40, 30, false);
+    android.os.Handler.moment(20);
+    String n = Natives.take();
+    check(n.contains("nativeTouch 0 40 30") && n.contains("nativeTouch 2 40 30"), "a key pressed: a finger down and up", n);
+    String told = ask(r, "heard", "");
+    check(told.startsWith("finger\t0\t31\t40\t30\t") && told.contains("finger\t2\t31\t40\t30\t"), "... told as a finger's", told);
+    r.tap(40, 30, true);
+    android.os.Handler.moment(600);
+    check(!ask(r, "heard", "").contains("finger\t2"), "a key held: still down after 0.6 s", "");
+    android.os.Handler.moment(100);
+    check(ask(r, "heard", "").contains("finger\t2"), "... and lifted", "");
+    RetroAccess.keys = null;
+    RetroAccess.nodes = new Object[0];
     System.out.println("android keyboard tests passed (" + passed + ")");
   }
 }

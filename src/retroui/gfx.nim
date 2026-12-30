@@ -19,6 +19,7 @@ when (defined(gcc) or defined(clang)) and not defined(retroSizeOnly):
   # kilobytes)
   {.localPassC: "-O3".}
 from std/strutils import toLowerAscii, contains
+from std/typetraits import distinctBase
 import uirelays/[coords, screen]
 import ttf, typeset, raster, parallel, simdkit, frameprof, lru, etc2dec
 
@@ -27,6 +28,27 @@ proc hashF*(x: float): Hash {.inline.} =
   ## low 32 of them on a 32-bit system -- WebAssembly is one -- where 1.0,
   ## 1.5 and 2.0 hash alike: a cache keyed so would not see a new size.)
   hashWangYi1(cast[int64](x + 0.0))
+
+proc hashFractions*[T](h: var Hash; x: T) =
+  ## (0.99.58: `hashOf`'s) Every fraction in `x` -- itself, in a tuple, an object, a list -- mixed into `h` whole.
+  when T is SomeFloat: h = h !& hashF(float(x))
+  elif T is distinct: hashFractions(h, distinctBase(T)(x))
+  elif T is tuple or T is object:
+    for f in fields(x): hashFractions(h, f)
+  elif T is seq or T is array:
+    when typeof(x[low(x)]) isnot (SomeInteger | bool | char | enum | string | cstring | ref | ptr | pointer | proc):
+      for v in x: hashFractions(h, v)
+
+proc hashWhole*[T](x: T): Hash =
+  ## (0.99.58: `hashOf` where an `int` has 32 bits) `hash(x)` and the fractions in it, all their bits.
+  mixin hash
+  result = hash(x)
+  hashFractions(result, x)
+
+template hashOf*(x: typed): Hash =
+  ## (0.99.58) `hash(x)` that sees every fraction change on 32-bit systems too -- the browser, an older phone --, where
+  ## Nim's own takes 10.0 and 10.5 for one (`hashF`): for a number kept to know whether something changed.
+  when sizeof(Hash) >= 8: hash(x) else: hashWhole(x)
 
 export typeset.textIsRtl, typeset.strongDir, typeset.setRtlInterface
 export typeset.FontFallback, typeset.setFontFallback, typeset.fontFallback, typeset.systemFontsUsed,
@@ -2462,9 +2484,9 @@ proc discsApart(points: openArray[(float, float)]; r: float): bool =
   ## the answer for the same dots kept -- the sort made a list each frame. 0.99.34: the same dots
   ## anywhere are the same: kept by where each is from the first -- a clock's digits on a card
   ## that moves, scrolled or rising as its page opens, were sorted again each frame)
-  var h = hash(r)
+  var h = hashF(r)
   let (x0, y0) = points[0]
-  for p in points: h = h !& hash(p[0] - x0) !& hash(p[1] - y0)
+  for p in points: h = h !& hashF(p[0] - x0) !& hashF(p[1] - y0)
   apartKnown.withValue(h, v): return v[]
   if apartKnown.len > 1024: apartKnown.clear()
   apartKnown[h] = false

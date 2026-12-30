@@ -54,6 +54,7 @@ app "Hello", 320, 120:          # title, width, height; the block runs for each 
 - `retrokit check app.nim`: the app looked over -- its source (`--fix`), then its window as a desktop's and a phone's
 - `retrokit small app.nim`, `retrokit tiny app.nim --looks:classic` (under 1 MB; `--gpu`): the smallest builds; `retroapk app.nim --tiny`
 - `retroapk app.nim --pgo`: an APK made fast from how the app runs (learned on your computer first)
+- `retroapk app.nim --name:"My App" --name:ar:"تطبيقي"`: the app's name in each language; `--ime:en_US,ar`: an app that is a keyboard, read by TalkBack
 - `retrokit spell en ar`: spelling dictionaries beside the app, for the web and systems without a checker (`retroui/spell`)
 - `retrokit apk`, `aab`, `web`, `mac`, `ipa`, `msix`, `sign`, `linux`: packages for each system and store
 - `retrokit designer app.nim`: the file's windows drawn with the real controls, changes written into the file

@@ -14,16 +14,23 @@
 # For arm64-v8a (phones) and x86_64 (the emulator), API 24:
 #   usr/include/                     bionic's headers, the kernel's uapi headers,
 #                                    the NDK's android/*.h, log.h, jni.h, and
-#                                    Khronos's vulkan/ and vk_video/ (the NDK's)
+#                                    Khronos's vulkan/ and vk_video/ (the NDK's);
+#                                    (0.99.58) EGL/, GLES2/, GLES3/, KHR/, SLES/,
+#                                    aaudio/, media/, zlib.h
 #   usr/include/<triple>/asm/        each architecture's asm headers
 #   usr/lib/<triple>/24/             crtbegin_so.o crtend_so.o crtbegin_dynamic.o
 #                                    crtend_android.o, and stubs of libc.so libm.so
-#                                    libdl.so liblog.so libandroid.so
+#                                    libdl.so liblog.so libandroid.so; (0.99.58)
+#                                    libEGL.so libGLESv2.so libGLESv3.so libOpenSLES.so
+#                                    libz.so libjnigraphics.so libvulkan.so libmediandk.so
+#   usr/lib/<triple>/26/             the stubs of what came with Android 8: libaaudio.so
+#                                    libnativewindow.so (for a --min-sdk of 26 or more)
 #   usr/lib/<triple>/libclang_rt.builtins-<arch>-android.a
 #                                    LLVM's compiler-rt builtins (emutls, 128-bit
 #                                    floats, outline atomics...)
 #   NOTICE, licenses/                where each part comes from and its licence
-# No libEGL / libGLESv2 stubs: the kit opens them at run time (android_glue.c).
+# (The kit itself links libc, libm, libdl, liblog and libandroid alone; EGL, OpenGL ES, Vulkan it opens at run time,
+# android_glue.c. The rest is for an app's own C: until 0.99.58 it took the NDK.)
 #
 # Needs: bash, git, curl, python3, tar, a clang with lld and llvm-ar (the
 # archive in the repository is made with clang 18; $CLANG, $LLD, $AR, $PYTHON
@@ -76,12 +83,19 @@ FWBASE=aosp-mirror/platform_frameworks_base
 FWBASE_REV=1cdfff555f4a21f71ccc978290e2e212e2f8b168         # main
 LLVM=llvm/llvm-project
 LLVM_REV=c13b7485b87909fcf739f62cfa382b55407433c0           # llvmorg-18.1.3
+FWAV=LineageOS/android_frameworks_av
+FWAV_REV=a4cbc7eac824fcf845a8115d23b76807e94fa8d3           # lineage-24.0
+WILHELM=LineageOS/android_frameworks_wilhelm
+WILHELM_REV=4a4c728965b10df683d37b4b7ac27211e02006ad        # (OpenSL ES: the same since Android 4.3)
+ZLIB=LineageOS/android_external_zlib
+ZLIB_REV=a6339944368306c93d2d505e2f62d6b58f8d2fb4
 VULKAN=KhronosGroup/Vulkan-Headers
 VULKAN_REV=217e93c664ec6704ec2d8c36fa116c1a4a1e2d40         # v1.3.275 (NDK r27c's, the same)
 
 fetch_repo() {   # dir repo rev sparse-paths...
   local dir=$1 repo=$2 rev=$3; shift 3
-  if [ "$(git -C "$dir" rev-parse -q --verify HEAD 2>/dev/null || true)" = "$rev" ]; then
+  if [ "$(git -C "$dir" rev-parse -q --verify HEAD 2>/dev/null || true)" = "$rev" ] &&
+     [ "$(cat "$dir/.git/retro-parts" 2>/dev/null || true)" = "$*" ]; then
     return
   fi
   echo "fetching $repo at ${rev:0:12} (only the parts needed)"
@@ -92,6 +106,7 @@ fetch_repo() {   # dir repo rev sparse-paths...
   git -C "$dir" sparse-checkout set --no-cone "$@"
   git -C "$dir" fetch -q --depth 1 --filter=blob:none origin "$rev"
   git -C "$dir" -c advice.detachedHead=false checkout -q FETCH_HEAD
+  echo "$*" > "$dir/.git/retro-parts"            # (what of it was asked for: more of it later is fetched)
 }
 fetch_file() {   # file repo rev path
   [ -s "$1" ] && return
@@ -106,7 +121,13 @@ fetch_repo "$SRC/bionic" $BIONIC $BIONIC_REV \
   /libc/private/ /libc/platform/ /libc/bionic/libc_init_common.h \
   /libc/libc.map.txt /libm/libm.map.txt /libdl/libdl.map.txt
 fetch_repo "$SRC/fwnative" $FWNATIVE $FWNATIVE_REV \
-  /include/android/ /libs/arect/include/ /libs/nativewindow/include/android/
+  /include/android/ /libs/arect/include/ /libs/nativewindow/include/ /libs/nativewindow/libnativewindow.map.txt \
+  /opengl/include/EGL/ /opengl/include/GLES2/ /opengl/include/GLES3/ /opengl/include/KHR/ \
+  /opengl/libs/libEGL.map.txt /opengl/libs/libGLESv2.map.txt /opengl/libs/libGLESv3.map.txt \
+  /vulkan/libvulkan/libvulkan.map.txt
+fetch_repo "$SRC/fwav" $FWAV $FWAV_REV /media/libaaudio/include/ /media/libaaudio/src/libaaudio.map.txt \
+  /media/ndk/include/ /media/ndk/libmediandk.map.txt
+fetch_repo "$SRC/wilhelm" $WILHELM $WILHELM_REV /include/SLES/
 fetch_repo "$SRC/llvm" $LLVM $LLVM_REV /compiler-rt/lib/builtins/
 VH="/include/vulkan/vulkan.h /include/vulkan/vk_platform.h /include/vulkan/vulkan_core.h
     /include/vulkan/vulkan_android.h"
@@ -116,7 +137,11 @@ fetch_file "$D/log.h" $LOGGING $LOGGING_REV liblog/include/android/log.h
 fetch_file "$D/liblog.map.txt" $LOGGING $LOGGING_REV liblog/liblog.map.txt
 fetch_file "$D/jni.h" $NATIVEHELPER $NATIVEHELPER_REV include/nativehelper/jni.h
 fetch_file "$D/libandroid.map.txt" $FWBASE $FWBASE_REV native/android/libandroid.map.txt
+fetch_file "$D/libjnigraphics.map.txt" $FWBASE $FWBASE_REV native/graphics/jni/libjnigraphics.map.txt
+for f in zlib.h zconf.h libz.map.txt; do fetch_file "$D/$f" $ZLIB $ZLIB_REV $f; done
 N=$SRC/notices
+fetch_file "$N/zlib.LICENSE" $ZLIB $ZLIB_REV LICENSE
+fetch_file "$N/frameworks-av.NOTICE" $FWAV $FWAV_REV NOTICE
 fetch_file "$N/bionic-libc.NOTICE" $BIONIC $BIONIC_REV libc/NOTICE
 fetch_file "$N/bionic-libm.NOTICE" $BIONIC $BIONIC_REV libm/NOTICE
 fetch_file "$N/bionic-libdl.NOTICE" $BIONIC $BIONIC_REV libdl/NOTICE
@@ -150,6 +175,19 @@ for h in "$SRC"/fwnative/include/android/*.h "$SRC/fwnative/libs/arect/include/a
   [ -e "$I/android/${h##*/}" ] || cp "$h" "$I/android/"     # (bionic's own win)
 done
 cp "$D/log.h" "$I/android/log.h"
+# (0.99.58: what an app's own C may want of Android besides)
+cp -R "$SRC"/fwnative/opengl/include/EGL "$SRC"/fwnative/opengl/include/GLES2 "$SRC"/fwnative/opengl/include/GLES3 \
+  "$SRC"/fwnative/opengl/include/KHR "$SRC"/wilhelm/include/SLES "$SRC"/fwav/media/libaaudio/include/aaudio "$I/"
+mkdir -p "$I/media"
+cp "$SRC"/fwav/media/ndk/include/media/*.h "$I/media/"
+cp "$D/zlib.h" "$D/zconf.h" "$I/"
+# (OpenSL ES's symbols: its headers' own list, each function and interface they declare)
+{
+  echo "LIBOPENSLES {"; echo "  global:"
+  sed -n 's/.*SLAPIENTRY *\(sl[A-Z][A-Za-z]*\) *(.*/    \1;/p' "$I/SLES/OpenSLES.h"
+  sed -n 's/^extern SL_API const SLInterfaceID \(SL_IID_[A-Z0-9_]*\);.*/    \1; # var/p' "$I"/SLES/OpenSLES.h "$I"/SLES/OpenSLES_Android.h
+  echo "  local:"; echo "    *;"; echo "};"
+} > "$BUILD/libOpenSLES.map.txt"
 cp "$D/jni.h" "$I/jni.h"
 # (Vulkan's C headers for Android only: the C++ ones and the other systems' left out)
 mkdir -p "$I/vulkan"
@@ -213,9 +251,20 @@ for a in $ARCHES; do
   echo "$(abi_of $a): stub libraries"
   for m in "$B/libc.map.txt libc.so" "$SRC/bionic/libm/libm.map.txt libm.so" \
            "$SRC/bionic/libdl/libdl.map.txt libdl.so" "$D/liblog.map.txt liblog.so" \
-           "$D/libandroid.map.txt libandroid.so"; do
+           "$D/libandroid.map.txt libandroid.so" \
+           "$SRC/fwnative/opengl/libs/libEGL.map.txt libEGL.so" "$SRC/fwnative/opengl/libs/libGLESv2.map.txt libGLESv2.so" \
+           "$SRC/fwnative/opengl/libs/libGLESv3.map.txt libGLESv3.so" "$BUILD/libOpenSLES.map.txt libOpenSLES.so" \
+           "$D/libz.map.txt libz.so" "$D/libjnigraphics.map.txt libjnigraphics.so" \
+           "$SRC/fwnative/vulkan/libvulkan/libvulkan.map.txt libvulkan.so" \
+           "$SRC/fwav/media/ndk/libmediandk.map.txt libmediandk.so"; do
     set -- $m
     CLANG=$CLANG "$PY" -I "$HERE/genstubs.py" "$1" "$2" "$L" $API $a "$O/stubsrc"
+  done
+  mkdir -p "$S/usr/lib/$TR/26" "$O/stubsrc26"
+  for m in "$SRC/fwav/media/libaaudio/src/libaaudio.map.txt libaaudio.so" \
+           "$SRC/fwnative/libs/nativewindow/libnativewindow.map.txt libnativewindow.so"; do
+    set -- $m
+    CLANG=$CLANG "$PY" -I "$HERE/genstubs.py" "$1" "$2" "$S/usr/lib/$TR/26" 26 $a "$O/stubsrc26"
   done
 
   echo "$(abi_of $a): compiler-rt builtins"
@@ -293,7 +342,10 @@ stubs libc.so, libm.so, libdl.so (made from their symbol lists):
   bionic's: generated from the kernel's headers, constants and structures
   only (see the note in each of them and licenses/bionic-libc.NOTICE).
 
-usr/include/android/ (the NDK's headers from frameworks/native):
+usr/include/android/ (the NDK's headers from frameworks/native), usr/include/EGL,
+GLES2, GLES3 and KHR (Khronos's headers as Android has them: Apache-2.0 or MIT, the
+text in each), and the stubs libEGL.so, libGLESv2.so, libGLESv3.so, libvulkan.so and
+libnativewindow.so (made from their symbol lists):
   $GH/$FWNATIVE
   revision $FWNATIVE_REV
   Apache-2.0: licenses/frameworks-native.NOTICE
@@ -308,7 +360,24 @@ usr/include/jni.h:
   revision $NATIVEHELPER_REV
   Apache-2.0: licenses/libnativehelper.NOTICE
 
-the stub libandroid.so (made from native/android/libandroid.map.txt):
+usr/include/aaudio/ and usr/include/media/ (the NDK's headers from frameworks/av) and
+the stubs libaaudio.so and libmediandk.so:
+  $GH/$FWAV
+  revision $FWAV_REV
+  Apache-2.0: licenses/frameworks-av.NOTICE
+
+usr/include/SLES/ (OpenSL ES's headers as Android has them: Khronos's own text and
+Apache-2.0, in each) and the stub libOpenSLES.so (made from what they declare):
+  $GH/$WILHELM
+  revision $WILHELM_REV
+
+usr/include/zlib.h, zconf.h and the stub libz.so:
+  $GH/$ZLIB
+  revision $ZLIB_REV
+  the zlib licence: licenses/zlib.LICENSE
+
+the stubs libandroid.so and libjnigraphics.so (made from native/android/libandroid.map.txt
+and native/graphics/jni/libjnigraphics.map.txt):
   $GH/$FWBASE
   revision $FWBASE_REV
   Apache-2.0: licenses/frameworks-base.NOTICE

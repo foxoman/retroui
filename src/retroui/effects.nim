@@ -167,7 +167,7 @@ proc drawEffect*(r: Rect; e: GpuEffect; params: openArray[float32] = []; input: 
   let moving = e.moves
   let time = if moving: (now - started).inMicroseconds.float / 1e6 else: 0.0
   let blk = effectBlock(e, dev.w, dev.h, time, params)
-  var h: Hash = hash(blk) !& hash(dev.w) !& hash(dev.h)
+  var h: Hash = hashOf(blk) !& hash(dev.w) !& hash(dev.h)
   if input != nil: h = h !& hash(stampOf(input)) !& hash(cast[uint](input))
   let sum = uint64(!$h) or 1
   let k = keyOf(e, key)

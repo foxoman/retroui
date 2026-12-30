@@ -2861,6 +2861,8 @@ module retroui/gfx
   proc guardAway()
   proc guardCheck()
   proc hashF(x: float): Hash
+  proc hashFractions(h: var Hash; x: T)
+  proc hashWhole(x: T): Hash
   proc hdText(): bool
   proc hline(x: int; y: int; w: int; c: Color)
   proc hole(r: Rect)
@@ -2999,6 +3001,7 @@ module retroui/gfx
   proc width(m: LineMeter): int
   template faded(alpha: int; body: untyped)
   template faded(alpha: int; r: Rect; body: untyped)
+  template hashOf(x: typed): Hash
   template masked(r: Rect; corner: float; body: untyped)
   template offscreen(r: Rect; body: untyped): Bitmap
   template roundedOnce(r: Rect; corner: float; key: string; version: int; body: untyped)

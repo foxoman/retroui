@@ -34,7 +34,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.57"
+const RetroVersion* = "0.99.58"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1388,7 +1388,7 @@ proc keptAt(found: bool): lent string =
 template keptText*(key: typed; body: untyped): untyped =
   ## (0.99.20) Text made once for `key` at this place in the code, then kept: `body` is made the
   ## first time this place asks with this `key` -- any value `hash` takes: an enum, a number, a
-  ## string; several as `hash(a) !& hash(b)` (a tuple of texts would copy them) -- and never again. A label, a tooltip or a key built from a value
+  ## string; several as `hashOf(a) !& hashOf(b)` (a tuple of texts would copy them) -- and never again. A label, a tooltip or a key built from a value
   ## each frame makes a new string each frame; given this way, a frame at rest makes none:
   ##
   ## .. code-block:: nim
@@ -1402,7 +1402,7 @@ template keptText*(key: typed; body: untyped): untyped =
   # allocation each call --, and names of two in one call met in the C code)
   keptAt(keptHas(!$(static(keptSite(instantiationInfo(-1, true).filename,
                                     instantiationInfo(-1, true).line,
-                                    instantiationInfo(-1, true).column)) !& hash(key))) or
+                                    instantiationInfo(-1, true).column)) !& hashOf(key))) or
          keptPut(body))
 
 type Decimal* = object
@@ -1639,7 +1639,7 @@ proc keptCopy*[T, O](owner: var O; value: T; extra = ""): var T =
   ##   let n = addr keptCopy(x, int(x))     # (x an int8)
   ##   if intEdit(n[]): x = int8(n[])
   var kept {.global.}: Table[Hash, ref T]
-  let k = hash(cast[uint](addr owner)) !& hash(extra)
+  let k = hash(cast[uint](addr owner)) !& hashOf(extra)
   var r = kept.getOrDefault(k)
   if r == nil:
     r = new T
@@ -11319,7 +11319,7 @@ template memo*(key: string; inputs: typed; body: untyped) =
   ##   memo("post:" & $p.id, (p.text, p.likes, p.liked)):
   ##     label p.author, bold = true
   ##     paragraph p.text
-  if not memoReplayed(key, hash(inputs)):
+  if not memoReplayed(key, hashOf(inputs)):
     body
     memoEnd()
 

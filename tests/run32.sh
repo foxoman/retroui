@@ -4,7 +4,8 @@
 # (a checksum, a color, a size of a big file) shows up as a RangeDefect.
 # Needs gcc-multilib and the 32-bit X11 libraries (Debian, Ubuntu:
 # dpkg --add-architecture i386; apt install gcc-multilib libx11-6:i386
-# libxext6:i386 libxrandr2:i386 libxcursor1:i386 libxi6:i386).
+# libxext6:i386 libxrandr2:i386 libxcursor1:i386 libxi6:i386; libegl1:i386 libgles2:i386 libgl1-mesa-dri:i386 for
+# the GPU's drawing, whose tests skip themselves without).
 #
 #   sh tests/run32.sh [test_name ...]       (all of `nimble test`'s else)
 #   RETRO_SHARD=2/3 sh tests/run32.sh        (0.99.38) every third test from the second: a part
@@ -21,6 +22,9 @@ cd "$(dirname "$0")/.."
 OUT=${RETRO32_OUT:-$(mktemp -d)}
 mkdir -p "$OUT"
 JOBS=${RETRO32_JOBS:-4}
+# (0.99.58: Mesa's processor-drawn GL, 32-bit, leaves the soft edge of a rounded corner out with vectors of 256 bits -- the
+# same program is right with 128, and as a 64-bit one with either. It is Mesa's: the tests ask for 128)
+export LP_NATIVE_VECTOR_WIDTH=${LP_NATIVE_VECTOR_WIDTH:-128}
 if [ $# -gt 0 ]; then
   tests="$*"
 else
@@ -73,6 +77,11 @@ for t in $(sed -n 's/^FAIL \([^ ]*\).*/\1/p' "$OUT/summary"); do
   if RETRO32_ONE=$t sh "$0" | grep -q "^ok"; then
     echo "flaky $t (failed among the others, passed alone)"
     sed -i "s/^FAIL $t .*/flaky $t/" "$OUT/summary"
+  # (0.99.58: Mesa's llvmpipe makes wrong code of some shaders for 32 bits -- a picture's rounded corners left square,
+  # right as a 64-bit program --: one that draws right with its other driver, plain C, is not the kit's failure)
+  elif RETRO32_ONE=$t GALLIUM_DRIVER=softpipe sh "$0" | grep -q "^ok"; then
+    echo "driver $t (failed with Mesa's llvmpipe, passed with its softpipe)"
+    sed -i "s/^FAIL $t .*/driver $t/" "$OUT/summary"
   else
     echo "FAIL $t, alone too"
   fi

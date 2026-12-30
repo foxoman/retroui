@@ -29,6 +29,8 @@ public class View {
   public boolean performHapticFeedback(int k) { return true; }
   public WindowInsets onApplyWindowInsets(WindowInsets i) { return i; }
   public boolean onTouchEvent(MotionEvent e) { return false; }
+  protected boolean dispatchHoverEvent(MotionEvent e) { return false; }
+  public boolean explored(MotionEvent e) { return dispatchHoverEvent(e); }
   public int getSystemUiVisibility() { return 0; }
   public void setSystemUiVisibility(int f) { }
   public boolean onCheckIsTextEditor() { return false; }

@@ -354,6 +354,18 @@ window (`isIme()`) and opens from its icon as its settings page. What a keyboard
 - **What the box wants.** `imeField()` says its kind, its button, whether it corrects; `.name` (0.99.54) that a person's
   name is wanted: a capital at each word, nothing corrected, nothing learned.
 - **Android 8 and later.** `--ime` sets it by itself: Android 7 never shows a keyboard drawn this way.
+- **A screen reader reads the keys** (0.99.58). TalkBack says the key under the finger and types the one the finger is
+  lifted from (or a double tap does, as its user chose). `button` is told by itself; a key you draw needs one line,
+  each frame it is there:
+
+  ```nim
+  accessNode(arButton, "ا", id = keyId, r = keyRect)                              # said, and typed by the lift
+  accessNode(arButton, "e", id = keyId, r = keyRect, states = {asExpandable})     # held three seconds: its other letters
+  ```
+
+  The press comes as a finger's: `imeFingers` tells it and a `button` is pressed by it, held 0.7 second for a long
+  one. Name what the key does, not its picture: "Delete", "Next keyboard", "Symbols". In a password box the names stay as they
+  are: since Android 8 the reader, not the keyboard, decides what is said aloud there.
 - **Its learned words stay on the phone.** `--backup-not:words/` keeps that folder of `dataDir` out of Google's copy,
   `--backup:off` all of it.
 - **The screen changes.** Turned, another density, dark colors: the keyboard's view stays (Android 12 on; on

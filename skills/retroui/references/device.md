@@ -1,6 +1,6 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.57 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.58 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
@@ -224,6 +224,10 @@ expanded), `upright()`, `keyboardRect()` -- SKILL.md's third recipe.
   restart too: until `imeUnlocked()` `dataDir` is empty; private things (learned words) stay in `dataDir`, read at
   `imeUnlockedNow()`. Try it on the computer:
   `RETRO_IME=1 ./app` writes in `imeTried`. examples/keys.nim is one whole.
+  (0.99.58) TalkBack reads it and types by touch and lift: buttons need nothing; a key drawn by hand (`imeFingers`) needs
+  `accessNode(arButton, "a", id = id, r = r)` each frame, `states = {asExpandable}` when holding it does more. The press comes
+  in `imeFingers` as a finger's. Say what a key does ("Delete", "Symbols"); leave the names as they are in a password box.
+  Its name in the phone's language: `retroapk --name:Naqra --name:ar:"نقرة"`.
 
 - Android extras (`retroui/system`): `notify(..., actions = ["Mark as
   read"])` puts buttons on a notification and `notificationActions()`

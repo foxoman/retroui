@@ -96,7 +96,13 @@ for app in $apps; do
       for (i = 2; i <= n; i++) { v = x[i]; for (j = i - 1; j >= 1 && x[j] > v; j--) x[j + 1] = x[j]; x[j + 1] = v }
       return x[int((n + 1) / 2)]
     }
-    function low(a, b,   i, v) { v = m[a]; for (i = a; i <= b; i++) if (m[i] < v) v = m[i]; return v }
+    # (0.99.58: below nothing is no measure: a layer never painted on is counted, its memory not there yet --
+    # 31 empty layers were "-11 MB", and the usual 13 after them "24 MB more")
+    function low(a, b,   i, v, some) {
+      for (i = a; i <= b; i++) if (m[i] >= 0 && (!some || m[i] < v)) { v = m[i]; some = 1 }
+      if (!some) { v = m[a]; for (i = a; i <= b; i++) if (m[i] < v) v = m[i] }
+      return v
+    }
     $1 == -1 { most = $2; next }
     { N++; t[N] = $1; m[N] = $2; if ($2 > most) most = $2 }
     END {

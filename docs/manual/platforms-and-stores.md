@@ -64,6 +64,9 @@ retroapk app.nim --name:"My App" --id:com.me.myapp --run
 retroapk app.nim --abi:arm64-v8a,x86_64     # also the emulator (32-bit ABIs: with the NDK)
 ```
 
+**Its name in the user's language:** `--name:"Naqra" --name:ar:"نقرة"`: one more `--name:LANGUAGE:TEXT` for each
+language, the plain one for all the others.
+
 **Permissions:** `retroapk` reads what the app's compiled code uses -- the
 camera, the microphone, notifications, the place, a buzz, the network --
 and lists those permissions by itself (it says which; the hardware they

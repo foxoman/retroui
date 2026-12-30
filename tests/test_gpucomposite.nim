@@ -39,7 +39,7 @@ echo "renderer: ", gpuDescription()
 
 # ---- helpers ----------------------------------------------------------------------------------------------
 
-proc rnd(i, seed: int): int = int(hash2(i, seed * 7919 + 13))
+proc rnd(i, seed: int): int = int(hash2(i, seed * 7919 + 13) and 0x7FFFFFFF)
 
 proc fillNoise(d: Doc; L: Layer; seed: int; alphas: openArray[int]) =
   ## Random colors (and smooth runs, flat patches) with alphas from `alphas`.

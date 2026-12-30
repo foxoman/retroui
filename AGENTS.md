@@ -1315,7 +1315,8 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   committed. A new effect costly on one side gets its cheaper form there (as `backdropBlur`'s,
   `blurCostly`). On Android, what a phone does that the fake cannot -- a keyboard, a view under
   the drawing, a resize, a screen reader -- goes into `tests/android/devicecheck.nim`, run in
-  the emulator by the systems workflow. What an app asks of Java at rest -- its cache folder, a
+  the emulator by the systems workflow; what a keyboard app does (`--ime`), into
+  `tests/android/keyscheck.sh`. What an app asks of Java at rest -- its cache folder, a
   sound asked in a frame, the polls' garbage in Java (ART's `art.gc.bytes-allocated`), `notifyAt`
   with its process killed -- is `tests/android/javacheck.nim` (0.99.16), run there too, and on
   real phones and tablets as a Game Loop test in Firebase Test Lab (`devices.yml`, 0.99.17).
@@ -1990,6 +1991,25 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.58 taught** (keep to it):
+  - **An app that is a keyboard is an app**: what an app gets -- screen readers, a turn, a restart -- its service gets too, each half
+    (`RetroActivity`, `RetroIme`) with its native in `android_glue.c` and its fake in `tests/android_mock`.
+  - A key is typed by TalkBack's lift only when its node says it is one (`isTextEntryKey`; bit 8 of AndroidX's extras before Android 10), and
+    pressed with `ACTION_CLICK` when it says it is clickable. A long press is asked for when it is long-clickable: `asExpandable`.
+  - **Android 14 and later let a finger explore only while a service of an app's is bound.** `UiAutomation` alone, touch exploration asked for and
+    `touchExplorationEnabled=true` in the dump, hears no finger: `InputFilterEnabled` in `dumpsys input` says it. `tests/android/reader/reader.sh`
+    turns the system's own accessibility menu on for it. On Android 8 it is the other way: a reader beside others is told of no windows, one alone at
+    times of none, or of all but the keyboard (its own too), until it asks again: the check's reader does (`keys`).
+  - Before Android 10 a view in one with an `AccessibilityNodeProvider` is never found (`findViewByAccessibilityIdTraversal` stops there): the
+    window's answer is an empty view's of its own there (`RetroAccess.answering`).
+  - The screen where a password is typed is black in a screenshot on Android 16. What is there is asked of the reader (its KEY lines).
+  - The keys of a check are found when they stand still in two pictures: a screen that turns moves them last.
+  - A 32-bit run that skips is not a 32-bit run that passes: 35 tests of the GPU skipped themselves on GitHub for want of a library.
+    Where one fails here and nowhere else, the driver is asked first (`GALLIUM_DRIVER=softpipe`, as `run32.sh` does), then the kit.
+  - **`hash` of anything that may hold a float is `hashOf`** (or `hashF` of the float) where the hash stands for the value: a kept text, a memo, a
+    picture's key. `hash(10.0) == hash(10.5)` in WebAssembly. A `Table` key is safe: it compares.
+  - A stub library in the sysroot is made from Android's own symbol list, with its level's folder: what came with Android 8 is in `26/`,
+    linked when `--min-sdk` says so. `tests/android/libscheck.nim` calls each once.
 - **What 0.99.57 taught** (keep to it):
   - **A change for speed is kept when it is 3 % at least and the pixels are the same.** Two trees, the old and the new, run in turns on
     one thread (`RETRO_THREADS=1`), best of seven, nothing else at work; `RETRO_BENCH_HASH=1` gives `tests/bench.nim` a hash of each line's pixels. What

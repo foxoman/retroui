@@ -724,8 +724,8 @@ proc gradientOf(ctx: Canvas2D; it: Item; t: float; m: Mat; alpha: float): Canvas
   let count = if it.g.keys.len == 0: it.g.still.len else: max(it.g.keys[0].s.len, n * 4)
   vals.setLen(count)
   for i in 0 ..< count: vals[i] = valueAt(it.g, t, i, 0)
-  var key = hash(it.gtype) !& hash(s[0]) !& hash(s[1]) !& hash(e[0]) !& hash(e[1]) !& hash(alpha)
-  for v in vals: key = key !& hash(v)
+  var key = hash(it.gtype) !& hashF(s[0]) !& hashF(s[1]) !& hashF(e[0]) !& hashF(e[1]) !& hashF(alpha)
+  for v in vals: key = key !& hashF(v)
   key = !$key
   if it.grad != nil and it.gradKey == key: return it.grad
   result = if it.gtype == 2: ctx.createRadialGradient(s[0], s[1], 0, s[0], s[1], hypot(e[0] - s[0], e[1] - s[1]))

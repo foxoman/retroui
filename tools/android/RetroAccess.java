@@ -7,6 +7,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
@@ -51,31 +52,70 @@ public class RetroAccess {
   static View host;
   static Provider provider;
   static boolean watching;
+  static RetroIme keys;                         // (0.99.58: this process is a keyboard, its keys the nodes)
 
   public static String call(final Activity a, String what, String[] args) throws Exception {
-    if (what.equals("enabled")) {
-      AccessibilityManager am = (AccessibilityManager) a.getSystemService(Context.ACCESSIBILITY_SERVICE);
-      watch(a, am);
-      return am != null && am.isEnabled() && am.isTouchExplorationEnabled() ? "1" : "0";
-    }
+    if (what.equals("enabled")) return enabled(a);
     if (what.equals("update")) {
       final Node[] ns = parse(args[0]);
       final int f = args.length > 1 ? Integer.parseInt(args[1]) : -1;
       a.runOnUiThread(new Runnable() {
-        public void run() { update(a, ns, f); }
+        public void run() { update(answering(a), ns, f); }
       });
       return "1";
     }
     return null;
   }
 
-  static void watch(Activity a, AccessibilityManager am) {
+  /** What answers for the app's window: its outermost view, which has the views laid into it as children. Before Android 10
+   *  a view in one that answers for itself was never found by a reader that goes from one to the next (0.99.58: a web page there
+   *  was heard under the finger alone): an empty view over the others answers there, and they are beside it. */
+  static View answering(Activity a) {
+    ViewGroup d = (ViewGroup) a.getWindow().getDecorView();
+    if (Build.VERSION.SDK_INT >= 29) return d;
+    if (over == null || over.getParent() != d) {
+      over = new View(a);
+      d.addView(over, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+    return over;
+  }
+
+  static View over;
+
+  /** (0.99.58, from Naqra) The same of a keyboard: its keys, in the window over the app that is written in. */
+  static String ofKeys(final RetroIme s, String what, String arg) {
+    keys = s;
+    if (what.equals("enabled")) return enabled(s);
+    if (what.equals("update")) {
+      int at = arg.lastIndexOf('\t');
+      final Node[] ns = parse(at < 0 ? arg : arg.substring(0, at));
+      s.main.post(new Runnable() {
+        public void run() { if (s.pane != null) update(s.pane, ns, -1); }
+      });
+      return "1";
+    }
+    return null;
+  }
+
+  static String enabled(Context c) {
+    AccessibilityManager am = (AccessibilityManager) c.getSystemService(Context.ACCESSIBILITY_SERVICE);
+    watch(am);
+    return am != null && am.isEnabled() && am.isTouchExplorationEnabled() ? "1" : "0";
+  }
+
+  /** What a screen reader did or asked, to the program. */
+  static void tell(int action, int id, String text, double num) {
+    if (keys != null) RetroIme.nativeAccess(action, id, text, num);
+    else RetroActivity.nativeAccess(action, id, text, num);
+  }
+
+  static void watch(AccessibilityManager am) {
     if (watching || am == null) return;
     watching = true;
     // (TalkBack turned on or off later: the native side builds the tree or not)
     am.addAccessibilityStateChangeListener(new AccessibilityManager.AccessibilityStateChangeListener() {
       public void onAccessibilityStateChanged(boolean on) {
-        try { RetroActivity.nativeAccess(on ? -1 : -2, 0, null, 0); } catch (Throwable t) { }
+        try { tell(on ? -1 : -2, 0, null, 0); } catch (Throwable t) { }
       }
     });
   }
@@ -120,19 +160,31 @@ public class RetroAccess {
     return -1;
   }
 
-  static void update(Activity a, Node[] ns, int f) {
-    if (host == null) {
-      host = a.getWindow().getDecorView();
-      provider = new Provider();
-      host.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-        public AccessibilityNodeProvider getAccessibilityNodeProvider(View v) { return provider; }
-      });
-      host.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-    }
+  /** The view whose window is read; another one when a keyboard's was made again. */
+  static void attach(View v) {
+    if (host == v) return;
+    host = v;
+    provider = new Provider();
+    host.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+      public AccessibilityNodeProvider getAccessibilityNodeProvider(View v) { return provider; }
+    });
+    host.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+  }
+
+  static void update(View v, Node[] ns, int f) {
+    attach(v);
     Node[] old = nodes;
     int oldFocus = focus >= 0 && focus < old.length ? old[focus].id : 0;
     nodes = ns;
     focus = f;
+    if (over != null) {
+      // (a dialog of the app's own waits: what is under it is not read)
+      boolean modal = false;
+      for (Node n : ns) if ((n.states & S_MODAL) != 0) modal = true;
+      View under = ((ViewGroup) over.getParent()).findViewById(android.R.id.content);
+      if (under != null) under.setImportantForAccessibility(modal ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                                                  : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+    }
     // what changed, told
     boolean shape = old.length != ns.length;
     for (int i = 0; !shape && i < ns.length; i++)
@@ -210,7 +262,7 @@ public class RetroAccess {
   static ArrayList<View> ownViews() {
     ArrayList<View> out = new ArrayList<View>();
     for (Node n : nodes) if ((n.states & S_MODAL) != 0) return out;
-    if (Build.VERSION.SDK_INT < 21) return out;
+    if (Build.VERSION.SDK_INT < 21 || over != null) return out;       // (over: they are beside it)
     for (View v : RetroUnder.views.values()) {
       if (!v.isShown()) continue;
       if (v.isImportantForAccessibility()) out.add(v);
@@ -281,6 +333,22 @@ public class RetroAccess {
     return true;
   }
 
+  /** (0.99.58) A keyboard's key, as Android names one: the reader says it as a finger comes over it and types it as
+   *  the finger is lifted, or at a double tap, as its user has set it. One that has more behind it -- letters with
+   *  their marks, `asExpandable` -- is held too. */
+  static void asKey(AccessibilityNodeInfo info, Node n) {
+    if (Build.VERSION.SDK_INT >= 29) info.setTextEntryKey(true);
+    else if (Build.VERSION.SDK_INT >= 19)       // (as AndroidX says it before Android 10, and TalkBack reads it)
+      info.getExtras().putInt("androidx.view.accessibility.AccessibilityNodeInfoCompat.BOOLEAN_PROPERTY_KEY", 8);
+    if ((n.states & S_EXPANDABLE) != 0) {
+      info.setLongClickable(true);
+      info.addAction(AccessibilityNodeInfo.ACTION_LONG_CLICK);
+    }
+    // (a name of its own: TalkBack keeps the speech of keys that have one)
+    if (n.testId.length() == 0)
+      info.setViewIdResourceName(host.getContext().getPackageName() + ":id/key_" + Integer.toHexString(n.id));
+  }
+
   static final class Provider extends AccessibilityNodeProvider {
     @Override
     public AccessibilityNodeInfo createAccessibilityNodeInfo(int vid) {
@@ -338,13 +406,14 @@ public class RetroAccess {
           n.role == R_LISTITEM || n.role == R_MENUITEM || n.role == R_MENU || n.role == R_TAB || n.role == R_LINK;
       info.setClickable(clickable);
       if (clickable) info.addAction(AccessibilityNodeInfo.ACTION_CLICK);
+      if (keys != null && clickable) asKey(info, n);
       if ((n.states & S_FOCUSABLE) != 0) info.addAction(AccessibilityNodeInfo.ACTION_FOCUS);
       // (0.99.43) its own actions -- a row's Archive and Delete, Move up and down --, and what tests
       // find it by (UI Automator's By.res)
       if (Build.VERSION.SDK_INT >= 21)
         for (int k = 0; k < n.actions.length; k++)
           info.addAction(new AccessibilityNodeInfo.AccessibilityAction(CUSTOM_BASE + k, n.actions[k]));
-      if (Build.VERSION.SDK_INT >= 18 && n.testId.length() > 0)
+      if (n.testId.length() > 0)
         info.setViewIdResourceName(host.getContext().getPackageName() + ":id/" + n.testId);
       info.setAccessibilityFocused(vid == accessFocus);
       info.addAction(vid == accessFocus ? AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS
@@ -366,6 +435,14 @@ public class RetroAccess {
       if (vid == View.NO_ID) return host.performAccessibilityAction(action, args);
       int at = indexOf(vid);
       if (at < 0) return false;
+      if (keys != null && (action == AccessibilityNodeInfo.ACTION_CLICK || action == AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
+        // (a key: pressed as a finger does, for keys that follow the fingers themselves -- `imeFingers` -- too)
+        Node k = nodes[at];
+        keys.tap(k.x + k.w / 2, k.y + k.h / 2, action == AccessibilityNodeInfo.ACTION_LONG_CLICK);
+        send(action == AccessibilityNodeInfo.ACTION_CLICK ? AccessibilityEvent.TYPE_VIEW_CLICKED
+                                                          : AccessibilityEvent.TYPE_VIEW_LONG_CLICKED, vid);
+        return true;
+      }
       int ask = -1;
       String text = null;
       double num = 0;
@@ -393,7 +470,7 @@ public class RetroAccess {
           }
       }
       if (ask < 0) return false;
-      try { RetroActivity.nativeAccess(ask, vid, text, num); } catch (Throwable t) { return false; }
+      try { tell(ask, vid, text, num); } catch (Throwable t) { return false; }
       return true;
     }
 
