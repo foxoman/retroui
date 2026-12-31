@@ -10,6 +10,7 @@
 ## for one reply, keeping what else came.
 
 import std/[posix, strutils, os, monotimes, times]
+import there
 
 type
   DBusKind* = enum
@@ -516,6 +517,6 @@ proc sessionBus*(): DBusConn =
   var a = getEnv("DBUS_SESSION_BUS_ADDRESS")
   if a.len == 0:
     let rt = getEnv("XDG_RUNTIME_DIR")
-    if rt.len > 0 and fileExists(rt / "bus"): a = "unix:path=" & rt / "bus"
+    if rt.len > 0 and isThere(rt / "bus"): a = "unix:path=" & rt / "bus"
   if a.len == 0: return nil
   connectBus(a)

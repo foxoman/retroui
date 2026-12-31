@@ -841,6 +841,10 @@ var
   gMaximized = false   # _NET_WM_STATE says maximized, both ways
   gNetWmState: Atom
   gXic: pointer        # its input context for `gWindow`
+  gImAsked = false     # it was opened, or tried (`needInputMethod`)
+  gImWanted = false    # a text box has the caret: opened before the next events
+  gImSpot: XPointShort # where that caret is
+  gEventMask: clong    # what `gWindow` hears of without it
 
 var eventQueue: seq[input.Event]
 
@@ -2532,6 +2536,8 @@ proc x11Display*(): pointer = gDisplay
 proc x11Window*(): uint = uint(gWindow)
   ## The driver's window (an X window id), 0 before it is made.
 
+proc needInputMethod()
+
 proc dispatchXEvent(xev: var XEvent) =
   ## One event just taken off the queue: a release that auto-repeat made up
   ## goes nowhere, the input method gets the first look at the rest, and
@@ -2548,6 +2554,7 @@ proc dispatchXEvent(xev: var XEvent) =
     return
   # (a move or a sizing the driver does takes the pointer's and the keys')
   if gHand.on and handTakes(xev): return
+  if xev.theType == KeyPress and not gImAsked: needInputMethod()
   if XFilterEvent(addr xev, None) == 0:
     processXEvent(xev)
 
@@ -2843,8 +2850,11 @@ proc preeditCaret(ic, client: pointer; call: ptr XIMPreeditCaret) {.cdecl.} =
 proc x11TextCaret(x, y, w, h: int) =
   ## The caret of the text box being typed in: the input method's window of
   ## candidates (and its own text, in the position style) goes there.
+  # (one far out of sight -- a long line, a box scrolled away -- does not fit X's sixteen bits)
+  gImSpot = XPointShort(x: cshort(clamp(x, -32000, 32000)), y: cshort(clamp(y + h, -32000, 32000)))
+  gImWanted = true
   if gXic == nil or gImStyle == XIMPreeditNothing: return
-  var spot = XPointShort(x: cshort(x), y: cshort(y + h))
+  var spot = gImSpot
   let attrs = XVaCreateNestedList(0, cstring"spotLocation", addr spot, nil)
   if attrs != nil:
     discard XSetICValues(gXic, cstring"preeditAttributes", attrs, nil)
@@ -2910,6 +2920,27 @@ proc openInputMethod() =
   if gXic == nil:
     discard XCloseIM(gXim)
     gXim = nil
+
+proc needInputMethod() =
+  ## The input method opened the first time it is needed: a key pressed, a text box with the caret (once the frame
+  ## that shows it is on the screen). It reads the locale's whole Compose table -- half of a small program's
+  ## own work before its first frame, and memory a program nobody types in never uses.
+  if gImAsked or gDisplay == nil: return
+  gImAsked = true
+  openInputMethod()
+  if gXic == nil: return
+  # An input method may ask for events of its own (IBus wants the releases
+  # too); it takes what it asked for out again in `XFilterEvent`, before any
+  # of it becomes an event here.
+  var imEvents: clong = 0
+  discard XGetICValues(gXic, cstring"filterEvents", addr imEvents, nil)
+  if (gEventMask or imEvents) != gEventMask: discard XSelectInput(gDisplay, gWindow, gEventMask or imEvents)
+  if gFocused: XSetICFocus(gXic)
+  if gImWanted and gImStyle != XIMPreeditNothing:
+    let attrs = XVaCreateNestedList(0, cstring"spotLocation", addr gImSpot, nil)
+    if attrs != nil:
+      discard XSetICValues(gXic, cstring"preeditAttributes", attrs, nil)
+      discard XFree(attrs)
 
 proc putWindowName(title: string) =
   ## The window's title: `_NET_WM_NAME` in UTF-8, which the window managers
@@ -3082,7 +3113,8 @@ proc x11CreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   gWindow = newWindow(gDisplay, XRootWindow(gDisplay, gScreen),
     x0, y0, layout.width.cuint, layout.height.cuint, XBlackPixel(gDisplay, gScreen))
 
-  openInputMethod()
+  gImAsked = false            # (`needInputMethod`)
+  gImWanted = false
   # Key releases are reported, as every other backend reports them: a game
   # moves for as long as a key is *held*, and only the release says when that
   # ends. What they must not be is one release per auto-repeat. Plain X11
@@ -3092,18 +3124,10 @@ proc x11CreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   # auto-repeat" makes the server send the presses alone, so a `KeyUpEvent`
   # means a finger came off the key. A server without XKB gets the pairs, and
   # `isAutoRepeatRelease` takes them apart on this side instead.
-  #
-  # An input method may ask for events of its own (IBus wants the releases
-  # too); it takes what it asked for out again in `XFilterEvent`, before any
-  # of it becomes an event here.
-  var imEvents: clong = 0
-  if gXic != nil:
-    discard XGetICValues(gXic, cstring"filterEvents", addr imEvents, nil)
-  discard XSelectInput(gDisplay, gWindow,
-    (ExposureMask or KeyPressMask or KeyReleaseMask or
+  gEventMask = (ExposureMask or KeyPressMask or KeyReleaseMask or
      ButtonPressMask or ButtonReleaseMask or PointerMotionMask or LeaveWindowMask or
-     StructureNotifyMask or FocusChangeMask or PropertyChangeMask or VisibilityChangeMask).clong or
-    imEvents)
+     StructureNotifyMask or FocusChangeMask or PropertyChangeMask or VisibilityChangeMask).clong
+  discard XSelectInput(gDisplay, gWindow, gEventMask)
   if gFillScreen:
     # (the screen's own size changes -- the tablet turned -- come to us too)
     discard XSelectInput(gDisplay, XRootWindow(gDisplay, gScreen), StructureNotifyMask.clong)
@@ -4145,6 +4169,10 @@ proc x11WaitEvent(e: var input.Event; timeoutMs: int;
     drainWakePipe()
     return false
 
+  # (nothing to do, and the frame with its text box is shown: the first key finds the input method there)
+  if gImWanted and not gImAsked and timeoutMs != 0:
+    needInputMethod()
+    if x11PollEvent(e, flags): return true
   # Block on the X11 connection fd using select() with timeout -- again
   # while what comes is the server's own traffic (a property, a selection
   # served) and no event of the program's, until the time is up: a wake-up

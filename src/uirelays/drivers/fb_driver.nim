@@ -36,7 +36,7 @@
 ## the kernel writes them).
 
 import std/[posix, os, strutils, math, exitprocs]
-import ../[coords, input, screen, waitinterrupt]
+import ../[coords, input, screen, waitinterrupt, there]
 import pixbuf, ftfonts, xkbload, keysyms, cursorart, wakepipe, gpuread
 
 # ---- the kernel's interfaces ----------------------------------------------------------
@@ -1019,8 +1019,8 @@ proc fbAvailable*(): bool =
   ## framebuffer), as far as can be told without taking it.
   if getEnv("RETRO_FB_FILE").len > 0: return true
   for i in 0 .. 7:
-    if fileExists("/dev/dri/card" & $i): return true
-  fileExists("/dev/fb0")
+    if isThere("/dev/dri/card" & $i): return true
+  isThere("/dev/fb0")
 
 proc fbCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   let file = getEnv("RETRO_FB_FILE")
@@ -1031,7 +1031,7 @@ proc fbCreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
     if card.len > 0: ok = openKms(card)
     else:
       for i in 0 .. 7:
-        if fileExists("/dev/dri/card" & $i) and openKms("/dev/dri/card" & $i):
+        if isThere("/dev/dri/card" & $i) and openKms("/dev/dri/card" & $i):
           ok = true
           break
   if not ok:

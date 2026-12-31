@@ -26,6 +26,8 @@
 #include <android/native_window.h>
 #include <android/configuration.h>
 #include <android/log.h>
+#include <android/asset_manager.h>
+#include <android/asset_manager_jni.h>
 #include <jni.h>
 #include <math.h>
 #include <pthread.h>
@@ -37,6 +39,11 @@
 #include <time.h>
 #include <dlfcn.h>
 #include <sys/resource.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
 
 #define TAG "uirelays"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
@@ -3291,6 +3298,122 @@ static void onLowMemory(ANativeActivity *a) {
   uirelays_wake();
 }
 int uirelays_memory_warning(void) { int w = g_memWarn; g_memWarn = 0; return w; }
+
+/* ---- a file of the package's assets/, read where it lies (0.99.59) --------------- */
+
+/* The package's assets: the activity's, or -- a service, a job, the app left -- the application's own. */
+static AAssetManager *appAssets(void) {
+  static AAssetManager *kept;
+  if (g.activity && g.activity->assetManager) return g.activity->assetManager;
+  AAssetManager *m = __atomic_load_n(&kept, __ATOMIC_ACQUIRE);
+  JNIEnv *env = m ? NULL : threadEnv();
+  if (m || !env || (*env)->PushLocalFrame(env, 8) != 0) return m;
+  jclass at = (*env)->FindClass(env, "android/app/ActivityThread");
+  jmethodID now = at ? (*env)->GetStaticMethodID(env, at, "currentApplication", "()Landroid/app/Application;") : NULL;
+  jobject app = now ? (*env)->CallStaticObjectMethod(env, at, now) : NULL;
+  if (!jniFailed(env) && app) {
+    jmethodID get = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, app), "getAssets", "()Landroid/content/res/AssetManager;");
+    jobject a = get ? (*env)->CallObjectMethod(env, app, get) : NULL;
+    if (!jniFailed(env) && a) {
+      m = AAssetManager_fromJava(env, (*env)->NewGlobalRef(env, a));     /* (kept as long as the process) */
+      __atomic_store_n(&kept, m, __ATOMIC_RELEASE);
+    }
+  }
+  jniFailed(env);
+  (*env)->PopLocalFrame(env, NULL);
+  return m;
+}
+
+/* One the package holds deflated, copied out: into the app's cache, once for each installed version
+ * (the name ends in when and where the app's library was put there); the copies of older ones go. */
+static int assetCopied(AAsset *a, const char *name) {
+  Dl_info me;
+  struct stat st;
+  char lib[1024], dir[1100], flat[256], path[1500], part[1510];
+  const char *files = uirelays_data_dir();
+  if (!files || !*files) return -1;
+  uint64_t h = 1469598103934665603ull;
+  memset(&st, 0, sizeof st);
+  if (dladdr((void *)uirelays_memory_warning, &me) && me.dli_fname) {
+    snprintf(lib, sizeof lib, "%s", me.dli_fname);
+    for (const char *p = lib; *p; p++) h = (h ^ (unsigned char)*p) * 1099511628211ull;
+    stat(lib, &st);     /* (a library read out of the APK has no file of its own: its path says the version) */
+  }
+  int64_t len = AAsset_getLength64(a);
+  h = (h ^ (uint64_t)st.st_mtime) * 1099511628211ull;
+  h = (h ^ (uint64_t)len) * 1099511628211ull;
+  size_t n = 0;
+  for (const char *p = name; *p && n + 1 < sizeof flat; p++) flat[n++] = *p == '/' ? '_' : *p;
+  flat[n] = 0;
+  snprintf(dir, sizeof dir, "%s/../cache", files);
+  mkdir(dir, 0771);
+  snprintf(dir, sizeof dir, "%s/../cache/assets", files);
+  mkdir(dir, 0700);
+  snprintf(path, sizeof path, "%s/%s.%016llx", dir, flat, (unsigned long long)h);
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd >= 0) {
+    if (fstat(fd, &st) == 0 && st.st_size == len) return fd;
+    close(fd);
+  }
+  DIR *d = opendir(dir);
+  if (d) {
+    struct dirent *e;
+    while ((e = readdir(d)))
+      if (strncmp(e->d_name, flat, n) == 0 && e->d_name[n] == '.' && !strchr(e->d_name + n + 1, '.')) {
+        char old[1500];
+        snprintf(old, sizeof old, "%s/%s", dir, e->d_name);
+        unlink(old);
+      }
+    closedir(d);
+  }
+  snprintf(part, sizeof part, "%s.%d", path, (int)gettid());
+  fd = open(part, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+  if (fd < 0) return -1;
+  char *buf = malloc(65536);
+  int64_t done = 0;
+  int ok = buf != NULL;
+  while (ok && done < len) {
+    int got = AAsset_read(a, buf, 65536);
+    if (got <= 0) { ok = 0; break; }
+    for (int at = 0; ok && at < got;) {
+      ssize_t w = write(fd, buf + at, got - at);
+      if (w > 0) at += (int)w;
+      else if (errno != EINTR) ok = 0;
+    }
+    done += got;
+  }
+  free(buf);
+  if (!ok || rename(part, path) != 0) {
+    unlink(part);
+    close(fd);
+    return -1;
+  }
+  return fd;
+}
+
+/* The bytes of `name` in the package's assets/, mapped: in the package itself when it is stored there as it
+ * is. `base` and `mapped`: what to give munmap. `why`: 0 fine, 1 no such file, 2 no room to copy it out (or
+ * no app yet), 3 not mapped. */
+const void *uirelays_asset_map(const char *name, void **base, int64_t *mapped, int64_t *size, int *why) {
+  *base = NULL; *mapped = 0; *size = 0; *why = 2;
+  AAssetManager *m = appAssets();
+  if (!m) return NULL;
+  AAsset *a = AAssetManager_open(m, name, AASSET_MODE_UNKNOWN);
+  if (!a) { *why = 1; return NULL; }
+  int64_t len = AAsset_getLength64(a);
+  if (len <= 0) { AAsset_close(a); *why = 0; return NULL; }
+  off64_t start = 0, room = 0;
+  int fd = AAsset_openFileDescriptor64(a, &start, &room);
+  if (fd < 0) { start = 0; fd = assetCopied(a, name); }
+  AAsset_close(a);
+  if (fd < 0) return NULL;
+  int64_t off = start % sysconf(_SC_PAGESIZE);
+  void *p = mmap64(NULL, (size_t)(len + off), PROT_READ, MAP_PRIVATE, fd, start - off);
+  close(fd);
+  if (p == MAP_FAILED) { *why = 3; return NULL; }
+  *base = p; *mapped = len + off; *size = len; *why = 0;
+  return (const char *)p + off;
+}
 
 /* (a relaunch's new activity came in time, or the app ended: nothing to do) */
 static void *relaunchWatch(void *arg) {
