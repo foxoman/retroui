@@ -144,7 +144,7 @@ proc assistantPanel*(c: AiChat; height = -1;
       row:
         spinner()
         label(c.doingNow, color = gray)
-  if c.error.len > 0: paragraph(c.error, color = color(170, 0, 0))
+  if c.error.len > 0: paragraph(c.error, color = readsHere(badColor()))
   # (the newest at the bottom, in view, once each message comes)
   let id = idOf("assistant-seen")
   var st = state(id)

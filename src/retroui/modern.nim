@@ -234,7 +234,7 @@ proc liftMenu*(r: Rect; key: string; actions: openArray[string]; destructive = -
     let hit = interact(id, ar, focusable = false)
     if hit.down or hit.hover and canHover(): roundRect(inset(ar, dp(3)), float(dp(8)), withAlpha(th.text, 18))
     if i > 0: hline(ar.x + dp(12), ar.y, ar.w - dp(24), withAlpha(th.text, 28))
-    text(ar.x + dp(16), ar.y + (rowH - FontH) div 2, tr(a), if i == destructive: color(225, 45, 40) else: th.text)
+    text(ar.x + dp(16), ar.y + (rowH - FontH) div 2, tr(a), if i == destructive: readsOn(schemeOr(th.bad, color(225, 45, 40)), th.window) else: th.text)
     if accessOn: accessNode(arMenuItem, a, id = id, r = ar)
     if hit.clicked:
       result = i

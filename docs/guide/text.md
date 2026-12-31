@@ -109,13 +109,14 @@ is clicked -- `link("The manual", url = "https://...")` --, and in a web page a 
 the browser's menu for it.
 
 ```nim
-proc badge*(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255))
+proc badge*(s: string; bg = Color(); fg = Color())
 ```
 
-A small rounded count or status label ("3", "NEW").
+A small rounded count or status label ("3", "NEW"): red, the scheme's own red (`Theme.bad`) where it names one, its
+words white or black, whichever reads -- or in the colours given.
 
 ```nim
-proc badge*(count: int; max = 99; bg = color(200, 0, 0); fg = color(255, 255, 255))
+proc badge*(count: int; max = 99; bg = Color(); fg = Color())
 ```
 
 (0.99.35) A count as a badge -- past `max`, "99+" --; none at all for 0.

@@ -242,7 +242,7 @@ proc calendarAt(id: Id; r: Rect; d: var Date; keys, focused, enabled: bool;
       ui.keyUsed = true
     elif keys and canInput() and not ui.keyUsed and view == 0:
       var k = 0
-      case ui.key
+      case wayKey()
       of KeyLeft: k = -1
       of KeyRight: k = 1
       of KeyUp: k = -7
@@ -1393,7 +1393,7 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
       if ui.key notin {KeyF2, KeyF4}: extra.bandHit = sel
       ui.key = KeyNone
       ui.typed.setLen(0)
-    case ui.key
+    case wayKey()
     of KeyUp: moved = max(0, sel - 1)
     of KeyDown:
       if AltPressed in ui.mods and onChoice:
@@ -1875,7 +1875,8 @@ proc gridImpl(colsIn: var seq[Column]; rows: int; cell: proc (row, col: int): st
                b.y + (b.h - lineHeight(small)) div 2 + ord(down), v,
                if selected and flatLook() and not down: fg else: th.text, small)   # (its face a veil there)
         of ckLink:
-          let lc = if selected: fg elif glass: readsOn(accentColor(), th.field, 4.5) else: color(0, 0, 238)
+          let lc = if selected: fg elif glass: readsOn(accentColor(), th.field, 4.5)
+                   else: readsOn(schemeOr(th.link, color(0, 0, 238)), th.field, 4.5)
           alignedText(cr, v, cols[ci].align, lc, cs.bold)
           let tw = textWidth(v, cs.bold)
           let lx = case cols[ci].align
@@ -2353,13 +2354,13 @@ proc beginNode*(label: string; expanded: var bool; leaf = false;
   inc tc.orderN
   let selected = tc.sel[] == p
   if selected and tc.focused and tc.enabled and canInput() and not ui.keyUsed:
-    case ui.key
+    case wayKey()
     of KeyRight, KeyPlus:
       if not leaf and not expanded: expanded = true
       ui.keyUsed = true
     of KeyLeft, KeyMinus:
       if not leaf and expanded: expanded = false
-      elif depth > 0 and ui.key == KeyLeft: tc.newSel = tc.path[depth - 1]
+      elif depth > 0 and wayKey() == KeyLeft: tc.newSel = tc.path[depth - 1]
       ui.keyUsed = true
     of KeyEnter:
       if not leaf: expanded = not expanded
@@ -2803,7 +2804,7 @@ proc iconView*(count: int; label: proc (i: int): string;
     # (down columns: Up and Down the next one, Left and Right the next column)
     let (back, fwd, prevLine, nextLine) =
       if cw: (KeyUp, KeyDown, KeyLeft, KeyRight) else: (KeyLeft, KeyRight, KeyUp, KeyDown)
-    let k = ui.key
+    let k = wayKey()
     if k == back: moved = max(0, cur - 1)
     elif k == fwd: moved = min(count - 1, cur + 1)
     elif k == prevLine: moved = if cur >= perRow: cur - perRow else: cur
@@ -3002,7 +3003,7 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
   st.aux = ord(focused)
   st.caret = clamp(st.caret, 0, max(0, parts.high))
   if focused and not ui.keyUsed:
-    case ui.key
+    case wayKey()
     of KeyLeft: st.caret = max(0, st.caret - 1); ui.keyUsed = true
     of KeyRight: st.caret = min(parts.high, st.caret + 1); ui.keyUsed = true
     of KeyHome: st.caret = 0; ui.keyUsed = true
@@ -3014,7 +3015,7 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
   if focused: ui.takesEnter = true
   fill(r, th.field)
   fieldFrame(r, enabled)
-  const sep = " > "
+  let sep = inWay(" > ")
   let sepW = textWidth(sep)
   let pad = if fingers(): 8 else: 4
   var widths {.global.}: seq[int]          # (0.99.16: its room reused, not made each frame)
@@ -3037,7 +3038,7 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
     if hit.showsHover or hit.down:
       fill(br, th.face)
       if hit.down: sunken(br) else: raised(br, 1)
-    text(br.x + pad, r.y + (r.h - FontH) div 2, "<<", th.fieldText, true)
+    text(br.x + pad, r.y + (r.h - FontH) div 2, inWay("<<"), th.fieldText, true)
     if focused and st.caret < first: focusDots(inset(br, 1))
     if accessOn: accessNode(arButton, "Back", id = id + 99, r = br)
     if hit.clicked: result = first - 1
@@ -3115,7 +3116,7 @@ proc imageView*(b: Bitmap; zoom: var float; height = -1; w = 0) =
       ox = int(fx * dw.float) - (ui.mx - inner.x - max(0, (inner.w - dw) div 2))
       oy = int(fy * dh.float) - (ui.my - inner.y - max(0, (inner.h - dh) div 2))
     if hit.focused and not ui.keyUsed:
-      case ui.key
+      case wayKey()
       of KeyPlus, KeyEqual:
         zoom = clamp((if zoom <= 0: dw.float * s / b.w.float else: zoom) * 1.25, 0.05, 16.0)
         ui.keyUsed = true
@@ -3819,7 +3820,7 @@ proc dragNumberOf(v: var float; id: Id; speed: float; lo, hi: float; decimals, w
   if not ui.mouseDown and dragFrom.id == id: dragFrom.id = 0
   if enabled and hit.focused and not ui.keyUsed:
     let step = max(speed, 1 / unit) * (if ShiftPressed in ui.mods: 10.0 else: 1.0)
-    case ui.key
+    case wayKey()
     of KeyLeft, KeyDown: nv = kept(v - step); ui.keyUsed = true
     of KeyRight, KeyUp: nv = kept(v + step); ui.keyUsed = true
     of KeyHome:
@@ -4452,7 +4453,7 @@ proc fileDialog*(open: var bool; path: var string; mode = fmOpen;
         label "Dri&ves:"
         if combo(fdlg.drives, fdlg.driveIdx, w = available()):
           enter(fdlg.drives[fdlg.driveIdx] & (when defined(windows): "\\" else: ""))
-    if fdlg.msg.len > 0: label fdlg.msg, color = readsHere(color(192, 0, 0))
+    if fdlg.msg.len > 0: label fdlg.msg, color = readsHere(badColor())
     case buttonRow(["OK", "Cancel"])
     of 1: accept()
     of 2: open = false

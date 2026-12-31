@@ -1,14 +1,12 @@
 ## The system the app runs on, from Nim: what this device is, what the user lets the app use, the
 ## app's icon and notifications (retroui/systemall) -- and on each system a call made straight to
-## its own API (retroui/native): Java on Android, Objective-C on macOS and iOS, Win32 and COM on
-## Windows, any C library on Linux.
+## its own API (retroui/native), or asked for anything by its name (retroui/anyapi): Java on Android,
+## Objective-C on macOS and iOS, Win32, COM and the hardware's list on Windows, any C library and any
+## service of the desktop's on Linux, a page's browser.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import retroui, retroui/[systemall, native]
-import retroui/uirelays/target
-when not androidApp:
-  import std/strutils                     # (Termux:API's answer)
+import retroui, retroui/[systemall, anyapi]        # (anyapi brings native along)
 
 var
   page = 0
@@ -91,19 +89,36 @@ proc straightPage() =
     if button("Package name (Java)"): answer = javaActivity("getPackageName")
     if button("Android toast"): showAndroidToast("Hello from Nim")
     if button("Build.MODEL"): answer = javaStatic("android.os.Build", "MODEL")
+    if button("Tell me each minute"):                  # (what Java calls back)
+      answer = "Waiting for the clock"
+      javaReceive("android.intent.action.TIME_TICK", proc (extras: JsonNode) = answer = "A minute went by")
   elif defined(macosx) or defined(ios):
     if button("Host name (Objective-C)"):
       let info = objcSend(ObjcId, objcClass("NSProcessInfo"), "processInfo")
       answer = toNim(objcSend(ObjcId, info, "hostName"))
+  elif defined(wasm):
+    if button("Processors (the browser)"): answer = $jsGet("navigator.hardwareConcurrency").getInt & " to work with"
+    if button("Room for files"):
+      jsAsk("navigator.storage.estimate", proc (r: JsonNode) =
+        answer = $(r{"quota"}.getBiggestInt div (1 shl 20)) & " MB for this page")
   elif defined(windows):
     if button("Documents folder (Win32)"): answer = windowsDocumentsFolder()
+    if button("The processor (WMI)"):
+      answer = ""
+      for p in wmi("SELECT Name, NumberOfCores FROM Win32_Processor"):
+        answer.add p["Name"].getStr & ", " & $p["NumberOfCores"].getInt & " cores\n"
+    if button("Every window down (COM)"): comObject("Shell.Application").comCall("MinimizeAll")
   else:
     if button("getpid (libc)"):
       let libc = nativeLib("libc.so.6", "libc.so", "libc.so.7")
       let getpid = nativeProc[proc (): cint {.cdecl.}](libc, "getpid")
       answer = if getpid != nil: "Process " & $getpid() else: "No libc?"
+    if button("The battery (a service on the bus)"):
+      let b = busGet("org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
+                     "org.freedesktop.UPower.Device.Percentage")
+      answer = if b.kind == JNull: apiError() else: $b.getFloat & " %"
     if inTermux() and button("Battery (Termux:API)"):
-      answer = termuxApi("battery-status").strip
+      answer = termuxApi("battery-status")
 
 app "Native APIs", 520, 420:
   tabs page, ["Device", "Allowed", "Icon", "Straight"]:

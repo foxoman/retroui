@@ -264,6 +264,7 @@ retroui/gfx checkerAt
 retroui/gfx circleOf
 retroui/gfx clipSpan
 retroui/gfx colorEmoji
+retroui/gfx cpuInstead
 retroui/gfx drawGpuImage
 retroui/gfx drawRestore
 retroui/gfx drawingMemory
@@ -277,6 +278,7 @@ retroui/gfx flatUnder
 retroui/gfx fontsAheadWaiting
 retroui/gfx forgetRoundedOnce
 retroui/gfx framePictureWanted
+retroui/gfx gpuAgain
 retroui/gfx gpuApisTried
 retroui/gfx gpuBeginOffscreen
 retroui/gfx gpuBlur

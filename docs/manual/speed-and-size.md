@@ -211,7 +211,12 @@ Flutter beside the kit's (docs/benchmarks.md).
 The kit picks by itself, and checks its first frame: the newest API of the system is tried first,
 and the next one taken without a word when it cannot start or draws wrong. Where the only GPU is a
 program (a VM, a remote desktop), the processor draws: it is quicker there. Every path gives the
-same pixels.
+same pixels. On Linux and the BSDs it goes on looking (0.99.60): a card whose frames keep coming late is tried
+against the processor for less than a second, and the faster of the two draws from then on and at the next starts.
+
+Three ways, then: **by itself** (`gmAuto`, the default), **the card alone** (`gpu = gmGpu` in `app`, `setGpuMode(gmGpu)`:
+a software one too), **the processor alone** (`gmCpu`: nothing of the graphics loaded, the least memory).
+`setGpuMode` may change it while the app runs.
 
 | System | Tried in turn | To choose |
 |---|---|---|

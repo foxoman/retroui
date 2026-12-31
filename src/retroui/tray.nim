@@ -605,10 +605,13 @@ when not ((defined(linux) or defined(bsd)) and not defined(android) and not defi
 
 # ---- every system ----------------------------------------------------------------------------
 
+var trayAgainAt = 0                    # (no tray was to be had: when to ask again)
+
 proc trayFrameHook() {.nimcall.} =
   ## (a frame after one without `trayIcon`: the icon taken away)
   if trayShown and trayWanted < ui.frameNo - 1:
     trayShown = false
+    trayAgainAt = 0
     backendHide()
 
 proc trayIcon*(png: string; tip: string; menu: openArray[string] = []): TrayEvent =
@@ -620,9 +623,13 @@ proc trayIcon*(png: string; tip: string; menu: openArray[string] = []): TrayEven
   if not trayHooked:
     trayHooked = true
     beginFrameHooks.add trayFrameHook
-  let items = @menu
-  if not trayShown or png != curPng or tip != curTip or items != curMenu:
+  # (0.99.60: the menu looked at as it is given, no copy of it each frame; and where there is no tray to be had -- GNOME
+  # as it comes --, asked for again every ten seconds, for one that starts later: it was asked over the bus each frame)
+  let same = png == curPng and tip == curTip and menu == curMenu.toOpenArray(0, curMenu.high)
+  if (if trayShown: not same else: ui.now >= trayAgainAt or not same):
+    let items = @menu
     trayShown = backendShow(png, tip, items) or trayShown
+    trayAgainAt = if trayShown: 0 else: ui.now + 10_000
     curPng = png
     curTip = tip
     curMenu = items
@@ -642,4 +649,5 @@ proc removeTrayIcon*() =
   ## Takes the icon away now (as a frame without `trayIcon` does).
   if trayShown:
     trayShown = false
+    trayAgainAt = 0
     backendHide()

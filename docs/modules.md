@@ -100,6 +100,7 @@ Each module's own page, with every name in it, is in
 | `sysmon`, `powerwatch` •, `memwatch` • | the processes, the processor, the memory; saving power; caches that let go |
 | `admin`, `install`, `update` | a command as administrator; installing for the user; updates in the app |
 | `timezones`, `hijri` | the time elsewhere; the Hijri calendar |
+| `anyapi` | anything the system or the hardware can answer, by its name: D-Bus, COM, WMI, the registry, a page's browser, what Java and Apple's systems call back ([system.md](system.md)) |
 | `native` •, `glue` | any API of the system, from Nim; a package's own Java, Objective-C or script |
 | `terminal` | a terminal in the window |
 
@@ -197,7 +198,7 @@ or a layout program calls things.
 `hotreload`, `tinybuild` (what `retrokit tiny` tells the compiler), `omnijar` (GeckoView's own
 script, mended in an APK), `appcheck`, `checkrun`
 (`retrokit check`), `applewhy` (`--usage`), `pgolearn` (`--pgo`) are the tools' own. `gpuframes`, `gpubackend`, `gpucompute`,
-`vulkan`, `angle`, `d3dbuilt`, `gpushaders`, `glapi` are the GPU's: the kit
+`vulkan`, `angle`, `d3dbuilt`, `gpushaders`, `glapi`, `pacewatch` are the GPU's: the kit
 picks by itself ([which API draws](manual/speed-and-size.md#which-api-draws)).
 `simd`, `simdkit`, `unpacking`, `envread`, `etc2dec`, `dastkhatdata`,
 `predict`, `pacing`, `rawsort`, `shellask`, `spellhook`, `webpage`, `otindic`, `otuse` and `indicdata`

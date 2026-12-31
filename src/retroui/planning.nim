@@ -49,8 +49,8 @@ proc tintOf(s: string): Color =
   ## A color of its own for a name (the same name, the same color).
   tints[int(cast[uint](hash(s)) mod uint(tints.len))]
 
-proc good(): Color = readsOn(color(0, 128, 0), th.field)
-proc bad(): Color = readsOn(color(200, 0, 0), th.field)     # (0.99.46: on a dark card too)
+proc good(): Color = readsOn(schemeOr(th.good, color(0, 128, 0)), th.field, 4.5)
+proc bad(): Color = readsOn(schemeOr(th.bad, color(200, 0, 0)), th.field, 4.5)     # (0.99.46: on a dark card too)
 
 proc smallSt(bold = false): TextStyle = style(bold = bold, size = 0.85)
 
@@ -255,7 +255,7 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
   if focused and canInput() and not ui.keyUsed:
     let ctrl = CtrlPressed in ui.mods
     let cur = sel
-    case ui.key
+    case wayKey()
     of KeyUp, KeyDown:
       let d = if ui.key == KeyUp: -1 else: 1
       if ctrl and sel.card >= 0:
@@ -271,7 +271,7 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
       ui.keyUsed = true
       follow = true
     of KeyLeft, KeyRight:
-      let d = if ui.key == KeyLeft: -1 else: 1
+      let d = if wayKey() == KeyLeft: -1 else: 1
       let t = sel.lane + d
       if t in 0 ..< n:
         if ctrl and sel.card >= 0:
@@ -782,7 +782,7 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     let shift = ShiftPressed in ui.mods
     var k = max(0, gRowOf[max(0, sel)])
     let vis = max(1, tl.h div rowH)
-    case ui.key
+    case wayKey()
     of KeyUp: k = max(0, k - 1); follow = true
     of KeyDown: k = min(gShown.high, k + 1); follow = true
     of KeyPageUp: k = max(0, k - vis + 1); follow = true
@@ -790,7 +790,7 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     of KeyHome: k = 0; follow = true
     of KeyEnd: k = gShown.high; follow = true
     of KeyLeft, KeyRight:
-      let d = if ui.key == KeyLeft: -1 else: 1
+      let d = if wayKey() == KeyLeft: -1 else: 1
       if ctrl and sel >= 0 and not hasParts(tasks, sel):
         if shift and not tasks[sel].milestone:
           let f = tasks[sel].finish.addDays(d)
@@ -1116,8 +1116,8 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
     of amWeek: day = day.addDays(7 * d)
     of amDay: day = day.addDays(d)
   row:
-    if toolButton(retroOr(pxBack, nfChevronLeft), "Previous (Page Up)"): step(-1)
-    if toolButton(retroOr(pxForward, nfChevronRight), "Next (Page Down)"): step(1)
+    if toolButton(inWay(retroOr(pxBack, nfChevronLeft)), "Previous (Page Up)"): step(-1)
+    if toolButton(inWay(retroOr(pxForward, nfChevronRight)), "Next (Page Down)"): step(1)
     if button("&Today"): day = today()
     # (0.99.27: the period's title written again only when it changes, not each frame)
     var titled {.global.}: tuple[day: Date; mode: AgendaMode; text: string]
@@ -1132,7 +1132,7 @@ proc agendaView*(items: var seq[Appointment]; day: var Date; mode: var AgendaMod
   let focused = tabStop(id, r)
   # the keys
   if focused and canInput() and not ui.keyUsed:
-    case ui.key
+    case wayKey()
     of KeyLeft: day = day.addDays(-1); ui.keyUsed = true
     of KeyRight: day = day.addDays(1); ui.keyUsed = true
     of KeyUp:
@@ -1873,7 +1873,7 @@ proc orgChart*(nodes: var seq[OrgNode]; sel: var int; height = -1;
     let p = nodes[sel].parent
     let sibs = if p in 0 ..< n and p != sel: L.kids[p] else: L.roots
     let at = sibs.find(sel)
-    case ui.key
+    case wayKey()
     of KeyUp:
       if p in 0 ..< n and p != sel: sel = p
       ui.keyUsed = true

@@ -131,7 +131,7 @@ proc beginRisen*(i: int; ms = 420; step = 70; dy = 22; comesFrom = rfBelow) =
   var r = rect(cell.x, cell.y, cell.w, 0)
   case comesFrom
   of rfBelow: r.y += off
-  of rfRight: r.x += (if ui.rtl: -off else: off)
+  of rfRight: r.x += off               # (turned over with the window, right to left: 0.99.60)
   of rfOpen: discard
   let fade = t < 1
   let mask = fade and comesFrom == rfOpen

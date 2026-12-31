@@ -30,6 +30,14 @@ names="${*:-hello notepad sevenguis bmi skinned invoice ledger charts androidapi
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 failed=0
+# (0.99.60: always ten in the morning by the app's clock, whatever the hour is here: Dial's alarm rang in the check when
+# GitHub ran it between half past six and seven)
+if [ -z "${RESTALLOCS_TZ:-}" ]; then
+  off=$(( $(date -u +%s) % 86400 / 60 - 600 ))
+  sign=""; [ $off -lt 0 ] && { sign=-; off=$(( -off )); }
+  RESTALLOCS_TZ="RST$sign$(( off / 60 )):$(printf %02d $(( off % 60 )))"
+fi
+TZ=$RESTALLOCS_TZ; export TZ
 list=$(printf '%s\n' $names | sed 's/_/ /g')     # (one a line; "_" a space in a control's name)
 IFS='
 '

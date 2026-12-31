@@ -26,6 +26,7 @@ import std/[tables, math, unicode, algorithm, hashes, macros]
 from std/strutils import nil
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import gfx, core, widgets, business, desktop, extras, platform, nerdicons, modern
+from pixelicons import inWay
 import uirelays/input
 from typeset import textIsRtl
 
@@ -1546,7 +1547,7 @@ proc sideGlass(r: Rect): Rect =
   ## (Glass: the side menu's card in its sheet `r`: under the status bar, over the gesture bar,
   ## in from the screen's edge)
   let m = dp(10)
-  rect(r.x + (if ui.rtl: 0 else: m), r.y + ui.safe.top + m, r.w - m, r.h - ui.safe.top - ui.safe.bottom - 2 * m)
+  rect(r.x + m, r.y + ui.safe.top + m, r.w - m, r.h - ui.safe.top - ui.safe.bottom - 2 * m)
 
 proc tableRowPad(): int {.inline.} =
   ## How far a table row's words are in from its sides. (0.99.47: 12 past the face of a chosen or a
@@ -1624,13 +1625,14 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
       y += int(float(room.y + room.h - y) * t * t * t)
       wakeIn(16)
   of skSide:
-    # (from the left edge -- the right one in a right-to-left interface -- sliding in)
+    # (from the left edge -- a right-to-left window turned over has it at the right -- sliding in. 0.99.60: turned
+    # here too, it came from the left there)
     y = room.y
-    x = if ui.rtl: room.x + room.w - w else: room.x
+    x = room.x
     if smoothScrolling and ui.now - st.aux2 < 220:
       let t = 1.0 - (ui.now - st.aux2) / 220
       let off = int(float(w) * t * t * t)
-      x += (if ui.rtl: off else: -off)
+      x -= off
       wakeIn(16)
   of skDrawer:
     # (0.99.35: from its edge, sliding in)
@@ -1664,7 +1666,7 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
     if bg.on:
       let p = bg.progress
       case kind
-      of skSide: x += (if ui.rtl: 1 else: -1) * int(float(w) * p * 0.35)
+      of skSide: x -= int(float(w) * p * 0.35)
       of skDrawer:
         case drawerAt
         of deLeft: x -= int(float(w) * p * 0.35)
@@ -1778,11 +1780,10 @@ proc beginSheet(open: var bool; id: Id; title: string; kind: SheetKind; width: i
     roundFrame(g, float(dp(22)), 1, if onDarkWindow(): withAlpha(white, 30) else: withAlpha(white, 200))
   elif kind == skSide:
     # (its shadow on the page beside it; its face the menu's: Gloss's charcoal, the others' window)
-    let sx = if ui.rtl: fr.x - dp(6) else: fr.x + fr.w
+    let sx = fr.x + fr.w
     for k in 0 ..< dp(6):
       let a = 70 * (dp(6) - k) div dp(6)
-      let lx = if ui.rtl: fr.x - 1 - k else: sx + k
-      fill(rect(lx, fr.y, 1, fr.h), withAlpha(black, a))
+      fill(rect(sx + k, fr.y, 1, fr.h), withAlpha(black, a))
     fill(fr, sideMenuFace())
   elif edge > 0:
     softShadow(fr, rad, 6)
@@ -1941,7 +1942,7 @@ proc liquidPlatter(open: var bool; sid: Id; title, message: string; labels: open
       result = i
       open = false
   if focusedAt >= 0 and canInput() and not ui.keyUsed:
-    let to = if ui.key in {KeyDown, KeyRight}: focusedAt + 1 elif ui.key in {KeyUp, KeyLeft}: focusedAt - 1 else: -1
+    let to = if wayKey() in {KeyDown, KeyRight}: focusedAt + 1 elif wayKey() in {KeyUp, KeyLeft}: focusedAt - 1 else: -1
     if to >= 0 and to < n:
       ui.keyUsed = true
       ui.focus = sid + Id(1 + to)
@@ -2600,7 +2601,7 @@ proc sideMenuSection*(title: string; open: var bool; key = ""): bool {.discardab
     roundRect(rect(r.x + dp(4), r.y + dp(1), r.w - dp(8), r.h - dp(2)), float(dp(6)),
               withAlpha(th.text, if hit.down: 26 else: 12))
   let cy = if glossLook() or lumenLook(): r.y + h div 2 else: r.y + h - lineHeight(st) div 2 - dp(2)
-  dropArrow(t.x + t.w + dp(9), cy, t.ink, if open: dDown elif ui.rtl: dLeft else: dRight)
+  dropArrow(t.x + t.w + dp(9), cy, t.ink, if open: dDown else: dRight)
   if hit.focused: focusDots(inset(r, 2))
   if accessOn:
     accessNode(arButton, title, id = id, r = r, states = {asExpandable} + (if open: {asExpanded} else: {}))
@@ -2640,7 +2641,7 @@ proc sideMenuItem*(title: string; glyph = ""; detail = ""; selected = false; ena
     if on:
       if ownCharcoal(): roundRectShaded(r, 0, color(28, 29, 31), color(36, 37, 40))
       else: roundRectShaded(r, 0, mixColor(f, black, 0.36), mixColor(f, black, 0.18))
-      fill(rect(if ui.rtl: r.x + r.w - dp(4) else: r.x, r.y, dp(4), r.h), glossTint(color(36, 112, 216)))
+      fill(rect(r.x, r.y, dp(4), r.h), glossTint(color(36, 112, 216)))
     else:
       hline(r.x, r.y, r.w, withAlpha(white, 16))
     hline(r.x, r.y + r.h - 1, r.w, if ownCharcoal(): color(26, 27, 29) else: mixColor(f, black, 0.4))
@@ -2762,8 +2763,8 @@ proc navRail*(labels: openArray[string]; sel: var int; glyphs: openArray[string]
       let bw = if b == "•": dp(8) else: max(dp(16), textWidth(b, bs) + dp(8))
       let bh = if b == "•": dp(8) else: dp(16)
       let br = rect(pill.x + pill.w - bw div 2 - dp(8), pill.y - dp(2), bw, bh)
-      roundRect(br, float(bh div 2), color(220, 40, 40), smooth = false)
-      if b != "•": text(br.x + (bw - textWidth(b, bs)) div 2, br.y + (bh - lineHeight(bs)) div 2, b, white, bs)
+      roundRect(br, float(bh div 2), badgeColor(), smooth = false)
+      if b != "•": text(br.x + (bw - textWidth(b, bs)) div 2, br.y + (bh - lineHeight(bs)) div 2, b, badgeInk(), bs)
     let st = style(bold = on, size = smallText(0.82))
     let t = ellipsizeKept(tr(lab), rw - dp(6), st)
     text(ir.x + (rw - textWidth(t[], st)) div 2, pill.y + pill.h + dp(4), t[],
@@ -3632,13 +3633,13 @@ proc rowOf(named, title, detail, subtitle, glyph, key, count: string; accessory:
     # (the red minus: a white bar across a red disc -- upright while its Delete shows)
     let cx = float(minusR.x) + float(dd) / 2
     let cy = float(minusR.y) + float(dd) / 2
-    let red = if gloss: color(214, 38, 38) else: color(235, 60, 50)
+    let red = if gloss: color(214, 38, 38) else: schemeOr(th.bad, color(235, 60, 50))
     if gloss: discShaded(cx, cy, float(dd) / 2 - 1, mixColor(red, white, 0.35), red)
     else: disc(cx, cy, float(dd) / 2 - 1, red)
     let k = float(dd) * 0.28
     let t = max(2.0, float(dp(2)))
-    if est.aux == 1: thickLine(cx, cy - k, cx, cy + k, t, white)
-    else: thickLine(cx - k, cy, cx + k, cy, t, white)
+    if est.aux == 1: thickLine(cx, cy - k, cx, cy + k, t, badgeInk(red))
+    else: thickLine(cx - k, cy, cx + k, cy, t, badgeInk(red))
     x += dd + dp(10)
   if glyph.len > 0: rowGlyph(r, x, glyph, tint, pressed, ink)
   if picture != nil and picture.w > 0:
@@ -3652,13 +3653,13 @@ proc rowOf(named, title, detail, subtitle, glyph, key, count: string; accessory:
   if editing:
     if est.aux == 1:
       # (Delete: a red button at the row's end)
-      let red = if gloss: color(204, 30, 30) else: color(235, 60, 50)
+      let red = if gloss: color(204, 30, 30) else: schemeOr(th.bad, color(235, 60, 50))
       if gloss:
         roundRect(delR, float(dp(5)), red)
         glossTopShade(delR, float(dp(5)), [60])
       else: roundRect(delR, float(delR.h) / 2, red)
       text(delR.x + (delR.w - textWidth(tr("Delete"), delSt)) div 2, delR.y + (delR.h - lineHeight(delSt)) div 2,
-           tr("Delete"), white, delSt)
+           tr("Delete"), badgeInk(red), delSt)
       endX = delR.x - dp(8)
     elif reorder:
       # (the grip: three lines to hold the row by)
@@ -4335,7 +4336,7 @@ proc settingLink*(title: string; detail = ""; glyph = nfChevronRight;
     rowChevron(r.x + r.w - pad - dp(4), r.y + r.h div 2,
                if c.lit: white elif glossLook(): color(123, 123, 123) else: th.gray)
   else:
-    text(c.ctl.x + c.ctl.w - gw, r.y + (r.h - FontH) div 2, glyph, if c.lit: white else: secondaryText())
+    text(c.ctl.x + c.ctl.w - gw, r.y + (r.h - FontH) div 2, (if glyph == nfChevronRight: inWay(glyph) else: glyph), if c.lit: white else: secondaryText())
   if c.hit.focused: focusDots(inset(r, 2))
   if accessOn:
     accessNode(arButton, title, id = id, r = r, states = accessStates(enabled), help = tr(detail))
@@ -4652,7 +4653,7 @@ proc appearanceRows(): bool =
     except CatchableError:
       fontFileError = fontFilePath.extractFilenameOf & ": not a font we read"
   if fontFileError.len > 0:
-    label(fontFileError, color = color(160, 0, 0))
+    label(fontFileError, color = readsHere(badColor()))
 
 # ---- a shelf of cards ----------------------------------------------------------------------------
 
@@ -4927,8 +4928,8 @@ type RoundKind* = enum
 
 proc roundColor(kind: RoundKind): Color =
   case kind
-  of rkAdd: color(4, 143, 1)
-  of rkRemove: color(189, 20, 33)
+  of rkAdd: schemeOr(th.good, color(4, 143, 1))
+  of rkRemove: schemeOr(th.bad, color(189, 20, 33))
   of rkDetail: glossTint(color(36, 112, 216))
   of rkInfo: accentColor()
 
@@ -5344,8 +5345,8 @@ proc appIcon*(glyph, label: string; tint = Color(); badge = ""; picture: Bitmap 
       roundRect(rect(br.x, br.y + 1, br.w, br.h), float(bh) / 2, withAlpha(black, 80))
       roundRect(br, float(bh) / 2, white)
       tintedFace(inset(br, max(1, dp(2))), color(200, 0, 0), radius = float(bh) / 2 - 2)
-    else: roundRect(br, float(bh) / 2, badColor())
-    text(br.x + (br.w - textWidth(badge, bst)) div 2, br.y + (bh - lineHeight(bst)) div 2, badge, white, bst)
+    else: roundRect(br, float(bh) / 2, badgeColor())
+    text(br.x + (br.w - textWidth(badge, bst)) div 2, br.y + (bh - lineHeight(bst)) div 2, badge, if gloss: white else: badgeInk(), bst)
   let l = ellipsizeKept(tr(label), w, lst)
   let lw = textWidth(l[], lst)
   let lr = rect(r.x + (w - lw) div 2, ic.y + d + dp(4), lw, lineHeight(lst))
@@ -5683,8 +5684,8 @@ proc bigButton*(label: string; tone = btGray; enabled = true; key = ""): bool =
   else:
     buttonFace(r, hit.down)
     ink = if enabled: (case tone
-                       of btGreen: readsOn(color(0, 128, 0), th.face)
-                       of btRed: readsOn(color(170, 0, 0), th.face)
+                       of btGreen: readsOn(schemeOr(th.good, color(0, 128, 0)), th.face)
+                       of btRed: readsOn(schemeOr(th.bad, color(170, 0, 0)), th.face)
                        of btBlue: th.select
                        of btGray: th.text)
           else: th.gray
@@ -5729,7 +5730,7 @@ proc vslider*(v: var int; lo, hi: int; h = 0; label = ""; enabled = true;
       nv -= ui.wheel * max(1, span div 20)
     if hit.focused and canInput():
       let big = max(1, span div 10)
-      case ui.key
+      case wayKey()
       of KeyUp, KeyRight: (inc nv; ui.keyUsed = true)
       of KeyDown, KeyLeft: (dec nv; ui.keyUsed = true)
       of KeyPageUp: (nv += big; ui.keyUsed = true)
@@ -5844,7 +5845,7 @@ proc ratingStars*(v: var int; stars = 5; size = 0; enabled = true): bool {.disca
       nv = if not starsPress.dragged and k == starsPress.was: 0 else: k
     if not ui.mouseDown: starsPress.id = Id(0)
     if hit.focused and canInput():
-      case ui.key
+      case wayKey()
       of KeyLeft, KeyDown: (dec nv; ui.keyUsed = true)
       of KeyRight, KeyUp: (inc nv; ui.keyUsed = true)
       of KeyHome: (nv = 0; ui.keyUsed = true)
@@ -5983,12 +5984,12 @@ proc editRowFace(r: Rect; title, detail, subtitle, glyph: string; tint: Color; p
       drawLabel(dr.x + (dr.w - lw) div 2, ly - 1, tr("Delete"), withAlpha(black, 102), st)
       drawLabel(dr.x + (dr.w - lw) div 2, ly, tr("Delete"), white, st)
     else:
-      let red = color(200, 30, 40)
+      let red = schemeOr(th.bad, color(200, 30, 40))
       if glassLook(): roundRect(dr, float(dp(8)), if delDown: mixColor(red, black, 0.2) else: red)
       else: buttonFace(dr, delDown, 1)
       let lw = labelWidth(tr("Delete"), st)
       drawLabel(dr.x + (dr.w - lw) div 2, dr.y + (dr.h - FontH) div 2, tr("Delete"),
-                if glassLook(): white else: red, st)
+                if glassLook(): badgeInk(red) else: red, st)
   elif detail.len > 0:
     let dw = textAtEnd(endX, r.y + (r.h - FontH) div 2, detail, max(dp(30), (endX - x) div 2), link)
     endX -= dw + dp(10)
@@ -6011,7 +6012,8 @@ proc editRow*(title: string; index: int; detail = ""; subtitle = ""; glyph = "";
   ## deleted --, a grip at its end to drag it up or down the list (the rows round it make way;
   ## let go, it is to be moved there). `index`: its place in the list, 0 at the top -- the rows
   ## in the order they are, one `editRow` each. It returns what was done (`RowEdit`): the app
-  ## deletes or moves the row in its list. With the focus: Delete deletes, Alt+Up and Alt+Down
+  ## deletes or moves the row in its list -- after the loop that draws them: a list changed while `for`
+  ## goes through it ends the app. With the focus: Delete deletes, Alt+Up and Alt+Down
   ## move it. `deletable`, `movable`: its minus, its grip. Gloss: iOS 6's -- the shining red
   ## minus, the red Delete, the gray grip lines; the other looks their own.
   let two = subtitle.len > 0
@@ -6250,8 +6252,8 @@ proc coverFlow*(covers: openArray[Bitmap]; sel: var int; titles: openArray[strin
     fs.vel = 0
   if hit.focused and canInput():
     ui.takesEnter = true
-    if keyHit(KeyLeft): sel = max(0, sel - 1)
-    elif keyHit(KeyRight): sel = min(n - 1, sel + 1)
+    if keyHit(wayKey(KeyLeft)): sel = max(0, sel - 1)
+    elif keyHit(wayKey(KeyRight)): sel = min(n - 1, sel + 1)
     elif keyHit(KeyHome): sel = 0
     elif keyHit(KeyEnd): sel = n - 1
     elif keyHit(KeyEnter): result = sel

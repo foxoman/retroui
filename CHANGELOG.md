@@ -1,5 +1,98 @@
 # Changes
 
+## 0.99.60
+
+Faults that stayed hidden for long were hidden for one reason: nothing looked for their kind. This release has a check for each kind, over the
+whole kit, and what the checks found.
+
+**What was not drawn, or drawn wrongly**
+
+- **A change could be missed.** A frame's commands are told apart by a number each; two commands one bit apart could have the same number, and the
+  change was not shown: a step of a fade, a picture's last digit of size, a shape and its mirror image, two colors of a gradient changed at once. Each value has
+  its own bits now. `tests/test_cmdhash.nim` changes every field of every kind of command by one bit and looks.
+- **An icon set anew under its name** (`setPixelIcon`) showed the old one until the app ended, by the processor and the graphics card.
+- **A picture drawn turned, bent or at another size by the processor** had a dark line round what is clear in it, and its second pixel where the first should be;
+  **drawn smaller it was jagged**, where the graphics card's was smooth. Both draw the same picture now, and are held to it.
+- Glass over a turned picture that changed kept the old one behind it. A smoothed picture's changed part reached a pixel short.
+- A list scrolled in the frame after a theme changed could keep rows of the old colors.
+- A panel kept at its end (a chat, a log) was laid out twice when its words grew.
+
+**Right to left**
+
+- **Some controls were turned twice**: the shelves, the side menu, the pages (`pageSwipe`, `pageView`), a dashboard's cards, the navigation page and
+  the sidebar's swipe stood, or came in, from the wrong side, and what a grid of cells said was in sight was the other half.
+- **What is read from its left in Arabic too** stays so: a phone number or a card number in `maskedEdit`, code in `codeEdit` with its caret, its selection and its
+  pop-ups, a `canvas2d` with what is pressed in it (by the graphics card it was turned).
+- **The arrow keys go the way the picture does** everywhere: sliders, tabs, radio buttons, menus, the pie menu, calendars, trees, photo strips. `wayKey()` gives them
+  to a control of your own; a text box keeps `ui.key`.
+- **Arrows drawn as letters** point the other way: a pager's, a path bar's, Back, a wizard's steps, a carousel's. `inWay(glyph)` for your own.
+- `nodeRect`, `nodeAt` and the driving port's places are the screen's own, right to left too: they were the other side's. A test that turned them back by hand
+  stops doing so.
+
+**The card or the processor, by itself**
+
+- On Linux and the BSDs the kit draws with the graphics card where there is one, and **now watches how it goes**: a card whose frames come late again and
+  again -- a driver that draws with the processor in truth, a screen shared over the network -- is tried against the processor for less than a second,
+  and the faster of the two draws from then on. The app remembers it for its next starts, and tries the card again after a while. `RETRO_GPU_WATCH=0` or
+  `setGpuWatch(false)` turns it off; `setGpuMode(gmGpu)` and `gmCpu` still mean what they say.
+- Going from the card to the processor and back in one window left two buffers and a program behind on the card, each time.
+
+**Anything the system can answer, by its name**: `import retroui/anyapi`
+
+- Linux: any service on the bus. `busGet("org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
+  "org.freedesktop.UPower.Device.Percentage")`; `busCall`, `busSet`, and `busListen` for what it says by itself. The types are taken from the service's
+  own description.
+- Windows: anything made for scripts (`comObject("Shell.Application").comCall("MinimizeAll")`), the hardware and the system in WMI's words
+  (`wmi("SELECT Name, NumberOfCores FROM Win32_Processor")`), the registry (`registryGet`).
+- A web page: anything of the browser's. `jsGet("navigator.hardwareConcurrency")`, `jsCall`, `jsSet`, `jsAsk` for what answers later, `jsListen`
+  for its events. No `eval`: a page that forbids it has them too.
+- Android: what the system calls back. `javaListener("android.hardware.SensorEventListener", heard)` is an object to hand to Java, `javaReceive(action, heard)` hears a
+  broadcast. (What it is asked was there: `javaStatic`, `javaCall`.) Tried on Android 11.
+- macOS, iOS: `appleListen("NSWorkspaceDidWakeNotification", heard, acWorkspace)`.
+- Each compiles everywhere and answers null, with `apiError()` saying why, where it does not belong.
+
+**What an app does at rest**
+
+- **`trayIcon` where there is no tray** -- GNOME as it comes -- asked the desktop for one over the bus in every frame. It asks again every ten seconds now, and
+  nothing is copied while the icon stays as it is.
+- **Notifications planned ahead** (`notifyAt`) were copied in every frame, their words with them.
+- `tests/test_restall.nim` sets everything of the kit's that works each frame unasked going, leaves it to rest and counts, each by itself.
+
+**From 0.99.59's runs on GitHub**
+
+- A program that ended by an exception while Vulkan's pipelines were still being made could crash on its way out: the thread read a list Nim had
+  already let go of.
+- `retroui/media` builds for iPhones again beside apps that have a `Time` of their own.
+- What failed there otherwise was the tests' own: the hour of the day (an alarm rang), pipelines not made yet, a socket asked for on Windows.
+
+**Themes reach further**
+
+- Every control was drawn in two schemes with no color of one in the other: what stayed the same is a color no theme reached. An **error written in dark
+  red on a dark window** (the assistant's, the file dialogs', the font picker's, the print view's, a form's), a link in a grid in 1995's blue on a dark field, a
+  toast's icon: they are the scheme's now, and read on it.
+- **Counts, dots and Delete buttons take the scheme's own red** where it names one (`Theme.bad`), their words white or black, whichever reads: `badge`,
+  `badgeDot`, the badges of `bottomNav`, `navRail` and the app icons, a row's Delete, round and big buttons. `schemeOr(ui.theme.bad, myRed)`, `badgeColor()` and
+  `badgeInk()` do the same for a control of your own.
+- **`chartPalette`** is every chart's colors that names none of its own, **`codeColors`** those of the words in every code box: set once beside the app's theme.
+- Gloss's progress bar goes by the scheme's hue, as the rest of Gloss does.
+
+**Speed, memory, size** (against 0.99.59, in turns on one machine)
+
+- Memory is the same, and so are most scenes' frames, though each change is told apart more surely. A photo drawn smaller by the processor costs a fifth of a
+  millisecond a frame more, 2,000 turned sprites with soft edges a quarter more: the price of the picture the graphics card draws.
+- The smallest program (`retrokit tiny`) is 4 KB bigger, 7 with the graphics card's drawing (1,467,512 bytes; its budget is 1,470,000 now):
+  pictures made smaller are smooth there too.
+- A photo's opaque pixels are put down without reading what is under them.
+- The first scroll after a frame drawn whole -- an app's start, a changed theme, a sized window -- moves the list's pixels as the ones after it do.
+  It drew the whole list again.
+
+**The checks behind it**, in the repository and in CI
+
+- `tests/test_scenes.nim`: random pictures, frame after frame: what is drawn in part is what is drawn whole, the graphics card's what the processor
+  draws, right to left the mirror of left to right. The nightly run draws twenty histories nobody has seen, by OpenGL and by Vulkan.
+- `SHOTS_PARTS`, `SHOTS_BOTH`, `SHOTS_SCHEMES` of tools/shots.nim: each of the guide's examples tried in every look, both ways, and in two schemes.
+- `tests/test_cmdhash.nim`, `tests/test_v09960.nim`, `tests/test_anyapi.nim`.
+
 ## 0.99.59
 
 What one system had and another had not; what an app does when the system says no; and copies nobody wrote, gone.

@@ -45,11 +45,18 @@ type
     clShell = "Shell"
 
   TokKind = enum tkText, tkKeyword, tkType, tkString, tkComment, tkNumber, tkPragma
+  CodeWord* = enum
+    ## (0.99.60) The kinds of word a code box colours (`codeColors`), in `TokKind`'s order.
+    cwKeyword, cwType, cwString, cwComment, cwNumber, cwPragma
 
   CodeMemo = object
     undo, redo: seq[tuple[s: string; caret: int]]
     lastEdit: int
     dragging: bool
+
+var codeColors*: array[CodeWord, Color]
+  ## (0.99.60) The colours of code, every code box's: `codeColors[cwComment] = color(120, 130, 140)`, set once beside the
+  ## app's theme. One left out (alpha 0) is the kit's own, fitted to a light or a dark field.
 
 const
   nimWords = ["addr", "and", "as", "asm", "bind", "block", "break", "case", "cast",
@@ -180,6 +187,7 @@ proc tokens(line: string; lang: CodeLang; inBlock: var bool):
     inc i
 
 proc tokColor(k: TokKind; dark: bool): Color =
+  if k != tkText and codeColors[CodeWord(ord(k) - 1)].a != 0: return codeColors[CodeWord(ord(k) - 1)]
   if dark:
     case k
     of tkKeyword: color(110, 170, 255)
@@ -297,6 +305,9 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
       lspViews[id] = LspView(dirty: true, asked: -1, hoverAsked: -1)
     lv = move(lspViews[id])
   let lspRowH = lh + dp(2)
+  # (0.99.60: code reads left to right in every interface, the mouse in it too -- its words, each drawn in its color, came
+  # one before the other right to left; the scroll bar stays on the interface's side)
+  beginKeepSides(inner)
   let onPopup = server != nil and lv.open and lv.popup.w > 0 and mouseIn(lv.popup)
 
   template caretLine(): int = lineOfPos(starts, st.caret)
@@ -618,7 +629,7 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
   let caretAt = caretMoved.getOrDefault(id, ui.now)
   let maxY = max(0, starts.len * lh - inner.h + lh div 2)
   # (0.99.48: the wheel glides, a touch pad's fingers are followed, as in every list)
-  scrollWheel(id, st.scrollY, maxY, r, 3 * lh)
+  scrollWheel(id, st.scrollY, maxY, (if ui.rtl: rect(r.x - sb, r.y, r.w, r.h) else: r), 3 * lh)     # (the bar beside it)
   scrollTick(id, st.scrollY, maxY)
   if moved:
     if ck * lh < st.scrollY: st.scrollY = ck * lh
@@ -628,8 +639,11 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
     if cx > st.scrollX + viewW - cw: st.scrollX = cx - viewW + viewW div 4
   st.scrollY = clamp(st.scrollY, 0, maxY)
 
+  endKeepSides()
+
   # draw: the field, the gutter, the lines in their colors
   let face = beginView(r, th.field)
+  beginKeepSides(inner)
   let gutterBg = mixColor(th.field, th.face, 0.5)
   if lineNumbers: fill(rect(inner.x, inner.y, gutter - dp(4), inner.h), gutterBg)
   let a0 = min(st.caret, st.anchor)
@@ -703,9 +717,9 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
         let sx = x0 + textWidth(ln[0 ..< c0], mono)
         let sw = max(cw, textWidth(ln[c0 ..< c1], mono))
         let wc = case d.severity
-                 of lsError: color(220, 40, 40)
-                 of lsWarning: color(200, 140, 0)
-                 else: color(40, 110, 220)
+                 of lsError: schemeOr(th.bad, color(220, 40, 40))
+                 of lsWarning: schemeOr(th.warn, color(200, 140, 0))
+                 else: schemeOr(th.info, color(40, 110, 220))
         let wy = y + lh - max(2, dp(3))
         var i = 0
         while i < sw:
@@ -720,6 +734,8 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
                    rect(textX, inner.y, viewW + dp(4), inner.h), th.fieldText, th.field, mono)
     popClip()
   popClip()
+  let caretX = globalX(textX - st.scrollX + xOfPos(st.caret))
+  endKeepSides()
   endView(face)
   # (it blinks a while after it last moved, then stays: no frames for an editor nobody types in,
   # as a text box's, 0.97)
@@ -727,8 +743,7 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
     wakeInShown(r, min(530 - ui.now mod 530, CaretBlinkFor - (ui.now - caretAt)), "a caret blinking")
   if focused and keyboardSees: noteTextAround(s, st.caret, st.anchor)
   if focused:
-    noteTextCaret(rect(globalX(textX - st.scrollX + xOfPos(st.caret)),
-                       inner.y + ck * lh - st.scrollY, 1, lh))
+    noteTextCaret(rect(caretX, inner.y + ck * lh - st.scrollY, 1, lh))
 
   # the scroll bar
   var sy = st.scrollY
@@ -740,6 +755,8 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
                        states = (if readOnly: {asReadOnly} else: {}) + {asMultiLine})
   if server != nil:
     # (0.99.35) the completion list under the caret
+    beginKeepSides(inner)
+    let off = if mirrorW > 0: mirrorW - 2 * inner.x - inner.w else: 0     # (the window's left edge, from here)
     lv.popup = Rect()
     if lv.open and lv.shown.len > 0:
       let rows = min(8, lv.shown.len)
@@ -754,7 +771,7 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
       let cx = textX - st.scrollX + xOfPos(st.caret)
       var py = inner.y + (ck + 1) * lh - st.scrollY
       if py + rows * lspRowH > ui.h: py = inner.y + ck * lh - st.scrollY - rows * lspRowH
-      let pr = rect(clamp(cx - dp(4), 0, max(0, ui.w - pw)), py, pw, rows * lspRowH + 2)
+      let pr = rect(clamp(cx - dp(4), -off, max(0, ui.w - pw) - off), py, pw, rows * lspRowH + 2)
       lv.popup = pr
       pushLayer(LayerPopup)
       fill(rect(pr.x + 3, pr.y + 3, pr.w, pr.h), withAlpha(color(0, 0, 0), 60))
@@ -805,7 +822,7 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
             if tl.len >= 14: break
           var tw = 0
           for line in tl: tw = max(tw, textWidth(line))
-          let tr0 = rect(clamp(ui.mx + dp(8), 0, max(0, ui.w - tw - dp(14))), ui.my + dp(18),
+          let tr0 = rect(clamp(ui.mx + dp(8), -off, max(0, ui.w - tw - dp(14)) - off), ui.my + dp(18),
                          tw + dp(12), tl.len * FontH + dp(8))
           pushLayer(LayerPopup)
           fill(rect(tr0.x + 2, tr0.y + 2, tr0.w, tr0.h), withAlpha(color(0, 0, 0), 50))
@@ -814,6 +831,7 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
           for i, line in tl: text(tr0.x + dp(6), tr0.y + dp(4) + i * FontH, line, th.fieldText)
           popLayer()
     else: lv.mx = -1
+    endKeepSides()
     lspViews[id] = move(lv)
   state(id) = st
   memos[id] = memo

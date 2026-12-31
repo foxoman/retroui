@@ -6,6 +6,8 @@ name: Nightly
 #               too: tests/lsan.supp names the few that are not the kit's), in four parts
 #   threads     (0.99.29) the tests whose work runs on threads under
 #               ThreadSanitizer: what two threads touch at once
+#   scenes      random pictures frame after frame, twenty new histories a
+#               night, and every control tried on the graphics card
 #   fuzz        the mutation fuzzers, long runs, under the sanitizers
 #   libfuzzer   every reader of what comes from outside under libFuzzer
 #               (tests/fuzz/libfuzz.sh): coverage-guided, four minutes a
@@ -123,7 +125,7 @@ jobs:
       - name: Under --mm:atomicArc (Nim 3 keeps it alone, with no cycle collector)
         run: |
           for t in test_v09915 test_noalloc test_widgets test_v09914 test_framereport; do
-            fl=""; [ $t = test_noalloc ] && fl="-d:nimAllocStats -d:nimOrcStats"
+            fl=""; case $t in test_noalloc|test_restall) true;; *) false;; esac && fl="-d:nimAllocStats -d:nimOrcStats"
             nim c -r --mm:atomicArc $fl --hints:off --warnings:off -d:useMalloc tests/$t.nim
           done
       - name: Under --mm:arc nothing lost -- a cycle would be (Valgrind)
@@ -249,6 +251,40 @@ jobs:
         with:
           name: soak-${{ matrix.app }}
           path: build/soak/
+
+  scenes:
+    # (0.99.60) random pictures, frame after frame (tests/test_scenes.nim), twenty histories nobody has seen before each
+    # night: drawn in part as drawn whole, by the graphics card as by the processor -- OpenGL, then Vulkan --; and every
+    # control of the guide tried by the graphics card in every look, both ways
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      RETRO_GPU: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/nim
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+      - name: Mesa's EGL and its Vulkan on the CPU
+        run: sh tools/apt.sh libegl1 libgles2 libegl-mesa0 libvulkan1 mesa-vulkan-drivers
+      - name: Random histories, OpenGL and the processor, then Vulkan
+        run: |
+          mkdir -p build
+          nim c -d:release --hints:off --warnings:off -o:build/scenes tests/test_scenes.nim
+          export SCENES_FROM=$((GITHUB_RUN_NUMBER * 20)) SCENES_COUNT=$((GITHUB_RUN_NUMBER * 20 + 19))
+          bad=0
+          build/scenes || bad=1
+          RETRO_TEST_GPU_API=vulkan SCENES_ONLY=gpu build/scenes || bad=1
+          exit $bad
+      - name: Every control tried, drawn by the graphics card, and pressed both ways
+        if: ${{ !cancelled() }}
+        run: |
+          nim c -d:release --hints:off --warnings:off -o:build/shots tools/shots.nim
+          bad=0
+          SHOTS_PARTS=build/looks-parts.tsv SHOTS_PARTS_GPU=1 build/shots || bad=1
+          # (and each pressed, left to right and right to left: the same thing happens)
+          RETRO_GPU=cpu SHOTS_BOTH=build/looks-both.tsv build/shots || bad=1
+          exit $bad
 
   faults:
     # (0.99.59) the apps with the system failing under them (tools/faults.sh, tests/faults/faults.c): no thread to

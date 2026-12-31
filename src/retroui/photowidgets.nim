@@ -1763,7 +1763,7 @@ proc colorPickerDialog*(open: var bool; title: string; c: var uint32;
         inkRow("Y:", yy)
         inkRow("K:", kk)
         if not inGamut(pickerColor(p)):
-          label("! Cannot print", color = color(170, 0, 0))
+          label("! Cannot print", color = readsHere(badColor()))
           tooltip("Out of the inks' gamut: it prints as the color beside it")
           let pr = place(dp(40), dp(14))
           fill(pr, colorOf(proofOf(pickerColor(p))))
@@ -2292,7 +2292,7 @@ proc brushGrid*(tips: seq[BrushTip]; sel: var int; w: int; cell = 0): tuple[chan
       sel = i
       if ui.clicks >= 2: result.activated = true
   if hit.focused and canInput() and not ui.keyUsed:
-    case ui.key
+    case wayKey()
     of KeyLeft: sel = max(0, sel - 1); result.changed = true; ui.keyUsed = true
     of KeyRight: sel = min(tips.high, sel + 1); result.changed = true; ui.keyUsed = true
     of KeyUp: sel = max(0, sel - cols); result.changed = true; ui.keyUsed = true

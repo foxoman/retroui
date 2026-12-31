@@ -3,6 +3,19 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.60 (any call of the system's by name, right to left, themes that reach further)
+
+- **Anything the kit has no call for**: `import retroui/anyapi`. `busGet`, `busCall`, `busSet`, `busListen` (Linux, D-Bus), `comObject` with `comCall`, `comGet`,
+  `comSet`, `comItems`, and `wmi`, `registryGet` (Windows), `jsGet`, `jsCall`, `jsSet`, `jsAsk`, `jsListen` (a page), `javaListener`, `javaReceive` (Android, what
+  Java calls back), `appleListen` (macOS, iOS). JSON comes back, null where there is none, `apiError()` says why. Drop a `dbus-send`, `powershell` or
+  `reg query` run through `osproc`, and Java written only to be a listener.
+- **Right to left, turn nothing by hand**: shelves, side menu, pages, `visibleCells`, `nodeRect` and `nodeAt` are right by themselves now; drop an
+  `if ui.rtl` round them. In a control of your own: `wayKey()` for the arrow keys (not in a text box), `inWay(glyph)` for an arrow drawn as a letter.
+- **A theme reaches all of it**: `badge`, `badgeDot` and the bars' counts take `Theme.bad`; `chartPalette`, `codeColors` for every chart and code box;
+  `schemeOr(ui.theme.bad, myRed)`, `badgeColor()`, `badgeInk()` in your own. An error is written in `readsHere(badColor())`, never in a fixed dark red.
+- **Card or processor**: leave `gpu` alone. On Linux the kit finds the faster by itself; `RETRO_GPU_WATCH=0` to measure one.
+- A picture drawn smaller is smooth by the processor too: drop a copy made smaller only for that.
+
 ## 0.99.59 (more systems, a system that says no, faster Arabic)
 
 - **`share` always answers**: the kit's own sheet where the system has none (Linux, Firefox). A fallback of yours (`if not share(...): putClipboardText(...)`)

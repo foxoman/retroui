@@ -137,6 +137,8 @@ if button("&Calculate BMI", isDefault = true, accent = true,
 | the glass material | `glassMaterial(r, radius, accent, show)`: a dark frosted card that is mostly itself -- body, a band of light, the accent's glow from its foot, a grain fixed to its pixels, a hairline rim, squircle corners; `gsClear`, `gsFrosted`, `gsSolid`. Its numbers: `glassRecipeDark`, `glassRecipeLight` (`GlassRecipe`: `body`, `band`, `glow`, `glowReach`, `grainLow`/`grainHigh`, `rim` (five stops, upper left to lower right), `rimWidth`, `radius`, `squircle`, `clearShows`, `frostedShows`, `blur`, `shadow`). `materialCard(accent): ...` a card of it in the layout; `onMaterial(accent): ...` the controls on a pane of your own (see-through faces, the chosen part in the accent); `materialValue` and `materialLabel` its words. With the glass effect the Glass look's cards, groups, sheets, menus and bars are made of it. |
 | a kind of control, your way | `ControlStyle` -- `face`, `hover`, `pressed`, `selected` (`Paint`: `paint(c)` or `paint(top, foot)`), `knob`, `ink`, `selectedInk`, `border`, `borderWidth`, `radius` (999: a capsule), `shadow`, `text` -- in `buttonStyle`, `segmentStyle`, `switchStyle`, `sliderStyle` for the whole app, or `styled(buttonStyle, pill): ...` for a block. The keys, the focus and screen readers stay the kit's. |
 | a slider and a switch in your colors, the look's own drawing kept | `sliderStyle = ControlStyle(keepLook: true, face: paint(track), selected: paint(accent), knob: paint(c))`, `switchStyle` the same (0.99.51): its shapes, how it moves, the glass its knob swells into while it is held; what you leave unset is the look's |
+| every chart, every code box | `chartPalette = @[...]`, `codeColors[cwComment] = c` (0.99.60): set once beside the theme; empty, the look's own |
+| a red or a green of your own that a scheme can still say | `schemeOr(ui.theme.bad, color(200, 30, 40))`; a count's colour and its words': `badgeColor()`, `badgeInk()` (0.99.60) |
 | every kind of control, your way, from a few colors | `styleAll(accent, face, line, ink, muted, radius, bold)` at each frame's start, after `schemePair` (0.99.43) -- light and dark follow the scheme; then any kind alone: `fieldStyle`, `checkStyle`, `toolStyle`, `linkStyle`, `chipStyle`, `cardStyle` (cards, stat tiles, table groups), `tabStyle`, `listStyle`, `menuStyle`, `progressStyle`, `bubbleStyle`, `sheetStyle`, `tipStyle`, `scrollStyle`; `styleNone()` the look's again |
 | the phone controls | `MobileStyle` (below) |
 | the focus ring | `focusRing = false`: 3.1's dotted rectangle alone |
@@ -331,7 +333,7 @@ What a control of your own owes its user:
 | a container of yours | `nodeBegin(nkGroup, 0, r)` ... `nodeEnd()` round it: the arrow keys move inside it before they leave it (`arrowFocus`), the inspector times it |
 | every screen | `dp()` for your own sizes; sizes from `lineHeight()` and `textWidth()` so it grows with the text |
 | every scheme | colours from `ui.theme` and the state colours, never fixed ones |
-| right to left | `ui.rtl`: mirror what has a direction (an arrow, a progress) |
+| right to left | nothing to turn: the whole frame is mirrored, and the pointer with it. An arrow drawn as a letter: `inWay(glyph)`; the arrow keys as the window reads: `wayKey()` in place of `ui.key`; what keeps its sides (a map, a code): `unmirrored(r)` |
 
 `control(id, r, role, label, value)` does the first lines in one: the
 pointer, a click or a tap, Tab's order, Space and Enter (while it has the

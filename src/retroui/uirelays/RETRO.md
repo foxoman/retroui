@@ -207,6 +207,8 @@ is in `docs/uirelays-pr.md`.
   window is made: it reads the locale's whole Compose table (`needInputMethod`).
 - iOS (0.99.59): a file another app opened or shared with this one is taken over into the app's own folder as it comes
   (`uirelays_take_file`), and given from there.
+- `dbus.nim` (0.99.60): a length longer than what is left of a message is none (`length`): on a computer of 32 bits one past
+  2 GB ended the program as it was read.
 - `there.nim` (0.99.59): `isThere`, a file, a socket or a device at a path: the message bus's socket (`dbus.nim`) and the screen's card
   (`fb_driver.nim`) were asked for with `fileExists`, which is false for both.
 - Android (0.99.59): a file of the package's assets/ mapped where it lies, one that is deflated copied out once for each

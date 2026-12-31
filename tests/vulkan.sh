@@ -17,6 +17,7 @@ set -u
 out=build/vulkan
 mkdir -p "$out"
 VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation; export VK_INSTANCE_LAYERS
+SCENES_ONLY=gpu; export SCENES_ONLY       # (0.99.60: tests/test_scenes.nim, Vulkan's frames alone: the processor's are its own run's)
 failed=0
 
 make() {     # make TEST: built, once
@@ -50,15 +51,15 @@ if [ $# -gt 0 ]; then
 else
   straight="test_vkupload test_vkpixels test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911
     test_v09912 test_v09914 test_v09915 test_dialfixes test_v09916 test_under test_canvasgpu test_gpubackends test_mesh
-    test_effects test_gpupicture test_vkpasses"
+    test_effects test_gpupicture test_vkpasses test_scenes"
   # (0.99.12: the frame drawn upright, as a window's image is drawn straight -- the passes told so --: the
   # same pixels)
   upright="test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09914 test_v09915 test_v09916
-    test_effects test_gpupicture"
+    test_effects test_gpupicture test_scenes"
   # (0.99.25: drawn turned -- Android's pre-rotation -- a quarter, a half, three quarters: the same pixels
   # read back)
   turned="test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09916 test_vkpixels test_effects
-    test_gpupicture"
+    test_gpupicture test_scenes"
 fi
 for t in $straight; do try straight "$t"; done
 for t in $upright; do try upright "$t" RETRO_VULKAN_UPRIGHT=1; done

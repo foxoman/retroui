@@ -134,20 +134,26 @@ proc nodeLine*(n: AccessNode): string =
   if n.value.len > 0: result.add " = " & n.value
 
 proc logical(n: AccessNode): Rect =
-  ## (a node's place in the window's logical pixels, as it is drawn)
+  ## (a node's place in the layout, for what is drawn over it: right to left it goes across with the rest)
   let z = max(1, zoom)
   var x = n.x div z
   let w = n.w div z
   if ui.rtl: x = ui.w - x - w
   rect(x, n.y div z, w, n.h div z)
 
+proc nodeRect*(n: AccessNode): Rect =
+  ## A node's place in the window's logical pixels, as it is on the screen (where a click goes) -- right to left too:
+  ## until 0.99.60 it was on the other side there.
+  let z = max(1, zoom)
+  rect(n.x div z, n.y div z, n.w div z, n.h div z)
+
 proc nodeAt*(tree: openArray[AccessNode]; x, y: int): int =
-  ## The control at `x`, `y` (logical pixels): the smallest one there, the
+  ## The control at `x`, `y` (the window's logical pixels, as `nodeRect`): the smallest one there, the
   ## window itself when none; -1 for an empty tree.
   result = if tree.len > 0: 0 else: -1
   var best = high(int)
   for i in 1 ..< tree.len:
-    let r = logical(tree[i])
+    let r = nodeRect(tree[i])
     if r.w > 0 and r.h > 0 and x >= r.x and y >= r.y and x < r.x + r.w and y < r.y + r.h:
       let area = r.w * r.h
       if area <= best:
@@ -273,7 +279,7 @@ proc inspectDraw() =
   pushLayer(LayerTip)
   pushClip(rect(0, 0, ui.w, ui.h))
   # what is under the mouse, and the focus, outlined in the app
-  let hot = nodeAt(tree, ui.mx, ui.my)
+  let hot = nodeAt(tree, (if ui.rtl: ui.w - 1 - ui.mx else: ui.mx), ui.my)
   var focusAt = -1
   for i, n in tree:
     if asFocused in n.states: focusAt = i
@@ -341,7 +347,7 @@ proc inspectDraw() =
   hotPlace = ("", 0)
   if hot >= 0:
     let n = tree[hot]
-    let r = logical(n)
+    let r = nodeRect(n)
     line("Under the mouse:", bold = true)
     line(nodeLine(n))
     line("id " & toHex(n.id, 8) & ", at " & $r.x & "," & $r.y & ", " & $r.w & " x " & $r.h,
@@ -446,9 +452,6 @@ proc findNode*(tree: openArray[AccessNode]; name: string; roles: set[AccessRole]
     if said != name: return findNode(tree, said, roles, nth)
   -1
 
-proc nodeRect*(n: AccessNode): Rect = logical(n)
-  ## A node's place in the window's logical pixels (where a click goes).
-
 proc frameText*(tree: openArray[AccessNode]; places = false): string =
   ## (0.99.34) A frame as text: a line a control, indented under what holds it -- its kind, its
   ## name, its value (`nodeLine`), its states in brackets (focused, checked, disabled, selected,
@@ -470,7 +473,7 @@ proc frameText*(tree: openArray[AccessNode]; places = false): string =
     if st.len > 0: result.add " [" & stateNames(st) & "]"
     if n.id in accessHiddenLast: result.add " (out of view)"
     if places:
-      let r = logical(n)
+      let r = nodeRect(n)
       result.add " @ " & $r.x & "," & $r.y & " " & $r.w & " x " & $r.h
     result.add '\n'
 

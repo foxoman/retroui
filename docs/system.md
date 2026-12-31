@@ -1099,10 +1099,44 @@ event is an .ics file the user's calendar app opens to save.
 
 ## Anything else: the system's own API
 
-`retroui/native` calls any C library, Java on Android, Objective-C on
-Apple systems and Win32, from Nim (see `docs/controls.md`, Native); in a
-web page `systemCall(name, arg)` reaches retro.js, and a page of your own
-can add calls (`Retro.boot({ imports })`).
+What no call above gives is asked of the system by its name, with nothing to declare (`import
+retroui/anyapi`, 0.99.60). The answer is a `JsonNode`, null where there is none, and `apiError()`
+says why; nothing raises, and each call compiles on every system.
+
+| System | What is asked | How |
+|---|---|---|
+| Linux, the BSDs | any service on the user's bus and the system's (D-Bus): the network, the power, the session, the desktop's portals | `busGet(service, path, "org.freedesktop.UPower.Device.Percentage")`, `busCall(service, path, "...Manager.Inhibit", ...)`, `busSet`; what it says by itself: `busListen` |
+| Windows | any program or part of Windows made for scripts (COM) | `comObject("Shell.Application")`, then `comCall`, `comGet`, `comSet`; an object it answers with: `comCallObj`, `comGetObj`; a list: `comItems` |
+| Windows | the hardware and the system in WMI's words; the registry | `wmi("SELECT Name, Size FROM Win32_DiskDrive")`, `registryGet(r"HKCU\Control Panel\Desktop", "WallPaper")` |
+| a web page | anything of the browser's | `jsGet("navigator.hardwareConcurrency")`, `jsCall("navigator.vibrate", 50)`, `jsSet`; what answers later: `jsAsk`; an event: `jsListen("window", "online", ...)` |
+| Android | any Java | `javaStatic`, `javaActivity`, `javaCall`, `javaNew`; what Java calls back: `javaListener("android.hardware.SensorEventListener", heard)`; a broadcast: `javaReceive(action, heard)` |
+| macOS, iOS | any Objective-C | `objcSend(ObjcId, objcClass("NSProcessInfo"), "processInfo")`; what is said to every app that listens: `appleListen("NSWorkspaceDidWakeNotification", heard, acWorkspace)` |
+| any | any C library | `nativeProc[proc (...) {.cdecl.}](nativeLib("libfoo.so"), "foo")` |
+
+```nim
+import retroui, retroui/anyapi
+
+# the laptop is closed, and opened again (systemd, Linux)
+busListen("org.freedesktop.login1", "/org/freedesktop/login1",
+          "org.freedesktop.login1.Manager.PrepareForSleep",
+          proc (a: JsonNode) = (if a[0].getBool: saveAll() else: refresh()))
+
+# the disks of a Windows computer
+for d in wmi("SELECT Model, Size FROM Win32_DiskDrive"):
+  echo d["Model"].getStr, " ", d["Size"].getStr
+
+# headphones pulled out of a phone
+javaReceive("android.media.AUDIO_BECOMING_NOISY", proc (extras: JsonNode) = pause())
+```
+
+The types a service on the bus wants are read from its own description, so `busCall(..., 5, "text")`
+is enough; where it takes a value of any type and wants one in particular, `busAs("u", %5)`. A call
+waits for its answer: most take less than a millisecond, one that starts a service or asks WMI
+longer -- those from a `job`. Listeners are called on the app's thread, as a frame begins. An
+abstract Java class (not an interface) cannot be made here: it is written in Java, in a package
+([packages.md](packages.md)). In a web page a path is walked, never run as code: a page that
+forbids `eval` has these too; `systemCall(name, arg)` still reaches calls a page of your own adds
+(`Retro.boot({ imports })`).
 
 ## A program in a terminal
 

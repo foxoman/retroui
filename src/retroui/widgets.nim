@@ -128,6 +128,15 @@ proc infoColor*(): Color =
   ## ... of "for your information" (`Theme.info`, else a blue).
   if th.info.a != 0: th.info elif onDark(): color(110, 176, 250) else: color(33, 110, 200)
 
+proc schemeOr*(named, own: Color): Color {.inline.} =
+  ## (0.99.60) A colour the scheme names -- `ui.theme.bad`, `ui.theme.good`... -- where it names it, else `own`: a red, a
+  ## green of a control's own that a scheme can still say.
+  if named.a != 0: named else: own
+
+proc badgeColor*(): Color =
+  ## (0.99.60) What a count and a dot for something new are drawn in: the scheme's `bad` where it names it, else red.
+  schemeOr(th.bad, color(220, 40, 40))
+
 proc goodBack*(): Color =
   ## The pale green behind text that says all is well: a cell, a strip
   ## (`Theme.goodBack`, else the window a fifth of the way to `goodColor`).
@@ -240,6 +249,10 @@ proc lumaOfColor*(c: Color): int =
   (int(c.r) * 77 + int(c.g) * 151 + int(c.b) * 28) shr 8
 
 proc contrastOf*(a, b: Color): float
+
+proc badgeInk*(on = badgeColor()): Color =
+  ## ... and the words on it: white, or nearly black where white is hard to read on it.
+  if contrastOf(color(255, 255, 255), on) >= 3.0: color(255, 255, 255) else: color(20, 20, 20)
 
 proc contrastInk*(bg, a, b: Color): Color =
   ## Of `a` and `b`, the one that shows better on `bg` -- and reads there: 3 to 1 at least, where one of
@@ -4942,7 +4955,7 @@ proc radio*(label: string; v: var int; value: int;
        ui.key in {KeyUp, KeyDown, KeyLeft, KeyRight}:
       let at = prevIds.find(id)
       if at >= 0 and prevIds.len > 1:
-        let d = if ui.key in {KeyUp, KeyLeft}: -1 else: 1
+        let d = if wayKey() in {KeyUp, KeyLeft}: -1 else: 1
         let to = (at + d + prevIds.len) mod prevIds.len
         ui.focus = prevIds[to]
         ui.focusMoved = ui.frameNo
@@ -7242,7 +7255,7 @@ proc slider*(v: var int; lo, hi: int; w = 0; ticks = -1;
       nv += ui.wheel * max(1, span div 20)        #  so scrolling a page never moves it)
     if hit.focused and canInput():
       let big = max(1, span div 10)
-      case ui.key
+      case wayKey()
       of KeyLeft, KeyDown: dec nv; ui.keyUsed = true
       of KeyRight, KeyUp: inc nv; ui.keyUsed = true
       of KeyPageDown: nv -= big; ui.keyUsed = true
@@ -7458,7 +7471,7 @@ proc progressFace(r: Rect; f: float; showText = true) =
       let bar = rect(r.x, r.y, max(r.h, done.w + 1), r.h)
       if glossLook():
         # (Gloss: the blue bar of its time, its top half shining)
-        tintedFace(bar, color(32, 116, 230), radius = glassRadius(r))
+        tintedFace(bar, glossTint(color(32, 116, 230)), radius = glassRadius(r))
       else: glassAccent(bar, glassRadius(r))
   else:
     fill(inner, th.field)
@@ -7969,8 +7982,8 @@ proc popupSlider*(v: var int; lo, hi: int; w = 0; unit = "%";
                        (ui.key == KeyUp and AltPressed in ui.mods and keyHit(KeyUp))):
       ui.popup = 0
     if canInput():
-      if keyHit(KeyLeft): dec nv
-      if keyHit(KeyRight): inc nv
+      if keyHit(wayKey(KeyLeft)): dec nv
+      if keyHit(wayKey(KeyRight)): inc nv
     if glassLook():
       # (0.99.46: in the newer looks their own panel and slider)
       dropFace(pr)
@@ -8343,7 +8356,7 @@ proc beginTabs*(sel: var int; labels: openArray[string]; sameHeight = false) =
       ui.focus = id
       ui.redraw = true
   if hit.focused and canInput() and not ui.keyUsed:
-    case ui.key
+    case wayKey()
     of KeyLeft:
       if sel > 0: dec sel
       ui.keyUsed = true
@@ -8604,7 +8617,7 @@ proc tabStrip*(labels: openArray[string]; sel: var int; glyphs: openArray[string
   let strip = rect(r.x, r.y, room + dp(2), r.h)
   if live and ui.focus == id and n > 0 and not ui.keyUsed:
     let before = sel
-    case ui.key
+    case wayKey()
     of KeyLeft: sel = max(0, sel - 1)
     of KeyRight: sel = min(n - 1, sel + 1)
     of KeyHome: sel = 0
@@ -9247,6 +9260,8 @@ proc beginPanel*(height = -1; key = ""; plain = false; scrollBy = 0) =
   pushFrame(rect(inner.x + Pad, inner.y + Pad - y + pull,
                  inner.w - 2 * Pad - (if over and not overlayBars(): SbW else: 0), inner.h - 2 * Pad))
 
+var panelEndAsked: Id      # (the panel asked to stay at its end this frame: `panelScrollTo`)
+
 proc endPanel*() =
   ## Ends a `beginPanel`.
   var ch = popFrame() + 2 * Pad
@@ -9323,6 +9338,12 @@ proc endPanel*() =
     st.aux = over
     ui.redraw = true
   elif scrollFine(id, y) != fineWas: ui.redraw = true
+  if st.aux2 != maxY:
+    st.aux2 = maxY
+    if panelEndAsked == id and st.scrollY != maxY:   # (it grew: `panelScrollTo`'s end is further on)
+      st.scrollY = maxY
+      ui.redraw = true
+  if panelEndAsked == id: panelEndAsked = Id(0)
   state(id) = st
 
 proc panelScrollBy*(dy: int) =
@@ -9343,6 +9364,12 @@ proc panelScrollTo*(y: int) =
   if panelStack.len == 0: return
   let id = panelStack[^1].id
   var st = state(id)
+  # (0.99.60: at its end already, asked there again -- `panelScrollTo(high(int))` each frame, a chat that keeps its last
+  # line in view --: nothing to do. Each frame was laid out four times over: moved past the end, and back)
+  if st.aux2 > 0 and st.scrollY == st.aux2 and y >= st.aux2:
+    panelEndAsked = id
+    return
+  if y == st.scrollY and not scrolling(id): return
   scrollStop(id)
   st.scrollY = max(0, y)
   state(id) = st
@@ -9538,8 +9565,7 @@ iterator visibleCells*(n: int; cellH: int; cellW = 0; gap = -1; key = ""): Visib
     template cellAt(i: int): Rect =
       let k = i
       let col = k mod cols
-      let x = if ui.rtl: all.x + all.w - (col + 1) * cw - col * g else: all.x + col * (cw + g)
-      rect(x, all.y + (k div cols) * pitch, cw, cellH)
+      rect(all.x + col * (cw + g), all.y + (k div cols) * pitch, cw, cellH)
     var moveTo = -1
     if clip.y + clip.h > all.y and clip.y < all.y + all.h:
       let first = clamp((clip.y - all.y) div pitch, 0, rowsN - 1)
@@ -9984,8 +10010,7 @@ proc endMenu*() =
       let h0 = min(r.h, MenuRowH + dp(6))
       let gw = int(float(w0) + float(r.w - w0) * e)
       let gh = int(float(h0) + float(r.h - h0) * e)
-      let gx = if ui.rtl: r.x + r.w - gw else: r.x
-      clipSpan(m.mark, cmdMark(), rect(gx - dp(8), r.y - dp(8), gw + dp(16), gh + dp(16)))
+      clipSpan(m.mark, cmdMark(), rect(r.x - dp(8), r.y - dp(8), gw + dp(16), gh + dp(16)))
       wakeIn(16)
     if menuSeen.len > 64: menuSeen.clear()
   let lv = clamp(m.level, 0, MenuDepth - 1)
@@ -10015,7 +10040,7 @@ proc endMenu*() =
     ui.redraw = true
   if canInput() and not ui.keyUsed and subIds[lv] == 0:
     var hi = addr hiOf(m.level)
-    case ui.key
+    case wayKey()
     of KeyUp:
       hi[] = (max(0, hi[]) + m.n - 1) mod max(1, m.n)
       ui.keyUsed = true
@@ -10259,9 +10284,8 @@ proc itemRow(label, shortcut: string; checked, enabled, arrowRight: bool;
            if enabled: secondaryText() else: th.gray, ks)
     if arrowRight:
       let (ax, k, w) = (float(r.x + r.w) - dpf(18), dpf(4), max(1.0, dpf(1)))
-      let d = if ui.rtl: -1.0 else: 1.0
-      thickLine(ax - d * k / 2, cy - k, ax + d * k / 2, cy, w, if enabled: secondaryText() else: th.gray)
-      thickLine(ax + d * k / 2, cy, ax - d * k / 2, cy + k, w, if enabled: secondaryText() else: th.gray)
+      thickLine(ax - k / 2, cy - k, ax + k / 2, cy, w, if enabled: secondaryText() else: th.gray)
+      thickLine(ax + k / 2, cy, ax - k / 2, cy + k, w, if enabled: secondaryText() else: th.gray)
     return
   if fingers() and phoneLook():
     # (a phone's menu, 0.87: a row a thumb hits, its words at the start, the usual command's
@@ -10528,7 +10552,7 @@ proc beginSubmenu*(label: string; enabled = true): bool =
       elif subIds[lv] == id:
         hiOf(level) = i
     if hiOf(level) == i and subIds[lv] == 0 and not ui.keyUsed and
-       (ui.key == KeyRight or ui.key == KeyEnter):   # (an open menu's)
+       (wayKey() == KeyRight or ui.key == KeyEnter):   # (an open menu's)
       ui.keyUsed = true
       openSub(lv, id, 0)
   if subIds[lv] != id: return false
@@ -10735,7 +10759,7 @@ proc pieMenu*(key: string; items: openArray[string]; icons: openArray[string] = 
       elif st.aux == 0: ui.popup = 0                 # (a click in its middle: none)
       st.aux = 0
     if not ui.keyUsed:
-      case ui.key
+      case wayKey()
       of Key1 .. Key8:
         take(ord(ui.key) - ord(Key1))
         ui.keyUsed = true
@@ -10747,7 +10771,7 @@ proc pieMenu*(key: string; items: openArray[string]; icons: openArray[string] = 
         ui.keyUsed = true
       of KeyUp, KeyRight, KeyDown, KeyLeft:
         # (the one nearest that way; the next one round from it)
-        let a = float(case ui.key
+        let a = float(case wayKey()
                       of KeyUp: 0
                       of KeyRight: 1
                       of KeyDown: 2

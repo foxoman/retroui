@@ -1424,7 +1424,7 @@ proc fileColumns*(m: FolderModel; root = ""; height = -1; key = ""; preview = tr
           let arrowW = if it.isDir: dp(14) else: 0
           text(tx, r.y + (r.h - FontH) div 2, ellipsize(it.name, r.x + r.w - tx - arrowW - dp(4)), tc)
           if it.isDir:
-            text(r.x + r.w - arrowW, r.y + (r.h - FontH) div 2, "›", tc, true)
+            text(r.x + r.w - arrowW, r.y + (r.h - FontH) div 2, inWay("›"), tc, true)
           if tapped(rid, hit):
             ui.focus = areaId
             let dbl = not finger() and ui.clicks >= 2
@@ -1493,7 +1493,7 @@ proc fileColumns*(m: FolderModel; root = ""; height = -1; key = ""; preview = tr
             st.follow = true
           break
   if hasKeys and not ui.keyUsed and ui.key != KeyNone and canInput():
-    case ui.key
+    case wayKey()
     of KeyUp, KeyDown:
       if m.items.len > 0:
         let ns = if not curPicked: 0 else: clamp(m.sel + (if ui.key == KeyUp: -1 else: 1), 0, m.items.high)
@@ -1662,8 +1662,8 @@ proc groupedItems(m: FolderModel; c: var seq[Column]; narrow: bool; small, extra
     var flip = (result.selChanged and (ui.pressed or ui.released)) or
                (result.activated and headerAt(result.row) == h)
     if canInput() and not ui.keyUsed:
-      if ui.key == KeyLeft and name notin m.folded: flip = true
-      elif ui.key == KeyRight and name in m.folded: flip = true
+      if wayKey() == KeyLeft and name notin m.folded: flip = true
+      elif wayKey() == KeyRight and name in m.folded: flip = true
       if flip and ui.key in {KeyLeft, KeyRight}: ui.keyUsed = true
     if flip:
       if name in m.folded: m.folded.excl name else: m.folded.incl name
@@ -2186,7 +2186,7 @@ proc quickLook*(m: FolderModel; open: var bool;
     # (its keys: the dialog's, the list under it takes none while it is open)
     var step = 0
     if canInput() and not ui.keyUsed:
-      case ui.key
+      case wayKey()
       of KeyLeft, KeyUp: step = -1
       of KeyRight, KeyDown: step = 1
       of KeySpace:
@@ -2707,7 +2707,7 @@ proc pathBar*(path: string; key = ""; editNow = false; w = 0): PathBarEvent =
   let id = idOfLabel("pathbar:", key)
   fill(r, th.field)
   fieldFrame(r)
-  let sep = nfChevronRight
+  let sep = inWay(nfChevronRight)
   let pad = if fingers(): dp(8) else: dp(4)
   let sepW = textWidth(sep) + 2 * (if fingers(): dp(6) else: dp(3))
   let wk = hash(parts.len) !& hash(pad) !& hash(fingers()) !& hash(FontH) !& hash(st.partsFor)
@@ -2741,7 +2741,7 @@ proc pathBar*(path: string; key = ""; editNow = false; w = 0): PathBarEvent =
     if accessOn: accessNode(arButton, "Folders above", id = id + 99, r = br, states = {asExpandable})
     let open = popupMenuOpen(menuKey) and st.menuFor == -1
     face(h, br, open)
-    text(br.x + pad, ty, "<<", th.fieldText, true)
+    text(br.x + pad, ty, inWay("<<"), th.fieldText, true)
     if h.clicked:
       st.menuFor = -1
       st.menuItems.setLen(0)
@@ -2871,7 +2871,7 @@ proc runJobDialog*(job: FileJob; title: string): bool {.discardable.} =
     d.ask = true
     dialog(d.ask, "Name taken", 420):
       row:
-        icon(retroOr(pxWarning, nfWarning), color(220, 160, 0), 2.0)
+        icon(retroOr(pxWarning, nfWarning), warnColor(), 2.0)
         col:
           paragraph "There is already an item named \"" & job.conflict &
                     "\" in the folder " & job.dest.extractFilename & "."
@@ -3297,7 +3297,7 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
       let f = m.current
       label("Folder: " & ellipsize(if f.isDir and f.name.len > 0: f.path else: m.dir, available() - dp(60)),
             color = secondaryText())
-      if picker.msg.len > 0: label picker.msg, color = readsHere(color(192, 0, 0))
+      if picker.msg.len > 0: label picker.msg, color = readsHere(badColor())
       case buttonRow(["Choose", "Cancel"])
       of 1:
         path = if f.isDir and f.name.len > 0: f.path else: m.dir
@@ -3314,7 +3314,7 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
           focusFirstText()
           picker.focusName = false
         edit picker.name
-    if picker.msg.len > 0: label picker.msg, color = readsHere(color(192, 0, 0))
+    if picker.msg.len > 0: label picker.msg, color = readsHere(badColor())
     case buttonRow([if mode == fmOpen: "Open" else: "Save", "Cancel"])
     of 1:
       let n = picker.name.strip

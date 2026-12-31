@@ -163,9 +163,14 @@ proc u64*(r: var DBusReader): uint64 =
 
 proc f64*(r: var DBusReader): float = cast[float](r.u64())
 
+proc length*(r: var DBusReader): int =
+  ## A length: -1 when there is not that much left (as a number of 32 bits, an `int` may not hold it).
+  let n = r.u32()
+  if uint64(n) > uint64(max(0, r.data.len - r.pos)): -1 else: int(n)
+
 proc str*(r: var DBusReader): string =
-  let n = int(r.u32())
-  if n < 0 or r.pos + n + 1 > r.data.len:
+  let n = r.length
+  if n < 0 or n > r.data.len - r.pos - 1:
     r.bad = true
     return ""
   result = r.data[r.pos ..< r.pos + n]
@@ -217,9 +222,9 @@ proc skip*(r: var DBusReader; t: string) =
     let s = r.sig()
     r.skip(s)
   of 'a':
-    let n = int(r.u32())
+    let n = r.length
     r.align(alignOf(if t.len > 1: t[1] else: 'y'))
-    if n < 0 or r.pos + n > r.data.len:
+    if n < 0 or n > r.data.len - r.pos:
       r.bad = true
       return
     r.pos += n
@@ -289,10 +294,11 @@ proc decode(data: string; m: var DBusMsg): int =
   let big = data[0] == 'B'
   if not big and data[0] != 'l': return -1
   var r = DBusReader(data: data, pos: 4, big: big)
-  let bodyLen = int(r.u32())
+  let body = r.u32()
   let serial = r.u32()
-  let fieldsLen = int(r.u32())
-  if bodyLen < 0 or fieldsLen < 0 or bodyLen > 128 shl 20 or fieldsLen > 1 shl 20: return -1
+  let fields = r.u32()
+  if body > 128'u32 shl 20 or fields > 1'u32 shl 20: return -1
+  let (bodyLen, fieldsLen) = (int(body), int(fields))
   var headEnd = 16 + fieldsLen
   while headEnd mod 8 != 0: inc headEnd
   if data.len < headEnd + bodyLen: return 0

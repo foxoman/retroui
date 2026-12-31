@@ -1069,7 +1069,8 @@ proc mapView*(m: var MapState; height = -1;
       vals[i] = val
       lo = min(lo, val)
       hi = max(hi, val)
-      vh = vh * 0x100000001B3'u64 + uint64(i) * 31 + cast[uint64](val)
+      vh = (vh xor (uint64(i) * 31 + cast[uint64](val))) * 0x9E3779B97F4A7C15'u64     # (0.99.60: its top bits brought down)
+      vh = vh xor (vh shr 29)
   if hi < lo: (lo, hi) = (0.0, 1.0)
   let loC = if m.lowColor.a != 0: m.lowColor else: mixColor(th.field, th.select, 0.12)
   let hiC = if m.highColor.a != 0: m.highColor else: th.select

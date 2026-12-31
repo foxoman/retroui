@@ -1172,7 +1172,7 @@ when defined(linux) and not androidApp:
         if r.u32() != 0:
           portalState = -1
           continue
-        let n = int(r.u32())
+        let n = r.length
         r.align(8)
         let stop = r.pos + n
         while r.pos < stop and not r.bad:

@@ -148,6 +148,11 @@ maps, the media controls (play, the time bar), check marks and pictures their si
 A text is never turned round, nor is a number of `drawTabular`. Words you draw a letter or a digit at a
 time go across one by one, and read backwards: place them from the other end where `mirrorsNow()`.
 
+In a control of your own there is nothing to turn by hand: the frame is mirrored whole, and the pointer with it. Three
+things are left (0.99.60): the arrow keys, `wayKey()` in place of `ui.key` (KeyRight is the way on, whichever side
+that is); an arrow drawn as a letter, `inWay(nfChevronRight)`; and what is read from its left in Arabic too -- a phone
+number, code, a map --, drawn in `unmirrored(r): ...`.
+
 The fonts are subsets of GNU FreeFont 0412 made by `tools/genfreefont.py`
 from the fonts GNU publishes: Latin (with Latin-1, Extended-A and -B,
 IPA, Vietnamese), Greek, Cyrillic, Hebrew, Arabic (FreeSans's RetroSans's,

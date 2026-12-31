@@ -225,6 +225,23 @@ when defined(windows):                              # Win32 and COM
 | Linux, Termux | `termuxApi` (Termux:API commands), any library through `nativeLib` |
 | everywhere | `vibrate`, `deviceName`, `osVersion`, `batteryLevel`, `systemDarkMode`, `systemPrefs`, `beepSystem`, `userName`, `keepScreenOn`, `openSettings` — neutral answers where a system has no such thing; they never raise |
 
+And what has a name needs no binding at all: `import retroui/anyapi` asks any service of a
+Linux desktop, any program of Windows made for scripts, the hardware's list, the registry,
+anything of a page's browser, and hears what Java and Apple's systems say by themselves. The
+answer is JSON, null where there is no such thing.
+
+```nim
+import retroui/anyapi
+echo busGet("org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
+            "org.freedesktop.UPower.Device.Percentage")            # Linux
+echo wmi("SELECT Name, NumberOfCores FROM Win32_Processor")        # Windows
+echo jsGet("navigator.hardwareConcurrency")                        # a web page
+javaReceive("android.intent.action.HEADSET_PLUG",                  # Android
+            proc (extras: JsonNode) = plugged = extras{"state"}.getInt == 1)
+```
+
+[system.md](../system.md) has all of them, by system.
+
 Nim also compiles to C, so `{.importc.}` and C headers work as in any Nim
 program; `examples/native.nim` shows each platform.
 

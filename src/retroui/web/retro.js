@@ -5162,6 +5162,68 @@ Retro.glue = {
   },
   view(key, el) { this.views[key] = el; },
 };
+// (0.99.60, retroui/anyapi: anything of the browser's asked by its path -- "navigator.language",
+// "screen.width" --, read step by step, never as code: a page that allows no eval has it too.
+// "v" and the value as JSON, or "e" and why not)
+{
+  const at = (path) => {
+    const parts = path.split("."), name = parts.pop();
+    let o = root;
+    for (const p of parts) {
+      o = o[p];
+      if (o == null) throw new Error("there is no " + p + " in " + path);
+    }
+    return [o, name];
+  };
+  // (an object's plain values, a page's own objects' too: theirs are getters JSON does not see)
+  const plain = (v, deep) => {
+    if (v == null || typeof v === "string" || typeof v === "boolean") return v == null ? null : v;
+    if (typeof v === "number") return Number.isFinite(v) ? v : null;
+    if (typeof v === "bigint") return String(v);
+    if (typeof v !== "object" || v === root || deep > 6) return undefined;
+    if (typeof v.toJSON === "function") { try { return JSON.parse(JSON.stringify(v)); } catch (e) { return undefined; } }
+    if (typeof v.length === "number" && (Array.isArray(v) || ArrayBuffer.isView(v) || typeof v.item === "function"))
+      return Array.from(v).slice(0, 10000).map((x) => { const p = plain(x, deep + 1); return p === undefined ? null : p; });
+    const own = (x) => { const p = Object.getPrototypeOf(x); return p === Object.prototype || p === null; }, simple = own(v), o = {};
+    for (const k in v) {
+      let x;
+      try { x = v[k]; } catch (e) { continue; }
+      // (an object of the browser's inside another of its: a page, a window... left out)
+      if (typeof x === "object" && x !== null && !simple && !Array.isArray(x) && !own(x)) continue;
+      const p = plain(x, deep + 1);
+      if (p !== undefined) o[k] = p;
+    }
+    return o;
+  };
+  const told = (v) => { const p = plain(v, 0); return "v" + JSON.stringify(p === undefined ? null : p); };
+  const why = (e) => "e" + String(e && e.message || e);
+  const tried = (f) => { try { return f(); } catch (e) { return why(e); } };
+  const call = (path, args) => {
+    const [o, name] = at(path);
+    if (typeof o[name] !== "function") throw new Error(path + " is not a function here");
+    return o[name](...JSON.parse(args));
+  };
+  Retro.glue.register("retro.js", {
+    get: (path) => tried(() => { const [o, name] = at(path); return told(o[name]); }),
+    set: (path, v) => tried(() => { const [o, name] = at(path); o[name] = JSON.parse(v); return "vnull"; }),
+    call: (path, args) => tried(() => {
+      const r = call(path, args);
+      if (r && typeof r.then === "function") { r.then(null, () => {}); return "vnull"; }
+      return told(r);
+    }),
+    ask: (path, args, id) => {
+      const say = (s) => Retro.glue.post("retro.js", "a" + id, s);
+      try { Promise.resolve(call(path, args)).then((r) => say(told(r)), (e) => say(why(e))); }
+      catch (e) { say(why(e)); }
+      return "";
+    },
+    listen: (path, event, id) => tried(() => {
+      const [o, name] = at(path);
+      o[name].addEventListener(event, (e) => Retro.glue.post("retro.js", "h" + id, told(e)));
+      return "vnull";
+    }),
+  });
+}
 root.Retro = Retro;
 root.RetroFS = RetroFS;
 root.RetroWeb = RetroWeb;

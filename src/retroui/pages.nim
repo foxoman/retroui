@@ -157,7 +157,9 @@ proc pageSwipe*(p: var PageStack; area: Rect): int =
   if p.atHome or not ui.touch:
     p.swiping = false
     return 0
-  let edge = if ui.rtl: area.x + area.w - ui.mx else: ui.mx - area.x
+  # (0.99.60: the pointer is the layout's, a right-to-left window's turned over already: from its right edge there. Turned
+  # here too, a finger at the left edge dragged the page away to the right)
+  let edge = ui.mx - area.x
   if not p.swiping and canInput() and ui.pressed and ui.popup == 0 and ui.dialogTop == 0 and
      mouseIn(area) and edge >= 0 and edge < dp(22):
     p.swiping = true
@@ -170,11 +172,11 @@ proc pageSwipe*(p: var PageStack; area: Rect): int =
     discard takeAnyPress()
   if p.swiping:
     if ui.mouseDown:
-      p.swipeDx = max(0, if ui.rtl: p.swipeX0 - ui.mx else: ui.mx - p.swipeX0)
+      p.swipeDx = max(0, ui.mx - p.swipeX0)
       if ui.mx != p.lastX and ui.now > p.lastT:
         # (the finger's speed toward going back, over the frames it moved in -- a screen draws
         # more often than a finger reports --, smoothed)
-        let v = float(if ui.rtl: p.lastX - ui.mx else: ui.mx - p.lastX) / float(ui.now - p.lastT)
+        let v = float(ui.mx - p.lastX) / float(ui.now - p.lastT)
         p.speed = p.speed * 0.3 + v * 0.7
         p.lastX = ui.mx
         p.lastT = ui.now
@@ -218,11 +220,11 @@ template pageView*(p: var PageStack; height: int; body: untyped) =
   block:
     let pr = place(0, (if height < 0: fillH() else: height), fill = true)
     let swipe = pageSwipe(p, pr)
-    let dx = pageOffset(p, pr.w) + (if ui.rtl: -swipe else: swipe)
+    let dx = pageOffset(p, pr.w) + swipe
     if swipe > 0:
       # (dragged back: a shadow at its edge over the page before, as it slides off)
       for k in 1 .. dp(8):
-        vline(if ui.rtl: pr.x + pr.w - swipe + k - 1 else: pr.x + swipe - k, pr.y, pr.h,
+        vline(pr.x + swipe - k, pr.y, pr.h,
               withAlpha(color(0, 0, 0), max(2, 34 - 4 * k)))
     let up = glassBandAbove(pr)             # (right under the glass effect's bars: on up under them)
     pushClip(rect(pr.x, pr.y - up, pr.w, pr.h + up))
@@ -243,7 +245,7 @@ proc pageHeader*(p: var PageStack; title: string) =
   ## page to go back to.
   row:
     if not p.atHome:
-      if button(tr("&Back"), pxBack): p.pop()
+      if button(tr("&Back"), inWay(pxBack)): p.pop()
     label title, bold = true
 
 template listDetail*(showDetail: var bool; listW: int; list, detail: untyped) =
@@ -255,7 +257,7 @@ template listDetail*(showDetail: var bool; listW: int; list, detail: untyped) =
   if sizeClass() == scCompact:
     if showDetail:
       row:
-        if button(tr("&Back"), pxBack): showDetail = false
+        if button(tr("&Back"), inWay(pxBack)): showDetail = false
       detail
       if backPressed():
         cancelClose()

@@ -52,7 +52,7 @@ one() {
   # (0.99.18: a test's own flags, as tests/runall.sh gives them)
   case $t in
     test_fontsoption-ui) src=test_fontsoption; flags="-d:retroFonts=ui" ;;
-    test_noalloc) flags="-d:nimAllocStats -d:nimOrcStats" ;;
+    test_noalloc|test_restall) flags="-d:nimAllocStats -d:nimOrcStats" ;;
     test_inks) flags="-d:retroInkCheck" ;;
   esac
   # (SSE for the floats, not the x87's 80 bits: as WebAssembly computes them)

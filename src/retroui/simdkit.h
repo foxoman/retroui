@@ -17,6 +17,7 @@ typedef int32_t ruk_i4 __attribute__((vector_size(16)));
 typedef uint16_t ruk_u8h __attribute__((vector_size(16)));
 typedef uint8_t ruk_b16 __attribute__((vector_size(16)));
 typedef int16_t ruk_s8 __attribute__((vector_size(16)));
+typedef float ruk_fl4 __attribute__((vector_size(16)));
 typedef uint8_t ruk_b8 __attribute__((vector_size(8)));
 #if defined(__SSE2__)
 #include <emmintrin.h>
@@ -1412,6 +1413,55 @@ static inline void ruk_bilerp_row(uint32_t* o, const uint32_t* r0, const uint32_
   }
 }
 
+/* (0.99.60) gfx.nim's `mixFour`: between four pixels of a picture, each color by its alpha too where they are not
+   equally clear -- the black of a clear pixel was a dark line round what is turned or drawn at another size. The four
+   parts are of 256, so every number here is below 2^24: whole in a float, and a float's division rounds down to
+   the same color as the whole numbers' (four at a time below, one here: the same pixel either way). */
+static inline uint32_t ruk_mixfour1(uint32_t q00, uint32_t q10, uint32_t q01, uint32_t q11, uint32_t tx, uint32_t ty,
+                                    int32_t opaque) {
+  if (opaque || (((q00 ^ q10) | (q00 ^ q01) | (q00 ^ q11)) >> 24) == 0)
+    return ruk_mixpx1(ruk_mixpx1(q00, q10, tx), ruk_mixpx1(q01, q11, tx), ty);
+  uint32_t w11 = (tx * ty + 128u) >> 8, w10 = tx - w11, w01 = ty - w11, w00 = 256u - tx - ty + w11;
+  w00 *= q00 >> 24; w10 *= q10 >> 24; w01 *= q01 >> 24; w11 *= q11 >> 24;
+  uint32_t sum = w00 + w10 + w01 + w11;
+  if (sum == 0) return 0;
+#define RUK_CH(sh) ((((((q00 >> sh) & 255u) * w00 + ((q10 >> sh) & 255u) * w10 + ((q01 >> sh) & 255u) * w01 + \
+                       ((q11 >> sh) & 255u) * w11 + sum / 2u) / sum)) << sh)
+  return RUK_CH(16) | RUK_CH(8) | RUK_CH(0);
+#undef RUK_CH
+}
+
+/* (no bit of the four set) */
+static inline int ruk_none4(ruk_u4 v) {
+  typedef uint64_t ruk_d2 __attribute__((vector_size(16)));
+  ruk_d2 d = (ruk_d2)v;
+  return (d[0] | d[1]) == 0;
+}
+
+static inline ruk_u4 ruk_mixfour4(ruk_u4 q00, ruk_u4 q10, ruk_u4 q01, ruk_u4 q11, ruk_u4 tx, ruk_u4 ty,
+                                  int32_t opaque) {
+  ruk_u4 col = ruk_mixpx4(ruk_mixpx4(q00, q10, tx), ruk_mixpx4(q01, q11, tx), ty);
+  if (opaque) return col;
+  ruk_u4 apart = ((q00 ^ q10) | (q00 ^ q01) | (q00 ^ q11)) >> 24;
+  if (ruk_none4(apart)) return col;
+  /* (16-bit products: no part times an alpha is above 256 * 255) */
+#define RUK_MUL16(a, b) ((ruk_u4)((ruk_u8h)(a) * (ruk_u8h)(b)))
+#define RUK_F4(v) __builtin_convertvector((ruk_i4)(v), ruk_fl4)
+  ruk_u4 w11 = (RUK_MUL16(tx, ty) + 128u) >> 8, w10 = tx - w11, w01 = ty - w11, w00 = 256u - tx - ty + w11;
+  w00 = RUK_MUL16(w00, q00 >> 24); w10 = RUK_MUL16(w10, q10 >> 24);
+  w01 = RUK_MUL16(w01, q01 >> 24); w11 = RUK_MUL16(w11, q11 >> 24);
+  ruk_u4 sum = w00 + w10 + w01 + w11, none = (ruk_u4)(sum == 0u);
+  ruk_fl4 f00 = RUK_F4(w00), f10 = RUK_F4(w10), f01 = RUK_F4(w01), f11 = RUK_F4(w11);
+  ruk_fl4 half = RUK_F4(sum >> 1), whole = RUK_F4(sum | (none & 1u));
+#define RUK_CH(sh) ((ruk_u4)__builtin_convertvector((RUK_F4((q00 >> sh) & 255u) * f00 + RUK_F4((q10 >> sh) & 255u) * f10 + \
+                     RUK_F4((q01 >> sh) & 255u) * f01 + RUK_F4((q11 >> sh) & 255u) * f11 + half) / whole, ruk_i4) << sh)
+  ruk_u4 by = (RUK_CH(16) | RUK_CH(8) | RUK_CH(0)) & ~none, same = (ruk_u4)(apart == 0u);
+#undef RUK_CH
+#undef RUK_F4
+#undef RUK_MUL16
+  return (col & same) | (by & ~same);
+}
+
 /* (0.99.24) A turned picture's row where it is whole -- no edge of it in these pixels --, smooth:
    each of `n` pixels from `d` from the picture's four pixels round (uq, vq) (16.16 fixed point,
    the part's own: `sx`, `sy`, `sw` x `sh` of `bp`, `bw` a row), stepped by (duq, dvq) each pixel;
@@ -1432,11 +1482,11 @@ static inline void ruk_turned_row(uint32_t* d, intptr_t n, const uint32_t* bp, i
     ruk_i4 V = vq + (int32_t)i * dvq + st * dvq;
 #define RUK_SELI4(m, a, b) (((m) & (a)) | (~(m) & (b)))
     ruk_i4 iu = U >> 16, jv = V >> 16;
+    ruk_i4 iu1 = iu + 1, jv1 = jv + 1;      /* (0.99.60: each brought in by itself) */
     iu = RUK_SELI4(iu < lo, lo, iu); iu = RUK_SELI4(iu > hiU, hiU, iu);
     jv = RUK_SELI4(jv < lo, lo, jv); jv = RUK_SELI4(jv > hiV, hiV, jv);
-    ruk_i4 iu1 = iu + 1, jv1 = jv + 1;
-    iu1 = RUK_SELI4(iu1 > hiU, hiU, iu1);
-    jv1 = RUK_SELI4(jv1 > hiV, hiV, jv1);
+    iu1 = RUK_SELI4(iu1 < lo, lo, iu1); iu1 = RUK_SELI4(iu1 > hiU, hiU, iu1);
+    jv1 = RUK_SELI4(jv1 < lo, lo, jv1); jv1 = RUK_SELI4(jv1 > hiV, hiV, jv1);
 #undef RUK_SELI4
     ruk_u4 tx = (ruk_u4)((U >> 8) & 255), ty = (ruk_u4)((V >> 8) & 255);
     ruk_u4 q00, q10, q01, q11;
@@ -1449,11 +1499,13 @@ static inline void ruk_turned_row(uint32_t* d, intptr_t n, const uint32_t* bp, i
     ruk_u4 a;
     if (opaque) a = (ruk_u4){255u, 255u, 255u, 255u};
     else {
+      if (ruk_none4((q00 | q10 | q01 | q11) >> 24)) continue;      /* (nothing of the picture here) */
       ruk_u4 a0 = (q00 >> 24) * (256u - tx) + (q10 >> 24) * tx;
       ruk_u4 a1 = (q01 >> 24) * (256u - tx) + (q11 >> 24) * tx;
       a = (a0 * (256u - ty) + a1 * ty) >> 16;
     }
-    ruk_u4 col = ruk_mixpx4(ruk_mixpx4(q00, q10, tx), ruk_mixpx4(q01, q11, tx), ty);
+    ruk_u4 col = ruk_mixfour4(q00, q10, q01, q11, tx, ty, opaque);
+    if (opaque && al >= 255u) { ruk_store4(d + i, col | 0xFF000000u); continue; }      /* (a photo: nothing under it asked) */
     if (al < 255u) { ruk_u4 x = a * al; a = (x + 1u + (x >> 8)) >> 8; }   /* (x div 255: x <= 65025) */
     ruk_u4 p = ruk_load4(d + i);
     ruk_u4 whole = (ruk_u4)(a >= 255u);
@@ -1464,10 +1516,11 @@ static inline void ruk_turned_row(uint32_t* d, intptr_t n, const uint32_t* bp, i
   }
   for (; i < n; i++) {
     int32_t U = uq + (int32_t)i * duq, V = vq + (int32_t)i * dvq;
-    int32_t iu = U >> 16, jv = V >> 16;
+    int32_t iu = U >> 16, jv = V >> 16, iu1 = iu + 1, jv1 = jv + 1;
     iu = iu < 0 ? 0 : iu > sw - 1 ? sw - 1 : iu;
     jv = jv < 0 ? 0 : jv > sh - 1 ? sh - 1 : jv;
-    int32_t iu1 = iu + 1 > sw - 1 ? sw - 1 : iu + 1, jv1 = jv + 1 > sh - 1 ? sh - 1 : jv + 1;
+    iu1 = iu1 < 0 ? 0 : iu1 > sw - 1 ? sw - 1 : iu1;
+    jv1 = jv1 < 0 ? 0 : jv1 > sh - 1 ? sh - 1 : jv1;
     uint32_t tx = (uint32_t)((U >> 8) & 255), ty = (uint32_t)((V >> 8) & 255);
     const uint32_t* r0 = bp + (intptr_t)(sy + jv) * bw + sx;
     const uint32_t* r1 = bp + (intptr_t)(sy + jv1) * bw + sx;
@@ -1480,7 +1533,7 @@ static inline void ruk_turned_row(uint32_t* d, intptr_t n, const uint32_t* bp, i
       uint32_t a1 = (q01 >> 24) * (256u - tx) + (q11 >> 24) * tx;
       a = (a0 * (256u - ty) + a1 * ty) >> 16;
     }
-    uint32_t col = ruk_mixpx1(ruk_mixpx1(q00, q10, tx), ruk_mixpx1(q01, q11, tx), ty);
+    uint32_t col = ruk_mixfour1(q00, q10, q01, q11, tx, ty, opaque);
     if (al < 255u) a = a * al / 255u;
     if (a > 0) d[i] = a >= 255u ? (col | 0xFF000000u) : ruk_blend1(d[i], col, a);
   }
@@ -1506,11 +1559,13 @@ static inline void ruk_upright_row(uint32_t* d, intptr_t n, const uint32_t* r0, 
     ruk_u4 a;
     if (opaque) a = (ruk_u4){255u, 255u, 255u, 255u};
     else {
+      if (ruk_none4((q00 | q10 | q01 | q11) >> 24)) continue;      /* (nothing of the picture here) */
       ruk_u4 a0 = (q00 >> 24) * (256u - tx) + (q10 >> 24) * tx;
       ruk_u4 a1 = (q01 >> 24) * (256u - tx) + (q11 >> 24) * tx;
       a = (a0 * (256u - tyv) + a1 * tyv) >> 16;
     }
-    ruk_u4 col = ruk_mixpx4(ruk_mixpx4(q00, q10, tx), ruk_mixpx4(q01, q11, tx), tyv);
+    ruk_u4 col = ruk_mixfour4(q00, q10, q01, q11, tx, tyv, opaque);
+    if (opaque && al >= 255u) { ruk_store4(d + i, col | 0xFF000000u); continue; }      /* (a photo: nothing under it asked) */
     if (al < 255u) { ruk_u4 x = a * al; a = (x + 1u + (x >> 8)) >> 8; }   /* (x div 255: x <= 65025) */
     ruk_u4 p = ruk_load4(d + i);
     ruk_u4 whole = (ruk_u4)(a >= 255u);
@@ -1530,7 +1585,7 @@ static inline void ruk_upright_row(uint32_t* d, intptr_t n, const uint32_t* r0, 
       uint32_t a1 = (q01 >> 24) * (256u - tx) + (q11 >> 24) * tx;
       a = (a0 * (256u - ty) + a1 * ty) >> 16;
     }
-    uint32_t col = ruk_mixpx1(ruk_mixpx1(q00, q10, tx), ruk_mixpx1(q01, q11, tx), ty);
+    uint32_t col = ruk_mixfour1(q00, q10, q01, q11, tx, ty, opaque);
     if (al < 255u) a = a * al / 255u;
     if (a > 0) d[i] = a >= 255u ? (col | 0xFF000000u) : ruk_blend1(d[i], col, a);
   }

@@ -3315,7 +3315,8 @@ proc beginCanvas2D*(w, h: int; key = ""; retained = false; focusable = false;
   ## (`reset` clears it). `focusable`: it takes the keyboard (Tab, a click)
   ## and reports keys in `input`. `captureDrag`: a finger dragging on it
   ## draws (reported in `input`) instead of scrolling the page.
-  ## `captureWheel`: the wheel over it is the canvas's, not the page's.
+  ## `captureWheel`: the wheel over it is the canvas's, not the page's. In a right-to-left interface
+  ## a canvas keeps its left and right, as a picture does, and so does its pointer (0.99.60).
   let r = place(if w > 0: w else: 0, max(1, h), fill = w <= 0)
   let id = idOfLabel("canvas2d:", key)
   var c = canvases.getOrDefault(id, nil)
@@ -3342,7 +3343,9 @@ proc beginCanvas2D*(w, h: int; key = ""; retained = false; focusable = false;
   # the pointer, fingers and keys
   let hit = interact(id, r, focusable = focusable)
   var inp = CanvasInput()
-  inp.x = float(ui.mx - r.x)
+  # (0.99.60: right to left a canvas is a picture moved across, not turned over, and the pointer in it goes with it: a pen
+  # drew on the other side of where it was)
+  inp.x = float((if mirrorsNow(): 2 * r.x + r.w - 1 - ui.mx else: ui.mx) - r.x)
   inp.y = float(ui.my - r.y)
   inp.finger = finger()
   let mine = ui.active == id
@@ -3493,6 +3496,9 @@ proc endCanvas2D*(c: Canvas2D) =
     c.path.clear()
     c.direct = true
     c.painting = true
+    # (0.99.60: as its picture is shown: not turned over right to left, as every other shape of the window's is)
+    let across = mirrorsNow()
+    if across: beginNoMirror(c.screen)
     pushClip(c.screen)
     c.islandN = 0
     var i = 0
@@ -3503,6 +3509,7 @@ proc endCanvas2D*(c: Canvas2D) =
         inc i
     if c.islands.len > c.islandN: c.islands.setLen(c.islandN)
     popClip()
+    if across: endNoMirror()
     c.direct = false
     c.painting = false
     inc canvasGpuFrames

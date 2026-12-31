@@ -523,7 +523,7 @@ when not defined(wasm):
         return "the point " & $x & "," & $y & " is outside the window (" & $ui.w & " x " &
                $ui.h & ")"
       let z = max(1, zoom)
-      ex = (if ui.rtl: ui.w - 1 - x else: x) * z + z div 2
+      ex = x * z + z div 2             # (as the screen has it, and a shot of it: 0.99.60, right to left too)
       ey = y * z + z div 2
       return ""
     at = lookup(req)
@@ -710,7 +710,7 @@ when not defined(wasm):
       feedEvent Event(kind: MouseMoveEvent, x: ex, y: ey, fromMouse: mouse)
       feedEvent Event(kind: MouseDownEvent, x: ex, y: ey, button: b, clicks: 1, fromMouse: mouse)
       pending = Pending(what: wDrag, req: req, x: ex, y: ey,
-                        toX: (if ui.rtl: ui.w - 1 - tx else: tx) * z + z div 2,
+                        toX: tx * z + z div 2,
                         toY: ty * z + z div 2, frames: clamp(req.num("steps", 12), 1, 200),
                         button: b, mouse: mouse,
                         target: if at >= 0: accessLast[at].id else: 0'u32)
@@ -1118,7 +1118,7 @@ when not defined(wasm):
         dots.delete(i)
         continue
       let a = uint8(160 * (700 - age) div 700)
-      disc(dots[i].x.float, dots[i].y.float, float(dpf(14.0)), color(230, 40, 40, a))
+      disc(float(if ui.rtl: ui.w - 1 - dots[i].x else: dots[i].x), dots[i].y.float, float(dpf(14.0)), color(230, 40, 40, a))
       wakeIn(16)
       inc i
 

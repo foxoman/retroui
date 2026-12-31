@@ -1,6 +1,6 @@
 # Looks, text and the window
 
-(Retro Nim UI 0.99.59 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.60 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How the app looks: the schemes and the looks (Classic, Glass, Gloss, Harmony, Web, Lumen), fonts and
 text size, the window's frame, the glass material, pictures drawn as nine-patches.
@@ -216,6 +216,12 @@ themselves; an app's own important control: `glassButton(label, prominent = true
   right to left. Markdown in Arabic reads
   right to left by itself: its lists' bullets, its quotes' bars and its
   tables' first column at the right.
+  In a control of your own turn no place by hand (the whole frame and the pointer are mirrored):
+  only `wayKey()` for its arrow keys, `inWay(glyph)` for an arrow that is a letter, and
+  `unmirrored(r): ...` for what is read from its left everywhere (0.99.60).
+- A theme's reach (0.99.60): `chartPalette = @[...]` every chart's colors, `codeColors[cwComment] = c`
+  every code box's; a red or a green of your own: `schemeOr(ui.theme.bad, color(200, 30, 40))`, a count's:
+  `badgeColor()` with `badgeInk()` on it.
 
 - The window frame: the system's or the Windows 3.1 frame (`frame` option;
   users switch from the control or system menu; kept per app). The 3.1

@@ -99,6 +99,10 @@ jobs:
         run: |
           nim c -d:release --hints:off --warnings:off -o:build/shots tools/shots.nim
           SHOTS_AUDIT=build/looks-audit.tsv build/shots
+      - name: "Every control of the guide tried in every look, left to right and right to left (0.99.60): what is drawn in part is what is drawn whole"
+        if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
+        run: |
+          SHOTS_PARTS=build/looks-parts.tsv SHOTS_PARTS_STEPS=4 build/shots
       - name: "Retro Designer's registry is as the kit is (0.99.34: it had stood still since 0.99.19)"
         if: ${{ !cancelled() && steps.nim.outcome == 'success' && matrix.part == 1 }}
         run: python3 tools/gendesigner.py --check

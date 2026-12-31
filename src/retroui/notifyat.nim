@@ -328,7 +328,8 @@ proc due() =
   var i = 0
   var soonest = 0'i64
   while i < pendingAt.len:
-    var p = pendingAt[i]
+    # (0.99.60: looked at in its place: a copy of each, its words with it, was made every frame)
+    template p: untyped = pendingAt[i]
     if p.at <= now:
       # (one in the system's schedule: the system showed it)
       if not p.sys: notify(p.title, p.body, tag = "notify-at-" & p.tag)
@@ -338,7 +339,6 @@ proc due() =
         p.at = n
         when defined(windows):
           if p.sys: p.sys = systemSet(p)            # (its next times set)
-        pendingAt[i] = p
       else:
         pendingAt.delete(i)
         continue

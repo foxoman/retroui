@@ -1135,19 +1135,20 @@ proc avatarGroup*(names: openArray[string]; limit = 4; size = 0): int
 else -1.
 
 ```nim
-proc badge*(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255))
+proc badge*(s: string; bg = Color(); fg = Color())
 ```
 
-A small rounded count or status label ("3", "NEW").
+A small rounded count or status label ("3", "NEW"): red, the scheme's own red (`Theme.bad`) where it names one, its
+words white or black, whichever reads -- or in the colours given.
 
 ```nim
-proc badge*(count: int; max = 99; bg = color(200, 0, 0); fg = color(255, 255, 255))
+proc badge*(count: int; max = 99; bg = Color(); fg = Color())
 ```
 
 (0.99.35) A count as a badge -- past `max`, "99+" --; none at all for 0.
 
 ```nim
-proc badgeDot*(r = Rect(); color = color(220, 40, 40); size = 0)
+proc badgeDot*(r = Rect(); color = Color(); size = 0)
 ```
 
 (0.99.35) A dot at the top right of `r` -- the control placed last when none is given --,

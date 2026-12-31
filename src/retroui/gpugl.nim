@@ -480,6 +480,10 @@ proc glStop() {.nimcall.} =
     if glVbo != 0: gl.deleteBuffers(1, addr glVbo)
     if glIbo != 0: gl.deleteBuffers(1, addr glIbo)
     if glProg != 0: gl.deleteProgram(glProg)
+    # (0.99.60: the instances' too: left in a context that lives on -- a web page's --, at each change of who draws)
+    if glInstVbo != 0: gl.deleteBuffers(1, addr glInstVbo)
+    if glCornerVbo != 0: gl.deleteBuffers(1, addr glCornerVbo)
+    if glInstProg != 0: gl.deleteProgram(glInstProg)
     if glPassVbo != 0: gl.deleteBuffers(1, addr glPassVbo)
     for p in glPassProgs:
       if p != 0: gl.deleteProgram(p)

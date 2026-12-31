@@ -354,7 +354,8 @@ the picture stays from frame to frame and only what you draw is added
 (`reset` clears it). `focusable`: it takes the keyboard (Tab, a click)
 and reports keys in `input`. `captureDrag`: a finger dragging on it
 draws (reported in `input`) instead of scrolling the page.
-`captureWheel`: the wheel over it is the canvas's, not the page's.
+`captureWheel`: the wheel over it is the canvas's, not the page's. In a right-to-left interface
+a canvas keeps its left and right, as a picture does, and so does its pointer (0.99.60).
 
 ```nim
 proc newCanvas2D*(w, h: int; pixelRatio = 1.0): Canvas2D

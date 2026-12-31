@@ -660,11 +660,11 @@ proc switchAt*(id: Id; track: Rect; v: var bool; hit: var Hit;
       v = not v
       result = true
     if hit.focused and not ui.keyUsed:
-      if ui.key == KeyLeft and v:
+      if wayKey() == KeyLeft and v:
         v = false
         result = true
         ui.keyUsed = true
-      elif ui.key == KeyRight and not v:
+      elif wayKey() == KeyRight and not v:
         v = true
         result = true
         ui.keyUsed = true
@@ -760,14 +760,14 @@ proc segmentedImpl(options: openArray[string]; bits: var uint64; many: bool; id:
         pick(i)
   if hit.focused and enabled and canInput() and many:
     # (several pressed in: the arrows move among them, Space presses one in or lets it out)
-    if keyHit(KeyLeft) and cur > 0: dec cur
-    elif keyHit(KeyRight) and cur < options.high: inc cur
+    if keyHit(wayKey(KeyLeft)) and cur > 0: dec cur
+    elif keyHit(wayKey(KeyRight)) and cur < options.high: inc cur
     elif keyHit(KeyHome): cur = 0
     elif keyHit(KeyEnd): cur = options.high
     elif keyHit(KeySpace) and options.len > 0: pick(cur)
   elif hit.focused and enabled and canInput():
-    if keyHit(KeyLeft) and cur > 0: pick(cur - 1)
-    elif keyHit(KeyRight) and cur < options.high: pick(cur + 1)
+    if keyHit(wayKey(KeyLeft)) and cur > 0: pick(cur - 1)
+    elif keyHit(wayKey(KeyRight)) and cur < options.high: pick(cur + 1)
     elif keyHit(KeyHome): pick(0)
     elif keyHit(KeyEnd) and options.len > 0: pick(options.high)
   var x = r.x
@@ -954,8 +954,8 @@ proc lumenExpander(label: string; open: var bool): bool =
   spaceKey(id, hit)
   if hit.clicked or mnemonicHit(label): open = not open
   if hit.focused and canInput():
-    if keyHit(KeyRight): open = true
-    elif keyHit(KeyLeft): open = false
+    if keyHit(wayKey(KeyRight)): open = true
+    elif keyHit(wayKey(KeyLeft)): open = false
   let back = reserveFill()
   let rad = lumenRadius(r)
   pushClip(intersect(clipRect(), r))
@@ -990,8 +990,8 @@ proc beginExpander*(label: string; open: var bool): bool =
   spaceKey(id, hit)
   if hit.clicked or mnemonicHit(label): open = not open
   if hit.focused and canInput():
-    if keyHit(KeyRight): open = true
-    elif keyHit(KeyLeft): open = false
+    if keyHit(wayKey(KeyRight)): open = true
+    elif keyHit(wayKey(KeyLeft)): open = false
   let newer = glassLook() and not glossLook()
   let ty = r.y + (r.h - FontH) div 2
   if newer:
@@ -1235,7 +1235,7 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
   let focused = enabled and ui.focus == gid and canInput()
   if items.len > 0: st.caret = clamp(st.caret, 0, items.high)
   if focused and items.len > 0 and not ui.keyUsed:
-    case ui.key
+    case wayKey()
     of KeyLeft: st.caret = max(0, st.caret - 1); ui.keyUsed = true
     of KeyRight: st.caret = min(items.high, st.caret + 1); ui.keyUsed = true
     of KeyHome: st.caret = 0; ui.keyUsed = true
@@ -1349,8 +1349,11 @@ proc chips*(items: openArray[string]; selected: openArray[bool] = [];
   state(gid) = st
   if enabled and items.len > 0: discard tabStop(gid, area)
 
-proc badge*(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255)) =
-  ## A small rounded count or status label ("3", "NEW").
+proc badge*(s: string; bg = Color(); fg = Color()) =
+  ## A small rounded count or status label ("3", "NEW"): red, the scheme's own red (`Theme.bad`) where it names one, its
+  ## words white or black, whichever reads -- or in the colours given.
+  let bg = if bg.a != 0: bg else: schemeOr(th.bad, color(200, 0, 0))
+  let fg = if fg.a != 0: fg else: badgeInk(bg)
   let st = style(bold = true, size = 0.85)
   let tw = textWidth(s, st)
   let h = lineHeight(st) + dp(2)
@@ -1369,14 +1372,14 @@ proc badge*(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255)) =
 
 var badgeTexts: Table[int, string]       # (a count's words, kept: "7", "99+")
 
-proc badge*(count: int; max = 99; bg = color(200, 0, 0); fg = color(255, 255, 255)) =
+proc badge*(count: int; max = 99; bg = Color(); fg = Color()) =
   ## (0.99.35) A count as a badge -- past `max`, "99+" --; none at all for 0.
   if count <= 0: return
   let k = if count > max: -max else: count
   if k notin badgeTexts: badgeTexts[k] = (if count > max: $max & "+" else: $count)
   badge(badgeTexts[k], bg, fg)
 
-proc badgeDot*(r = Rect(); color = color(220, 40, 40); size = 0) =
+proc badgeDot*(r = Rect(); color = Color(); size = 0) =
   ## (0.99.35) A dot at the top right of `r` -- the control placed last when none is given --,
   ## something new there; a ring of the window's colour round it. Takes no room.
   let at = if r.w > 0: r else: ui.lastRect
@@ -1384,7 +1387,7 @@ proc badgeDot*(r = Rect(); color = color(220, 40, 40); size = 0) =
   let cx = float(at.x + at.w) - float(d) / 2
   let cy = float(at.y) + float(d) / 2
   disc(cx, cy, float(d) / 2 + float(max(1, dp(2))) / 2 + 0.5, th.window)
-  disc(cx, cy, float(d) / 2, color)
+  disc(cx, cy, float(d) / 2, if color.a != 0: color else: badgeColor())
 
 proc copyButton*(text: string; tip = "Copy"; key = ""): bool {.discardable.} =
   ## (0.99.35) A small button that puts `text` on the clipboard: its icon a check for two seconds
@@ -1412,7 +1415,7 @@ proc copyButton*(text: string; tip = "Copy"; key = ""): bool {.discardable.} =
   let o = if hit.down and not glassLook(): 1 else: 0
   image(r.x + (r.w - k) div 2 + o, r.y + (r.h - k) div 2 + o,
         glyphIcon(if done: nfCheck else: nfCopy,
-                  if done: color(30, 150, 70) else: th.text, k))
+                  if done: readsOn(goodColor(), th.face) else: th.text, k))
   if hit.focused: focusDots(inset(r, 3))
   if accessOn: accessNode(arButton, (if done: "Copied" else: tip), id = id, r = r)
   tooltip(if done: "Copied" else: tip)
@@ -1570,8 +1573,8 @@ proc rating*(v: var int; stars = 5; enabled = true): bool {.discardable.} =
     v = if v == at: 0 else: at
     result = true
   if hit.focused and enabled:
-    if keyHit(KeyRight) and v < stars: inc v; result = true
-    elif keyHit(KeyLeft) and v > 0: dec v; result = true
+    if keyHit(wayKey(KeyRight)) and v < stars: inc v; result = true
+    elif keyHit(wayKey(KeyLeft)) and v > 0: dec v; result = true
     elif keyHit(KeyHome) and v != 0: v = 0; result = true
     elif keyHit(KeyEnd) and v != stars: v = stars; result = true
   let gold = color(230, 170, 0)
@@ -1803,7 +1806,7 @@ proc drawToast() {.nimcall.} =
   var ty = r.y + pad
   if toastIcon.len > 0:
     let ic = style(size = 1.3)
-    text(r.x + pad, ty, toastIcon, color(0, 70, 200), ic)
+    text(r.x + pad, ty, toastIcon, readsOn(infoColor(), bg), ic)
   let lx = r.x + pad + gw
   if toastTitle.len > 0:
     text(lx, ty, toastTitle, fg, true)
@@ -1873,7 +1876,7 @@ proc colorPicker*(c: var Color; enabled = true): bool {.discardable.} =
   if hit.focused and enabled and canInput() and not ui.keyUsed and
      ui.key in {KeyLeft, KeyRight, KeyUp, KeyDown, KeyHome, KeyEnd}:
     var at = max(0, basicColors.find(c))
-    case ui.key
+    case wayKey()
     of KeyLeft: at = max(0, at - 1)
     of KeyRight: at = min(basicColors.high, at + 1)
     of KeyUp: at = if at >= cols: at - cols else: at
@@ -2260,7 +2263,7 @@ proc lineView*(count: int; lineInto: proc (i: int; s: var string); sel: var int;
     let shift = ShiftPressed in ui.mods
     let ctrl = CtrlPressed in ui.mods
     var ns = sel
-    case ui.key
+    case wayKey()
     of KeyUp: ns = sel - 1
     of KeyDown: ns = sel + 1
     of KeyPageUp: ns = sel - vis
@@ -2640,7 +2643,7 @@ proc stepper*(steps: openArray[string]; current: int; enabled = true): int =
   let focused = enabled and current > 0 and tabStop(gid, r)
   if accessOn: accessBegin(arList, "", r, gid, accessStates(enabled), takesLabel = true)
   if focused and canInput() and not ui.keyUsed:
-    if ui.key in {KeyLeft, KeyBackspace}:
+    if wayKey() in {KeyLeft, KeyBackspace}:
       ui.keyUsed = true
       result = current - 1
     elif ui.key == KeyHome:
@@ -2798,7 +2801,7 @@ proc pager*(page: var int; pages: int; enabled = true): bool {.discardable.} =
     elif shown.len > 0 and shown[^1] != -1:
       shown.add -1
   row:
-    if toolButton(retroOr(pxBack, nfChevronLeft), "Previous page", enabled = enabled and page > 0):
+    if toolButton(inWay(retroOr(pxBack, nfChevronLeft)), "Previous page", enabled = enabled and page > 0):
       dec page
       result = true
     for p in shown:
@@ -2809,7 +2812,7 @@ proc pager*(page: var int; pages: int; enabled = true): bool {.discardable.} =
         if p != page:
           page = p
           result = true
-    if toolButton(retroOr(pxForward, nfChevronRight), "Next page", enabled = enabled and page < pages - 1):
+    if toolButton(inWay(retroOr(pxForward, nfChevronRight)), "Next page", enabled = enabled and page < pages - 1):
       inc page
       result = true
 
@@ -2982,7 +2985,7 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int;
   if accessOn: accessBegin(arTabList, "", inner, gid)
   if focused and canInput() and not ui.keyUsed:
     let before = sel
-    case ui.key
+    case wayKey()
     of KeyLeft: sel = max(0, sel - 1)
     of KeyRight: sel = min(items.high, sel + 1)
     of KeyHome: sel = 0
@@ -3139,9 +3142,9 @@ proc bottomNav*(items: openArray[(string, string)]; sel: var int;
                  else: cell.y + dp(5)
       let br = rect(min(gx + textWidth(glyph, gst) - dp(6), cell.x + cell.w - bw - dp(2)), gTop - dp(3), bw, bh)
       roundRect(inset(br, -1), float(bh) / 2 + 1, if gloss: color(255, 255, 255) else: th.window)
-      roundRect(br, float(bh) / 2, color(230, 40, 40))
+      roundRect(br, float(bh) / 2, badgeColor())
       if gloss: glossTopShade(br, float(bh) / 2, [70])
-      text(br.x + (bw - textWidth(bt, bst)) div 2, br.y + (bh - lineHeight(bst)) div 2, bt, color(255, 255, 255), bst)
+      text(br.x + (bw - textWidth(bt, bst)) div 2, br.y + (bh - lineHeight(bst)) div 2, bt, badgeInk(), bst)
     if on and focused and not ui.touch: focusDots(inset(cell, dp(3)))
     if accessOn:
       let k = accessNode(arTab, (if i < navBadgeCount and navBadges[i].len > 0: label & ", " & navBadges[i] else: label),
@@ -3187,7 +3190,7 @@ proc navPageBegin(k, page, gone: int) =
   var r = navRoom
   if navKind == ptSlide:
     # (a place further along comes from the right -- the left in a right-to-left interface)
-    let dir = (if page > gone: 1 else: -1) * (if ui.rtl: -1 else: 1)
+    let dir = if page > gone: 1 else: -1        # (... as the window is turned over: 0.99.60)
     r.x += (if k == 0: int(float(dir * r.w) * (1 - t)) else: -int(float(dir * r.w) * t))
   if k == 1:
     navInert = beginInert()           # (the one going takes no input)

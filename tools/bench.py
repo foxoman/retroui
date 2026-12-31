@@ -118,6 +118,26 @@ BUDGETS = {
                 "long": (8.5, 49, 1)}}
 
 
+# What a release makes slower on purpose, and why (0.99.60): scene -> how much more of the time before it may take, against
+# a tree older than that release alone. The next push is held to what it is then.
+MEANT = ("0.99.60", {"feed": 0.7, "turned": 0.6},
+         "pictures the processor draws smaller are smooth, turned ones have no dark line round what is clear in them: "
+         "the graphics card's own picture, four pixels read for each instead of one")
+meant_now = {}
+
+
+def know_meant(ref):
+    """`meant_now` filled when the tree at git's `ref` is older than the release that meant it (a phone's and a page's
+    comparisons go through `report` too)"""
+    def version(text):
+        m = re.search(r'^version\s*=\s*"([0-9.]+)"', text, re.M)
+        return tuple(int(x) for x in m.group(1).split(".")) if m else ()
+    said = subprocess.run(["git", "show", ref + ":retroui.nimble"], cwd=ROOT, capture_output=True, text=True).stdout
+    mine = version(open(os.path.join(ROOT, "retroui.nimble")).read())
+    if version(said) and version(said) < version('version = "%s"' % MEANT[0]) <= mine:
+        meant_now.update(MEANT[1])
+
+
 def over_budget(results, system):
     """The scenes of `results` over their budgets on `system` (none for a system with no budgets)."""
     worse = []
@@ -301,6 +321,7 @@ def report(res, ref, system, time_noise=0.0, frame_floor=False, say=True):
     scene, their work 2 to 9), a scene's slowest frames are its own only past what the scenes before
     had as a rule: one that was spared once, 101 ms, then not, 136, was called worse while its frames
     took less than half the time."""
+    know_meant(ref)
     stops = [v for v in (med(res["base"], s, "p99Ms") for s in SCENES) if v == v]
     stops = statistics.median(stops) if stops else 0.0
     rows = ["| Scene | | %s | this tree | |" % ref, "|---|---|---|---|---|"]
@@ -314,7 +335,7 @@ def report(res, ref, system, time_noise=0.0, frame_floor=False, say=True):
             if h != h:      # (NaN: not measured)
                 continue
             if key in ("cpuMsPerFrame", "p99Ms", "startupMs"):
-                rel = max(rel, time_noise)
+                rel = max(rel, time_noise) + (meant_now.get(s, 0) if key != "startupMs" else 0)
                 floor = max(floor, spread(res["base"], s, key), spread(res["head"], s, key))
                 if frame_floor and key == "p99Ms":
                     floor = max(floor, 1.1 * med(res["head"], s, "medianMs"))
@@ -333,6 +354,8 @@ def report(res, ref, system, time_noise=0.0, frame_floor=False, say=True):
     if not say:
         return worse
     table = "\n".join(rows)
+    if meant_now:
+        table += "\n\nMore work on purpose since %s: %s (%s)." % (MEANT[0], ", ".join(sorted(meant_now)), MEANT[2])
     print(table)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:

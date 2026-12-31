@@ -48,12 +48,12 @@ view = proc () =
 run(4)
 scrollBy(news, 8)
 run(1)
-let first = scrollMoveWhy                   # (the first scroll: nothing kept of it yet to move)
+let first = scrollMoveWhy                   # (0.99.60: the first scroll's too: what the whole frame before it showed is kept)
 let before = scrollMoves
 scrollBy(news, 8)
 run(1)
-check first == "the view not seen in the frame before" and scrollMoves > before and scrollMoveWhy == "",
-      "a view that only scrolled: moved, no reason said; its first scroll drawn, why said (" & first & ")"
+check first == "" and before > 0 and scrollMoves > before and scrollMoveWhy == "",
+      "a view that only scrolled: moved, from its first scroll on, no reason said (" & first & ")"
 changing = true
 inc tick
 scrollBy(news, 8)

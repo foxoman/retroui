@@ -161,12 +161,20 @@ proc maskedEdit*(value: var string; mask: string; w = 0;
   var st = state(id)
   var caret = clamp(st.caret, 0, value.len)
   let inner = inset(r, 2)
-  let tx = inner.x + 2
+  # (0.99.60: right to left the box is on the other side, what is in it reads as it does everywhere -- a telephone number,
+  # a date: its characters, each drawn by itself, were turned over, +968 as 869+)
+  let across = mirrorsNow()
+  let pointerX = if across: 2 * r.x + r.w - 1 - ui.mx else: ui.mx
+  let shownText = maskFormat(value, mask)
+  var tx = inner.x + 2
+  if across:
+    var whole = 0
+    for ch in shownText: whole += textWidth(CharTexts[ord(ch)])
+    tx = max(tx, inner.x + inner.w - 2 - whole)
   # where each slot sits on screen
   var slotX = newSeq[int](n + 1)
   var x = tx
   var k = 0
-  let shownText = maskFormat(value, mask)
   var ti = 0
   for t in toks:
     let ch = shownText[ti]
@@ -201,7 +209,7 @@ proc maskedEdit*(value: var string; mask: string; w = 0;
       # the slot nearest to the click
       var best = 0
       for i in 0 .. min(n, value.len):
-        if abs(slotX[i] - ui.mx) < abs(slotX[best] - ui.mx): best = i
+        if abs(slotX[i] - pointerX) < abs(slotX[best] - pointerX): best = i
       caret = best
       maskCaretT = ui.now
     if hit.focused:
@@ -267,6 +275,7 @@ proc maskedEdit*(value: var string; mask: string; w = 0;
   else:
     fill(r, if enabled: th.field else: th.face)
     fieldFrame(r, enabled)
+  if across: beginNoMirror(r)
   pushClip(inset(r, 1))
   let ty = r.y + (r.h - FontH) div 2
   let full = maskFormat(value, mask)
@@ -288,6 +297,7 @@ proc maskedEdit*(value: var string; mask: string; w = 0;
       vline(slotX[st.caret], ty, FontH, th.fieldText)
     if since < CaretBlinkFor: wakeIn(min(530 - since mod 530, CaretBlinkFor - since))
   popClip()
+  if across: endNoMirror()
   if accessOn:
     let k = accessNode(arTextField, value = full, states = accessStates(enabled), id = id, r = r,
                        help = mask)
@@ -410,13 +420,13 @@ proc dualList*(available, chosen: var seq[string]; rows = 8;
       result = true
   let bw = if fingers(): dp(56) else: dp(44)
   template buttons() =
-    if button(">", enabled = available.len > 0, w = bw): moveRight(a[])
-    if button(">>", enabled = available.len > 0, w = bw):
+    if button(inWay(">"), enabled = available.len > 0, w = bw): moveRight(a[])
+    if button(inWay(">>"), enabled = available.len > 0, w = bw):
       chosen.add available
       available.setLen(0)
       result = true
-    if button("<", enabled = chosen.len > 0, w = bw): moveLeft(b[])
-    if button("<<", enabled = chosen.len > 0, w = bw):
+    if button(inWay("<"), enabled = chosen.len > 0, w = bw): moveLeft(b[])
+    if button(inWay("<<"), enabled = chosen.len > 0, w = bw):
       available.add chosen
       chosen.setLen(0)
       if sortAvailable: available.sort(proc (x, y: string): int = cmpIgnoreCase(x, y))
@@ -1109,7 +1119,7 @@ proc treeGrid*(cols: var seq[Column]; rows: var seq[TreeRow]; sel: var int;
               markDouble(id)
   if hit.focused and canInput() and shown.len > 0:
     var k = at
-    case ui.key
+    case wayKey()
     of KeyUp: k = max(0, k - 1)
     of KeyDown: k = min(shown.high, k + 1)
     of KeyPageUp: k = max(0, k - vis + 1)
@@ -1325,8 +1335,8 @@ proc beginWizard*(open: var bool; title: string; step: var int;
     let k = dp(16)
     for i, s in steps:
       row:
-        if i < step: image(glyphIcon(retroOr(pxCheck, nfCheck), color(0, 128, 0), k))
-        elif i == step: image(glyphIcon(retroOr(pxForward, nfChevronRight), th.text, k))
+        if i < step: image(glyphIcon(retroOr(pxCheck, nfCheck), readsHere(schemeOr(th.good, color(0, 128, 0))), k))
+        elif i == step: image(glyphIcon(inWay(retroOr(pxForward, nfChevronRight)), th.text, k))
         else: space(k)
         label(s, bold = i == step, color = if i > step: th.gray else: Color())
     endCol()

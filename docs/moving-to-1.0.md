@@ -66,6 +66,9 @@ These still build on 0.99, with a warning, and go in 1.0:
 | 0.99.54 | a keyboard app (`retroapk --ime`) asks for Android 8, not 7 | nothing: Android 7 never showed its keys |
 | 0.99.54 | the file picker opens with the keys in its list | nothing |
 | 0.99.55 | Android: what the app draws after a video or a package's view shows on it, with no `under` asked for; before, the view was over it | draw before it, or beside it, what is not to be seen on it |
+| 0.99.60 | right to left, `nodeRect`, `nodeAt` and the driving port give places as they are on the screen; before, the other side's | drop what turned them over |
+| 0.99.60 | right to left, the shelves, the side menu, the pages and what `visibleCells` says stand on their own side; before, some on the other | drop what turned them over |
+| 0.99.60 | a picture drawn smaller by the processor is smooth, as the graphics card's was | nothing |
 
 ## If something does not build
 

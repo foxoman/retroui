@@ -330,6 +330,111 @@ public class RetroNative {
     return box[0];
   }
 
+  // ---- (0.99.60) what the system calls back: javaListener, javaReceive (retroui/anyapi) -----------------
+
+  static String escape(String s) {
+    StringBuilder b = null;
+    for (int i = 0; i < s.length(); i++) {
+      char c = s.charAt(i);
+      String e = c == '\\' ? "\\\\" : c == '\t' ? "\\t" : c == '\n' ? "\\n" : c == '\r' ? "\\r" : c == '\0' ? "\\0" :
+          c == '\u0001' ? "\\1" : c == '\u0002' ? "\\2" : null;
+      if (e != null && b == null) b = new StringBuilder(s.length() + 8).append(s, 0, i);
+      if (e != null) b.append(e);
+      else if (b != null) b.append(c);
+    }
+    return b == null ? s : b.toString();
+  }
+
+  /** The number an object is kept under, for a listener's events ("" not kept). */
+  public static synchronized String idOf(Object o) {
+    for (java.util.Map.Entry<Integer, Object> e : objects.entrySet())
+      if (e.getValue() == o) return String.valueOf(e.getKey());
+    return "";
+  }
+
+  /** What a method that must answer is answered with, by its type. */
+  static Object plainAnswer(Class<?> t, boolean yes) {
+    if (t == boolean.class || t == Boolean.class) return yes;
+    if (t == int.class) return 0;
+    if (t == long.class) return 0L;
+    if (t == float.class) return 0f;
+    if (t == double.class) return 0d;
+    if (t == char.class) return '\0';
+    if (t == short.class) return (short) 0;
+    if (t == byte.class) return (byte) 0;
+    return null;
+  }
+
+  /** An object with the listener `interfaces` (commas between), each call of theirs posted to the app: its
+   *  method's name and what it was given -- "s" a text, a number, "n" nothing, "h" an object kept (its text
+   *  after a colon). */
+  public static Object listener(String interfaces, final boolean answer) throws ClassNotFoundException {
+    String[] names = interfaces.split(",");
+    Class<?>[] all = new Class<?>[names.length];
+    ClassLoader from = RetroNative.class.getClassLoader();
+    for (int i = 0; i < names.length; i++) {
+      all[i] = Class.forName(names[i].trim(), true, from);
+      if (!all[i].isInterface())
+        throw new IllegalArgumentException(names[i].trim() + " is a class, not an interface: it has to be written in Java");
+    }
+    return java.lang.reflect.Proxy.newProxyInstance(from, all, new java.lang.reflect.InvocationHandler() {
+      public Object invoke(Object self, Method m, Object[] args) {
+        String name = m.getName();
+        int n = args == null ? 0 : args.length;
+        if (m.getDeclaringClass() == Object.class) {
+          if (name.equals("equals")) return self == args[0];
+          if (name.equals("hashCode")) return System.identityHashCode(self);
+          return "RetroListener@" + Integer.toHexString(System.identityHashCode(self));
+        }
+        String id = idOf(self);
+        if (id.length() > 0) {              // (released: nobody listens any more)
+          StringBuilder b = new StringBuilder(name);
+          for (int i = 0; i < n; i++) {
+            Object o = args[i];
+            b.append('\t');
+            if (o == null) b.append('n');
+            else if (isText(o)) b.append('s').append(escape(String.valueOf(o)));
+            else b.append('h').append(keep(o)).append(':').append(escape(String.valueOf(o)));
+          }
+          RetroGlue.post("retro.java", "l" + id, b.toString());
+        }
+        return plainAnswer(m.getReturnType(), answer);
+      }
+    });
+  }
+
+  private static final HashMap<String, android.content.BroadcastReceiver> receivers =
+      new HashMap<String, android.content.BroadcastReceiver>();
+
+  /** Each broadcast of `action` posted to the app, its extras as JSON. */
+  public static void receive(android.app.Activity a, final String action) {
+    synchronized (receivers) {
+      if (receivers.containsKey(action)) return;
+      android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
+        public void onReceive(android.content.Context c, android.content.Intent i) {
+          org.json.JSONObject o = new org.json.JSONObject();
+          try {
+            android.os.Bundle b = i.getExtras();
+            if (b != null) for (String k : b.keySet()) {
+              Object v = b.get(k);
+              if (v instanceof Float || v instanceof Double) {
+                double d = ((Number) v).doubleValue();
+                if (!Double.isNaN(d) && !Double.isInfinite(d)) o.put(k, d);
+              } else if (isText(v)) o.put(k, v instanceof Character ? v.toString() : v);
+              else if (v != null) o.put(k, String.valueOf(v));
+            }
+          } catch (Throwable t) { }          // (an extra of a class this app has not got)
+          RetroGlue.post("retro.java", "r" + action, o.toString());
+        }
+      };
+      android.content.IntentFilter f = new android.content.IntentFilter(action);
+      android.content.Context c = a.getApplicationContext();
+      if (android.os.Build.VERSION.SDK_INT >= 33) c.registerReceiver(r, f, 4);     // (RECEIVER_NOT_EXPORTED)
+      else c.registerReceiver(r, f);
+      receivers.put(action, r);
+    }
+  }
+
   /** The entry point: what = static | method | new | release | count | ping. */
   public static String call(android.app.Activity a, String what, String[] raw) {
     try {

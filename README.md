@@ -103,8 +103,10 @@ and [llms.txt](llms.txt): the kit in the words it needs.
   scripts, spelling, the user's own text size and contrast -- with nothing for
   you to do but label a box.
 - **The system's features, one call each.** Notifications, sharing, the tray,
-  links, files, sign-in, updates, background work, purchases. And any API the
-  kit does not have: Java, Objective-C, Win32 or a C library, called from Nim.
+  links, files, sign-in, updates, background work, purchases. And anything the
+  kit has no call for, asked by its name ([`retroui/anyapi`](docs/system.md#anything-else-the-systems-own-api)):
+  a service of a Linux desktop, Windows' own objects and hardware list, a page's
+  browser, Java, Objective-C, a C library.
 - **Careful with what it reads.** Every decoder and parser is fuzzed; the tests
   run under AddressSanitizer and as 32-bit programs too ([SECURITY.md](SECURITY.md)).
 

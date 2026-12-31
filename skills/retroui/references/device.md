@@ -1,9 +1,32 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.59 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.60 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
+
+## Anything else, by its name (0.99.60)
+
+`import retroui/anyapi` asks what the kit has no call for; JSON back, null where there is none, `apiError()` why; it compiles everywhere.
+
+```nim
+busGet("org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
+       "org.freedesktop.UPower.Device.Percentage").getFloat        # Linux: any service (busCall, busSet)
+busListen("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager.PrepareForSleep",
+          proc (a: JsonNode) = (if a[0].getBool: saveSettings()))       # ... and what it says by itself
+comObject("Shell.Application").comCall("MinimizeAll")              # Windows: any COM object made for scripts
+wmi("SELECT Name, NumberOfCores FROM Win32_Processor")[0]["Name"]  # ... the hardware
+registryGet(r"HKCU\Control Panel\Desktop", "WallPaper").getStr
+jsGet("navigator.hardwareConcurrency").getInt                      # a page: jsCall, jsSet, jsListen
+jsAsk("navigator.storage.estimate", proc (r: JsonNode) = used = r{"usage"}.getInt)      # ... a promise
+javaReceive("android.intent.action.HEADSET_PLUG", proc (e: JsonNode) = plugged = e{"state"}.getInt == 1)
+let l = javaListener("android.hardware.SensorEventListener",       # Android: a listener for Java to call
+                     proc (name: string; args: seq[JavaArg]) = echo name, " ", args[0].text)
+appleListen("NSWorkspaceDidWakeNotification", proc () = refresh(), acWorkspace)         # macOS, iOS
+```
+
+Listeners: once, as the app starts, not each frame. WMI and a service that must start first: from a `job`. Look in docs/system.md first:
+the battery, the network, notifications, the camera have calls of the kit's.
 
 ## New in 0.99.47
 

@@ -120,6 +120,7 @@ var
   gpuFramesOk: int
   gpuStartedAt: MonoTime            # (when the API that draws started: 3 s, then it holds)
   guardFails: array[GpuApi, int]    # (each API's starts that stopped the app, running)
+  slowStarts = 0                    # (0.99.60: this many starts more by the processor, faster here when tried: `cpuInstead`)
   guardStarting = -1                # (the API being started now, as the guard says: -1 none)
   gpuLosses: int               ## (times the GPU was lost: tried again, three times at most)
   gpuRetryIn: int              ## (frames until it is tried again)
@@ -1879,7 +1880,7 @@ proc gpuPixIcon(c: Cmd; clip: Rect) =
   let (ic, f) = hdArt(ic0, c.a.int, big, f0)
   let iw = ic.w
   let ih = ic.h
-  let hk = uint64(iw) shl 40          # (the HD art: another picture)
+  let hk = (uint64(iw) shl 40) or (uint64(pixMadeOf(c.a.int)) shl 24)   # (the HD art: another picture; 0.99.60: one set after)
   if c.flags != 0:
     # disabled: the dark pixels embossed (white, then gray one pixel up-left)
     let key = (7'u64 shl 56) or (uint64(c.a) shl 1) or uint64(ord(big)) or hk
@@ -2317,9 +2318,13 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
   let rounded = inRoundCorners(onScreenNow(intersect(cl, rect(int(dx), int(dy), int(dw) + 1, int(dh) + 1))))
   let r16 = clamp(int(roundClip.rad * 16 + 0.5), 0, 65535)
   let rc = roundClip.dr
+  # (0.99.60: where a screen pixel's middle falls right between two of the picture's, the one after it, as the processor
+  # picks it: a hair further on. By the bare numbers it was the one or the other as the frame was cut into parts -- a
+  # map's top row another shade after a small change)
+  let hair = if linear: 0'f32 else: 1'f32 / 512
   for t in e.tiles:
-    let (u0, v0) = t.tileUv(0, 0)
-    let (u1, v1) = t.tileUv(1, 1)
+    let (u0, v0) = t.tileUv(hair / float32(t.w), hair / float32(t.h))
+    let (u1, v1) = t.tileUv(1 + hair / float32(t.w), 1 + hair / float32(t.h))
     quad(dx + float32(t.x) * kx, dy + float32(t.y) * ky, dx + float32(t.x + t.w) * kx,
          dy + float32(t.y + t.h) * ky, u0, v0, u1, v1,
          # (its ink; 0.99.40: a tint -- a mask in it, an ARGB picture's colours times it -- and
@@ -3802,6 +3807,10 @@ proc gpuApi*(): GpuApi =
   ## (0.99.5) The GPU's API frames are drawn with now (`drawnWithGpu`).
   be.api
 
+const SlowStarts = 24
+  ## (0.99.60: how many starts of the app the processor draws, once it was found faster than the card here; then the
+  ## card is tried again: a new driver, another card, may be there)
+
 proc writeGuard() =
   ## (the guard as it is now: the API being started, each API's starts that stopped the app)
   if gpuGuardPath.len == 0: return
@@ -3809,6 +3818,7 @@ proc writeGuard() =
   if guardStarting >= 0: t.add "starting " & $GpuApi(guardStarting) & "\n"
   for a in GpuApi:
     if guardFails[a] > 0: t.add "failed " & $a & " " & $guardFails[a] & "\n"
+  if slowStarts > 0: t.add "slower " & $slowStarts & "\n"
   try:
     if t.len == 0: removeFile(gpuGuardPath)
     else:
@@ -3820,6 +3830,7 @@ proc readGuard() =
   ## (the guard the last run left: the API it was starting -- it stopped the app there -- counted)
   for a in GpuApi: guardFails[a] = 0
   guardStarting = -1
+  slowStarts = 0
   if gpuGuardPath.len == 0 or not fileExists(gpuGuardPath): return
   let text = try: readFile(gpuGuardPath) except CatchableError: ""
   var dying = -1
@@ -3829,6 +3840,7 @@ proc readGuard() =
     # at every start, its count never read)
     let l = line.strip
     var name, count = ""
+    if l.startsWith("slower "): slowStarts = (try: clamp(parseInt(l[7 .. ^1].strip), 0, SlowStarts) except ValueError: 0)
     if l.startsWith("starting "): name = l["starting ".len .. ^1].strip
     elif l.startsWith("failed "):
       let sp = l.rfind(' ')
@@ -3888,6 +3900,7 @@ proc startGpuEarly() {.nimcall.} =
   if gpuWanted == gmAuto and not forced and not hasGpuDevice(): return
   readGuard()
   guardReadEarly = true
+  if slowStarts > 0 and gpuWanted == gmAuto and not forced: return
   if guardFails[api] >= gpuStartTries and not forced: return
   guardStarting = ord(api)
   writeGuard()
@@ -3928,6 +3941,12 @@ proc startGpu(): bool =
     gpuPassedOver = why.join("; ")      # (what was tried first, and why it does not draw)
     return true
   let forcedNow = getEnv("RETRO_GPU").toLowerAscii in ["1", "gpu"]
+  if slowStarts > 0 and gpuWanted == gmAuto and not forcedNow:
+    dec slowStarts
+    writeGuard()
+    gpuWhyNot = "faster here than the graphics card when both were tried"
+    gpuDebug("the processor " & gpuWhyNot & ": the card tried again in " & $slowStarts & " starts")
+    return false
   var passed = 0
   let tried = gpuApisTried()
   for api in tried:
@@ -4019,9 +4038,29 @@ proc setGpuMode*(m: GpuMode) =
   if gpuOn and m == gmCpu: stopGpu()
   gpuTried = false
   gpuCrashed = false
+  slowStarts = 0
   guardStarting = -1
   for a in GpuApi: guardFails[a] = 0
   writeGuard()
+  shownHash = 0
+  for t in shownTiles.mitems: t = 0
+
+proc cpuInstead*(why: string; remember = false) =
+  ## (0.99.60, `retroui/pacewatch`'s) The processor draws from the next frame on, the mode as it is; `why` in
+  ## `gpuDescription`; `remember`: the next starts of the app too, `SlowStarts` of them.
+  if gpuOn: stopGpu()
+  gpuTried = true
+  gpuWhyNot = why
+  if remember:
+    slowStarts = SlowStarts
+    writeGuard()
+  shownHash = 0
+  for t in shownTiles.mitems: t = 0
+
+proc gpuAgain*() =
+  ## (... the card again, after `cpuInstead`)
+  gpuTried = false
+  gpuWhyNot = ""
   shownHash = 0
   for t in shownTiles.mitems: t = 0
 

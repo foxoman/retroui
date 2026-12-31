@@ -77,6 +77,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_GL_AHEAD", "setGlAhead", "the GPU starts"),
   ("RETRO_GPU_EARLY", "setGpuEarly", "the app starts"),
   ("RETRO_CPU_FIRST", "setCpuFirst", "the app starts"),
+  ("RETRO_GPU_WATCH", "setGpuWatch", "the app starts"),
   ("RETRO_LOW_LATENCY", "setLowLatency", "the app and the GPU start"),
   ("RETRO_LEARN_LETTERS", "setLearnLetters", "the app starts"),
   ("RETRO_LATE_START", "setLateStart", "the app starts"),
@@ -236,6 +237,10 @@ proc setCpuFirst*(on: bool) = onOff("RETRO_CPU_FIRST", on, "0", "")
   ## (0.99.27, Linux's X11) The app's first frame drawn by the processor and shown at once, the GPU
   ## started for the second (on, the default): on Xvfb 77 -> 49 ms to the first frame with OpenGL,
   ## 97 -> 66 with Vulkan. Off, the GPU started before the first frame is shown, as before.
+proc setGpuWatch*(on: bool) = onOff("RETRO_GPU_WATCH", on, "0", "")
+  ## (0.99.60, Linux and the BSDs) In the automatic mode a graphics card whose moving frames come late for a second and
+  ## a half is tried against the processor, and the faster one stays (`gpuPaceWatch`: on, the default). Off, the card
+  ## stays whatever it takes.
 proc setLowLatency*(on: bool) = onOff("RETRO_LOW_LATENCY", on, "", "1")
   ## (0.99.28) The lowest lag the system allows without tearing (off, the default): on Android a
   ## finger's frames begun just before the refresh (`setLateStart`); one frame queued for the screen

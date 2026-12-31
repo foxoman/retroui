@@ -608,6 +608,10 @@ type PieGeo = object
 var pie: PieGeo
 var histEdges: seq[float]
 
+var chartPalette*: seq[Color]
+  ## (0.99.60) The series' colors of every chart that names none of its own (`ChartOpts.palette`): the app's, set once
+  ## beside its theme. Empty: the look's -- the VGA palette in 3.1's, the accent and quiet colors beside it in the newer.
+
 const softColors = [color(242, 128, 40), color(48, 164, 108), color(142, 84, 214), color(0, 157, 173),
                     color(225, 70, 120), color(222, 162, 24), color(86, 98, 214), color(160, 108, 68),
                     color(126, 134, 146)]
@@ -615,6 +619,7 @@ const softColors = [color(242, 128, 40), color(48, 164, 108), color(142, 84, 214
 
 proc palColor(o: ChartOpts; i: int): Color =
   if o.palette.len > 0: return o.palette[i mod o.palette.len]
+  if chartPalette.len > 0: return chartPalette[i mod chartPalette.len]
   if not glassLook(): return chartColors[i mod chartColors.len]
   # (0.99.49: the VGA palette is 3.1's: in the newer looks the accent, then colors as quiet as it,
   # the one nearest the accent left out)
@@ -1082,8 +1087,8 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
   of chWaterfall:
     let s = if ser.len > 0: ser[0] else: Series()
     var prev = 0.0
-    let up = if o.palette.len >= 3: o.palette[0] else: upColor
-    let down = if o.palette.len >= 3: o.palette[1] else: downColor
+    let up = if o.palette.len >= 3: o.palette[0] else: schemeOr(ui.theme.good, upColor)
+    let down = if o.palette.len >= 3: o.palette[1] else: schemeOr(ui.theme.bad, downColor)
     let tot = if o.palette.len >= 3: o.palette[2] else: totalColor
     for i in 0 ..< nn:
       let isTotal = i >= n or i in o.totalAt
@@ -1106,8 +1111,8 @@ proc categoryChart(kind: ChartKind; labels: openArray[string]; ser: openArray[Se
   of chCandle:
     if ser.len > 0:
       let s = ser[0]
-      let up = if o.palette.len >= 2: o.palette[0] else: upColor
-      let down = if o.palette.len >= 2: o.palette[1] else: downColor
+      let up = if o.palette.len >= 2: o.palette[0] else: schemeOr(ui.theme.good, upColor)
+      let down = if o.palette.len >= 2: o.palette[1] else: schemeOr(ui.theme.bad, downColor)
       for i in 0 ..< n:
         let op = s.opens.at(i)
         let cl = s.val(i)

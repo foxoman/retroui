@@ -36,7 +36,9 @@ public class Context {
   public android.content.pm.PackageManager getPackageManager() { return new android.content.pm.PackageManager(); }
   public static int listening;                            // (receivers registered and not taken back)
   public Intent registerReceiver(BroadcastReceiver r, IntentFilter f) { listening++; return null; }
-  public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, int flags) { return null; }
+  public static BroadcastReceiver last;                   // (the last one, and how it was registered)
+  public static int lastFlags;
+  public Intent registerReceiver(BroadcastReceiver r, IntentFilter f, int flags) { last = r; lastFlags = flags; return null; }
   public void unregisterReceiver(BroadcastReceiver r) { }
   public void startActivity(Intent i) { started.add(i.action); }
   public void sendBroadcast(Intent i) { started.add(i.action + " " + i.getStringExtra("text")); }

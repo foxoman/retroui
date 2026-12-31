@@ -24,6 +24,7 @@
 
 import std/[math, strutils, tables]
 import gfx, core, widgets, mobile, nerdicons
+from pixelicons import inWay
 import uirelays/input
 
 template th: untyped = ui.theme
@@ -647,7 +648,7 @@ type StatusTone* = enum
 proc toneColor(t: StatusTone): Color =
   case t
   of stNeutral: th.gray
-  of stInfo, stWorking: (if darkNow(): color(129, 140, 248) else: color(79, 70, 229))
+  of stInfo, stWorking: schemeOr(th.info, if darkNow(): color(129, 140, 248) else: color(79, 70, 229))
   of stGood: goodColor()
   of stWarn: warnColor()
   of stBad: badColor()
@@ -742,8 +743,8 @@ proc beginCarousel*(c: var CarouselState; count, h: int; key = ""): Rect =
     if c.drag != 0 and not ui.mouseDown: (c.t0, c.fromX) = (ui.now, float(c.drag))
     c.drag = 0
   if hit.focused and canInput():
-    if keyHit(KeyLeft) and c.slide > 0: (dec c.slide; (c.t0, c.fromX) = (ui.now, -float(r.w)))
-    elif keyHit(KeyRight) and c.slide < count - 1: (inc c.slide; (c.t0, c.fromX) = (ui.now, float(r.w)))
+    if keyHit(wayKey(KeyLeft)) and c.slide > 0: (dec c.slide; (c.t0, c.fromX) = (ui.now, -float(r.w)))
+    elif keyHit(wayKey(KeyRight)) and c.slide < count - 1: (inc c.slide; (c.t0, c.fromX) = (ui.now, float(r.w)))
   # (gliding to its place after a swipe or an arrow: 260 ms)
   var off = float(c.drag)
   let t = (ui.now - c.t0)
@@ -765,7 +766,7 @@ proc endCarousel*(c: var CarouselState; count: int) =
   let r = c.at
   if not ui.touch and count > 1:
     let d = dp(32)
-    for (dir, g) in [(-1, nfChevronLeft), (1, nfChevronRight)]:
+    for (dir, g) in [(-1, inWay(nfChevronLeft)), (1, inWay(nfChevronRight))]:
       let ok = (dir < 0 and c.slide > 0) or (dir > 0 and c.slide < count - 1)
       if not ok: continue
       let ar = rect(if dir < 0: r.x + dp(8) else: r.x + r.w - d - dp(8), r.y + (r.h - d) div 2, d, d)

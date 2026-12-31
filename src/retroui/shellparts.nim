@@ -23,6 +23,7 @@
 import std/[strutils, algorithm, sequtils]
 import uirelays/input
 import gfx, core, widgets, nerdicons, dashboard, motion
+from pixelicons import inWay
 
 proc dark(): bool {.inline.} = lumaOfColor(ui.theme.window) < 128
 
@@ -124,14 +125,14 @@ proc sidebarSwipe*(page: var int; count: int; key = "sidebar"): bool {.discardab
     let dx = ui.mx - st.anchor
     if abs(dx) > dp(60):
       let was = page
-      page = clamp(page + (if (dx < 0) != ui.rtl: 1 else: -1), 0, count - 1)
+      page = clamp(page + (if dx < 0: 1 else: -1), 0, count - 1)      # (the layout's own way, right to left too: 0.99.60)
       result = page != was
   state(id) = st
   if canInput() and CtrlPressed in ui.mods and not ui.keyUsed:
-    if keyHit(KeyLeft) and page > 0:
+    if keyHit(if ui.rtl: KeyRight else: KeyLeft) and page > 0:
       dec page
       result = true
-    elif keyHit(KeyRight) and page < count - 1:
+    elif keyHit(if ui.rtl: KeyLeft else: KeyRight) and page < count - 1:
       inc page
       result = true
   # (the dots)
@@ -340,7 +341,7 @@ proc sortableList*(rows: var seq[SortRow]; sel: var int; closable = false; key =
       let soft = if chosen: ink else: quiet
       let mid = y + (h - FontH) div 2
       if row.folder:
-        text(x, mid, if row.open: nfChevronDown else: nfChevronRight, soft)
+        text(x, mid, if row.open: nfChevronDown else: inWay(nfChevronRight), soft)
         x += dp(18)
       if row.glyph.len > 0 or row.folder:
         text(x, mid, if row.glyph.len > 0: row.glyph elif row.open: nfFolderOpen else: nfFolder, ink)

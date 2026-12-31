@@ -19,6 +19,7 @@ template check(cond: bool; what: string) =
 if not vulkanReady():
   echo "test_vkpasses ok (no Vulkan here: ", vulkanError(), ")"
   quit 0
+gpuPassesWait = true          # (0.99.60: GitHub's machine has no pipelines kept: the glass was drawn the cheaper way till they came)
 fakeDriver()
 vulkanBackendOffscreen(0, 0)
 windowRelays.nativeWindow = proc (): tuple[kind: string; a, b: pointer] = ("", nil, nil)

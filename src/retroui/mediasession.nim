@@ -556,7 +556,7 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
 
   proc readMeta(r: var DBusReader; s: var MediaSession) =
     ## (an MPRIS Metadata a{sv}: the parts that are read)
-    let n = int(r.u32())
+    let n = r.length
     r.align(8)
     let stop = r.pos + n
     while r.pos < stop and not r.bad:
@@ -572,7 +572,7 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
         of "mpris:artUrl": s.artUrl = v
         else: discard
       of "as":
-        let m = int(r.u32())
+        let m = r.length
         let e = r.pos + m
         var names: seq[string]
         while r.pos < e and not r.bad: names.add r.str()
@@ -592,7 +592,7 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
                            "ListNames", timeoutMs = 400)
     if names.kind != dkMethodReturn: return
     var r = names.reader
-    let n = int(r.u32())
+    let n = r.length
     let stop = r.pos + n
     var players: seq[string]
     while r.pos < stop and not r.bad:

@@ -1991,6 +1991,34 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.60 taught** (keep to it):
+  - **A fault hidden for long is one of a kind nothing looks for.** Mending the one is half of it: write what finds its kind over the whole kit.
+    `tests/test_scenes.nim` (random pictures: part == whole, card == processor, right to left == the mirror), `SHOTS_PARTS`, `SHOTS_BOTH` and
+    `SHOTS_SCHEMES` of tools/shots.nim (every example so), `tests/test_cmdhash.nim` (every field of every command). A new kind of command goes into
+    the first (`Kind`) and the last; a new control has them all by its example in tools/shots.nim.
+  - **No place is turned by hand.** The frame is mirrored whole (`mirrorW`), and `ui.mouseX` with it: `if ui.rtl: x = r.x + r.w - ...` turns it twice.
+    Left to do: `wayKey()` for arrow keys, `inWay(glyph)` for an arrow that is a letter, `beginKeepSides`/`unmirrored` for what is read from its left
+    everywhere. What goes out of the kit in the screen's own places (`deviceRect`, `nodeRect`, the port, the input method's caret) goes through `onScreenRect`.
+  - **Numbers go into a command's hash by `mix`, one after another**, or each in bits of its own: xor-ed or multiplied together, a shape and its mirror
+    image, or two values that change by the same, are the same frame, and the change is not drawn.
+  - **A pixel is between four of the picture's, each brought in by itself** at the edge (`iu`, `iu1`), its color weighed by alpha where they differ
+    (`mixFour`): the processor and the card alike. A picture drawn smaller is smooth by both. `simdkit.h`'s four-at-a-time form and Nim's give the same
+    pixel to the bit: numbers under 2^24, a float's division rounded down.
+  - What a card keeps for the kit is deleted by `glStop` and its fellows, all of it: a window may go from card to processor and back a hundred times.
+  - A color in a control is the scheme's: `badColor()` for words (in `readsHere`), `schemeOr(th.bad, own)` for a red of the control's own,
+    `badgeColor()` and `badgeInk()` for a count. `SHOTS_SCHEMES` shows what is not.
+  - `retroui/anyapi`: D-Bus types come from the service's own introspection; a message off the bus is never trusted (`tests/test_anyapi.nim` reads 60,000
+    broken ones). COM by name (`IDispatch`) runs in Wine, with `env -i`: a shell's whole environment made Wine 9 end at its start. In a page a path is walked,
+    never evaluated. A Java listener is a proxy of interfaces: a class (`BroadcastReceiver`, `NetworkCallback`) needs Java.
+  - **Nim lets go of a module's globals before its exit procs run.** What an exit proc, or a thread it waits for, still reads is on the heap (`create`),
+    never a global list, string or table. The sanitizers say it: `heap-use-after-free` under `callClosures`.
+  - A hook that runs each frame looks at a list's items in their place (`template p: untyped = list[i]`): `var p = list[i]` copies its words each time.
+    What was refused by the system is asked for again after seconds, not in the next frame. `tests/test_restall.nim` has every hook: a new one goes in.
+  - A check that runs at any hour runs at one: `tools/restallocs.sh` sets the app's clock. One of the graphics card's sets `gpuPassesWait = true`: a machine that
+    has no pipelines kept draws the cheaper way until they are made, and the pixels are others.
+  - A copy of a program (`fork`) has none of its threads: `noThreads.store(true)` from the start.
+  - **Measure on a quiet machine, in turns, more than once**: the first table said a megabyte more everywhere (it was a build running beside
+    it) and a turned picture twice as slow (that was true). A `DISPLAY` that is gone gives a table of empty rows, not an error.
 - **What 0.99.59 taught** (keep to it):
   - **A parameter read by an inner proc or a closure is copied whole at every call** (docs/nim-bugs.md, 14). A proc given a picture, a file or a
     list that hands a closure to `parallelRows`, or has a proc inside that reads it, begins with `let src {.cursor.} = src` -- when the closure ends before the

@@ -28,6 +28,7 @@ when (defined(linux) or defined(bsd)) and not defined(android):
 import gfx, busy, hangwatch, frameprof
 import predict                    # (0.99.26: where a finger will be)
 import pacing                     # (0.99.47: when a frame begins, how many wait for the screen)
+import pacewatch                  # (0.99.60: who draws faster here)
 export pacing
 import gpubackend
 from thumbcache import cacheFolder
@@ -35,7 +36,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.59"
+const RetroVersion* = "0.99.60"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -2495,6 +2496,20 @@ proc takePan*(r: Rect; id = Id(0)): int =
 
 var backAskedAt = -1         # (the last frame someone would have taken Back in: `setBackPreview`)
 
+proc wayKey*(k: KeyCode): KeyCode =
+  ## (0.99.60) The arrow key that goes the way `k` does left to right: `keyHit(wayKey(KeyRight))`, on to the next -- the
+  ## Left key in a right-to-left window, where the next one is on the left. Any other key, and in what keeps its sides
+  ## (`beginKeepSides`: a chart, a text), itself.
+  if not mirrorsNow(): k
+  elif k == KeyLeft: KeyRight
+  elif k == KeyRight: KeyLeft
+  else: k
+
+proc wayKey*(): KeyCode =
+  ## This frame's key (`ui.key`) as the window reads: KeyRight for the arrow that goes on, KeyLeft for the one back,
+  ## whichever side that is. (`case wayKey()` in a control of your own.)
+  wayKey(ui.key)
+
 proc keyHit*(k: KeyCode): bool =
   ## `k` was pressed this frame and is not used yet; uses it.
   if k == KeyEsc: backAskedAt = ui.frameNo
@@ -4167,7 +4182,8 @@ proc accessLabelEnds*() =
 proc deviceRect(r: Rect): Rect =
   ## (a widget's place in the window's pixels, mirrored back in a
   ## right-to-left interface)
-  let x = if ui.rtl: ui.w - r.x - r.w else: r.x
+  # (0.99.60: where the drawing has it -- in a `windowBox`, whose `ui.w` is its own, and in what keeps its sides too)
+  let x = onScreenRect(r).x
   rect(x * zoom, r.y * zoom, r.w * zoom, r.h * zoom)
 
 var glyphName*: proc (glyph: string): string {.nimcall.}
@@ -4754,8 +4770,9 @@ proc withWord*(s: var string): string =
   if ui.composing.len > 0 and wordAt.box == cast[pointer](addr s) and ui.frameNo - wordAt.frame <= 1: wordIn(s)
   else: s
 
-proc withWord*(id: Id; s: string): string =
+proc withWord*[I: Id](id: I; s: string): string =
   ## The same by the box's id (`peekId`), for a text that is no variable.
+  # (generic, 0.99.60: an app's own of this name and shape -- Qaws had one first -- is taken before it, not "ambiguous")
   if ui.composing.len > 0 and wordAt.id == id and ui.focus == id and ui.frameNo - wordAt.frame <= 1: wordIn(s)
   else: s
 
@@ -6323,7 +6340,7 @@ proc noteTextCaret*(r: Rect) =
   if r == caretTold: return
   caretTold = r
   let w = max(1, r.w)
-  let x = if ui.rtl: mirroredX(r.x + w - 1) else: r.x
+  let x = if mirrorW > 0: mirrorW - r.x - w else: r.x      # (the window's, in a `windowBox` too: 0.99.60)
   setTextCaret(x * zoom, r.y * zoom, w * zoom, max(1, r.h) * zoom)
 
 proc drawComposed*(x, y, h: int; area: Rect; ink, paper: Color; style = TextStyle()) =
@@ -7914,8 +7931,17 @@ proc frameWorkDone(shown: bool) =
     lateTargetNs = 0
     if lateStart.held mod 32 == 0: lateStartFact()
 
+var
+  gpuPaceWatch* = (defined(linux) or defined(bsd)) and not androidApp and not defined(wasm)
+    ## (0.99.60) In the automatic mode (`gmAuto`), who draws faster is found out by the app's own frames: a graphics
+    ## card that shows what moves late for a second and a half -- more than two refreshes a frame, the time in the
+    ## showing, not in the app's code -- has the processor draw the next ones; the faster of the two stays, and the
+    ## next starts of the app begin with it (`gpuDescription` says so). Linux and the BSDs by themselves, where a
+    ## window takes either at any time; true elsewhere: there too. `RETRO_GPU_WATCH=0`, or false: the card stays.
+
 proc lowLatencyStart() =
   ## (0.99.28, as the app starts: what `setLowLatency` and its parts ask)
+  if getEnv("RETRO_GPU_WATCH") == "0" or getEnv("RETRO_GPU").len > 0: gpuPaceWatch = false     # (0.99.60)
   let all = getEnv("RETRO_LOW_LATENCY") == "1"
   lateStartOn = getEnv("RETRO_LATE_START") == "1" or (all and getEnv("RETRO_LATE_START") != "0")
   when androidApp:
@@ -8778,6 +8804,28 @@ proc noteJudder() =
                       "frame's time off a refresh; the last " & $min(st.n, 128) & " moves)")
   judderWas = (area, offset, ui.now)
 
+var
+  pace: PaceWatch
+  lastShowMs = 0.0                   # (the last frame's drawing and showing)
+
+proc watchPace(gapMs: float) {.used.} =
+  if gpuMode() != gmAuto or not ui.active31: return
+  if pace.phase == ppWatching and not drawnWithGpu(): return
+  let hz = screenRefreshHz()
+  case pace.note(gapMs, lastShowMs, 1000 / float(if hz >= 50: hz else: 60))
+  of paNothing: discard
+  of paTryCpu:
+    cpuInstead("tried: the graphics card's frames come late, " & $int(pace.gpuMs + 0.5) & " ms each")
+  of paKeepCpu:
+    let both = $int(pace.cpuMs + 0.5) & " ms a frame, the graphics card's " &
+               $int(pace.gpuMs + 0.5)
+    cpuInstead("faster here: " & both, remember = true)
+    setReportFact("who draws", "the processor, " & both & ": both tried")
+  of paBackToGpu:
+    gpuAgain()
+    setReportFact("who draws", "the graphics card, " & $int(pace.gpuMs + 0.5) &
+                  " ms a frame, the processor's " & $int(pace.cpuMs + 0.5) & ": both tried")
+
 proc noteFrame(presented: bool) =
   when defined(nimAllocStats):
     frameAllocs = allocsNow() - allocsAtFrame
@@ -8842,6 +8890,8 @@ proc noteFrame(presented: bool) =
     if shownWanted and gap > 2 and gap < 1000:
       shownGaps[shownGapN mod shownGaps.len] = gap
       inc shownGapN
+      when not defined(retroTiny):      # (a tiny program draws as it was built to)
+        if gpuPaceWatch: watchPace(gap)
     shownAt = t
     shownWanted = ui.redraw or (ui.wakeAt > 0 and ui.wakeAt - ui.now <= 20)
   if not statsOn: return
@@ -11011,13 +11061,13 @@ proc frameFinish(main: bool) =
           let bx = r.x + r.w div 2
           let by = r.y + r.h div 2
           # (that way: its middle past this one's edge)
-          let that = case ui.key
+          let that = case wayKey()
             of KeyDown: by >= a.y + a.h
             of KeyUp: by <= a.y
             of KeyRight: bx >= a.x + a.w
             else: bx <= a.x
           if not that: continue
-          let (along, across) = case ui.key
+          let (along, across) = case wayKey()
             of KeyDown: (r.y - (a.y + a.h), abs(bx - ax))
             of KeyUp: (a.y - (r.y + r.h), abs(bx - ax))
             of KeyRight: (r.x - (a.x + a.w), abs(by - ay))
@@ -11214,8 +11264,9 @@ proc endFrame*() =
     return
   hiddenAt = 0
   let tShow = profBegin("present")
-  let presentAt = if strictOn or frameTimesOn: getMonoTime() else: MonoTime()
+  let presentAt = getMonoTime()
   let shown = present(ui.devW, ui.devH, ui.force)
+  lastShowMs = float((getMonoTime() - presentAt).inMicroseconds) / 1000
   frameWorkDone(shown)
   profEnd("present", tShow)
   if gpuStartNext:

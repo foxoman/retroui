@@ -70,12 +70,14 @@ proc shelfHeading*(title: string; seeAll = false): bool =
   let st = style(bold = true, size = 1.15)
   let r = place(0, lineHeight(st) + dp(10), fill = true)
   let t = tr(title)
-  text(lineStart(r, textWidth(t, st), ui.rtl or textIsRtl(t)), r.y + dp(4), t, ui.theme.text, st)
+  # (0.99.60: laid out from the left, as everything: a right-to-left window turns it over whole. Turned here too it was
+  # turned back -- an Arabic app's shelves began at the left, "See All" over their names)
+  text(lineStart(r, textWidth(t, st), textIsRtl(t)), r.y + dp(4), t, ui.theme.text, st)
   if seeAll:
     let all = tr("See All")
     let ls = style(size = 0.9)
     let w = textWidth(all, ls) + dp(16)
-    let br = if ui.rtl: rect(r.x, r.y, w, r.h) else: rect(r.x + r.w - w, r.y, w, r.h)
+    let br = rect(r.x + r.w - w, r.y, w, r.h)
     let allId = idOfLabel("shelf-all:", title)
     let h = interact(allId, br, focusable = true)
     text(br.x + dp(8), r.y + (r.h - lineHeight(ls)) div 2 + dp(2), all,
@@ -181,11 +183,11 @@ proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key
   let corner = float(dp(8))
   pushClip(r)
   let fineX = scrollFine(id, x)
-  let fine = beginFine((if ui.rtl: -fineX else: fineX), 0)     # (0.99.59: between two units while it moves)
+  let fine = beginFine(fineX, 0)     # (0.99.59: between two units while it moves)
   if hi > 0: inScroller(true)
   for i in 0 ..< count:
     let cx0 = i * (cw + gap) - x
-    let cx = if ui.rtl: r.x + r.w - cx0 - cw else: r.x + cx0
+    let cx = r.x + cx0
     if cx0 + cw < 0: continue
     if cx0 > r.w:
       if wantPicture != nil and cx0 <= r.w + ahead * (cw + gap): wantPicture(i)
@@ -211,8 +213,8 @@ proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key
       elif keyHit(back) and i > 0:
         ui.focus = cid - 1
         scrollTo(id, x, clamp((i - 1) * (cw + gap) - r.w div 2 + cw div 2, 0, hi), hi)
-    let px0 = if ui.rtl: cx else: cx + numW
-    if numbered: bigNumeral(rect(if ui.rtl: cx + pw - dp(10) else: cx, r.y + dp(6), numW + dp(10), ph - dp(6)), i + 1)
+    let px0 = cx + numW
+    if numbered: bigNumeral(rect(cx, r.y + dp(6), numW + dp(10), ph - dp(6)), i + 1)
     var pic = pressShape(rect(px0, r.y, pw, ph), hit.down)
     if hit.focused and ui.focusCues:
       # (0.99.4: focused by a remote or the keys, a TV's way: the picture a little larger)
@@ -225,11 +227,11 @@ proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key
       let ty = r.y + ph + dp(5)
       if it.title.len > 0:
         let t = ellipsize(it.title, pw, st)
-        text(if ui.rtl: px0 + pw - textWidth(t, st) else: px0, ty, t,
+        text(px0, ty, t,
              mixColor(ui.theme.text, ui.theme.gray, 0.25), st)
       if it.subtitle.len > 0:
         let t = ellipsize(tr(it.subtitle), pw, st)
-        text(if ui.rtl: px0 + pw - textWidth(t, st) else: px0, ty + lh, t, ui.theme.gray, st)
+        text(px0, ty + lh, t, ui.theme.gray, st)
     if accessOn: accessNode(arButton, it.title, id = cid, r = cell)
     if hit.clicked and not scrollCaught(): result.hit = i
     elif ui.rpressed and canInput() and mouseIn(cell) and mouseIn(clip): result.held = i   # (a long press too)
@@ -275,7 +277,7 @@ proc logoShelf*(items: openArray[ShelfItem]; key: string; size = 0): int =
   for i in 0 ..< n:
     let it = items[i]
     let x0 = i * (d + gap)
-    let cxl = if ui.rtl: r.x + r.w - x0 - d else: r.x + x0
+    let cxl = r.x + x0
     let cell = rect(cxl, r.y, d, r.h)
     let h = interact(base + Id(i + 1), cell, focusable = true)
     let k = if h.down: 0.94 else: 1.0
@@ -379,10 +381,10 @@ proc heroBanner*(count: int; item: proc (i: int): HeroItem; key: string; height 
   let white = color(255, 255, 255)
   pushClip(r)
   let fineX = scrollFine(id, x)
-  let fine = beginFine((if ui.rtl: -fineX else: fineX), 0)     # (0.99.59: between two units while it moves)
+  let fine = beginFine(fineX, 0)     # (0.99.59: between two units while it moves)
   for i in max(0, (x - 1) div max(1, r.w)) .. min(count - 1, (x + r.w) div max(1, r.w)):
     let off = i * r.w - x
-    let pr = rect(if ui.rtl: r.x - off else: r.x + off, r.y, r.w, r.h)
+    let pr = rect(r.x + off, r.y, r.w, r.h)
     let it = item(i)
     let pic = if it.picture == nil and it.src.len > 0: pictureBitmap(it.src, pr.w, pr.h) else: it.picture
     if pic != nil and pic.pixelsReady: drawBitmapCover(pr, pic)
@@ -400,16 +402,16 @@ proc heroBanner*(count: int; item: proc (i: int): HeroItem; key: string; height 
       let bs = style(bold = true)
       let bw = textWidth(tr(it.action), bs) + dp(36)
       y -= CtrlH + dp(10)
-      keyR = rect(if ui.rtl: pr.x + pr.w - dp(18) - bw else: pr.x + dp(18), y, bw, CtrlH + dp(6))
+      keyR = rect(pr.x + dp(18), y, bw, CtrlH + dp(6))
       y -= dp(8)
     if it.subtitle.len > 0:
       y -= lineHeight(ss)
       let t = ellipsize(tr(it.subtitle), pr.w - dp(36), ss)
-      text(if ui.rtl: pr.x + pr.w - dp(18) - textWidth(t, ss) else: pr.x + dp(18), y, t, withAlpha(white, 210), ss)
+      text(pr.x + dp(18), y, t, withAlpha(white, 210), ss)
       y -= dp(2)
     y -= lineHeight(ts)
     let t = ellipsize(it.title, pr.w - dp(36), ts)
-    text(if ui.rtl: pr.x + pr.w - dp(18) - textWidth(t, ts) else: pr.x + dp(18), y, t, white, ts)
+    text(pr.x + dp(18), y, t, white, ts)
     if it.action.len > 0:
       let kh = interact(id + 16 + Id(i), keyR, focusable = false)
       roundRect(keyR, float(keyR.h) / 2, if kh.down: mixColor(white, color(0, 0, 0), 0.2) else: white)
@@ -426,9 +428,8 @@ proc heroBanner*(count: int; item: proc (i: int): HeroItem; key: string; height 
     let dw = count * d + (count - 1) * gap
     var dx = r.x + (r.w - dw) div 2
     for i in 0 ..< count:
-      let k = if ui.rtl: count - 1 - i else: i
       roundRect(rect(dx, r.y + r.h - dp(14), d, d), float(d) / 2,
-                withAlpha(white, if k == cur: 240 else: 110))
+                withAlpha(white, if i == cur: 240 else: 110))
       dx += d + gap
   if hit.focused: focusFrame(inset(r, dp(2)))
   popClip()

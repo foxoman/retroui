@@ -69,7 +69,7 @@ proc rangeSlider*(lo, hi: var int; minV, maxV: int; w = 0; ticks = -1;
       let big = max(1, span div 10)
       let right = hit2.focused xor (ShiftPressed in ui.mods)
       var d = 0
-      case ui.key
+      case wayKey()
       of KeyLeft, KeyDown: d = -1
       of KeyRight, KeyUp: d = 1
       of KeyPageDown: d = -big
@@ -433,7 +433,7 @@ proc knob*(v: var int; lo, hi: int; size = 0; label = ""; enabled = true;
       ui.wheelUsed = true
       nv -= ui.wheel * max(1, span div 20)
     if hit.focused and canInput():
-      case ui.key
+      case wayKey()
       of KeyLeft, KeyDown: dec nv; ui.keyUsed = true
       of KeyRight, KeyUp: inc nv; ui.keyUsed = true
       of KeyHome: nv = lo; ui.keyUsed = true
@@ -650,7 +650,7 @@ proc snackbar*(): bool =
     let aid = makeId(fnv(snack.id, static(fnv("snackbar"))))     # (one id: a second `idOf` is another)
     let hit = interact(aid, ar, focusable = false)
     if hit.hover: fill(inset(ar, 2), color(80, 80, 80))
-    text(ar.x + pad, r.y + pad, snack.action, color(120, 190, 255), true)
+    text(ar.x + pad, r.y + pad, snack.action, readsOn(schemeOr(th.accent, color(120, 190, 255)), color(48, 48, 48), 4.5), true)
     if accessOn: accessNode(arButton, snack.action, id = aid, r = ar)
     let key = canInput() and not ui.keyUsed and ui.key == KeyZ and CtrlPressed in ui.mods
     if hit.clicked or key:

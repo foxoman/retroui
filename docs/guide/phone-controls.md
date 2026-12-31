@@ -2988,19 +2988,22 @@ In the newer looks:
 | ![editRow: Gloss, dark](../controls/editrow-gloss-dark.png) | ![editRow: Harmony](../controls/editrow-harmony.png) |
 
 ```nim
+var e: RowEdit
 tableGroup "Up Next":
   for i, t in editDemo:
-    let e = editRow(t[0], i, detail = t[1])
+    let x = editRow(t[0], i, detail = t[1])
     if i == 1:
-    case e.kind
-    of reDelete:
-      editDemo.delete(e.index)
-    of reMove:
-      let x = editDemo[e.index]
-      editDemo.delete(e.index)
-      editDemo.insert(x, e.to)
-    of reNone:
-      discard
+    if x.kind != reNone:
+      e = x
+case e.kind
+of reDelete:
+  editDemo.delete(e.index)
+of reMove:
+  let t = editDemo[e.index]
+  editDemo.delete(e.index)
+  editDemo.insert(t, e.to)
+of reNone:
+  discard
 ```
 
 **API**
@@ -3015,7 +3018,8 @@ A row of a `tableGroup` while its list is edited, as a phone's: a red minus at i
 deleted --, a grip at its end to drag it up or down the list (the rows round it make way;
 let go, it is to be moved there). `index`: its place in the list, 0 at the top -- the rows
 in the order they are, one `editRow` each. It returns what was done (`RowEdit`): the app
-deletes or moves the row in its list. With the focus: Delete deletes, Alt+Up and Alt+Down
+deletes or moves the row in its list -- after the loop that draws them: a list changed while `for`
+goes through it ends the app. With the focus: Delete deletes, Alt+Up and Alt+Down
 move it. `deletable`, `movable`: its minus, its grip. Gloss: iOS 6's -- the shining red
 minus, the red Delete, the gray grip lines; the other looks their own.
 

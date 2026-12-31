@@ -12,7 +12,7 @@ import retroui/[device, opentypes, msix]
 import retroui/macapp
 import std/[xmlparser, xmltree, json, strtabs]
 import retroui/hardware
-from std/net import newSocket, bindUnix, close
+when not defined(windows): from std/net import newSocket, bindUnix, close
 import retroui/mediagst {.all.}
 import retroui/[typeset, frameprof]
 import retroui/uirelays/there

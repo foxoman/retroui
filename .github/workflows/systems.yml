@@ -81,6 +81,7 @@ env:
     test_infographics test_idml test_booklists test_datamerge test_textsearch
     test_headless test_perspectivegrid test_pathbrush test_v09959 test_finescroll
     test_touchrows test_busybox test_busyshows test_mapfile
+    test_cmdhash test_scenes test_v09960 test_anyapi
   # the live check: frames drawn by the CPU at 100 %, the browser engine
   # needed
   RETRO_GPU: cpu

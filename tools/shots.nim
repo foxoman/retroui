@@ -12,6 +12,15 @@
 ##   SHOTS_AUDIT=audit.tsv SHOTS_AUDIT_LOOK=lumen SHOTS_AUDIT_ALL=dir ./shots   (0.99.46) one look, whole
 ##   SHOTS_INKS=inks.tsv ./shots                           (0.99.46, -d:retroInkCheck) each example's
 ##                                                        words measured in every look and scheme
+##   SHOTS_PARTS=parts.tsv ./shots                         (0.99.60) each example tried in every look, both ways:
+##                                                         what is drawn wrong when only a part of it is drawn
+##                                                         (SHOTS_PARTS_GPU=1: by the graphics card, and beside the
+##                                                         processor's; SHOTS_PARTS_LOOK=lumen, SHOTS_PARTS_STEPS=30)
+##   SHOTS_BOTH=both.tsv ./shots                           (0.99.60) each control of each example pressed, left to
+##                                                         right and right to left: the same thing happens
+##   SHOTS_SCHEMES=schemes.tsv ./shots                     (0.99.60) each example in every look in two schemes with no
+##                                                         color of one in the other: what is the same in both
+##                                                         is a color no theme reaches
 ##   SHOTS_AUDIT=audit.tsv ./shots                         (0.99.34) each example in the six looks,
 ##                                                         light and dark: what is wrong in which
 ##
@@ -26,7 +35,9 @@
 ## sample home there) and removed at the end. `python3 tools/controlscheck.py`
 ## checks that the guide shows every control.
 
-import std/[os, strutils, tables, algorithm, sequtils, json, math, sets]
+import std/[os, strutils, tables, algorithm, sequtils, json, math, sets, random, importutils]
+when defined(posix): from std/posix import nil
+when defined(posix): from std/posix import TPollfd
 from std/times import fromUnix, epochTime
 from std/unicode import runes, toUTF8
 import retroui
@@ -35,13 +46,23 @@ import retroui/[textwidgets, richedit, qrcode, pdfview, tilemap, mvt, capture, m
                 secrets, update, jobs, tray, motion, forcegraph, assistant, modelstore, terminal,
                 textengine, floating, feed, picture, game, lottie, jpeg, shelves, ninepatch, speedlog]
 import retroui/uirelays/[coords, screen, input, services]
+from retroui/gfx import present, shownWords, scrollMovesAlways, drawnWithGpu, gpuSnapshot
+from retroui/gpubackend import gpuPassesWait
+from retroui/threadstart import noThreads
+from std/atomics import store
+from retroui/uirelays/eglload import Egl, openOffscreen, glProc, close
+if getEnv("SHOTS_BOTH").len > 0:
+  noThreads.store(true)                # (each press is tried in a copy of the program, `fork`: it has none of its threads,
+                                       # and work given to one would be waited for)
 include "../tests/carscene"
 when defined(retroInkCheck): import ../tests/inkfaults
 
 # ---- a sample home: the files the file controls show ------------------------------------------------
 
 let
-  sampleRoot = getTempDir() / "retro-shots"
+  # (the runs that make no pictures each their own: two at once, 0.99.60)
+  sampleRoot = getTempDir() / (if getEnv("SHOTS_PARTS").len + getEnv("SHOTS_BOTH").len + getEnv("SHOTS_SCHEMES").len > 0: "retro-shots-" & $getCurrentProcessId()
+                               else: "retro-shots")
   sampleHome = sampleRoot / "Sultan"
 
 proc samplePicture(w, h, seed: int): Bitmap =
@@ -166,6 +187,7 @@ proc fakeDriver() =
                               fg, bg: Color): TextExtent = TextExtent()
   fontRelays.drawMeasuredText = nil
   systemRelays.places = samplePlaces
+  systemRelays.openUrl = proc (url: string): bool {.nimcall.} = true      # (a link pressed by a check opens no browser: 0.99.60)
   # a window whose frame the app may draw (the 3.1 frame's picture)
   frameRelays.setSystemFrame = proc (on: bool): bool {.nimcall.} = true
 
@@ -1234,7 +1256,7 @@ do:
 
 example("codeedit", "codeEdit",
         "A code editor: Nim, Python, C, JSON or shell colored as you type (the colors follow the scheme, dark ones too), line numbers, Tab and Shift+Tab indent the lines picked, Enter keeps the indent (and adds one after `:` or `=`), Ctrl+/ comments lines, its own undo, and what `find` names shown and found with F3. `readOnly` for code to read and copy (the Gallery's View, This Page's Code).",
-        420, 190, ["codeEdit", "CodeLang"], input4):
+        420, 190, ["codeEdit", "CodeLang", "codeColors", "CodeWord"], input4):
   var source = "import retroui\n\n# a counter\nvar count = 0\napp \"Counter\", 240, 90:\n  if button(\"&Add\"): inc count\n  label \"Count: \" & $count\n"
 do:
   codeEdit(source, lines = 9, lang = clNim, find = "count", readOnly = not shotEnabled)
@@ -3112,17 +3134,19 @@ example("editrow", "editRow",
         360, 260, ["editRow", "RowEdit", "RowEditKind"], @[ssNormal, ssTouch, ssDark, ssFocused]):
   discard
 do:
+  var e: RowEdit
   tableGroup "Up Next":
     for i, t in editDemo:
-      let e = editRow(t[0], i, detail = t[1])
+      let x = editRow(t[0], i, detail = t[1])
       if i == 1: aim()
-      case e.kind
-      of reDelete: editDemo.delete(e.index)
-      of reMove:
-        let x = editDemo[e.index]
-        editDemo.delete(e.index)
-        editDemo.insert(x, e.to)
-      of reNone: discard
+      if x.kind != reNone: e = x
+  case e.kind                         # (the list changed once its rows are drawn, not while they are)
+  of reDelete: editDemo.delete(e.index)
+  of reMove:
+    let t = editDemo[e.index]
+    editDemo.delete(e.index)
+    editDemo.insert(t, e.to)
+  of reNone: discard
 opts(looks = phoneLooks, both = true)
 
 example("coverflow", "coverFlow",
@@ -3474,7 +3498,7 @@ proc kindCols(k: ChartKind): seq[string] =
 
 example("chart", "chart",
         "A chart of series over labels. `ev.clicked` and `ev.index` tell which bar, point or slice was clicked (or picked with Enter).",
-        440, 240, ["chart", "series", "lineSeries", "xySeries", "ohlcSeries", "chartColors"], @[ssNormal, ssTouch, ssDark, ssFocused, ssHover]):
+        440, 240, ["chart", "series", "lineSeries", "xySeries", "ohlcSeries", "chartColors", "chartPalette"], @[ssNormal, ssTouch, ssDark, ssFocused, ssHover]):
   chart("Sales by month", chBar, chMonths,
         [series("2025", [120.0, 150, 90, 180, 210, 250]),
          series("2026", [140.0, 170, 130, 190, 240, 280])], height = dp(220))
@@ -4867,7 +4891,7 @@ opts(inline = true, looks = @[glassLookOf("Glass", false), glassLookOf("Glass, d
 
 example("statecolors", "The state colours",
         "Good, warning, bad and for your information, in every scheme: the colour itself (text, a tag, a band) and a pale background that text reads on.",
-        470, 100, ["goodColor", "warnColor", "badColor", "infoColor", "goodBack", "warnBack", "badBack",
+        470, 100, ["goodColor", "warnColor", "badColor", "infoColor", "schemeOr", "badgeColor", "badgeInk", "goodBack", "warnBack", "badBack",
                    "infoBack"], std3):
   row:
     pill("Paid", goodColor(), nfCheck)
@@ -5619,6 +5643,404 @@ proc section(s: Shot; api: Table[string, seq[ApiDoc]]; outDir: string; count: va
       if d.doc.len > 0: sigs.add docText(d.doc) & "\n\n"
   if sigs.len > 0: result.add "**API**\n\n" & sigs
 
+# ---- SHOTS_PARTS: every example in every look, both ways, drawn in part and whole ---------------------
+
+privateAccess(typeof(ui))
+
+# (SHOTS_PARTS_GPU=1: drawn by the graphics card, off the screen (EGL) -- in part and whole --, and what it draws beside
+# what the processor does)
+var partsEgl: Egl
+var partsGpu, partsEglOn = false
+
+proc seen(): seq[uint32] = (if partsGpu and drawnWithGpu(): gpuSnapshot() else: pixels)
+
+proc startPartsGpu() =
+  putEnv("RETRO_GPU", "1")
+  gpuPassesWait = true                 # (the card's passes waited for, not drawn the cheaper way till they are made)
+  partsEglOn = partsEgl.openOffscreen(1600, 1400)
+  if not partsEglOn:
+    echo "SHOTS_PARTS_GPU: no graphics card to be had here"
+    quit 1
+  eglload.current = partsEgl
+  gpuRelays = GpuRelays(
+    startGpu: proc (): bool =
+      if not partsEglOn:
+        partsEglOn = partsEgl.openOffscreen(1600, 1400)
+        eglload.current = partsEgl
+      partsEglOn,
+    stopGpu: proc () =                 # (closed, as a window's is: a software driver keeps what a living one made)
+      if partsEglOn: partsEgl.close()
+      partsEglOn = false,
+    swapGpu: proc (): bool = true,
+    gpuProc: proc (name: cstring): pointer = eglload.current.glProc(name), gpuIsEs: proc (): bool = true,
+    gpuGeneration: proc (): int = 0, gpuReady: proc (): bool = true, gpuBufferAge: proc (): int = 1,
+    swapGpuDamage: proc (rects: openArray[Rect]): bool = true)
+  partsGpu = true
+
+proc besides(a, b: seq[uint32]; by: int): tuple[n, first, worst: int] =
+  ## (how many pixels of two pictures are more than `by` apart)
+  if a.len != b.len: return (a.len, 0, 255)
+  for i in 0 ..< a.len:
+    if a[i] == b[i]: continue
+    var d = 0
+    for k in [0, 8, 16]: d = max(d, abs(int((a[i] shr k) and 255) - int((b[i] shr k) and 255)))
+    if d <= by: continue
+    if result.n == 0: result.first = i
+    result.worst = max(result.worst, d)
+    inc result.n
+
+proc savePpm(path: string; px: seq[uint32]; w, h: int) =
+  var f = open(path, fmWrite)
+  f.write "P6\n" & $w & " " & $h & "\n255\n"
+  for v in px: f.write chr(int((v shr 16) and 255)) & chr(int((v shr 8) and 255)) & chr(int(v and 255))
+  f.close()
+
+proc nextWords(): seq[(string, string)] =
+  ## (the words drawn right beside each other on a line, left one first: a number drawn a digit at a time)
+  type Bit = tuple[r: Rect; s: string]
+  var bits: seq[Bit]
+  for w in shownWords():
+    if w.s.strip.len in 1 .. 60 and w.s.allIt(it in {' ' .. '~'}): bits.add (w.r, w.s)
+  if bits.len > 900: return
+  for a in bits:
+    for b in bits:
+      if a.r.y == b.r.y and a.r.h == b.r.h and abs(b.r.x - a.r.x - a.r.w) <= 1 and a.r.w > 0: result.add (a.s, b.s)
+
+proc partsOf(s: Shot; look: UiLook; dark, rtl: bool; steps: int; words: var seq[(string, string)]; dump: string): seq[string] =
+  ## (one example in one look and direction, tried: each finding a line)
+  uiLook = look
+  ui.theme = if dark: lookSchemes(look).dark else: lookSchemes(look).light
+  setRightToLeft(rtl)
+  if partsGpu: setGpuMode(gmGpu)
+  probeStart(s, false)
+  invalidate()
+  run(2)
+  words = nextWords()
+  var h = 17'i64
+  for c in s.name: h = (h * 31 + ord(c)) and 0xFFFFFFF
+  var rnd = initRand(h * 100 + int64(ord(look)) * 2 + int64(ord(rtl)) + 1)
+  accessKeep = true
+  run(1)
+  var places: seq[Rect]
+  for n in accessLast:
+    let q = nodeRect(n)
+    if n.role in ActiveRoles and q.w > 0 and q.h > 0 and places.len < 30: places.add q
+  accessKeep = false
+  for step in 0 ..< steps:
+    var (x, y) = (rnd.rand(W - 1), rnd.rand(H - 1))
+    if places.len > 0 and rnd.rand(2) > 0:
+      let q = places[rnd.rand(places.high)]
+      (x, y) = (clamp(q.x + rnd.rand(q.w - 1), 0, W - 1), clamp(q.y + rnd.rand(q.h - 1), 0, H - 1))
+    var what = ""
+    case rnd.rand(8)
+    of 0, 1:
+      what = "a click at " & $x & "," & $y
+      press(x, y)
+      queue.add Event(kind: MouseUpEvent, x: x, y: y, button: LeftButton)
+    of 2, 3:
+      what = "the pointer to " & $x & "," & $y
+      queue.add Event(kind: MouseMoveEvent, x: x, y: y)
+    of 4, 5:
+      what = "the wheel at " & $x & "," & $y
+      queue.add Event(kind: MouseMoveEvent, x: x, y: y)
+      queue.add Event(kind: MouseWheelEvent, x: 0, y: (if rnd.rand(2) == 0: 1 else: -1))
+    of 6:
+      let k = [KeyTab, KeyDown, KeyUp, KeyRight, KeyLeft, KeyPageDown, KeyHome, KeyEnd, KeySpace][rnd.rand(8)]
+      what = "the key " & $k
+      queue.add Event(kind: KeyDownEvent, key: k)
+      queue.add Event(kind: KeyUpEvent, key: k)
+    of 7:
+      what = "a drag from " & $x & "," & $y
+      press(x, y)
+      let (x2, y2) = (clamp(x + rnd.rand(120) - 60, 0, W - 1), clamp(y + rnd.rand(120) - 60, 0, H - 1))
+      queue.add Event(kind: MouseMoveEvent, x: x2, y: y2)
+      run(1)
+      queue.add Event(kind: MouseUpEvent, x: x2, y: y2, button: LeftButton)
+    else:
+      what = "Esc"
+      queue.add Event(kind: KeyDownEvent, key: KeyEsc)
+      queue.add Event(kind: KeyUpEvent, key: KeyEsc)
+    run(1 + rnd.rand(3))
+    if W > 1600 or H > 1400: break
+    # (the frame as it stands, from the same commands: drawn whole)
+    # (in part first: a frame with an input waiting is laid out and left for the next one)
+    discard present(ui.devW, ui.devH, false)
+    if partsGpu:                       # (pictures over a frame's upload budget come with the next ones)
+      for _ in 0 ..< 4: discard present(ui.devW, ui.devH, false)
+    let part = seen()
+    discard present(ui.devW, ui.devH, true)
+    let whole = seen()
+    if part != whole:
+      let d = besides(part, whole, 2)              # (a shade where a light's steps begin elsewhere)
+      if d.n > 0:
+        result.add "drawn in part is not drawn whole after step " & $step & ", " & what & ": " & $d.n & " pixels, the first at " &
+                   $(d.first mod W) & "," & $(d.first div W) & ", by " & $d.worst
+        if dump.len > 0:
+          savePpm(dump & "-part.ppm", part, W, H)
+          savePpm(dump & "-whole.ppm", whole, W, H)
+        break
+    if partsGpu and step mod 6 == 5 and s.name notin ["picture", "tilemap", "landmap", "videoview", "aboutbox", "speedlog", "view3d"]:
+      # (the first load or play by themselves, the last two say who draws. The same moment by the processor: once what
+      # glides has come to rest)
+      queue.setLen(0)
+      run(60)
+      invalidate()
+      run(2)
+      let resting = seen()
+      os.sleep 40                                  # (a picture on its way from another thread: not at rest)
+      run(2)
+      if resting != seen(): continue
+      if not drawnWithGpu():
+        result.add "the graphics card does not draw it"
+        break
+      let byGpu = seen()
+      setGpuMode(gmCpu)
+      ticks -= 32
+      invalidate()
+      run(2)
+      discard present(ui.devW, ui.devH, true)      # (a frame that asks for another at once is laid out and not shown)
+      let byCpu = seen()
+      setGpuMode(gmGpu)
+      ticks -= 32
+      invalidate()
+      run(2)
+      let d = besides(byGpu, byCpu, 64)
+      if d.n > max(80, W * H div 400):
+        result.add "the graphics card's is not the processor's after step " & $step & ", " & what & ": " & $d.n &
+                   " pixels, the first at " & $(d.first mod W) & "," & $(d.first div W) & ", by " & $d.worst
+        if dump.len > 0:
+          savePpm(dump & "-gpu.ppm", byGpu, W, H)
+          savePpm(dump & "-cpu.ppm", byCpu, W, H)
+        break
+  probeEnd(s)
+  setRightToLeft(false)
+
+type Says = seq[tuple[who, how: string; now: float; slides: bool]]
+
+proc saysNow(): Says =
+  ## (what a screen reader is told of the example: each control's role and name, its value and state)
+  accessKeep = true
+  run(2)
+  for n in accessLast:
+    let st = n.states - {asFocused, asFocusable, asDefault}
+    result.add (($n.role)[2 .. ^1] & " \"" & n.name & "\"", n.value & " " & $st, n.now, n.role == arSlider)
+  accessKeep = false
+
+proc effect(a, b: Says): seq[string] =
+  ## (what a press changed: which controls, came and went; a slider with its value -- the others with their names: a check
+  ## box on in one pass is off in the other)
+  if a.len != b.len: return @[(if b.len > a.len: "something opened" else: "something closed")]
+  for i in 0 ..< a.len:
+    if a[i].who != b[i].who: result.add a[i].who & " is " & b[i].who
+    elif a[i].how != b[i].how or a[i].now != b[i].now:
+      result.add a[i].who & (if a[i].slides: " to " & $int(b[i].now) else: "")
+
+proc aside(f: proc (): string): string =
+  ## (`f` in a copy of this program: what it does stays there; what it says is read back. "" when it does not end)
+  when defined(posix):
+    var ends: array[2, cint]
+    if posix.pipe(ends) != 0: return
+    let pid = posix.fork()
+    if pid == 0:
+      let s = try: f() except CatchableError: "stopped: " & getCurrentExceptionMsg()
+      if s.len > 0: discard posix.write(ends[1], unsafeAddr s[0], min(s.len, 60000))
+      posix.exitnow(0)
+    discard posix.close(ends[1])
+    var buf = newString(4096)
+    var p = TPollfd(fd: ends[0], events: posix.POLLIN)
+    while true:
+      if posix.poll(addr p, 1, 8000) <= 0:
+        discard posix.kill(pid, posix.SIGKILL)
+        break
+      let n = posix.read(ends[0], addr buf[0], buf.len)
+      if n <= 0: break
+      result.add buf[0 ..< n]
+    discard posix.close(ends[0])
+    var st: cint
+    discard posix.waitpid(pid, st, 0)
+
+const KeepsSides = ["codeedit", "canvas2d", "maskededit", "landmap", "mapview", "tilemap", "regionmap", "videoview", "audioview", "tabview",
+                   "timepicker", "datewheels",             # (these two: hours before minutes in every language)
+                   "offscreen"]                            # (its button is in a picture, drawn elsewhere)
+  ## (what is in them stays as it is: its places are not turned over)
+
+proc pressedBoth(s: Shot; look: UiLook): seq[string] =
+  ## (each control of the example pressed a third of the way in from its own start, left to right and right to left, each
+  ## time from the example as it begins: the same thing happens; then the arrow key that goes on -- Right, or Left --: the
+  ## same again; and each is as far from its side as the other way)
+  var said: array[2, seq[(string, int, string)]]
+  for rtl in [false, true]:
+    var k = 0
+    while k < 24:
+      let at = k
+      let way = rtl
+      let got = aside(proc (): string =
+        uiLook = look
+        ui.theme = lookSchemes(look).light
+        setRightToLeft(way)
+        probeStart(s, false)
+        accessKeep = true
+        run(2)
+        var places: seq[(string, Rect)]
+        for n in accessLast:
+          let q = nodeRect(n)
+          if n.role in ActiveRoles and q.w > 0 and q.h > 0: places.add (($n.role)[2 .. ^1] & " \"" & n.name & "\"", q)
+        accessKeep = false
+        if at >= places.len: return "\1"
+        let (what, q) = places[at]
+        let turned = way and (s.name notin KeepsSides or s.name in ["timepicker", "datewheels"])
+        let x = if turned: q.x + q.w - 1 - q.w div 3 else: q.x + q.w div 3
+        let before = saysNow()
+        press(x, q.y + q.h div 2)
+        release(x, q.y + q.h div 2)
+        queue.add Event(kind: MouseMoveEvent, x: W + 50, y: H + 50)
+        run(30)
+        let e = effect(before, saysNow())
+        # (the arrow that goes on)
+        let then = saysNow()
+        queue.add Event(kind: KeyDownEvent, key: (if way: KeyLeft else: KeyRight))
+        queue.add Event(kind: KeyUpEvent, key: (if way: KeyLeft else: KeyRight))
+        run(30)
+        let on = effect(then, saysNow())
+        let place = (if s.name in KeepsSides: 0 elif way: W - q.x - q.w else: q.x)
+        what & "\1" & $place & "\1" & (if e.len == 0: "nothing" else: e[0 ..< min(4, e.len)].join(", ")) &
+          "; the arrow on: " & (if on.len == 0: "nothing" else: on[0 ..< min(4, on.len)].join(", ")))
+      let bits = got.split('\1')
+      if got.len == 0: said[ord(rtl)].add ("?", 0, "it did not end")
+      elif bits[0].len == 0 or bits.len < 3: break
+      else: said[ord(rtl)].add (bits[0], parseInt(bits[1]), bits[2])
+      inc k
+  if said[0].len != said[1].len:
+    result.add $said[0].len & " controls left to right, " & $said[1].len & " right to left"
+  for i in 0 ..< min(said[0].len, said[1].len):
+    let (l, r) = (said[0][i], said[1][i])
+    if s.name in ["duallist", "keymap"] and l[1] == r[1]: continue     # (">" is "<" there; a key is named by its own name)
+    if l[0] != r[0] or l[2] != r[2]:
+      result.add l[0] & " pressed: " & l[2] & " // right to left, " & (if r[0] != l[0]: r[0] & ": " else: "") & r[2]
+    elif abs(l[1] - r[1]) > 2:
+      result.add l[0] & " is " & $l[1] & " from its side, right to left " & $r[1]
+
+proc strangeScheme(second, dark: bool): Theme =
+  ## (a scheme no color of which is in the other)
+  template c(a, b, d, e: int): Color =
+    let v = if dark: (if second: e else: d) elif second: b else: a
+    color((v shr 16) and 255, (v shr 8) and 255, v and 255)
+  result = harmonyScheme(c(0x00807A, 0xB03A92, 0x34D3B2, 0xFF9AD8), c(0xF4EEE0, 0xD6E8F6, 0x10181C, 0x2A1420),
+                         c(0x1E2234, 0x46100F, 0xE2ECE9, 0xFFE9C8), dark)
+  result.good = c(0x14783C, 0x005A6E, 0x5AD282, 0x5AD2E6)
+  result.warn = c(0x966400, 0x7A3C78, 0xF0BE46, 0xF0A0FA)
+  result.bad = c(0xB42D28, 0x8C1464, 0xFF8278, 0xFFB450)
+  result.info = c(0x2850AA, 0x505014, 0x82AAFF, 0xC8C85A)
+  result.goodBack = c(0xD2EBD7, 0xC8E6E1, 0x143C23, 0x0A3C46)
+  result.warnBack = c(0xFAE6BE, 0xEBD2EB, 0x46370F, 0x412341)
+  result.badBack = c(0xFAD7D2, 0xF0C8DC, 0x50231E, 0x503214)
+  result.infoBack = c(0xD7E1FA, 0xE1E1BE, 0x1E2D55, 0x373714)
+
+const OwnColors = ["qrcode", "barcode"]
+  ## (their colors are what they are: a photo, a flag, black bars a scanner reads)
+
+proc sameInBoth(s: Shot; look: UiLook; dark: bool): string =
+  ## (the colors example `s` has in both schemes, a line each: the color, how many pixels of how many, where)
+  var two: array[2, seq[uint32]]
+  for k in 0 .. 1:
+    uiLook = look
+    ui.theme = strangeScheme(k == 1, dark)
+    probeStart(s, false)
+    two[k] = steady().px
+    probeEnd(s)
+  if two[0].len != two[1].len: return "?\t0\t0\t0,0"
+  var same: OrderedTable[uint32, tuple[n, at: int]]
+  for i in 0 ..< two[0].len:
+    if ((two[0][i] xor two[1][i]) and 0xFFFFFF) == 0:
+      let e = addr same.mgetOrPut(two[0][i] and 0xFFFFFF, (0, i))
+      inc e.n
+  for c, e in same:
+    let (r, g, b) = (int(c shr 16), int((c shr 8) and 255), int(c and 255))
+    if e.n >= 10 and max(r, max(g, b)) - min(r, min(g, b)) > 24:      # (a gray, a white: a look's own shine, its shadows)
+      if result.len > 0: result.add "\n"
+      result.add toHex(int(c), 6) & "\t" & $e.n & "\t" & $two[0].len & "\t" & $(e.at mod W) & "," & $(e.at div W)
+
+proc schemesMain(outTo: string; only: seq[string]) =
+  setSmoothScrolling(false)
+  var lines = @["name\tlook\tcolor\tpixels\tof\tat"]
+  var tried = 0
+  for s in shots:
+    if only.len > 0 and s.name notin only: continue
+    if s.noPicture.len > 0 or s.name in OwnColors: continue
+    if existsEnv("SHOTS_VERBOSE"): echo s.name
+    for look in UiLook:
+      for d in 0 .. 1:
+        let dark = d == 1
+        inc tried
+        let said = sameInBoth(s, look, dark)
+        for l in said.splitLines:
+          if l.len == 0: continue
+          lines.add s.name & "\t" & $look & (if dark: " dark" else: "") & "\t" & l
+  uiLook = lookClassic
+  ui.theme = Classic
+  writeFile(outTo, lines.join("\n") & "\n")
+  # (to be read by eye: most are an example's own -- a photo, a chart's colors --, which no list here can tell)
+  echo tried, " times an example drawn in two schemes; ", lines.len - 1, " colors the same in both, in ", outTo
+  removeDir(sampleRoot)
+
+proc bothMain(outTo: string; only: seq[string]) =
+  setSmoothScrolling(false)
+  var lines = @["name\tlook\tfinding"]
+  var tried = 0
+  for s in shots:
+    if only.len > 0 and s.name notin only: continue
+    if s.noPicture.len > 0: continue
+    if existsEnv("SHOTS_VERBOSE"): echo s.name
+    for look in [lookClassic, lookLumen]:
+      inc tried
+      for f in pressedBoth(s, look):
+        lines.add s.name & "\t" & $look & "\t" & f
+        echo "  ", lines[^1].replace("\t", ", ")
+  uiLook = lookClassic
+  ui.theme = Classic
+  writeFile(outTo, lines.join("\n") & "\n")
+  echo tried, " times an example pressed both ways; ", lines.len - 1, " findings in ", outTo
+  removeDir(sampleRoot)
+  if lines.len > 1: quit 1
+
+proc partsMain(outTo: string; only: seq[string]) =
+  setSmoothScrolling(false)
+  scrollMovesAlways = true
+  let steps = parseInt(getEnv("SHOTS_PARTS_STEPS", "12"))
+  if getEnv("SHOTS_PARTS_GPU") == "1": startPartsGpu()
+  let oneLook = getEnv("SHOTS_PARTS_LOOK")
+  let dumps = getEnv("SHOTS_PARTS_DUMP")
+  if dumps.len > 0: createDir(dumps)
+  var lines = @["name\tlook\tway\tfinding"]
+  var tried = 0
+  for s in shots:
+    if only.len > 0 and s.name notin only: continue
+    if s.noPicture.len > 0: continue
+    if existsEnv("SHOTS_VERBOSE"): echo s.name
+    for look in UiLook:
+      if oneLook.len > 0 and $look != oneLook: continue
+      var words: array[2, seq[(string, string)]]
+      for rtl in [false, true]:
+        let dark = (tried div 2) mod 2 == 1
+        inc tried
+        let at = s.name & "\t" & $look & (if dark: " dark" else: "") & "\t" & (if rtl: "right to left" else: "left to right") & "\t"
+        for f in partsOf(s, look, dark, rtl, steps, words[ord(rtl)],
+                         (if dumps.len > 0: dumps / (s.name & "-" & $look & (if rtl: "-rtl" else: "")) else: "")):
+          lines.add at & f
+          echo "  ", lines[^1].replace("\t", ", ")
+      var turned: seq[string]
+      for (a, b) in words[0]:
+        if a != b and (a, b) notin words[1] and (b, a) in words[1] and (a & b) notin turned: turned.add a & b
+      if turned.len > 0 and s.name notin ["bars3d", "gantt"]:       # (the numbers over its bars, two months side by side: they change sides)
+        lines.add s.name & "\t" & $look & "\tright to left\tdrawn in pieces, turned over: " & turned[0 ..< min(6, turned.len)].join(", ")
+        echo "  ", lines[^1].replace("\t", ", ")
+  uiLook = lookClassic
+  ui.theme = Classic
+  writeFile(outTo, lines.join("\n") & "\n")
+  echo tried, " times an example tried in a look; ", lines.len - 1, " findings in ", outTo
+  removeDir(sampleRoot)
+  if lines.len > 1: quit 1
+
 proc main() =
   let outDir = "docs" / "controls"
   let only = getEnv("SHOTS_ONLY").split(',').filterIt(it.len > 0)
@@ -5626,7 +6048,8 @@ proc main() =
   # (the old pictures cleared only when new ones are made: not for SHOTS_IDLE's, SHOTS_PROBE's,
   # SHOTS_COST's, SHOTS_AUDIT's or SHOTS_INKS's runs, which make none here)
   if only.len == 0 and getEnv("SHOTS_IDLE").len == 0 and getEnv("SHOTS_PROBE").len == 0 and
-     getEnv("SHOTS_COST").len == 0 and getEnv("SHOTS_AUDIT").len == 0 and getEnv("SHOTS_INKS").len == 0:
+     getEnv("SHOTS_COST").len == 0 and getEnv("SHOTS_AUDIT").len == 0 and getEnv("SHOTS_INKS").len == 0 and
+     getEnv("SHOTS_PARTS").len == 0 and getEnv("SHOTS_BOTH").len == 0 and getEnv("SHOTS_SCHEMES").len == 0:
     for f in walkFiles(outDir / "*.png"): removeFile(f)
   fakeDriver()
   pixels = newSeq[uint32](W * H)
@@ -5658,6 +6081,15 @@ proc main() =
     writeFile(getEnv("SHOTS_IDLE"), lines.join("\n") & (if lines.len > 0: "\n" else: ""))
     echo shots.len, " examples left alone; ", lines.len, " still asking for frames"
     removeDir(sampleRoot)
+    return
+  if getEnv("SHOTS_PARTS").len > 0:
+    partsMain(getEnv("SHOTS_PARTS"), only)
+    return
+  if getEnv("SHOTS_SCHEMES").len > 0:
+    schemesMain(getEnv("SHOTS_SCHEMES"), only)
+    return
+  if getEnv("SHOTS_BOTH").len > 0:
+    bothMain(getEnv("SHOTS_BOTH"), only)
     return
   let costOut = getEnv("SHOTS_COST")
   if costOut.len > 0:

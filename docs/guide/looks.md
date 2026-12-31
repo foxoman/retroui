@@ -454,6 +454,25 @@ proc infoColor*(): Color
 ... of "for your information" (`Theme.info`, else a blue).
 
 ```nim
+proc schemeOr*(named, own: Color): Color {.inline.}
+```
+
+(0.99.60) A colour the scheme names -- `ui.theme.bad`, `ui.theme.good`... -- where it names it, else `own`: a red, a
+green of a control's own that a scheme can still say.
+
+```nim
+proc badgeColor*(): Color
+```
+
+(0.99.60) What a count and a dot for something new are drawn in: the scheme's `bad` where it names it, else red.
+
+```nim
+proc badgeInk*(on = badgeColor()): Color
+```
+
+... and the words on it: white, or nearly black where white is hard to read on it.
+
+```nim
 proc goodBack*(): Color
 ```
 

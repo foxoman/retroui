@@ -1,13 +1,13 @@
 ## What a page asks of the browser (0.99.59, tests/web/sys.js): the world's time zones, how the device is
 ## held and shaken, the device's own lock, a notification's buttons, a camera's zoom and a photo at its
-## whole size, the ring on the tab's icon.
+## whole size, the ring on the tab's icon. (0.99.60) Anything of the browser's by its name (`retroui/anyapi`).
 ##
 ##   sh tests/web/run.sh sys
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, times, sequtils]
-import retroui, retroui/[device, timezones, notify, capture, system]
+import retroui, retroui/[device, timezones, notify, capture, system, anyapi]
 
 var
   ready, photoAsked = false
@@ -64,6 +64,19 @@ app "syscheck", 640, 720:
   if ui.key == KeyF9: discard                    # (a key makes a frame: the check reads the motion with it)
   if not ready:
     ready = true
+    # (0.99.60: retroui/anyapi)
+    echo "ANY cores ", jsGet("navigator.hardwareConcurrency")
+    echo "ANY screen ", jsGet("screen"){"width"}, " ", jsGet("screen.width")
+    echo "ANY none ", jsGet("navigator.noSuchThing"), " [", apiError(), "] ", jsGet("no.such.thing"), " [", apiError(), "]"
+    echo "ANY set ", jsSet("document.title", %"Said \"by\" Nim\ttab"), " ", jsGet("document.title")
+    echo "ANY call ", jsCall("Math.max", 3, 7.5, -2), " ", jsCall("document.title.slice", 0, 4), " ",
+         jsCall("document.querySelectorAll", "canvas").len
+    echo "ANY wrong ", jsCall("document.title"), " [", apiError(), "] ", jsCall("decodeURIComponent", "%"), " [", apiError(), "]"
+    echo "ANY list ", jsCall("Array.of", 1, "two", [3, 4], %*{"five": 5})
+    jsAsk("navigator.storage.estimate", proc (r: JsonNode) = echo "ANY estimate ", r{"quota"}.getBiggestInt > 0)
+    jsAsk("fetch", %"nowhere://x", proc (r: JsonNode) = echo "ANY failed ", r, " ", apiError().len > 0)
+    jsAsk("Math.min", %*[4, 2], proc (r: JsonNode) = echo "ANY atonce ", r)
+    jsListen("window", "retro-test", proc (e: JsonNode) = echo "ANY heard ", e{"detail"}, " ", e{"type"})
     for (n, r) in [("unlock", bUnlock), ("notify", bNotify), ("ring", bRing), ("photo", bPhoto), ("zoom", bZoom), ("small", bSmall)]:
       echo "AT ", n, " ", int(r.x), " ", int(r.y), " ", int(r.w), " ", int(r.h)
     let summer = fromUnix(1_784_000_000)          # (July 2026)

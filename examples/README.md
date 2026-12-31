@@ -240,8 +240,9 @@ nimble invoice              # or: nim c -r -d:release examples/invoice.nim
 what you allow it (the camera, the place, notifications: `systemAllowed`,
 `askSystem`), with the way to the system's settings after a no; its icon -- a
 notification, the count, the progress on the taskbar or the dock; and calls made
-straight to the system: Java on Android, Objective-C on macOS and iOS, Win32
-and COM on Windows, any C library on Linux.
+straight to the system, or asked for by name (`retroui/anyapi`): Java on Android,
+Objective-C on macOS and iOS, Win32, COM and the hardware's list on Windows, any C
+library and any service on the bus on Linux, a page's browser.
 
 ```sh
 nim c -r examples/native.nim

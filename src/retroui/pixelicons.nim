@@ -404,6 +404,20 @@ proc retroOr*(px, nf: string): string {.inline.} =
   ## `px` (a pixel icon) when `retroIcons`, else `nf` (a Nerd Fonts symbol).
   if retroIcons: px else: nf
 
+proc inWay*(glyph: string): string =
+  ## (0.99.60) An arrow that means "next" or "back", turned with the window: right to left the one that points the other
+  ## way -- the kit turns places over, never letters, and an icon is one. `toolButton(inWay(nfChevronRight), "Next")`.
+  ## Chevrons, arrows, carets, the double ones, the steps, the indents, the pixel icons `pxBack` and `pxForward`, and the
+  ## signs "<", ">", "<<" and ">>"; any other text, and any in a left-to-right window, as it is.
+  if not mirrorsNow(): return glyph
+  const pairs = [("\uf060", "\uf061"), ("\uf053", "\uf054"), ("\uf0d9", "\uf0da"), ("\uf104", "\uf105"),
+                 ("\uf100", "\uf101"), ("\uf048", "\uf051"), ("\uf03b", "\uf03c"), (pxBack, pxForward),
+                 ("<", ">"), ("<<", ">>"), (" < ", " > "), ("\u2039", "\u203A")]
+  for (a, b) in pairs:
+    if glyph == a: return b
+    if glyph == b: return a
+  glyph
+
 var
   pixKept: seq[tuple[small, big: Icon; made: bool]]   # (0.99.19: each icon made once)
   noIcon: Icon

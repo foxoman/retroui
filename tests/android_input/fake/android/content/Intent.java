@@ -9,6 +9,8 @@ public class Intent {
   String action;
   public String dataString;
   String text;
+  public android.os.Bundle extras;
+  public android.os.Bundle getExtras() { return extras; }
   public Intent(String a) { action = a; }
   public String getAction() { return action; }
   public Intent setAction(String a) { action = a; return this; }

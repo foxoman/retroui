@@ -41,7 +41,7 @@ app "Hello", 320, 120:          # title, width, height; the block runs for each 
 - [The controls guide](https://github.com/foxoman/retroui/blob/main/docs/controls.md): each control with an example, its API and pictures; each part a page of `docs/guide/`
 - [The syntax](https://github.com/foxoman/retroui/blob/main/docs/syntax.md): every form of the code as a small program with what it draws
 - [The manual](https://github.com/foxoman/retroui/blob/main/docs/manual/README.md): files, charts, mail, maps, text, the GPU, tests, by subject
-- [The system's features](https://github.com/foxoman/retroui/blob/main/docs/system.md): notifications, sharing, permissions, tray, links, background work; what each does on each system
+- [The system's features](https://github.com/foxoman/retroui/blob/main/docs/system.md): notifications, sharing, permissions, tray, links, background work; what each does on each system; anything else asked by its name (`retroui/anyapi`: D-Bus, COM, WMI, a page's browser, Java)
 - [The interface guidelines](https://github.com/foxoman/retroui/blob/main/docs/hig.md): how an app should look and behave on a desktop and a phone, each rule with its call
 - [A look of your own](https://github.com/foxoman/retroui/blob/main/docs/customizing.md): options, styles, schemes, controls of your own
 - [Building](https://github.com/foxoman/retroui/blob/main/BUILDING.md): each system, signing, the stores, every `RETRO_*` setting

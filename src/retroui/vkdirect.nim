@@ -287,7 +287,9 @@ type VdPipeBuild = object
 var vdFromCache, vdCompiled: int         ## (0.99.29: the pipelines made, found in the cache or not)
 
 var   # (0.99.37: a pass's pipelines made on a thread of their own -- `vdSoonStart`)
-  vdSoonJob: seq[ref VdPipeBuild]        # (the batch the thread makes: not touched here while it runs)
+  vdSoonBox = create(typeof(@[(ref VdPipeBuild)(nil)]))
+    # (the batch the thread makes: not touched here while it runs. On the heap and never freed, 0.99.60: Nim lets go of
+    # a module's own lists as the program ends, before its exit procs -- the one that waits for the thread among them)
   vdSoonFinished: Atomic[bool]
 when compileOption("threads"):
   var vdSoonThread: Thread[void]
@@ -789,7 +791,7 @@ const vdWarmList = block:
 proc vdSoonWork() {.thread.} =
   {.cast(gcsafe).}:
     let make = gf.createGraphicsPipelines
-    for x in vdSoonJob:
+    for x in vdSoonBox[]:
       if x.info.renderPass == 0: continue
       if make(vk.dev, vdCache, 1, addr x.info, nil, addr x.made) != 0: x.made = 0
     vdSoonFinished.store(true)
@@ -800,7 +802,7 @@ proc vdSoonTake(wait = false) =
   when compileOption("threads"):
     if vdSoonThreaded: joinThread(vdSoonThread)
   vdSoonRunning = false
-  for x in vdSoonJob:
+  for x in vdSoonBox[]:
     if x.made == 0: continue
     if vdPipes.getOrDefault(x.key) == 0:
       vdPipes[x.key] = x.made
@@ -808,7 +810,7 @@ proc vdSoonTake(wait = false) =
       vdCounted(x[])
       inc vdSoonMade
     elif gf.destroyPipeline != nil: gf.destroyPipeline(vk.dev, x.made, nil)   # (made here meanwhile)
-  vdSoonJob.setLen(0)
+  vdSoonBox[].setLen(0)
   gpuPassesComing = vdSoonAsked != {}
   gpuPassesCame = true
 
@@ -834,9 +836,9 @@ proc vdSoonStart() =
       if vdPipes.getOrDefault(vdKey(wp, b, rgba, bgra)) != 0: continue
       let x = new VdPipeBuild
       x[].vdFill(wp, b, rgba, bgra)
-      vdSoonJob.add x
+      vdSoonBox[].add x
   vdSoonAsked = {}
-  if vdSoonJob.len == 0: return
+  if vdSoonBox[].len == 0: return
   vdSoonFinished.store(false)
   vdSoonRunning = true
   gpuPassesComing = true

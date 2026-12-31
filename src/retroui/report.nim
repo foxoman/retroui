@@ -33,6 +33,7 @@ import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when not androidApp and not defined(ios) and not defined(windows):
   import std/[osproc, streams]
 import gfx, core, widgets, business, typeset, ttf, imaging, pdf, templates, nerdicons, uirelays
+from pixelicons import inWay
 when defined(windows): import std/dynlib
 when defined(ios): import native
 import uirelays/services
@@ -1783,12 +1784,12 @@ proc reportView*(r: Report; height = -1; key = ""): ReportViewEvent {.discardabl
   v.toPage = clamp(v.toPage, 0, max(0, n - 1))
   row:
     if toolButton(nfStepBackward, "First page", enabled = v.toPage > 0): goPage = 0
-    if toolButton(nfChevronLeft, "Previous page", enabled = v.toPage > 0): goPage = v.toPage - 1
+    if toolButton(inWay(nfChevronLeft), "Previous page", enabled = v.toPage > 0): goPage = v.toPage - 1
     if v.pageLine.len == 0 or v.pageLineOf != (v.page, n):
       v.pageLineOf = (v.page, n)
       v.pageLine = "Page " & $(v.page + 1) & " of " & $n
     label(v.pageLine)
-    if toolButton(nfChevronRight, "Next page", enabled = v.toPage < n - 1): goPage = v.toPage + 1
+    if toolButton(inWay(nfChevronRight), "Next page", enabled = v.toPage < n - 1): goPage = v.toPage + 1
     if toolButton(nfStepForward, "Last page", enabled = v.toPage < n - 1): goPage = n - 1
     accessName("Zoom")
     if combo(zoomNames, v.zoomSel, w = dp(110)): ui.redraw = true
@@ -1887,7 +1888,7 @@ proc reportView*(r: Report; height = -1; key = ""): ReportViewEvent {.discardabl
       var used = true
       iy = int(round(sy))
       ix = int(round(sx))
-      case ui.key
+      case wayKey()
       of KeyDown: scrollBy(syId, iy, step, hiY)
       of KeyUp: scrollBy(syId, iy, -step, hiY)
       of KeyPageDown, KeySpace: scrollBy(syId, iy, viewH - step, hiY)

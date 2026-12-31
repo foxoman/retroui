@@ -568,6 +568,18 @@ release: `nim c -d:release -d:retroInkCheck -o:shots tools/shots.nim`, then `SHO
 ./shots` (half a minute; it ends with 1 when a control's words do not read, and the file has every
 line under 3 to 1, a picture's and a wheel's fading rows too).
 
+**Is it drawn right in part, both ways, and in any scheme?** (0.99.60) The same program tries each of the guide's
+examples as a person would, in every look, left to right and right to left:
+
+| | What it does | What it finds |
+|---|---|---|
+| `SHOTS_PARTS=parts.tsv ./shots` | clicks, drags, keys and the wheel at random; each frame drawn in part held against the same frame drawn whole | a change not shown, a pixel left behind; words drawn in pieces that read backwards. `SHOTS_PARTS_GPU=1`: drawn by the graphics card, and held against the processor's too; `SHOTS_PARTS_STEPS=30`, `SHOTS_PARTS_LOOK=lumen` |
+| `SHOTS_BOTH=both.tsv ./shots` | presses each control in both directions | one that does something else, or stands in another place from its side, right to left |
+| `SHOTS_SCHEMES=schemes.tsv ./shots` | draws in two schemes with no color of one in the other | a color no theme reaches: the ones the same in both, to be read by eye (a photo's, a chart's are the example's) |
+
+The first two end with 1 when they found something; CI runs the first at each push, the nightly run both. `tests/test_scenes.nim` does the same with
+random pictures: `SCENES_COUNT=40` more histories, `SCENES_SEED=7` one of them, `SCENES_DUMP=path` the frames that differ.
+
 ---
 
 ## Android
@@ -1590,7 +1602,12 @@ draws with it all the same); a see-through window stays the CPU's. On Linux and 
 tried only where /dev/dri has a render node (0.99.38): a card alone -- a virtual machine's
 display, a server's, the firmware's frame buffer -- has no GPU behind it, and the software
 renderers (llvmpipe, lavapipe: some 80 MB loaded) draw slower than the CPU (`RETRO_GPU=1` tries
-them all the same). `RETRO_D3D_DEBUG=1` makes the
+them all the same). (0.99.60) A card that starts and draws right can still be slower than the
+processor -- a driver that is a program after all, a screen sent over the network: when 90 frames
+running come later than 2.4 refreshes, most of it spent in showing them, the processor draws 45
+frames, and the faster of the two draws from then on (`retroui/pacewatch`; noted beside the crash guard's
+file, so the next 24 starts begin with it, then the card is tried again). `RETRO_GPU_WATCH=0` leaves it out.
+`RETRO_D3D_DEBUG=1` makes the
 device with Direct3D's debug layer -- Settings > System > Optional features > Graphics Tools --
 and writes what it says on stderr. Built on Linux with MinGW, a Windows program's Direct3D can be
 tried under Wine (vkd3d draws Direct3D 12 with Vulkan, wined3d 11 with OpenGL): AGENTS.md says
@@ -1895,6 +1912,7 @@ starts.
 | `RETRO_HOT_DIR=DIR` | where `retrokit run --hot` says which library to load into the running window, and hears whether it did (0.99.8, `retroui/hotreload`) |
 | `RETRO_IC=0` | `retrokit run --watch` builds without Nim's incremental compiler (0.98) |
 | `RETRO_GPU=cpu` / `gpu` / `auto` | drawing on the CPU or with OpenGL (`setGpuMode`) (0.99.3: OpenGL on every system with a GPU -- macOS, iOS, Wayland, the screen driver, SDL too; `gpuDescription()` says why it is the CPU) |
+| `RETRO_GPU_WATCH=0` | (0.99.60) Linux, the BSDs: a graphics card whose frames keep coming late is not tried against the processor (`setGpuWatch(false)`) |
 | `RETRO_FPS=1` | the frames' times over the app, at its top right (`showFrameTimes`; an Android app: `--es RETRO_FPS 1`, any APK; 0.99.3) |
 | `RETRO_EDITOR="code -g {file}:{line}"` | (0.99.34) the editor the inspector's Ctrl+F12 opens a control's line in (`openInEditor`; else `VISUAL`, `EDITOR`, VS Code) |
 | `RETRO_TEXT_WRITE=1` | (0.99.34) `matchesFrameText` writes the frame's text where it is kept instead of comparing |

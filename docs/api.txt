@@ -154,6 +154,36 @@ module retroui/angle
   proc angleOn(): bool
   proc angleRendererRelays(): GpuRelays
 
+module retroui/anyapi
+  iterator comItems(o: ComObject): ComObject
+  proc apiError(): string
+  proc appleListen(name: string; heard: proc () {.closure.}; center = acApp): bool
+  proc busAs(sig: string; v: JsonNode): JsonNode
+  proc busCall(service: string; path: string; member: string; args: varargs[JsonNode, `%`]): JsonNode
+  proc busGet(service: string; path: string; property: string): JsonNode
+  proc busListen(service: string; path: string; member: string; heard: proc (args: JsonNode) {.closure.}): bool
+  proc busSet(service: string; path: string; property: string; value: JsonNode): bool
+  proc comCall(o: ComObject; member: string; args: varargs[JsonNode, `%`]): JsonNode
+  proc comCallObj(o: ComObject; member: string; args: varargs[JsonNode, `%`]): ComObject
+  proc comGet(o: ComObject; member: string; args: varargs[JsonNode, `%`]): JsonNode
+  proc comGetObj(o: ComObject; member: string; args: varargs[JsonNode, `%`]): ComObject
+  proc comObject(name: string): ComObject
+  proc comSet(o: ComObject; member: string; value: JsonNode): bool
+  proc isNil(o: ComObject): bool
+  proc javaListener(interfaces: string; heard: proc (name: string; args: seq[JavaArg]) {.closure.}; answer = false; keep = false): JObject
+  proc javaReceive(action: string; heard: proc (extras: JsonNode) {.closure.}): bool
+  proc jsAsk(path: string; answer: proc (r: JsonNode) {.closure.})
+  proc jsAsk(path: string; args: JsonNode; answer: proc (r: JsonNode) {.closure.})
+  proc jsCall(path: string; args: varargs[JsonNode, `%`]): JsonNode
+  proc jsGet(path: string): JsonNode
+  proc jsListen(path: string; event: string; heard: proc (e: JsonNode) {.closure.})
+  proc jsSet(path: string; value: JsonNode): bool
+  proc registryGet(key: string; name: string): JsonNode
+  proc wmi(query: string; space = "root\\cimv2"): JsonNode
+  type AppleCenter enum: acApp acWorkspace acEveryApp
+  type ComObject
+  type JavaArg fields: text obj
+
 module retroui/apkinfo
   proc apkFrom(manifest: string; table: string; entries: openArray[string] = []; readFile: proc (name: string): string = nil): ApkInfo
   proc apkSizeReport(apk: string; libraries: openArray[string] = []; most = 15): string
@@ -880,6 +910,7 @@ module retroui/charts
   type LegendAt enum: laAuto laRight laBottom laNone
   type NumFormat fields: decimals prefix suffix short percent thousands
   type Series fields: name values color colors xs sizes opens highs lows asLine
+  var chartPalette
 
 module retroui/checkrun
   proc checkShown(nodes: openArray[AccessNode]; picture: Bitmap; finger = fingers()): seq[ShownFault]
@@ -927,6 +958,8 @@ module retroui/codec
 module retroui/codeedit
   proc codeEdit(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false; lineNumbers = true; find = ""; tabSize = 2; server: LanguageServer = nil): bool
   type CodeLang enum: clNone clNim clPython clC clJson clShell
+  type CodeWord enum: cwKeyword cwType cwString cwComment cwNumber cwPragma
+  var codeColors
 
 module retroui/codepages
   const cp437Low
@@ -1446,6 +1479,8 @@ module retroui/core
   proc wakeInFrom(ms: int; file: string; line: int): bool
   proc wantSeen(): Rect
   proc watchLines(on = true)
+  proc wayKey(): KeyCode
+  proc wayKey(k: KeyCode): KeyCode
   proc webAccent(accent: Color; dark = false): WebTokens
   proc webLook(): bool
   proc webScheme(t: WebTokens): Theme
@@ -1456,6 +1491,7 @@ module retroui/core
   proc windowDeviceSize(): tuple[w, h: int]
   proc windowFrame(): WindowFrame
   proc windowsAvailable(): bool
+  proc withWord(id: I; s: string): string
   proc withWord(id: Id; s: string): string
   proc withWord(s: var string): string
   proc zoomLevel(): int
@@ -1601,6 +1637,7 @@ module retroui/core
   var globalHits
   var glossPinstripes
   var glyphName
+  var gpuPaceWatch
   var holdFrameHooks
   var idlePollers
   var inBarNow
@@ -2147,9 +2184,9 @@ module retroui/extras
   const basicColors
   proc avatar(name: string; size = 0; color = Color()): bool
   proc avatarGroup(names: openArray[string]; limit = 4; size = 0): int
-  proc badge(count: int; max = 99; bg = color(200, 0, 0); fg = color(255, 255, 255))
-  proc badge(s: string; bg = color(200, 0, 0); fg = color(255, 255, 255))
-  proc badgeDot(r = Rect(); color = color(220, 40, 40); size = 0)
+  proc badge(count: int; max = 99; bg = Color(); fg = Color())
+  proc badge(s: string; bg = Color(); fg = Color())
+  proc badgeDot(r = Rect(); color = Color(); size = 0)
   proc banner(msg: string; kind = bkInfo; actions: openArray[string] = []; closable = true): int
   proc beginCard(title = "")
   proc beginExpander(label: string; open: var bool): bool
@@ -2803,6 +2840,7 @@ module retroui/gfx
   proc clipSpan(a: int; b: int; r: Rect)
   proc cmdMark(): int
   proc colorEmoji(): bool
+  proc cpuInstead(why: string; remember = false)
   proc disc(cx: float; cy: float; r: float; c: Color)
   proc discShaded(cx: float; cy: float; r: float; top: Color; bottom: Color)
   proc discs(points: openArray[(float, float)]; r: float; c: Color)
@@ -2844,6 +2882,7 @@ module retroui/gfx
   proc framePictureRead(): tuple[done: bool, picture: Bitmap]
   proc framePictureWanted(): bool
   proc glyphIcon(glyph: string; tint: Color; size = 16): Icon
+  proc gpuAgain()
   proc gpuApi(): GpuApi
   proc gpuApisTried(): seq[GpuApi]
   proc gpuAtlasSides(): tuple[mask, color: int]
@@ -5568,6 +5607,12 @@ module retroui/otshape
   type Feature
   type ShapedGlyph fields: gid cluster xAdv yAdv xOff yOff fromMark
 
+module retroui/pacewatch
+  proc note(w: var PaceWatch; gapMs: float; showMs: float; turnMs: float): PaceAct
+  type PaceAct enum: paNothing paTryCpu paKeepCpu paBackToGpu
+  type PacePhase enum: ppWatching ppTrying ppSettled
+  type PaceWatch fields: phase gpuMs cpuMs
+
 module retroui/pacing
   iterator rates(s: LateStart): RateLags
   proc again(s: var LateStart)
@@ -7893,6 +7938,7 @@ module retroui/pixelicons
   const pxZoomIn
   const pxZoomOut
   const pxZoomTool
+  proc inWay(glyph: string): string
   proc pixelIcon(glyph: string; big = false): lent Icon
   proc retroOr(px: string; nf: string): string
   var retroIcons
@@ -8679,6 +8725,7 @@ module retroui/switches
   proc setGpuKeep(on: bool)
   proc setGpuPathCover(on: bool)
   proc setGpuStrips(on: bool)
+  proc setGpuWatch(on: bool)
   proc setHangWatch(on: bool)
   proc setIdCheck(how: string)
   proc setInstancing(on: bool)
@@ -9542,6 +9589,7 @@ module retroui/uirelays/dbus
   proc f64(w: var DBusWriter; v: float)
   proc i32(r: var DBusReader): int32
   proc i32(w: var DBusWriter; v: int32)
+  proc length(r: var DBusReader): int
   proc objRef(w: var DBusWriter; bus: string; path: string)
   proc pad(w: var DBusWriter; n: int)
   proc reader(m: DBusMsg): DBusReader
@@ -10325,6 +10373,8 @@ module retroui/widgets
   proc arrow(cx: int; cy: int; d: Dir; c: Color; n = 0)
   proc badBack(): Color
   proc badColor(): Color
+  proc badgeColor(): Color
+  proc badgeInk(on = badgeColor()): Color
   proc barButton(glyph: string; label: string; tip = ""; down = false; enabled = true; look = blDefault): bool
   proc barButton(pic: ButtonPic; label: string; tip = ""; down = false; enabled = true; look = blDefault): bool
   proc barFace(r: Rect)
@@ -10581,6 +10631,7 @@ module retroui/widgets
   proc revealInPanel(r: Rect; glide = true)
   proc rimLight(r: Rect; radius: float)
   proc schemeOn(face: Color): Theme
+  proc schemeOr(named: Color; own: Color): Color
   proc scrollArea(key: string; area: Rect; contentLen: int; v: var int; sideways = false; hint = true): bool
   proc scrollBarFor(barId: Id; id: Id; r: Rect; vert: bool; v: var int; hi: int; page: int; step: int; enabled = true; overlay = true; paint = true): bool
   proc scrollBarPaint(barId: Id; r: Rect; vert: bool; v: int; hi: int; page: int; enabled = true; overlay = true)

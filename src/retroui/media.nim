@@ -1646,7 +1646,7 @@ proc copyOf(b: Bitmap): Bitmap =
 
 proc ffFrameAt(path: string; ms, maxSide: int): Bitmap =
   if ffmpegExe().len == 0: return nil
-  let changed = try: getLastModificationTime(path) except OSError: Time()
+  let changed = try: getLastModificationTime(path) except OSError: times.Time()
   var r = ffr
   if r == nil or r.path != path or r.maxSide != maxSide or r.changed != changed:
     r.stop()

@@ -63,6 +63,20 @@ proc blend(q, c, a: uint32): uint32 =
   ag = ((ag + ((ag shr 8) and 0xFF00FF'u32)) shr 8) and 0xFF00FF'u32
   rb or (ag shl 8)
 
+proc mixed(q00, q10, q01, q11, tx, ty: uint32; opaque: bool): uint32 =
+  ## (0.99.60: the color between four pixels: each by its part of 256 and its alpha, where they are not equally clear)
+  let (a00, a10, a01, a11) = (q00 shr 24, q10 shr 24, q01 shr 24, q11 shr 24)
+  if opaque or (a00 == a10 and a00 == a01 and a00 == a11):
+    return mixPx(mixPx(q00, q10, tx), mixPx(q01, q11, tx), ty)
+  let k = (tx * ty + 128) div 256
+  let w = [(256 - tx - ty + k) * a00, (tx - k) * a10, (ty - k) * a01, k * a11]
+  let sum = w[0] + w[1] + w[2] + w[3]
+  if sum == 0: return 0
+  for sh in [16, 8, 0]:
+    var c = sum div 2
+    for i, q in [q00, q10, q01, q11]: c += ((q shr sh) and 255) * w[i]
+    result = (result shl 8) or (c div sum)
+
 proc onePx(d: var uint32; q00, q10, q01, q11, tx, ty: uint32; opaque: bool; al: uint32) =
   var a: uint32
   if opaque: a = 255
@@ -71,7 +85,7 @@ proc onePx(d: var uint32; q00, q10, q01, q11, tx, ty: uint32; opaque: bool; al: 
     let a0 = (q00 shr 24) * (256 - tx) + (q10 shr 24) * tx
     let a1 = (q01 shr 24) * (256 - tx) + (q11 shr 24) * tx
     a = (a0 * (256 - ty) + a1 * ty) shr 16
-  let col = mixPx(mixPx(q00, q10, tx), mixPx(q01, q11, tx), ty)
+  let col = mixed(q00, q10, q01, q11, tx, ty, opaque)
   if al < 255: a = a * al div 255
   if a > 0: d = if a >= 255: col or 0xFF000000'u32 else: blend(d, col, a)
 
@@ -98,8 +112,8 @@ block:
       let v = vq + int32(i) * dvq
       let iu = clamp(ashr(u, 16), 0, sw - 1)
       let jv = clamp(ashr(v, 16), 0, sh - 1)
-      let iu1 = min(iu + 1, sw - 1)
-      let jv1 = min(jv + 1, sh - 1)
+      let iu1 = clamp(ashr(u, 16) + 1, 0, sw - 1)
+      let jv1 = clamp(ashr(v, 16) + 1, 0, sh - 1)
       let r0 = (sy + jv) * 40 + sx
       let r1 = (sy + jv1) * 40 + sx
       onePx(want[i], pic[r0 + iu], pic[r0 + iu1], pic[r1 + iu], pic[r1 + iu1],

@@ -1,7 +1,8 @@
 // tests/web/syscheck in headless Chromium (Playwright): what a page asks of the browser -- the time
 // zones, against the browser's own; the device moved and shaken (its events made here); the
 // device's own lock (a virtual authenticator); a notification's button pressed (in the service
-// worker); a camera's numbers and a photo; the ring on the tab's icon. Exit code: the failures.
+// worker); a camera's numbers and a photo; the ring on the tab's icon; anything of the browser's by
+// its name (0.99.60). Exit code: the failures.
 //
 //   node tests/web/sys.js http://localhost:8766/     (localhost by name: a passkey wants one)
 //
@@ -45,6 +46,21 @@ const { chromium } = require("playwright");
     await page.goto(url);
     for (let i = 0; i < 1200 && !lines.includes("READY"); i++) await page.waitForTimeout(100);
     say(lines.includes("READY"), "the page is up");
+    // (0.99.60: retroui/anyapi)
+    const any = async (what, want) => { const g = await comes("ANY " + what + " "); say(g === want || (want instanceof RegExp && want.test(g)), "anyapi, " + what + ": " + g); };
+    const has = await page.evaluate(() => [navigator.hardwareConcurrency, screen.width]);
+    await any("cores", String(has[0]));
+    await any("screen", has[1] + " " + has[1]);
+    await any("none", /^null \[\] null \[there is no such in no\.such\.thing\]$|^null \[\] null \[there is no no in no\.such\.thing\]$/);
+    await any("set", 'true "Said \\"by\\" Nim tab"');      // (a title's tab is a space)
+    await any("call", '7.5 "Said" 1');
+    await any("wrong", /^null \[document\.title is not a function here\] null \[URI malformed\]$/);
+    await any("list", '[1,"two",[3,4],{"five":5}]');
+    await any("estimate", "true");
+    await any("failed", "null true");
+    await any("atonce", "2");
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("retro-test", { detail: { a: [1, 2] } })));
+    await any("heard", '{"a":[1,2]} "retro-test"');
     const at = {};
     for (const l of lines) if (l.startsWith("AT ")) { const f = l.split(" "); at[f[1]] = f.slice(2).map(Number); }
     const press = async (n) => { const from = lines.length; const r = at[n]; await page.mouse.click(r[0] + r[2] / 2, r[1] + r[3] / 2); return from; };
