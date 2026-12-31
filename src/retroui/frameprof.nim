@@ -26,7 +26,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[monotimes, times, os, strutils, locks, exitprocs, algorithm, atomics]
+import std/[monotimes, times, os, strutils, locks, exitprocs, algorithm]
+when not defined(retroTiny): import std/atomics
 import uirelays/services
 when defined(posix) and not (defined(wasm) or defined(emscripten)):
   import std/posix

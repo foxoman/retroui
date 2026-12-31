@@ -120,7 +120,8 @@ proc filteredList(): seq[int] =
   elif section == "Employees/visa": visa = true
   if hotelFilter > 0 and hotelFilter <= book.hotels.len: hotelId = book.hotels[hotelFilter - 1].id
   let depts = listOf("departments")
-  let q = query.strip.toLowerAscii
+  let words = withWord(query).strip       # (with the word a phone's keyboard still holds)
+  let q = words.toLowerAscii
   for i, e in book.employees:
     if e.deleted: continue
     if statusFilter == 0 and not e.active: continue
@@ -134,7 +135,7 @@ proc filteredList(): seq[int] =
       var hay = ""
       for k in ["empNo", "nameEn", "nameAr", "civilId", "passportNo", "position", "phone"]:
         hay.add e.get(k).toLowerAscii & " "
-      if q notin hay and query.strip notin hay: continue
+      if q notin hay and words notin hay: continue
     result.add i
   result.sort(proc (a, b: int): int =
     let ha = book.hotelIndex(book.employees[a].get("hotel"))

@@ -21,6 +21,7 @@
 ##   doc.save("invoice.pdf")
 
 import std/[tables, math, strutils, sequtils, os, algorithm]
+import wholefile
 import std/unicode except strip
 import gfx, typeset, ttf, codec, jpeg
 
@@ -738,6 +739,8 @@ proc subsetTtf*(data: string; keep: openArray[int]): string =
   ## The TrueType font with only glyphs `keep` drawn (and those they are
   ## made of) -- the others left empty, every glyph keeping its number: a
   ## small font to embed. The font as it is when it cannot be read.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   proc be16(i: int): int = (if i + 1 < data.len: (ord(data[i]) shl 8) or ord(data[i + 1]) else: 0)
   proc be32(i: int): int = (be16(i) shl 16) or be16(i + 2)
   if data.len < 12: return data
@@ -1550,10 +1553,4 @@ proc save*(d: PdfDoc; path: string) =
   ## Writes the document to the file `path` (through a temporary file
   ## moved into place). Raises `IOError` or `OSError` when it cannot be
   ## written.
-  let part = path & ".part"
-  writeFile(part, d.render())
-  try:
-    moveFile(part, path)
-  except OSError as e:
-    removeFile(part)
-    raise e
+  writeWhole(path, d.render())

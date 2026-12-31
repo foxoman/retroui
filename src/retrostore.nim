@@ -12,9 +12,9 @@
 ##   retrokit update-key           a key for updates inside apps (retroui/update)
 ##   retrokit update-sign FILE     update.json signed with it (FILE.sig)
 
-import std/[os, osproc, strutils]
+import std/[os, osproc, strutils, algorithm]
 import std/json
-import retroui/[sign, msix, macapp, applewhy, rsa, http, view3d, gltf, update, sha2, linuxpkg]
+import retroui/[sign, msix, macapp, applewhy, rsa, http, view3d, gltf, update, sha2, linuxpkg, opentypes]
 
 proc die(msg: string) {.noreturn.} =
   stderr.writeLine "retrokit: " & msg
@@ -137,6 +137,17 @@ proc cnOf(subject: string): string =
     if part.startsWith("CN="): return part[3 .. ^1].strip(chars = {'"'})
   subject
 
+proc opensOf(o: seq[(string, string)]; id: string): seq[OpenKind] =
+  ## (`--opens:TYPES`)
+  try: openKinds(o.opt("opens"), id) except ValueError as e: die "--opens: " & e.msg
+
+proc filesUnder(dir: string): seq[(string, string)] =
+  ## (`--files:DIR`: each file's path in it and its bytes, in one order whatever the disk's)
+  if dir.len == 0: return
+  if not dirExists(dir): die "no folder " & dir
+  for f in walkDirRec(dir, relative = true): result.add (f.replace('\\', '/'), readFile(dir / f))
+  result.sort(proc (a, b: (string, string)): int = cmp(a[0], b[0]))
+
 proc msixCmd*(args: seq[string]): int =
   let (files, o) = options(args)
   if files.len != 1 or o.has("help", "h"):
@@ -152,6 +163,9 @@ proc msixCmd*(args: seq[string]): int =
   --icon:FILE.png      the icon (square, 256 px or more; default: the 3.1 window)
   --files:DIR          the files the program needs (beside it in the package)
   --capability:NAME    internetClient, webcam, microphone... (repeatable)
+  --opens:TYPES        the kinds of file it opens (0.99.59): application/pdf,
+                       image/*, .rnote -- in "Open with"; they come as
+                       retroui/shell's openedFiles()
   --min-windows:V      lowest Windows (default 10.0.17763.0)
   --key, --cert, --chain, --timestamp  as for `retrokit sign` (the program
                        inside is signed with them too; --no-exe-sign leaves it)
@@ -186,16 +200,13 @@ certificate (~/.retro/windows/dev-cert.der) in the local machine's
                   exe: path.extractFilename,
                   minWindows: o.opt("minwindows"),
                   capabilities: o.all("capability"))
+  a.opens = opensOf(o, a.name)
   let icon = o.opt("icon")
   if icon.len > 0:
     try: a.icon = readFile(icon)
     except IOError: die "cannot read the icon " & icon
   a.files.add (a.exe, exe)
-  let dir = o.opt("files")
-  if dir.len > 0:
-    if not dirExists(dir): die "no folder " & dir
-    for f in walkDirRec(dir, relative = true):
-      a.files.add (f.replace('\\', '/'), readFile(dir / f))
+  a.files.add filesUnder(o.opt("files"))
   let output = o.opt("o", "out", "output", default = path.changeFileExt("msix"))
   try:
     writeFile(output, if o.has("unsigned"): buildUnsignedMsix(a)
@@ -229,6 +240,11 @@ proc linuxCmd*(args: seq[string]): int =
   --categories:TEXT  the menu's ("Utility;", "Graphics;", "Network;")
   --depends:A,B      Debian packages it needs (libwebkit2gtk-4.1-0...)
   --arch:NAME        x86_64 or aarch64 (default: this machine's)
+  --files:DIR        the files the app brings (0.99.59): in /usr/share/ID/files,
+                     found by retroui/mapfile's mapAsset
+  --opens:TYPES      the kinds of file it opens (0.99.59): application/pdf,
+                     image/*, .rnote -- in "Open With"; they come as
+                     retroui/shell's openedFiles()
   -o:DIR             where (default: build/linux beside the program)
 Writes the .deb, the .rpm, a .tar.gz with install.sh (the app for the user
 alone, no administrator: its updates can replace it; --uninstall takes it
@@ -242,13 +258,15 @@ away) and Arch's PKGBUILD."""
     if c in {'a'..'z', '0'..'9', '-'}: clean.add c
   let icon = o.opt("icon")
   if icon.len > 0 and not fileExists(icon): die "no such icon: " & icon
-  let a = LinuxApp(id: o.opt("id", default = if clean.len > 0: clean else: "app"),
+  var a = LinuxApp(id: o.opt("id", default = if clean.len > 0: clean else: "app"),
     name: o.opt("name", default = base.capitalizeAscii), version: o.opt("version", default = "1.0"),
     summary: o.opt("summary", default = "An app made with Retro Nim UI"),
     maintainer: o.opt("maintainer"), license: o.opt("license"), url: o.opt("url"),
     categories: o.opt("categories", default = "Utility;"),
     depends: (let d = o.opt("depends"); if d.len > 0: d.split(',') else: @[]),
     arch: o.opt("arch"), program: program, icon: icon)
+  a.opens = opensOf(o, a.id)
+  a.files = filesUnder(o.opt("files"))
   let outDir = o.opt("o", "out", "output", default = program.parentDir / "build" / "linux")
   for p in makeLinuxPackages(a, outDir): echo "made: ", p
   0
@@ -266,6 +284,9 @@ proc macCmd*(args: seq[string]): int =
   --icon:FILE.png    the icon (1024 px is best; default: the 3.1 window)
   --min-macos:V      lowest macOS (default 11.0)
   --files:DIR        files for Contents/Resources
+  --opens:TYPES      the kinds of file it opens (0.99.59): application/pdf,
+                     image/*, .rnote -- in the Finder's "Open With"; they
+                     come as retroui/shell's openedFiles()
   --sign:IDENTITY    on a Mac: codesign with your "Developer ID Application:
                      ..." (the hardened runtime, a secure timestamp);
                      without it: signed ad hoc, here, on any system
@@ -306,17 +327,12 @@ proc macCmd*(args: seq[string]): int =
         run(@["lipo", "-create"] & built & @["-output", work / base], "lipo")
         program = work / base
       else: program = built[0]
-  let filesDir = o.opt("files")
-  var extra: seq[(string, string)]
-  if filesDir.len > 0:
-    if not dirExists(filesDir): die "no folder " & filesDir
-    for f in walkDirRec(filesDir, relative = true):
-      extra.add (f.replace('\\', '/'), readFile(filesDir / f))
+  let extra = filesUnder(o.opt("files"))
   let (why, wrong) = appleWhy(o.opt("usage"))
   if wrong.len > 0: die "--usage: no such thing asked for: " & wrong & " (camera, microphone, place...)"
   let app = try:
       writeMacApp(outDir, program, name, id, o.opt("version", default = "1.0"), o.opt("icon"),
-                  o.opt("build"), o.opt("minmacos", default = "11.0"), extra, why)
+                  o.opt("build"), o.opt("minmacos", default = "11.0"), extra, why, opensOf(o, id.split('.')[^1]))
     except MacError as e: die e.msg
     except IOError, OSError: die getCurrentExceptionMsg()
   let identity = o.opt("sign")

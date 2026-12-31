@@ -214,7 +214,7 @@ proc writePackage(dir: string): string =
       for (L, was) in linksTo: L.smart = was
     report.add "FILES\n  " & name & (if what.book != nil: ".rpb" else: ".rpd") &
                (if pkgDlg.idml: ", " & name & ".idml" else: "") & (if pkgDlg.pdf: ", " & name & ".pdf" else: "") & "\n"
-    writeFile(root / "Instructions.txt", report)
+    writeWhole(root / "Instructions.txt", report)
     pkgDlg.report = report
     status = tr("Packaged into") & " \"" & root.extractFilename & "\""
     root

@@ -983,6 +983,8 @@ proc markSetCovers(L: Layout; set, g: int): bool =
 proc findScript(L: Layout; t: LayoutTable; tags: seq[string]; chosen: var string): int =
   ## The script table to use (0 none), HarfBuzz's way: the script's own
   ## tags, then DFLT, dflt and latn.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let t {.cursor.} = t
   if t.at < 0: return 0
   let n = L.u16(t.scripts)
   proc find(tg: string): int =

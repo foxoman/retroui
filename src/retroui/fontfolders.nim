@@ -20,6 +20,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, json, times, tables, algorithm, sets, monotimes]
+import wholefile
 import core, widgets, platform, textengine, ttf
 import uirelays/target
 when not androidApp and not defined(ios):
@@ -71,7 +72,7 @@ proc keep(app: string; list: seq[FontFolder]; index: JsonNode = nil) =
   j["index"] = if index != nil: index elif old != nil: old else: newJObject()
   try:
     createDir(dataDir(app))
-    writeFile(folderList(app), $j)
+    writeWhole(folderList(app), $j)
   except CatchableError: discard
 
 proc familiesIn*(f: FontFolder): seq[string] = fontsOf.getOrDefault(f.place)

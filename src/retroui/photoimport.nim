@@ -18,7 +18,8 @@
 ## d.savePs("flyer.eps", eps = true)
 ## ```
 
-import std/[os, strutils, math]
+import std/[strutils, math]
+import wholefile
 import gfx, photo, photoshapes, photoinks, pdfread, textengine, imageformats, psvector
 
 type
@@ -284,9 +285,7 @@ proc savePs*(d: Doc; path: string; eps = false; cmyk = false; vectors = true) =
     o.add "grestore\n"
   if not eps: o.add "showpage\n"
   o.add "%%Trailer\n%%EOF\n"
-  let part = path & ".part"
-  writeFile(part, o)
-  moveFile(part, path)
+  writeWhole(path, o)
 
 # ---- PostScript and EPS, read --------------------------------------------------------------------------
 
@@ -295,6 +294,8 @@ proc importPs*(data: string; name: string): Doc =
   ## or Retro Photo wrote it (%ImageData), else the TIFF preview an EPS
   ## carries. Raises `IOError` when it has neither (drawing PostScript
   ## itself is not done).
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   result = nil         # (a value at once: see tools/writecheck.py)
   var ps = data
   var tiff = ""

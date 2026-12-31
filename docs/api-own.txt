@@ -96,6 +96,7 @@ retroui/core groupCell
 retroui/core groupEnd
 retroui/core groupHead
 retroui/core heldFor
+retroui/core hintShows
 retroui/core holdTyped
 retroui/core iconStyle
 retroui/core idScope
@@ -105,7 +106,6 @@ retroui/core keepOneLine
 retroui/core keptFrame
 retroui/core keptScheme
 retroui/core keyboardFlagsNow
-retroui/core keyboardForget
 retroui/core kioskScreen
 retroui/core lastDragOut
 retroui/core lastRunStopped
@@ -134,6 +134,7 @@ retroui/core noteMotion
 retroui/core noteTextCaret
 retroui/core noteTipHelp
 retroui/core noteWheel
+retroui/core noteWordAt
 retroui/core pageFieldMenu
 retroui/core pagePaste
 retroui/core peekIdOf
@@ -266,10 +267,12 @@ retroui/gfx colorEmoji
 retroui/gfx drawGpuImage
 retroui/gfx drawRestore
 retroui/gfx drawingMemory
+retroui/gfx eachHook
 retroui/gfx emNow
 retroui/gfx endNoMirror
 retroui/gfx endRecording
 retroui/gfx faceOf
+retroui/gfx fineOn
 retroui/gfx flatUnder
 retroui/gfx fontsAheadWaiting
 retroui/gfx forgetRoundedOnce
@@ -331,6 +334,7 @@ retroui/gfx prepareLetters
 retroui/gfx prepareTextAhead
 retroui/gfx presentWait
 retroui/gfx promiseFill
+retroui/gfx putFineBy
 retroui/gfx redrawTimed
 retroui/gfx renderGlyph
 retroui/gfx reorderSpans
@@ -1384,6 +1388,8 @@ retroui/uirelays/services unifyTitle
 retroui/uirelays/services uriListOfFiles
 retroui/uirelays/services windowActive
 retroui/uirelays/services windowMaximized
+
+retroui/uirelays/there isThere
 
 retroui/uirelays/waitinterrupt raiseInterrupt
 retroui/uirelays/waitinterrupt takeInterrupt

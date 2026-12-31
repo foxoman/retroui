@@ -191,6 +191,8 @@ proc decode(b: var BitReader; h: Huff): int {.inline.} =
 proc decodeLj92*(s: string; at, len: int): tuple[w, h, comps: int; px: seq[uint16]] =
   ## A lossless JPEG (SOF3) stream: its samples, row by row, components
   ## interleaved.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let s {.cursor.} = s
   var p = at
   let stop = min(s.len, at + len)
   if p + 2 > stop or s[p] != '\xFF' or s[p + 1] != '\xD8': fail("not a lossless JPEG")

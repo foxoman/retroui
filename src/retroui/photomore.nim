@@ -305,6 +305,7 @@ proc ambientOcclusion*(radius: int; intensity: int; quality = 12): FilterFn =
   let r = clamp(radius, 1, 200)
   let n = clamp(quality, 4, 32)
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let hgt = gaussPlane(lumaPlane(src), max(0.8, float(r) / 12))
     let (w, h) = (src.w, src.h)
     var ao = Plane(w: w, h: h, v: newSeqUninit[float32](w * h))
@@ -442,6 +443,7 @@ proc toneStretch*(clipShadows = 0.1; clipHighlights = 0.1; eachChannel = false):
   ## a flat, hazy picture given its whole range; `eachChannel` red, green and blue each
   ## (their casts taken away too).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var hist: array[4, array[256, int]]
     var total = 0
     for y in inner.y ..< inner.y + inner.h:
@@ -721,6 +723,7 @@ proc adaptiveWideAngle*(model: int; focal: float; cropFactor = 1.0; scale = 100.
   ## 360 picture (equirectangular) seen through a lens of `focal` mm; `focal` the lens's (35 mm
   ## film's, times `cropFactor` for a smaller sensor); `scale` % how much of it shows.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let (w, h) = (src.w, src.h)
     let cx = float(w - 1) / 2
     let cy = float(h - 1) / 2
@@ -983,6 +986,7 @@ proc shakeReduction*(angle, length: int; smoothing = 30; artifacts = 30): Filter
   ## picture had round each pixel (the ringing at edges: 0 none). Richardson-Lucy's way, along
   ## the shake: the lightness is sharpened, so no color fringes come.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var a = angle
     var L = length
     if L <= 0:
@@ -1430,11 +1434,13 @@ proc equirectView*(src: Img; yaw, pitch, fov: float; w, h: int): Img =
   ## A flat view of the 360 picture `src` (equirectangular: across the whole way round, down from
   ## the top to the bottom), looking `yaw` degrees round and `pitch` up or down, `fov` degrees wide:
   ## to edit as an ordinary picture, then `equirectApply` it back.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let src {.cursor.} = src
   result = newImgUninit(w, h)
   let sw = float(src.w)
   let sh = float(src.h)
   let o = pixPtr(result.px)
-  let s = src
+  let s {.cursor.} = src
   parallelRows(h, y):
     for x in 0 ..< w:
       let (lon, lat) = viewDir(yaw, pitch, float(x) + 0.5, float(y) + 0.5, float(w), float(h), fov)
@@ -1610,6 +1616,7 @@ proc removeGradient*(strength = 100): FilterFn =
   ## across the sky -- a smooth slope of light and color -- found from the darker parts (not the
   ## stars) and taken away, `strength` %.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let (w, h) = (src.w, src.h)
     # (a coarse grid of the background: each cell's lower quarter of lightness, the stars left out)
     let gx = 8

@@ -80,6 +80,7 @@ __attribute__((objc_root_class)) @interface NSObject <NSObject>
 - (instancetype)initWithBytes:(const void *)b length:(NSUInteger)n encoding:(NSUInteger)e;
 - (unichar)characterAtIndex:(NSUInteger)i;
 - (BOOL)isEqualToString:(NSString *)s;
+- (BOOL)containsString:(NSString *)s;
 - (NSString *)substringWithRange:(NSRange)r;
 - (NSString *)substringToIndex:(NSUInteger)i;
 - (NSString *)substringFromIndex:(NSUInteger)i;
@@ -145,8 +146,10 @@ enum { NSUTF8StringEncoding = 4 };
 - (void)removeObjectForKey:(K)k;
 @end
 @interface NSURL : NSObject
-@property (readonly) NSString *absoluteString, *path;
+@property (readonly) NSString *absoluteString, *path, *lastPathComponent;
 @property (readonly, getter=isFileURL) BOOL fileURL;
+- (BOOL)startAccessingSecurityScopedResource;
+- (void)stopAccessingSecurityScopedResource;
 + (instancetype)URLWithString:(NSString *)s;
 + (instancetype)fileURLWithPath:(NSString *)s;
 @end
@@ -158,6 +161,12 @@ enum { NSUTF8StringEncoding = 4 };
 @interface NSFileManager : NSObject
 @property (class, readonly) NSFileManager *defaultManager;
 - (BOOL)createDirectoryAtPath:(NSString *)p withIntermediateDirectories:(BOOL)b attributes:(NSDictionary *)a error:(NSError **)e;
+- (BOOL)copyItemAtPath:(NSString *)p toPath:(NSString *)t error:(NSError **)e;
+- (BOOL)removeItemAtPath:(NSString *)p error:(NSError **)e;
+@end
+@interface NSUUID : NSObject
++ (instancetype)UUID;
+@property (readonly) NSString *UUIDString;
 @end
 @interface NSNotification : NSObject
 @property (readonly) NSString *name;

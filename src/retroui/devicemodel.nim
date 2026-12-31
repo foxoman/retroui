@@ -19,6 +19,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[json, strutils, locks, monotimes, atomics]
+import threadstart
 when compileOption("threads"):
   from std/os import sleep
 import llm, jobs, http, aiconnect
@@ -94,7 +95,7 @@ template asked(body: untyped) =
     when compileOption("threads"):
       if deviceModelRest.load > 0 and not sitting.exchange(true):
         if sitter.running: joinThread(sitter)      # (the last one, on its way out)
-        createThread(sitter, sit)
+        if not startThread(sitter, sit): sitting.store(false)      # (kept loaded until the next is asked)
 
 proc deviceModelsHeld*(): int =
   ## (0.99.52) How many models are kept loaded now: 0, 1 or 2 (the one that answers, the one of meanings).

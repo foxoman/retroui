@@ -400,7 +400,7 @@ proc useHere(key: string) =
     adminAsk = "use"
   of hwProfile:
     let path = profilePath(appDir(), s)
-    try: writeFile(path, mobileConfig(s))
+    try: writeWhole(path, mobileConfig(s))
     except IOError:
       failMsg = "The profile could not be written in " & path & "."
       failOpen = true
@@ -1760,7 +1760,7 @@ proc main() =
     ui.theme = GlossLight
   loadState()
   servers = builtinServers()
-  createDir(appDir())
+  try: createDir(appDir()) except OSError: discard        # (made again by what is written there)
   for s in loadCustom(customPath()):
     if indexOfKey(s.key) < 0: servers.add s
   openApp(AppTitle, 1180, 760, id = AppId, icon = AppIconPng, look = LookKey, version = AppVersion)

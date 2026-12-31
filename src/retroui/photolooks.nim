@@ -220,6 +220,7 @@ proc lookFn*(k: Look; values: seq[float]; area = Rect()): FilterFn =
     let amount = v[0] / 100
     let size = v[1]
     result = proc (src: Img; inner: Rect): Img =
+      let src {.cursor.} = src
       var o = src
       let (L, B) = localDetail(src, size)
       let lp = fPtr(L.v)
@@ -237,6 +238,7 @@ proc lookFn*(k: Look; values: seq[float]; area = Rect()): FilterFn =
   of lkTonalContrast:
     let (hi, mid, sh, sat) = (v[0] / 100, v[1] / 100, v[2] / 100, v[3] / 100)
     result = proc (src: Img; inner: Rect): Img =
+      let src {.cursor.} = src
       var o = src
       let L = lumaPlane(src)
       let B1 = gaussPlane(L, 3)
@@ -260,6 +262,7 @@ proc lookFn*(k: Look; values: seq[float]; area = Rect()): FilterFn =
   of lkProContrast:
     let (cast0, con, dyn) = (v[0] / 100, v[1] / 100, v[2] / 100)
     result = proc (src: Img; inner: Rect): Img =
+      let src {.cursor.} = src
       var o = src
       # (the cast: the average color pulled toward gray by `cast0`)
       var sr, sg, sb = 0.0
@@ -294,6 +297,7 @@ proc lookFn*(k: Look; values: seq[float]; area = Rect()): FilterFn =
   of lkGlamourGlow:
     let (glow, sat, warm) = (v[0] / 100, v[1] / 100, v[2] / 100)
     result = proc (src: Img; inner: Rect): Img =
+      let src {.cursor.} = src
       let b = gaussianBlurImg(src, 10.0 + glow * 20)
       var o = src
       let sp = pixPtr(src.px)
@@ -380,6 +384,7 @@ proc lookFn*(k: Look; values: seq[float]; area = Rect()): FilterFn =
   of lkOrton:
     let (blur, glow, mixAmt) = (v[0], v[1] / 100, v[2] / 100)
     result = proc (src: Img; inner: Rect): Img =
+      let src {.cursor.} = src
       # (Michael Orton's slides: an overexposed sharp one and an overexposed soft one, sandwiched --
       # their product, mixed with the picture)
       var bright = src
@@ -515,6 +520,7 @@ proc blackAndWhiteStudio*(filter: BwFilter; brightness, contrast, structure, gra
     of bwGreen: (0.20, 0.70, 0.10)
     of bwBlue: (0.10, 0.25, 0.65)
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     var G = Plane(w: src.w, h: src.h, v: newSeqUninit[float32](src.px.len))
     let gp = fPtr(G.v)

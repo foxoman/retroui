@@ -21,6 +21,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, times]
+import wholefile
 import jobs, notify
 import ./system as rsys   # (online, metered: the kit's system module, not Nim's)
 import uirelays/services
@@ -63,8 +64,7 @@ proc save(d: Downloads) =
     s.add '\n'
   try:
     createDir(d.file.parentDir)
-    writeFile(d.file & ".new", s)
-    moveFile(d.file & ".new", d.file)
+    writeWhole(d.file, s, sync = false)
   except CatchableError: discard
   d.dirty = false
 

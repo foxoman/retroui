@@ -45,6 +45,8 @@ proc peMachine*(data: string): int =
 proc peResources*(data: string): seq[PeResource] =
   ## The resources of the PE file `data` (none when it has none). Raises `PeError` when it is not
   ## a PE file.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   if not data.isPe: bad("not a Windows program or library")
   let pe = u32(data, 0x3C)
   let nsec = u16(data, pe + 6)

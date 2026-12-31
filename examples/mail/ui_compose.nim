@@ -298,7 +298,7 @@ proc send(later = 0.0) =
         let data = store0.attachmentData(a.id)
         if data.len > 0:
           let dest = box / a.name
-          writeFile(dest, data)
+          writeWhole(dest, data)
           atts.add %*{"path": dest, "name": a.name, "mime": a.mime, "copy": true}
   except CatchableError as e:
     cError = "An attachment could not be read: " & e.msg

@@ -24,6 +24,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
 import std/[json, jsonutils, os, times, macros]
+import wholefile
 import core
 
 {.used.}   # (imported by retroui for what it does as it starts, not for a name)
@@ -60,8 +61,7 @@ proc saveKept*() =
   let text = $o
   if text == lastText: return
   try:
-    writeFile(path & ".new", text)
-    moveFile(path & ".new", path)          # (a run starting reads it whole, never half written)
+    writeWhole(path, text, sync = false)   # (a run starting reads it whole, never half written)
     lastText = text
   except CatchableError: discard
 

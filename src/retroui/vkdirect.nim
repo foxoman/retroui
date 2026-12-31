@@ -108,11 +108,9 @@ const VdCacheMost = 2 * 1024 * 1024
 proc vdCacheLoad() =
   ## (the pipelines made before on this device by this kit, from the app's cache folder: none made
   ## again as the first frames are drawn; the driver checks what it reads is its own)
-  var props: array[1024, byte]
-  vk.f.getPhysicalDeviceProperties(vk.phys, addr props[0])
-  let driver = cast[ptr uint32](addr props[4])[]
-  let vendor = cast[ptr uint32](addr props[8])[]
-  let device = cast[ptr uint32](addr props[12])[]
+  var props: VkDeviceFacts
+  vk.f.getPhysicalDeviceProperties(vk.phys, addr props)
+  let (driver, vendor, device) = (props.driverVersion, props.vendorID, props.deviceID)
   var data = ""
   var dropped = 0
   if gpuCacheFolder.len > 0:
@@ -293,6 +291,7 @@ var   # (0.99.37: a pass's pipelines made on a thread of their own -- `vdSoonSta
   vdSoonFinished: Atomic[bool]
 when compileOption("threads"):
   var vdSoonThread: Thread[void]
+  var vdSoonThreaded = false          # (0.99.59: it runs there -- not here, the system refusing a thread)
 var
   vdSoonRunning = false                  # (a batch given to the thread, not taken back yet)
   vdSoonAsked: set[VdProg]               # (asked while one ran: the next batch)
@@ -622,9 +621,9 @@ proc vdStart(why: var string): bool {.nimcall.} =
     why = vdWhy
     vgStop()
     return false
-  var props: array[1024, byte]
-  vk.f.getPhysicalDeviceProperties(vk.phys, addr props[0])
-  let v = cast[ptr uint32](addr props[0])[]
+  var props: VkDeviceFacts
+  vk.f.getPhysicalDeviceProperties(vk.phys, addr props)
+  let v = props.apiVersion
   vdApi = $(v shr 22) & "." & $((v shr 12) and 0x3FF)
   # (the pipelines a frame is drawn with made now, from the cache: none in the middle of the first
   # frames; the glass's and the masks' passes as they are first asked for -- `canPass`. 0.99.16: a
@@ -798,7 +797,8 @@ proc vdSoonWork() {.thread.} =
 proc vdSoonTake(wait = false) =
   ## (`wait`: waited for)
   if not vdSoonRunning or (not wait and not vdSoonFinished.load): return
-  when compileOption("threads"): joinThread(vdSoonThread)
+  when compileOption("threads"):
+    if vdSoonThreaded: joinThread(vdSoonThread)
   vdSoonRunning = false
   for x in vdSoonJob:
     if x.made == 0: continue
@@ -816,7 +816,7 @@ addExitProc(proc () =
   # (the program ended -- an exception, `quit` -- with the thread still making: it ends first, the device
   # not let go of under it)
   when compileOption("threads"):
-    if vdSoonRunning: joinThread(vdSoonThread))
+    if vdSoonRunning and vdSoonThreaded: joinThread(vdSoonThread))
 
 proc vulkanPassPipesApart*(): int = vdSoonMade
   ## (0.99.37) The passes' pipelines made on their own thread this run -- a pass asked for before they
@@ -842,7 +842,10 @@ proc vdSoonStart() =
   gpuPassesComing = true
   # (0.99.40: a build without threads -- the web's warnings check builds every module so -- makes
   # them here)
-  when compileOption("threads"): createThread(vdSoonThread, vdSoonWork)
+  # (0.99.59: and where the system gives no thread)
+  when compileOption("threads"):
+    vdSoonThreaded = startThread(vdSoonThread, vdSoonWork)
+    if not vdSoonThreaded: vdSoonWork()
   else: vdSoonWork()
 
 proc vdWarm(): bool {.nimcall.} =
@@ -1258,8 +1261,10 @@ proc vdFx(f: FxPass; src, dst: Tex; area: Rect; params: openArray[float32]; blen
       let (iw, ih) = vdImg(vdTarget)
       pblock[30] = float32(iw)
       pblock[31] = float32(ih)
-    let bytes = if vdUpright(vdTarget): 128'u32 else: uint32(max(4, vdInfoOf(prog).paramBytes))
-    vk.f.cmdPushConstants(cmd, vdLayout, StageVertexFragment, 0, bytes, addr pblock[0])
+    # (0.99.59, Qaws' issue 1: all of them, whatever it draws into. The shaders read those two always: not given where
+    # the image is not upright, they were what the chip had there -- the pass before's --, and a view that scrolled
+    # read its rows from the wrong end)
+    vk.f.cmdPushConstants(cmd, vdLayout, StageVertexFragment, 0, 128, addr pblock[0])
     var set = vdSet([st, spare, spare], [false, false, false])
     if set != 0:
       vk.f.cmdBindDescriptorSets(cmd, 0, vdLayout, 0, 1, addr set, 0, nil)

@@ -6,6 +6,7 @@
 
 import std/[os, osproc, strutils]
 import ../src/retroapk {.all.}
+import retroui/zip
 
 if clangCandidates().len == 0:
   # (the CI installs them: there a skip would hide what this is for)
@@ -30,11 +31,21 @@ doAssert execCmd(quoteShellCommand([getCurrentCompilerExe(), "c", "--hints:off",
 # an earlier run or $RETRO_SYSROOT_DIR left is not what is tested)
 putEnv("RETRO_SYSROOT_DIR", dir / "sysroot")
 let apk = dir / "hello.apk"
+# (0.99.59: files the app brings, one of them kept as it is)
+createDir(dir / "files" / "sets")
+writeFile(dir / "files" / "notes.txt", repeat("the same line\n", 400))
+writeFile(dir / "files" / "sets" / "big.pack", repeat("the same line\n", 400))
 let (o, code) = execCmdEx(quoteShellCommand([tool, root / "examples" / "hello.nim",
+  "--files:" & dir / "files", "--store:*.pack",
   "--toolchain:clang", "--abi:arm64-v8a,x86_64", "--work:" & dir / "work", "--out:" & apk]))
 doAssert code == 0 and fileExists(apk), o
 doAssert "no NDK" in o, "built with clang and the sysroot: " & o
 let z = readFile(apk)
+var held: seq[(string, int, int)]
+for e in zipEntries(apk):
+  if e.name.startsWith("assets/") and "retro-symbols" notin e.name: held.add (e.name, int(e.size), int(e.packed))
+doAssert held.len == 2 and held[0][0] == "assets/notes.txt" and held[0][2] < held[0][1] div 10, $held
+doAssert held[1][0] == "assets/sets/big.pack" and held[1][2] == held[1][1] and repeat("the same line\n", 400) in z, $held
 for abi in ["arm64-v8a", "x86_64"]:
   doAssert "lib/" & abi & "/libmain.so" in z, abi
 

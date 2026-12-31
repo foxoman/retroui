@@ -35,6 +35,7 @@ const HangWatched* = defined(windows) and defined(amd64) and compileOption("thre
   ## There is a watch on this system.
 
 import std/strutils
+import threadstart
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 
 type ProcTable* = seq[tuple[at: uint64; name: string]]
@@ -265,7 +266,7 @@ proc startHangWatch*(note: HangNote) =
     when defined(retroHangStacks):
       uiThread = OpenThread(0x0002 or 0x0008 or 0x0040, 0, GetCurrentThreadId())
       if uiThread == nil: return
-    createThread(watcher, watch)
+    watching = startThread(watcher, watch)
   else:
     discard note == nil
 

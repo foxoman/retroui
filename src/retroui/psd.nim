@@ -546,6 +546,8 @@ proc parseEngineData*(data: string): EngineValue =
   ## EngineData (a type layer's 'EngineData' bytes) as values: its texts
   ## (UTF-16, their "(", ")" and "\" escaped) made UTF-8. Raises `PsdError`
   ## when it is damaged.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   var i = 0
   var n = data.len
   while n > 0 and data[n - 1] == '\0': dec n
@@ -728,7 +730,7 @@ proc engineDataText*(v: EngineValue): string =
       o.add ">>"
     of ekNull: discard
   value(v, 0, false)
-  o
+  move o
 
 # ---- channel data ---------------------------------------------------------------------------------------
 

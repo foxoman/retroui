@@ -5,7 +5,7 @@
 ## due: raised by the window, and by the background check while the app is closed (Android).
 
 import std/[json, os, strutils, times]
-import retroui/[business, notify, core]
+import retroui/[business, notify, core, wholefile]
 import retroui/uirelays/services
 
 type
@@ -109,9 +109,7 @@ proc loadStore*() =
 proc saveStore*() =
   try:
     createDir(dataDir(AppKey))
-    let tmp = storePath() & ".new"
-    writeFile(tmp, $toJson(store))
-    moveFile(tmp, storePath())
+    writeWhole(storePath(), $toJson(store))
   except CatchableError: discard
   dirtyAt = 0
 

@@ -42,6 +42,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[strutils, tables, times, locks, algorithm]
+import threadstart
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import core              # (0.99.32: `wakeIn`, a frame for each sample -- `sampleWakes`)
@@ -1297,9 +1298,8 @@ proc startMonitor*(everyMs = 1000) =
   ## changes the interval). `latestSample` gives the newest.
   if not running:
     makeLocks()
-    running = true
-    when threaded:
-      createThread(thread, loop)
+    when threaded: running = startThread(thread, loop)
+    else: running = true
   withLock lock: intervalMs = max(100, everyMs)
 
 proc setMonitorInterval*(ms: int) =

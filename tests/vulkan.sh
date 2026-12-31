@@ -50,7 +50,7 @@ if [ $# -gt 0 ]; then
 else
   straight="test_vkupload test_vkpixels test_golden test_gpuscroll test_gpubudget test_fade test_v09910 test_v09911
     test_v09912 test_v09914 test_v09915 test_dialfixes test_v09916 test_under test_canvasgpu test_gpubackends test_mesh
-    test_effects test_gpupicture"
+    test_effects test_gpupicture test_vkpasses"
   # (0.99.12: the frame drawn upright, as a window's image is drawn straight -- the passes told so --: the
   # same pixels)
   upright="test_golden test_gpuscroll test_under test_cheapglass test_v09912 test_v09914 test_v09915 test_v09916

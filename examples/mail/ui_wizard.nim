@@ -43,7 +43,7 @@ proc startDetect(email: string) =
   if not detectOpen:
     detectCh.open()
     detectOpen = true
-  createThread(detectT, detectMain, email)
+  if not startThread(detectT, detectMain, email): detectMain(email)
 
 # ---- IMAP accounts: the servers found, the password checked, off the window's thread -----------
 
@@ -131,7 +131,7 @@ proc startImapSetup() =
   ui.textFocusWanted = true
   if findT.running: joinThread(findT)          # (one search at a time)
   while findCh.tryRecv().dataAvailable: discard
-  createThread(findT, findMain, wizMail.strip)
+  if not startThread(findT, findMain, wizMail.strip): findMain(wizMail.strip)
 
 proc wizServers(): ImapServers =
   result = wizSrv
@@ -182,7 +182,7 @@ proc startImapCheck() =
   let job = %*{"email": wizMail.strip, "server": wizServerJson(), "password": wizPass,
                "kind": $wizKindNow()}
   if checkT.running: joinThread(checkT)
-  createThread(checkT, checkMain, $job)
+  if not startThread(checkT, checkMain, $job): checkMain($job)
 
 proc finishImap() =
   ## Both servers took the password: the account is kept.
@@ -201,7 +201,7 @@ proc finishImap() =
   changed()
 
 proc testBrowser(url: string) {.gcsafe.} =
-  {.gcsafe.}: createThread(testBrowserT, testBrowserThread, url)
+  {.gcsafe.}: discard startThread(testBrowserT, testBrowserThread, url)
 
 proc builtinId(kind: int): string =
   if kind == 2: googleAppId else: microsoftAppId
@@ -388,14 +388,14 @@ proc wizardDialog() =
   if wizStep == 4 and detectOpen:
     let (ok, kind) = detectCh.tryRecv()
     if ok:
-      joinThread(detectT)
+      joinStarted(detectT)
       if kind < 0: wizStep = 5
       else: chooseService(kind)
     else: wakeIn(200)
   if wizStep == 6 and imapChansOpen and not wizSrvShown:
     let (ok, js) = findCh.tryRecv()
     if ok:
-      joinThread(findT)
+      joinStarted(findT)
       let j = try: parseJson(js) except CatchableError: newJObject()
       wizSrv = ImapServers(imapHost: j{"imapHost"}.getStr, imapPort: j{"imapPort"}.getInt(993),
                            imapSec: parseSecurity(j{"imapSec"}.getStr("tls")),
@@ -423,7 +423,7 @@ proc wizardDialog() =
   if wizStep == 7 and imapChansOpen:
     let (ok, err) = checkCh.tryRecv()
     if ok:
-      joinThread(checkT)
+      joinStarted(checkT)
       if err.len == 0: finishImap()
       else:
         wizError = err

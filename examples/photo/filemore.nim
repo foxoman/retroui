@@ -87,7 +87,7 @@ proc measurementDialog() =
                   $m.angle & "," & $m.count & "\n"
         let p = picturesDir() / "Measurement Log.csv"
         try:
-          writeFile(p, csv)
+          writeWhole(p, csv)
           status = tr("Saved ") & p
         except IOError: status = tr("Could not save ") & p
       if button("Clear", w = dp(70)): measureLog = @[]
@@ -137,7 +137,7 @@ proc defineCustomShape(d: Doc; name: string) =
     a.add %*{"name": c.name, "parts": ps}
   try:
     createDir(definedShapesPath().parentDir)
-    writeFile(definedShapesPath(), $a)
+    writeWhole(definedShapesPath(), $a)
   except CatchableError: discard
   status = tr("Defined the shape \"") & name & tr("\": the Shapes panel, the Defined set")
 
@@ -392,7 +392,7 @@ proc exportCube(d: Doc; path: string) =
         s.add formatFloat(rOf(p) / 255, ffDecimal, 6) & " " & formatFloat(gOf(p) / 255, ffDecimal, 6) & " " &
               formatFloat(bOf(p) / 255, ffDecimal, 6) & "\n"
   try:
-    writeFile(path, s)
+    writeWhole(path, s)
     status = tr("Saved ") & path
   except IOError: status = tr("Could not save ") & path
 
@@ -464,7 +464,7 @@ proc exportZoomify(d: Doc; dir: string) =
           var t = Bitmap(w: tw, h: th, px: newSeq[uint32](tw * th))
           for y in 0 ..< th:
             for x in 0 ..< tw: t.px[y * tw + x] = cur.px[(y0 + y) * cur.w + x0 + x]
-          writeFile(ld / ($tx & "_" & $ty & ".jpg"), encodeJpeg(t, 85))
+          writeWhole(ld / ($tx & "_" & $ty & ".jpg"), encodeJpeg(t, 85))
       # (the next level: half the size)
       if cur.w > 1 or cur.h > 1:
         let nw = max(1, (cur.w + 1) div 2)
@@ -482,7 +482,7 @@ proc exportZoomify(d: Doc; dir: string) =
               inc c
             nb.px[y * nw + x] = argb(255, acc[0] div c, acc[1] div c, acc[2] div c)
         cur = nb
-    writeFile(base & ".dzi", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Image TileSize=\"256\" Overlap=\"0\" " &
+    writeWhole(base & ".dzi", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Image TileSize=\"256\" Overlap=\"0\" " &
               "Format=\"jpg\" xmlns=\"http://schemas.microsoft.com/deepzoom/2008\"><Size Width=\"" & $full.w &
               "\" Height=\"" & $full.h & "\"/></Image>\n")
     let html = """<!doctype html><meta charset="utf-8"><title>""" & d.name & """</title>
@@ -499,7 +499,7 @@ v.onwheel=e=>{e.preventDefault();const f=e.deltaY<0?1.25:0.8;ox=e.clientX-(e.cli
 let d0=null;v.onpointerdown=e=>{d0=[e.clientX,e.clientY,ox,oy];v.setPointerCapture(e.pointerId)};
 v.onpointermove=e=>{if(d0){ox=d0[2]+e.clientX-d0[0];oy=d0[3]+e.clientY-d0[1];draw();}};v.onpointerup=()=>d0=null;draw();</script>
 """
-    writeFile(base & ".html", html)
+    writeWhole(base & ".html", html)
     status = tr("Saved ") & base & ".html"
   except CatchableError:
     status = tr("Could not save in ") & dir
@@ -546,9 +546,9 @@ proc generateAssets(d: Doc) =
         createDir(dir)
         let path = dir / spec
         case ext
-        of ".jpg", ".jpeg": writeFile(path, encodeJpeg(b, 90))
-        of ".webp": writeFile(path, encodeWebp(b, 90))
-        of ".gif": writeFile(path, encodeGif(b.w, b.h, quantize(b.px)))
+        of ".jpg", ".jpeg": writeWhole(path, encodeJpeg(b, 90))
+        of ".webp": writeWhole(path, encodeWebp(b, 90))
+        of ".gif": writeWhole(path, encodeGif(b.w, b.h, quantize(b.px)))
         else: discard b.savePng(path)
         inc n
       except CatchableError: discard
@@ -569,7 +569,7 @@ proc keepVersion(d: Doc) =
     while fileExists(to):                 # (saved twice in a second)
       to = stem & " (" & $k & ")" & d.path.splitFile.ext
       inc k
-    copyFile(d.path, to)
+    copyFully(d.path, to)
     var all: seq[string]
     for kind, f in walkDir(dir):          # (no glob: Android before 9 has none)
       if kind == pcFile: all.add f
@@ -705,7 +705,7 @@ proc saveForWebDialog() =
     if not p.toLowerAscii.endsWith(ext): p.add ext
     d.updateComposite()
     try:
-      writeFile(p, webEncode(d.toBitmap(0xFFFFFFFF'u32)))
+      writeWhole(p, webEncode(d.toBitmap(0xFFFFFFFF'u32)))
       status = tr("Saved ") & p
       webDlg.open = false
     except IOError: status = tr("Could not save ") & p
@@ -892,7 +892,7 @@ proc layerTo3d(d: Doc) =
   mesh.smooth = true
   let p = (if d.path.len > 0: d.path.parentDir else: picturesDir()) / (L.name.replace("/", "-") & ".glb")
   try:
-    writeFile(p, toGlb(Scene3(meshes: @[mesh])))
+    writeWhole(p, toGlb(Scene3(meshes: @[mesh])))
     status = tr("Saved ") & p
   except CatchableError: status = tr("Could not save ") & p
 
@@ -995,7 +995,7 @@ proc fileMoreDialogs() =
           for i in 0 .. 4: j[$i] = %scriptEvents[i]
           try:
             createDir(dataDir(AppData))
-            writeFile(dataDir(AppData) / "Script Events.json", $j)
+            writeWhole(dataDir(AppData) / "Script Events.json", $j)
           except CatchableError: discard
   if dropletDlg.open:
     if not actionsLoaded: loadActions()
@@ -1023,11 +1023,11 @@ proc fileMoreDialogs() =
       let base = droplets() / (act.replace("/", "-") & " Droplet")
       try:
         when defined(windows):
-          writeFile(base & ".cmd", "@echo off\r\nif not exist \"" & outd & "\" mkdir \"" & outd & "\"\r\n" &
+          writeWhole(base & ".cmd", "@echo off\r\nif not exist \"" & outd & "\" mkdir \"" & outd & "\"\r\n" &
                     ":next\r\nif \"%~1\"==\"\" goto :eof\r\n\"" & exe & "\" --headless \"%~1\" --run \"Play Action: " &
                     act & "\" --save \"" & outd & "\\%~n1.png\"\r\nshift\r\ngoto next\r\n")
         else:
-          writeFile(base & ".sh", "#!/bin/sh\nmkdir -p '" & outd & "'\nfor f in \"$@\"; do\n  n=$(basename \"$f\")\n" &
+          writeWhole(base & ".sh", "#!/bin/sh\nmkdir -p '" & outd & "'\nfor f in \"$@\"; do\n  n=$(basename \"$f\")\n" &
                     "  '" & exe & "' --headless \"$f\" --run 'Play Action: " & act & "' --save '" & outd &
                     "'/\"${n%.*}.png\"\ndone\n")
           setFilePermissions(base & ".sh", {fpUserRead, fpUserWrite, fpUserExec, fpGroupRead, fpGroupExec,
@@ -1053,7 +1053,7 @@ proc fileMoreDialogs() =
                      "note": "Content Credentials as a plain record (not C2PA-signed)"}
           let p = (if d.path.len > 0: d.path.parentDir else: picturesDir()) / (d.name & ".credentials.json")
           try:
-            writeFile(p, j.pretty)
+            writeWhole(p, j.pretty)
             status = tr("Saved ") & p
           except IOError: status = tr("Could not save ") & p
         spring()

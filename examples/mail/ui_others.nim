@@ -532,7 +532,7 @@ proc calendarView() =
 proc peopleView() =
   if peopleVer != dataVer:
     peopleVer = dataVer
-    peopleRows = store0.contacts(peopleFilter, 2000)
+    peopleRows = store0.contacts(withWord(peopleFilter), 2000)
   split(peopleW, -1, 200, 200):
     row:
       if searchBox(peopleFilter, "Find people"):

@@ -13,11 +13,14 @@
 #include <android/keycodes.h>
 #include <android/native_window.h>
 #include <android/configuration.h>
+#include <android/asset_manager.h>
+#include <android/asset_manager_jni.h>
 #include <android/log.h>
 #include <jni.h>
 #include <pthread.h>
 #include <poll.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -269,6 +272,47 @@ void AConfiguration_fromAssetManager(AConfiguration *c, AAssetManager *m) {
 }
 int32_t AConfiguration_getDensity(AConfiguration *c) { return c->density; }
 
+/* (0.99.59) the package's assets: one stored as it is -- in the middle of a file, as in an APK --, one deflated,
+ * whose bytes are only read out, an empty one. `mockCopied`: how often the deflated one was read. */
+struct AAsset { const char *name; int64_t len, at; };
+volatile int mockCopied, mockAssetsOpen;
+static char assetByte(int64_t i) { return (char)('a' + i % 23); }
+AAssetManager *AAssetManager_fromJava(JNIEnv *env, jobject o) { (void)env; return (AAssetManager *)o; }
+AAsset *AAssetManager_open(AAssetManager *m, const char *name, int mode) {
+  (void)m; (void)mode;
+  AAsset *a = calloc(1, sizeof *a);
+  a->name = name;
+  a->len = !strcmp(name, "kept.pack") ? 9000 : !strcmp(name, "sets/notes.txt") ? 150000 : !strcmp(name, "empty.txt") ? 0 : -1;
+  if (a->len < 0) { free(a); return NULL; }
+  mockAssetsOpen++;
+  return a;
+}
+off64_t AAsset_getLength64(AAsset *a) { return a->len; }
+void AAsset_close(AAsset *a) { mockAssetsOpen--; free(a); }
+int AAsset_read(AAsset *a, void *buf, size_t n) {
+  if (a->at == 0) mockCopied++;
+  int64_t left = a->len - a->at;
+  if ((int64_t)n > left) n = (size_t)left;
+  if (n > 40000) n = 40000;                       /* (less than was asked for, as Android's may) */
+  for (size_t i = 0; i < n; i++) ((char *)buf)[i] = assetByte(a->at + (int64_t)i);
+  a->at += (int64_t)n;
+  return (int)n;
+}
+int AAsset_openFileDescriptor64(AAsset *a, off64_t *start, off64_t *len) {
+  if (strcmp(a->name, "kept.pack")) return -1;
+  char path[] = "/tmp/retro-mock-apk-XXXXXX";
+  int fd = mkstemp(path);
+  if (fd < 0) return -1;
+  unlink(path);
+  *start = 4100;                                   /* (on no page's start) */
+  *len = a->len;
+  for (int64_t i = 0; i < a->len; i++) {
+    char c = assetByte(i);
+    if (pwrite(fd, &c, 1, 4100 + i) != 1) { close(fd); return -1; }
+  }
+  return fd;
+}
+
 void ANativeActivity_finish(ANativeActivity *a) { finishedAct = a; finished = 1; }
 void ANativeActivity_showSoftInput(ANativeActivity *a, uint32_t f) { (void)a; (void)f; kbShown++; }
 void ANativeActivity_hideSoftInput(ANativeActivity *a, uint32_t f) { (void)a; (void)f; kbHidden++; }
@@ -466,7 +510,6 @@ extern void Java_org_retro_RetroIme_moved(JNIEnv *, jclass, jstring);
 
 ANativeWindow *ANativeWindow_fromSurface(JNIEnv *env, jobject s) { (void)env; return (ANativeWindow *)s; }
 void ANativeWindow_release(ANativeWindow *w) { (void)w; }
-AAssetManager *AAssetManager_fromJava(JNIEnv *env, jobject a) { (void)env; return (AAssetManager *)a; }
 static jint javaVM(JNIEnv *env, JavaVM **vm) { (void)env; *vm = (JavaVM *)&vmPtr; return 0; }
 static jobject same(JNIEnv *env, jobject o) { (void)env; return o; }
 static const char *utfChars(JNIEnv *env, jstring s, jboolean *copy) { (void)env; (void)s; (void)copy; return "/tmp"; }
@@ -567,7 +610,10 @@ int main(void) {
   act.callbacks = &cb;
   act.vm = (JavaVM *)&vmPtr;
   act.env = (JNIEnv *)&envPtr;
-  act.internalDataPath = "/tmp/retro-mock-data";
+  mkdir("/tmp/retro-mock-data", 0755);
+  mkdir("/tmp/retro-mock-data/files", 0755);
+  act.internalDataPath = "/tmp/retro-mock-data/files";
+  act.assetManager = (AAssetManager *)&dummyClass;
   act.sdkVersion = 34;
 
   ANativeActivity_onCreate(&act, NULL, 0);

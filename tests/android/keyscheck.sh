@@ -70,6 +70,13 @@ seen() {
   done
   echo no
 }
+# (the keys not seen: what Android says of it, in the log -- the pictures are not always at hand)
+why() {
+  a shell dumpsys window windows 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp" | head -2 | sed 's/^ */INFO /'
+  a shell dumpsys input_method 2>/dev/null | grep -E "mCurMethodId|mInputShown|mShowRequested|mServedView|mCurClient=|mInputStarted|mIsInputViewShown|mWindowVisible" |
+    head -12 | sed 's/^ */INFO /'
+  a logcat -d 2>/dev/null | grep -iE "FATAL|AndroidRuntime|InputMethodManager.*(ignor|not)|$pkg.*(died|crash|ANR)" | tail -12 | cut -c1-220 | sed 's/^/INFO /'
+}
 press() {     # (a picture, keys)
   p=$1; shift
   for k in "$@"; do
@@ -110,7 +117,9 @@ for s in $steps; do
   case $s in
     type)
       check "$(until_ page.txt state=isChosen)" "the keyboard is turned on and chosen" "$(note page.txt)"
-      check "$(seen type)" "a field opened: the keys are seen"
+      up=$(seen type)
+      check "$up" "a field opened: the keys are seen"
+      [ "$up" = yes ] || why
       press type a b a
       check "$(until_ page.txt 'field=aba ')" "a, b, a typed: they are in the field" "$(note page.txt)"
       check "$(until_ keys.txt 'before=aba ')" "... and the keyboard reads them back" "$(note keys.txt)"
@@ -144,6 +153,9 @@ for s in $steps; do
       reader_off ;;
     lock)
       # (LOCKED=1: it is at its lock screen, the password set, from a run before)
+      # (0.99.59: Android 8's data is encrypted whole, and a password would be asked for before the system starts, the
+      # data folder empty until then: no keyboard but the system's own there, and no lock screen after it)
+      a shell settings put global require_password_to_decrypt 0 > /dev/null 2>&1
       [ "${LOCKED:-0}" = 1 ] || { a shell locksettings set-password abab > /dev/null 2>&1; LIMIT=20 a reboot; sleep 15; }
       up=no
       for k in $(seq 1 "${BOOT:-60}"); do
@@ -175,7 +187,9 @@ for s in $steps; do
       un=no
       for k in $(seq 1 15); do
         a shell dumpsys window policy 2>/dev/null | tr -d '\r' > "$dir/policy.txt"
-        grep -qE "mShowingLockscreen=true|showing=true|mIsShowing=true" "$dir/policy.txt" || { un=yes; break; }
+        # (one that says nothing of a lock is no answer)
+        grep -qE "mShowingLockscreen=true|showing=true|mIsShowing=true" "$dir/policy.txt" ||
+          { grep -qiE "keyguard" "$dir/policy.txt" && { un=yes; break; }; }
         sleep 1
       done
       check $un "the password typed on it: the phone is unlocked"

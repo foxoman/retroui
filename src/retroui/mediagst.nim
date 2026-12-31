@@ -15,6 +15,7 @@
 
 import std/[os, strutils]
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
+import uirelays/there
 when not (androidApp or defined(ios) or defined(windows) or defined(macosx)):
   import std/dynlib
 import gfx
@@ -196,17 +197,18 @@ proc close*(p: GstPlayer) =
   p.bus = nil
   p.sink = nil
 
-proc systemAudioSink(): string =
+proc systemAudioSinkIn(rt: string): string =
   ## The sound output to ask for: PulseAudio (or PipeWire's) when its
   ## server is there, else ALSA when there are sound cards, else none (a
   ## machine without sound plays its videos silent -- GStreamer's own
-  ## choice may try a sink that ends the program there).
-  let rt = getEnv("XDG_RUNTIME_DIR")
-  if getEnv("PULSE_SERVER").len > 0 or (rt.len > 0 and fileExists(rt / "pulse" / "native")):
+  ## choice may try a sink that ends the program there). `rt`: $XDG_RUNTIME_DIR, where the servers' sockets are.
+  if getEnv("PULSE_SERVER").len > 0 or (rt.len > 0 and isThere(rt / "pulse" / "native")):
     "pulsesink"
-  elif rt.len > 0 and fileExists(rt / "pipewire-0"): "pipewiresink"
+  elif rt.len > 0 and isThere(rt / "pipewire-0"): "pipewiresink"
   elif dirExists("/dev/snd"): "alsasink"
   else: "fakesink"
+
+proc systemAudioSink(): string = systemAudioSinkIn(getEnv("XDG_RUNTIME_DIR"))
 
 proc gstEqualizerAvailable*(): bool =
   ## GStreamer is here with its 10-band equalizer (gst-plugins-good's equalizer-10bands).

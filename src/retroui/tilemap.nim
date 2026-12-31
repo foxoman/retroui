@@ -34,6 +34,8 @@
 ##   theirs for `webView`.
 
 import std/[math, strutils, tables, os, hashes, json, times, algorithm, sequtils]
+import wholefile
+import threadstart
 import gfx, core, widgets, imaging, jpeg, webp, http, mvt, pmtiles, geo
 from mapview import MapMarker, MapShapes, mapShapes, shapesRings, countryRings, countryCount,
                     countryCodeAt, countryLabelAt, countryNameAt
@@ -749,7 +751,7 @@ proc runTile(job: TileJob): TileDone =
         if job.diskPath.len > 0 and data.len > 0:
           try:
             createDir(job.diskPath.parentDir)
-            writeFile(job.diskPath, data)
+            writeWhole(job.diskPath, data, sync = false)
             if job.key.px == 0: keepUntil(job.diskPath, job.diskDays)
           except IOError, OSError: discard
   if job.key.px == 0: return              # (only kept on the disk: `keepArea`)
@@ -789,8 +791,7 @@ when compileOption("threads"):
       tileStarted = true
       initLock(tileLock)
       initCond(tileReady)
-      tileThreads.setLen(6)
-      for t in tileThreads.mitems: createThread(t, tileWorker)
+    discard startThreads(tileThreads, 6, tileWorker)
     acquire(tileLock)
     tileTodo.add job
     signal(tileReady)

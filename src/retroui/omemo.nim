@@ -37,6 +37,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[strutils, base64, json, tables, os, times, xmlparser, xmltree, dynlib, sysrand, algorithm, random, sequtils]
+import wholefile
 from std/openssl import DLLUtilName
 import sha2, xmpp
 from codec import unbase64
@@ -779,7 +780,7 @@ proc save*(o: OmemoStore) =
              "spkAt": o.signedAt, "oldSpk": [o.oldSignedId, b64(o.oldSigned.priv), b64(o.oldSigned.pub)],
              "prekeys": pks, "next": o.nextPreKey, "reg": o.registration, "sessions": ss, "devices": ds}
   let tmp = o.path & ".new"
-  writeFile(tmp, $j)
+  writeFully(tmp, $j)
   try: setFilePermissions(tmp, {fpUserRead, fpUserWrite}) except CatchableError: discard
   moveFile(tmp, o.path)
 

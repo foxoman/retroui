@@ -621,6 +621,19 @@ on Xvfb; so here:
   4 MB blocks made 3 but set aside 9.2 MB, 1 MB blocks 8 and 7.2 MB -- the kit already packs small
   pictures into atlases, and a phone's driver gives all of a block at once.
 
+## 0.99.59 against 0.99.58: what closures copied
+
+Nim copied a proc's list, picture or file into the closure it hands to the cores, at every call (`docs/nim-bugs.md`, 14).
+The same pixels and bytes, this machine, two cores, the best of two:
+
+| | 0.99.58 | 0.99.59 |
+|---|---|---|
+| the sample book laid out and saved: eight pages of justified Arabic (`examples/book.nim`) | 217 s | 3.8 s |
+| a raw photo of 24 MP in 366 lossless tiles, decoded | 860 ms | 360 ms |
+| most memory for it and a filter over 12 MP | 151 MB | 124 MB |
+| a PNG, JPEG, TIFF or GIF written: its bytes in memory | twice | once |
+| `examples/hello.nim` on X11, the processor drawing: from its start to its first frame, the middle of 27 | 35 ms | 29 ms |
+
 ## 0.99.57 against 0.99.56: what is drawn by the dot
 
 One thread (`RETRO_THREADS=1`), the CPU's drawing, the two built alike and run in turns, the best of seven, microseconds; each line's

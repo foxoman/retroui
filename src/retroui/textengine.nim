@@ -19,6 +19,7 @@
 ## Positions are in pixels of the picture drawn on (y down).
 
 import std/[math, os, strutils, tables, algorithm, json, sequtils]
+import threadstart
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import ttf, typeset, raster, otshape, unpacking, hyphenate, fontdirs
 from gfx import Bitmap
@@ -266,7 +267,7 @@ proc scanFontsSoon*() =
     if scanned or scanSoon != 0: return
     scanSoonDirs = systemFontDirs() & extraDirs
     scanSoon = 1
-    createThread(scanThread, scanWork, scanSoonDirs)
+    if not startThread(scanThread, scanWork, scanSoonDirs): scanSoon = 0    # (when it is needed, then)
 
 var
   instCache: Table[string, seq[tuple[name: string; coords: seq[(string, float)]]]]
@@ -1962,7 +1963,15 @@ proc joiningType(cp: int): char =
      cp in 0x0678 .. 0x0687 or cp in 0x069A .. 0x06BF or cp in 0x06FA .. 0x06FC: return 'D'
   'U'
 
-proc kashidaRank(chars: seq[CharInfo]; k, e: int): int =
+proc endsWord(chars: openArray[CharInfo]; m, e: int): bool =
+  ## (letter `m` is drawn in its final form: the word's last, or a letter that joins only before. 0.99.59: a
+  ## proc of its own, not one inside `kashidaRank` -- that one kept a copy of all the letters, made for every
+  ## letter asked of: a justified Arabic page of 3,000 took seconds)
+  var q = m + 1
+  while q < e and joiningType(chars[q].cp) == 'T': inc q
+  q >= e or chars[q].space or joiningType(chars[m].cp) == 'R' or joiningType(chars[q].cp) == 'U'
+
+proc kashidaRank(chars: openArray[CharInfo]; k, e: int): int =
   ## (how good a place the join after letter `k` is for the word's kashida,
   ## by the rules of the scribes (Naskh), best first:
   ##   9  a tatweel typed there: lengthened first
@@ -1991,19 +2000,14 @@ proc kashidaRank(chars: seq[CharInfo]; k, e: int): int =
               joiningType(chars[after].cp) == 'U'
   const teeth = [0x0626, 0x0628, 0x062A, 0x062B, 0x0646, 0x064A, 0x0679, 0x067E, 0x06CC]
   const reYeh = [0x0631, 0x0632, 0x0698, 0x0649, 0x064A, 0x06CC]   # Reh, Zain, Jeh, Alef Maksura, Yeh
-  proc endsWord(m: int): bool =
-    ## (letter `m` is drawn in its final form: the word's last, or a letter that joins only before)
-    var q = m + 1
-    while q < e and joiningType(chars[q].cp) == 'T': inc q
-    q >= e or chars[q].space or joiningType(chars[m].cp) == 'R' or joiningType(chars[q].cp) == 'U'
   if c == 0x0640: return 9
   # (a letter of the teeth and a final Reh or Yeh after it: never lengthened between them -- before
   # the tooth instead)
-  if c in teeth and n in reYeh and endsWord(j): return 0
+  if c in teeth and n in reYeh and chars.endsWord(j, e): return 0
   if n in teeth:
     var m = j + 1
     while m < e and joiningType(chars[m].cp) == 'T': inc m
-    if m < e and not chars[m].space and chars[m].cp in reYeh and endsWord(m): return 2
+    if m < e and not chars[m].space and chars[m].cp in reYeh and chars.endsWord(m, e): return 2
   if c in [0x0633, 0x0634, 0x0635, 0x0636]: return 8                 # Seen, Sheen, Sad, Dad
   if final and n in [0x0647, 0x0629, 0x062F, 0x0630]: return 7      # Heh, Teh Marbuta, Dal, Thal
   if c in [0x062C, 0x062D, 0x062E, 0x0639, 0x063A]: return 6         # Jeem, Hah, Khah, Ain, Ghain
@@ -2066,6 +2070,8 @@ proc sizesScaled*(t: TextData; k: float32): TextData =
 proc fitScale*(t: TextData): float32 =
   ## Dynamic Text: how much the text's sizes are scaled to fill its box (1:
   ## not a fitted text).
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let t {.cursor.} = t
   if not t.fit or t.boxW <= 0 or t.boxH <= 0 or t.path.len > 0 or t.spans.len == 0: return 1
   proc fits(k: float32): bool =
     let l = layoutPlain(t.sizesScaled(k))
@@ -2091,6 +2097,8 @@ proc columnize(l: var TextLayout; t: TextData; colW, gutter: float32; starts: va
   ## next column or frame -- a paragraph across them all (the columns over
   ## it balanced), one split in columns of its own, Balance Columns, and
   ## the box's Vertical Justification)
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let t {.cursor.} = t
   let n = max(1, t.columns)
   var colStarts = newSeq[float32](n)
   for c in 1 ..< n: colStarts[c] = -1

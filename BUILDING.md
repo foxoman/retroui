@@ -367,7 +367,8 @@ pages, pictures --: `--lazy-files` keeps the app's files for offline use only
 once they are read (else those under 1 MB at once), `--html:FILE` puts your
 own HTML under the app (what the page shows until the app's first frame that stands, 0.99.49, and what
 search engines and browsers without JavaScript read), `--head:FILE` HTML in its head
-(a description, a card for links shared). The app reads and sets the place
+(a description, a card for links shared). `--opens:application/pdf,.rnote` and `--share-target:text/plain,image/*` (0.99.59) put the
+installed app in "Open with" (Chrome, Edge) and in the phone's share sheet (Chrome on Android): `sharedIn()`. The app reads and sets the place
 after the address's "#" (`pageLink`, `setPageLink`): a link to a page of it can
 be shared, and the browser's Back and Forward go through its pages
 (`examples/site.nim`, the kit's own site).
@@ -839,6 +840,11 @@ An app that runs a command (`std/osproc`: `execCmdEx`, `startProcess`, the kit's
 builds as it is (0.99.32): `retroapk` passes `-d:useFork` itself -- Android before 9, the API the
 APKs are made for, has no `posix_spawn` -- so no `.nims` beside the app is needed for it.
 
+**Files the app brings with it** (0.99.59): `--files:DIR` puts them in the package, `mapAsset("words.db")`
+(`retroui/mapfile`) reads one on every system: `retrokit linux`, `mac`, `msix`, `web` and `retroios` take the same option.
+`--store:"*.pack"` keeps some as they are, for `mapAsset` to read in the package itself, nothing unpacked: for what is
+packed already, or read a little at a time. (In a bundle too: Google Play's APKs keep them so.)
+
 Three more an app may need: `--cleartext` lets it use plain `http://`
 addresses (Android 9 and later refuse them; without it the kit asks for
 the https address instead), `--share-target:text/plain,image/*` puts
@@ -1280,7 +1286,8 @@ an upload to App Store Connect is not yet among the verified steps below.)
 `retroios --help`: `--name`, `--id`, `--version`, `--code`, `--icon`
 (1024x1024 PNG), `--min-ios` (default 14.0), `--simulator`, `--sign`,
 `--profile`, `--device`, `--run`, `--ipa`, `--links:myapp` (the schemes of
-the links that open the app: `takeLink()`), `--app-group:ID` (0.99.43: the app in an app group,
+the links that open the app: `takeLink()`), `--opens:image/*,.rnote` (0.99.59: the kinds of file it opens: "Open in ..." in
+the other apps' share sheets; `sharedIn()`), `--app-group:ID` (0.99.43: the app in an app group,
 its folder shared with its extensions and widgets -- `sharedFolder(ID)`; a device build's profile
 must have the group, a simulator's build signs it in), `--nim:FLAG`, `-o:Dir.app`, `--verbose`.
 The app's Info.plist says why it asks for Face ID and the motion sensors
@@ -1427,10 +1434,12 @@ Info.plist already).
 ```sh
 retrokit linux build/linux/notes --name:"Notes" --version:1.2 --icon:notes.png \
   --summary:"Notes in the manner of 1995" --maintainer:"Me <me@example.com>" --license:MIT \
-  --depends:libwebkit2gtk-4.1-0
+  --depends:libwebkit2gtk-4.1-0 --opens:text/plain,.rnote
 ```
 
-writes, in `build/linux/linux` (`-o:DIR`), made here with nothing else
+(`--files:DIR`, 0.99.59: the files the app brings, in /usr/share/notes/files -- `mapAsset`, `retroui/mapfile` --;
+`--opens`, for `retrokit msix` and `retrokit mac` too: the kinds of file the app opens, its own endings told to
+the system with it; `openedFiles()`, `retroui/shell`, has what it was opened with) writes, in `build/linux/linux` (`-o:DIR`), made here with nothing else
 installed:
 
 - `notes_1.2_amd64.deb` -- Debian, Ubuntu, Mint (`sudo apt install ./notes_1.2_amd64.deb`)
@@ -1872,6 +1881,7 @@ starts.
 | `RETRO_ZOOM=2` | whole driver pixels per design pixel (1-4; `setZoom`) |
 | `RETRO_TOUCH=1`, `RETRO_CONTROLS=touch` / `desktop` / `auto` | a finger, finger-sized controls (a phone, a tablet); the controls' sizes only: `RETRO_TOUCH=1 RETRO_CONTROLS=auto` is a laptop with a touch screen, or a tablet in Classic (`setTouchScreen`, `setControlSizes`) |
 | `RETRO_SCROLL=ios` / `android` / `desktop` | scrolling as that system's: a flick's slowing, a pull past an end (`scrollFeel = platformScrollFeel(...)`, 0.99.4) |
+| `RETRO_FINE_SCROLL=0` | (0.99.59) views that scroll moved by whole units of the layout, as before, not by the screen's own pixels (`setFineScroll`) |
 | `RETRO_THEME=Dark` | a built-in theme; `light` or `dark`: the look's own colors (`ui.theme`) |
 | `RETRO_LOOK=gloss` | a look: `classic`, `glass`, `gloss`, `harmony`, (0.99.44) `web` or (0.99.46) `lumen` (`uiLook`) |
 | `RETRO_ACCENT=e89b3c` | (0.99.44) the Web look made from that one color (`useWebAccent`; `setAccentAtStart`); (0.99.46) the Lumen look's accent (`useLumenAccent`) |
@@ -1931,7 +1941,7 @@ starts.
 | `RETRO_GPU_PATHS=0` | (0.99.36) a shape the GPU has not drawn before made a mask on the CPU, not covered by the GPU's shader from its edges (`setGpuPathCover(false)`; the same pixels to a level) |
 | `RETRO_D3D_BUILT=0` | (0.99.37) Direct3D's shaders compiled on the device by Windows' own compiler, not taken as they were compiled when the kit was made (`setD3dBuiltShaders(false)`; `python3 tools/shaders.py --dxbc` makes them) |
 | `RETRO_GL_PROGRAMS=0` | OpenGL's programs compiled at every start, not kept on the disk as the driver's binaries (`setGlPrograms(false)`, 0.99.24) |
-| `RETRO_VULKAN_INCREMENTAL=0` | Vulkan shows each frame without telling the system what changed (VK_KHR_incremental_present, used where the device has it: `setVulkanIncremental(false)`, 0.99.24) |
+| `RETRO_VULKAN_INCREMENTAL=0` | Vulkan shows each frame without telling the system what changed (VK_KHR_incremental_present, used where the device has it, not on Android since 0.99.59: `setVulkanIncremental(false)`, 0.99.24) |
 | `RETRO_INSTANCING=0` | The GPU is sent each rectangle as its four corners (40 bytes each), not one record of 64 drawn as an instance -- OpenGL ES 3, OpenGL 3.3 and Vulkan do (`gpuDrawsInstances()`; `setInstancing(false)`, 0.99.23) |
 | `RETRO_ETC2=0` | The GPU is sent an ETC2 picture's pixels decoded, not its blocks, also where it reads ETC2 (OpenGL ES 3, OpenGL 4.3, Vulkan's `textureCompressionETC2`; `gpuReadsEtc2()`; `setEtc2Textures(false)`, 0.99.22) |
 | `RETRO_DMABUF_VIDEO=1` | Linux: a video in the window from a decoder that leaves its pictures in the GPU's memory (VA-API's) drawn from there by OpenGL ES through EGL, as `setDmabufVideo()` (0.99.22, opt in) |
@@ -1962,6 +1972,7 @@ starts.
 | `RETRO_SMOKE=SECONDS`, `RETRO_SMOKE_OUT=FILE` | the smoke run: the first frame timed, 3 s untouched measured, then clicks and keys |
 | `RETRO_HELD_LOG=FILE` | what the program holds and holds on purpose, written there as it goes (`retroui/memwatch`; `tools/soak.sh` reads it) |
 | `RETRO_DEVICE_MB=N` | the device taken to have N MB, the program alone on it: the caches' budgets and the memory pressure (`retroui/memwatch`) as on a small phone |
+| `RETRO_POLKIT_ACTIONS=FOLDER` | where `canUnlock` and `askUnlock` look for the app's polkit action besides the system's folder (tests; a program run without its package, its `.policy` put in /usr/share/polkit-1/actions by hand) |
 | `RETRO_SMOKE_SEED=N`, `RETRO_SMOKE_STAY=1` | the smoke run's other clicks and keys; an Exit or a close box clicked does not end it (`tools/soak.sh`) |
 | `RETRO_STATS=1` | the frames' times and counts on stderr, every 2 seconds, and each frame of 250 ms or more (where the mouse was, the key; `showStats`) |
 | `RETRO_TRACE=FILE` | the frame profiler on (`retroui/frameprof`): each frame's spans -- the app's code, laying out, drawing, the GPU's draw and swap -- and counters (draw calls, vertices, bytes and pictures sent) written to FILE as a Chrome trace (chrome://tracing, ui.perfetto.dev, Speedscope; `startTrace`) |

@@ -13,6 +13,8 @@
 ##   if err.len > 0: echo "could not: ", err
 
 import std/os
+when defined(wasm) or defined(ios): import wholefile
+import threadstart
 when not (defined(ios) or defined(wasm) or defined(windows)):
   import std/strutils
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
@@ -82,11 +84,12 @@ proc downloadFile*(url, dest: string; userAgent = defaultAgent; timeoutSec = 60;
         # meanwhile -- Android says an app that does not answer for 5 seconds is not responding)
         var call = AndroidDownload(req: req)
         var th: Thread[ptr AndroidDownload]
-        createThread(th, askAndroid, addr call)
+        let apart = startThread(th, askAndroid, addr call)
+        if not apart: askAndroid(addr call)
         while not call.done.load:
           busyTick()
           sleep(40)
-        joinThread(th)
+        if apart: joinThread(th)
         r = move call.answer
       else:
         r = systemCall("net.download", req)
@@ -103,7 +106,7 @@ proc downloadFile*(url, dest: string; userAgent = defaultAgent; timeoutSec = 60;
         let r = httpRequest("GET", url, hs, timeoutSec = timeoutSec)
         if r.status == 0: return r.error
         if r.status != 200: return "the server answered " & $r.status
-        try: writeFile(part, r.body)
+        try: writeFully(part, r.body)
         except IOError as e: return e.msg
       elif defined(windows):
         # (WinHTTP, Windows' own: no program started -- curl is a console program, and a window
@@ -116,14 +119,15 @@ proc downloadFile*(url, dest: string; userAgent = defaultAgent; timeoutSec = 60;
           var call = WinFetch(url: url, part: part, headers: hs, timeoutSec: timeoutSec,
                               resume: resume, stopFile: dest & ".stop")
           var th: Thread[ptr WinFetch]
-          createThread(th, winFetchThread, addr call)
+          let apart = startThread(th, winFetchThread, addr call)
+          if not apart: winFetchThread(addr call)
           while not call.done.load:
             if busyCancelAsked and busyCancelDepth > 0:
               busyCancelAsked = false
               call.stop.store(true)
             busyTick()
             sleep(40)
-          joinThread(th)
+          if apart: joinThread(th)
           err = move call.error
         else:
           err = winDownload(url, part, hs, timeoutSec, resume, stopFile = dest & ".stop")

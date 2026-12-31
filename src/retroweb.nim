@@ -58,6 +58,9 @@
 ##                    the default in Termux or with under 3 GB free) or none
 ##                    (the default for --serve: quick to build)
 ##   --serve, --watch built and served (and built again on every save)
+##   --opens:TYPES    the kinds of file the installed app opens (application/pdf,image/*,.rnote;
+##                    Chrome, Edge); --share-target:TYPES what other apps share with it
+##                    (text/plain,image/*; Chrome on Android, Edge): `sharedIn` has them (0.99.59)
 ##   --port:N         served on port N (8765 or the next free one else)
 ##   --no-open        served without opening the browser
 ##   anything else goes to the Nim compiler (-d:..., --path:...)
@@ -70,7 +73,7 @@
 
 import std/[os, osproc, strutils, hashes, times, asynchttpserver, asyncdispatch, uri, streams,
             tables, algorithm, base64]
-import retroui/[codec, buildjobs, sha2, gluemarks]
+import retroui/[codec, buildjobs, sha2, gluemarks, opentypes]
 
 const
   # (joined with "/": read while compiling, on this system, whatever system
@@ -256,6 +259,7 @@ const webThreadsMaxMemory = 1 shl 30
 
 type WebOptions* = object
   outDir*, filesDir*, icon*, name*: string
+  opens*, shares*: string   ## (0.99.59) the kinds of file it opens, and those other apps share with it
   html*, head*: string      ## files of HTML put in the page: in its body, under the app (what the
                             ## page says before it starts, and to search engines), and in its head
   lazyFiles*: bool          ## the app's files not kept for offline use until they are read
@@ -290,6 +294,8 @@ proc parseWebOptions*(args: openArray[string]; app: var string): WebOptions =
     of "lazy-files": result.lazyFiles = true
     of "icon": result.icon = value
     of "name": result.name = value
+    of "opens": result.opens = value
+    of "share-target": result.shares = value
     of "small": result.small = true
     of "threads":
       result.threads = (if value.len == 0: 0 else: (try: max(1, parseInt(value)) except ValueError: 0))
@@ -645,6 +651,11 @@ proc buildWeb*(app: string; o: WebOptions): int =
       appFiles.add "app/" & rel
       fileList.add (if fileList.len > 0: ", " else: "") & "[" & jsonStr("app/" & rel) & ", " & $getFileSize(f) & "]"
   let stamp = $toUnix(getTime())
+  let appId = app.splitFile.name
+  let given = try: webOpens(openKinds(o.opens, appId), o.shares, appId)
+              except ValueError as e:
+                say "--opens, --share-target: " & e.msg
+                return 1
   writeFile(outDir / "manifest.webmanifest", """{
   "name": $1,
   "short_name": $1,
@@ -655,9 +666,9 @@ proc buildWeb*(app: string; o: WebOptions): int =
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
-  ]
+  ]$2
 }
-""" % jsonStr(name))
+""" % [jsonStr(name), given])
   var cached = @["./", "index.html", "retro.js", "boot.js", "manifest.webmanifest", "icon-192.png",
                  "icon-512.png"]
   # (0.99.49: the programs as the page asks for them, packed where the browser unpacks them: `PROGRAMS`)
@@ -691,6 +702,28 @@ self.addEventListener("message", (e) => {
   if (Array.isArray(l)) e.waitUntil(caches.open(CACHE).then((c) => Promise.all(l.map((f) =>
     c.match(f).then((r) => r || c.add(f).catch(() => {}))))));
 });
+// (0.99.59: a notification's buttons, `notify(actions = ...)`: what was pressed told to the page; with the page
+// closed it is opened, and what was pressed kept until it asks)
+let pressed = [];
+self.addEventListener("message", (e) => {
+  if (!e.data || !e.data.retroNotes || !e.source) return;
+  for (const n of pressed.splice(0)) e.source.postMessage({ retroNote: n });
+});
+self.addEventListener("notificationclick", (e) => {
+  const d = e.notification.data;
+  if (!d || !d.retro) return;
+  e.notification.close();
+  const action = e.action === "" ? "" : d.actions[+e.action] || "";
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((all) => {
+    const page = all.find((w) => w.url.startsWith(self.registration.scope));
+    if (!page) {
+      if (action) pressed.push({ tag: d.tag, action });
+      return self.clients.openWindow("./");
+    }
+    if (action) page.postMessage({ retroNote: { tag: d.tag, action } });
+    return action && d.stay ? null : page.focus();
+  }).catch(() => {}));
+});
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((keys) =>
     Promise.all(keys.filter((k) => k.startsWith("retro-") && k !== CACHE).map((k) => caches.delete(k)))));
@@ -708,16 +741,37 @@ const isolated = (res) => {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
 };
 const SCOPE = new URL(self.registration.scope).pathname;
+// (0.99.59: what another app shared with this one -- the manifest's share_target: a form with words and files --,
+// kept until the page it opens asks, `sharedIn`)
+const takeShared = async (req) => {
+  try {
+    const form = await req.formData(), word = (k) => typeof form.get(k) === "string" ? form.get(k).trim() : "";
+    let text = word("text");
+    if (word("url") && !text.includes(word("url"))) text += (text ? "\n" : "") + word("url");
+    const kept = await caches.open("shared-in"), at = Date.now() + "-", files = [];
+    for (const f of form.getAll("files")) {
+      if (typeof f === "string" || !(f.name || f.size)) continue;
+      await kept.put("./shared/" + at + files.length, new Response(f));
+      files.push([at + files.length, f.name]);
+    }
+    await kept.put("./shared/" + at + "list", new Response(JSON.stringify({ text: text || word("title"), files })));
+  } catch (e) {}
+  return Response.redirect("./?shared", 303);
+};
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   const url = new URL(req.url);
+  if (req.method === "POST" && url.pathname === SCOPE + "shared" && url.origin === location.origin) {
+    e.respondWith(takeShared(req));
+    return;
+  }
   if (req.method !== "GET" || url.origin !== location.origin) return;
   if (req.headers.has("range")) return;
   // (this page's files alone: another app's page in a folder below it -- a site's apps -- is
   // its own service worker's)
   const rel = url.pathname.startsWith(SCOPE) ? url.pathname.slice(SCOPE.length) : "";
   if (rel.includes("/") && !/^(app|kit|glue)\//.test(rel)) return;
-  e.respondWith(caches.match(req).then((r) => r || fetch(req).then((res) => {
+  e.respondWith(caches.match(url.search === "?shared" ? "./" : req).then((r) => r || fetch(req).then((res) => {
     if (res.ok && res.status === 200 && /\/(app|kit)\//.test(new URL(req.url).pathname)) {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(req, copy));

@@ -1475,6 +1475,8 @@ proc artHistoryDabs*(d: Doc; src: seq[uint32]; x, y: float; size: float; style: 
   ## starts, going along its edges -- tight or loose, short or long, curled
   ## -- only where the layer differs from the source by `tolerance` levels
   ## or more. In the selection; saved for undo when a step is open.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let src {.cursor.} = src
   let L = d.paintTarget
   if L == nil or src.len != d.w * d.h or L.px.len != d.w * d.h: return
   proc rnd(s: var uint32): float =

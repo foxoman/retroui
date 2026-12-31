@@ -48,7 +48,7 @@ proc loadMyArrows() =
 proc saveMyArrows() =
   try:
     createDir(arrowsFile().parentDir)
-    if myArrows.len > 0: writeFile(arrowsFile(), pretty(arrowsJson(myArrows)))
+    if myArrows.len > 0: writeWhole(arrowsFile(), pretty(arrowsJson(myArrows)))
     elif fileExists(arrowsFile()): removeFile(arrowsFile())
   except CatchableError as e: status = e.msg
 
@@ -700,7 +700,7 @@ proc arrowDialogs() =
         if button("Cancel"): arrowSaveDlg.open = false
   if filePicker(arrowFiles.exporting, arrowFiles.path, fmSave, ["*.rarrows"], "Export Arrow Presets"):
     try:
-      writeFile(arrowFiles.path, pretty(arrowsJson(myArrows)))
+      writeWhole(arrowFiles.path, pretty(arrowsJson(myArrows)))
       status = tr("Written: ") & arrowFiles.path
     except CatchableError as e: status = e.msg
   var pick = ""

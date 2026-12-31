@@ -28,6 +28,7 @@
 ## Safe on any thread.
 
 import std/[os, strutils, locks]
+when defined(windows): import wholefile
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays/services, sha2
@@ -95,7 +96,7 @@ proc replaceFile(path, data: string): bool =
   let tmp = path & ".new"
   try: removeFile(tmp) except OSError: discard
   when defined(windows):
-    try: writeFile(tmp, data)
+    try: writeFully(tmp, data)
     except IOError: return false
   else:
     let fd = posix.open(tmp.cstring, O_WRONLY or O_CREAT or O_EXCL, Mode(0o600))

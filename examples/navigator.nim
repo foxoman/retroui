@@ -163,7 +163,7 @@ try: userHosts = parseBlockList(readFile(blockFile()))
 except CatchableError: discard
 
 proc keepHistory() =
-  try: writeFile(historyFile(), historyText(history))
+  try: writeWhole(historyFile(), historyText(history))
   except CatchableError: discard
 
 proc css(c: Color): string = "#" & toHex(c.r.int, 2) & toHex(c.g.int, 2) & toHex(c.b.int, 2)
@@ -1071,7 +1071,7 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
       if found.len == 0: status = "No sites to block in " & importPath.extractFilename
       else:
         userHosts = found
-        writeFile(blockFile(), found.join("\n") & "\n")
+        writeWhole(blockFile(), found.join("\n") & "\n")
         applyShields()
         status = $found.len & " sites blocked from " & importPath.extractFilename
     except CatchableError as e: status = "Not imported: " & e.msg
@@ -1193,7 +1193,7 @@ app "Retro Navigator", 900, 680, id = SettingsName, look = SettingsName, icon = 
   dialog(showHistory, "History", 560):
     searchBox(historyFind, "Find in the history")
     var found: seq[int]
-    let words = historyFind.strip.toLowerAscii
+    let words = withWord(historyFind).strip.toLowerAscii
     for i, p in history:
       if words.len == 0 or words in p.title.toLowerAscii or words in p.url.toLowerAscii: found.add i
     var names: seq[string]

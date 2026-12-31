@@ -277,6 +277,8 @@ proc parseCff2(data: string): CffFont =
 
 proc parseCff*(data: string): CffFont =
   ## A CFF table read (its first font), or a CFF2 one (`cff2`): nil when it is not one.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   if data.len < 8: return nil
   if u8(data, 0) == 2: return parseCff2(data)
   let f = CffFont(data: data, matrix: [0.001, 0, 0, 0.001, 0, 0])
@@ -749,7 +751,7 @@ proc glyphRun[F: CffFont | CffView](f: F; gid: int; depthIn = 0): CffPath =
   let (first, last) = f.charOf(gid)
   run(first, last)
   if open: path.add ('h', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-  path
+  move path
 
 proc cffGlyph*(f: CffFont; gid: int; depthIn = 0): CffPath = f.glyphRun(gid, depthIn)
   ## Glyph `gid`'s outline (its Type 2 charstring run), in font units; an accented glyph made
@@ -884,7 +886,7 @@ proc psContours*(path: CffPath; m: array[6, float]; upem: int; tol: float): seq[
     else: close()
   close()
   for c in cons.mitems: c.reverse()
-  cons
+  move cons
 
 proc glyfEntry*(cons: seq[seq[QPoint]]; bbox: var tuple[x0, y0, x1, y1: int]; points, contours: var int): string =
   ## (contours as a TrueType glyf entry, no instructions; `bbox`, `points`, `contours`: grown to it)

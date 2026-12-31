@@ -324,6 +324,7 @@ proc chromaticAberration*(amount: float; kind: int; area = Rect()): FilterFn =
   ## `area`, more toward its edges, as a lens makes them (`kind` 0), or across the picture (1).
   ## It reads all of the area (`renderMargin`).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let ar = areaIn(area, inner)
     let cx = float(ar.x) + float(ar.w) / 2
@@ -360,6 +361,7 @@ proc littlePlanet*(rotation, zoom: float; inverse = false; area = Rect()): Filte
   ## middle. `rotation` turns it (degrees), `zoom` (10..400 %) its size. Reads all of the area
   ## (`renderMargin`).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let ar = areaIn(area, inner)
     let cx = float(ar.x) + float(ar.w) / 2
@@ -389,6 +391,7 @@ proc fisheyeToFlat*(fov, strength: float; area = Rect()): FilterFn =
   ## its circle (100..220 degrees), `strength` (0..100) how far. Reads all of the area
   ## (`renderMargin`).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let ar = areaIn(area, inner)
     let cx = float(ar.x) + float(ar.w) / 2
@@ -434,6 +437,7 @@ proc panoramaToCube*(face: int; area = Rect()): FilterFn =
   ## a 3D program takes it -- or all six in a cross (`CubeFaces`). Reads all of the area
   ## (`renderMargin`).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let ar = areaIn(area, inner)
     let op = pixPtr(o.px)
@@ -477,6 +481,7 @@ proc droste*(inner0, strands: float; area = Rect()): FilterFn =
   ## big the picture inside is (10..90 % of it), `strands` (1..3) how many spirals. Reads all of
   ## the area (`renderMargin`).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let ar = areaIn(area, inner)
     let cx = float(ar.x) + float(ar.w) / 2
@@ -515,6 +520,7 @@ proc waterReflection*(horizon, ripple, wavelength, darken: float; seed = 4; area
   ## `ripple` (0..100) waves about `wavelength` pixels long, darker and bluer by `darken`
   ## (0..100). Reads all of the area (`renderMargin`).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let ar = areaIn(area, inner)
     let hy = float(ar.y) + horizon / 100 * float(ar.h)
@@ -828,6 +834,7 @@ proc seamlessTile*(blend: float; area = Rect()): FilterFn =
   ## `area` made to tile without seams: its middle moved to its corners and the seams that makes
   ## blended away over `blend` (5..50 %) of it. Reads all of the area (`renderMargin`).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let ar = areaIn(area, inner)
     let bw = max(1.0, blend / 100 * float(ar.w))
@@ -903,6 +910,7 @@ proc lowPoly*(cells: float; seed = 2; edges = false; area = Rect()): FilterFn =
   ## The picture as triangles, each one color (the mean of the pixels in it): about `cells` (4..200)
   ## across `area`, their corners moved at random; `edges` draws their sides lighter.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let ar = areaIn(area, inner)
     let n = max(2, int(cells))
@@ -962,6 +970,7 @@ proc comicInk*(lines, levels: float; dots: bool; dotSize: float): FilterFn =
   ## its colors in a few flat `levels` (2..8), and, with `dots`, halftone dots of `dotSize` pixels
   ## in its shadows.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let soft = gaussianBlurImg(src, 1.6)
     var o = src
     let L = lumaPlane(soft)
@@ -1005,6 +1014,7 @@ proc anaglyph*(shift: float; fromLightness: bool): FilterFn =
   ## (-40..40) apart from what the other sees -- the same over all of it, or, `fromLightness`,
   ## more where it is light (light as near).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let op = pixPtr(o.px)
     let w = src.w
@@ -1055,6 +1065,7 @@ proc asciiArt*(cell: float; charset: int; colored: bool; fg, bg: uint32): Filter
     of 3: @[0, 14, 15]
     else: @[0, 1, 3, 5, 6, 7, 9]
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let cs = max(4, int(cell))
     let op = pixPtr(o.px)
@@ -1109,6 +1120,7 @@ proc chromeEffect*(depth, smoothness: float; tint: uint32 = 0xFFFFFFFF'u32): Fil
   ## rounded by `smoothness` (1..30), reflecting a sky above a dark horizon and the ground below
   ## it, tinted `tint`.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let H = gaussPlane(gaussPlane(alphaPlane(src), max(2.0, depth / 4)), max(1.0, smoothness / 2))
     let op = pixPtr(o.px)
@@ -1148,6 +1160,7 @@ proc glassEffect*(depth, clearness: float; tint: uint32 = 0xFFCFE8FF'u32): Filte
   ## The layer's shape made glass: see-through by `clearness` (0..100), rounded `depth` (1..100),
   ## its colors bent at its edges, with highlights and darker rims, tinted `tint`.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let H = gaussPlane(alphaPlane(src), 4)
     let op = pixPtr(o.px)
@@ -1175,6 +1188,7 @@ proc fireEffect*(height, intensity: float; seed = 6): FilterFn =
   ## Flames rising from the layer's shape, `height` (5..300 pixels) high, `intensity` (0..100):
   ## they burn behind it, its own pixels kept over them.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let A = alphaPlane(src)
     let h = max(2.0, height)
@@ -1323,6 +1337,7 @@ proc motionTrail*(length, angle, fade: float): FilterFn =
   ## `angle` (degrees, the way it came from), each fainter by `fade` (0..100); the shape itself on
   ## top.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let w = src.w
     let a = degToRad(angle)
@@ -1349,6 +1364,7 @@ proc melt*(amount, drips: float; seed = 14): FilterFn =
   ## The layer melting: its pixels pulled down `amount` (1..300 pixels) at most, more in the
   ## columns where it drips (`drips` 0..100 how many), its bottom running.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let w = src.w
     let op = pixPtr(o.px)
@@ -1370,6 +1386,7 @@ proc shatter*(pieces, spread: float; seed = 15; area = Rect()): FilterFn =
   ## The layer broken like glass: into about `pieces` (4..400) shards, each moved out from the
   ## middle of `area` and turned a little by `spread` (0..100), the cracks between them empty.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = newImg(src.w, src.h)
     let ar = areaIn(area, inner)
     let cell = sqrt(float(ar.w * ar.h) / max(4.0, pieces))
@@ -1416,6 +1433,7 @@ proc burntEdges*(width, char0: float; seed = 16): FilterFn =
   ## The layer's edges burnt away: eaten in `width` (2..200 pixels) by an uneven line, a band of
   ## char along it (`char0` 0..100 how dark and wide).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let w = src.w
     # (how far inside the shape each pixel is: its alpha blurred is near enough)
@@ -1451,6 +1469,7 @@ proc crumple*(amount, scale: float; seed = 17): FilterFn =
   ## The layer crumpled as paper: creased into facets about `scale` (10..400 pixels), each lit a
   ## little differently and the picture bent with them, by `amount` (0..100).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = src
     let w = src.w
     let sc = 1 / max(4.0, scale)

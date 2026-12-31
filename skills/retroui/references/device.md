@@ -1,6 +1,6 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.58 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.59 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
@@ -198,7 +198,7 @@ expanded), `upright()`, `keyboardRect()` -- SKILL.md's third recipe.
 
 - Shared in: `retroapk --share-target:text/plain,image/*` puts an Android
   app in the other apps' share sheets, `--opens:image/*,application/pdf` in
-  a file manager's "Open with"; `sharedIn()` (`retroui/system`, each frame)
+  a file manager's "Open with" (0.99.59: `retroios --opens`, `retrokit web --opens --share-target` too); `sharedIn()` (`retroui/system`, each frame)
   gives what came: `text`, `files` (copied into the cache), `origins` (the
   document each came from when it may be written back to:
   `adoptSystemFile(file, origin)` writes the copy's changes back).
@@ -248,10 +248,12 @@ expanded), `upright()`, `keyboardRect()` -- SKILL.md's third recipe.
 
 **The device** (`import retroui/device`): `takeLink()` each frame (`retroapk
 --links:myapp`, `retroios --links:myapp`, `registerLinks(["myapp"])` on Linux and Windows),
-`askUnlock(reason)` then `unlockAnswer() == laOk` (Windows Hello too), `motion()`/`shaken()`,
+`askUnlock(reason)` then `unlockAnswer() == laOk` (Windows Hello; 0.99.59: Linux's polkit for an app
+from its `retrokit linux` package, a page's passkey over https; `canUnlock()` first), `motion()`/`shaken()`
+(0.99.59: a page on a phone, Windows, Linux with the sensor; `startMotion()` false: none),
 `pictureInPicture()` (`retroapk --pip`; desktops: the window small in a corner, a double click or
-Esc back -- exactly where it was, 0.99.12; iOS 15+: the system's small window showing the app's
-frames, `setAutoPip` too), `dragToApps(paths)`/`droppedFromApps()` (Android; desktops drag files
+Esc back -- exactly where it was, 0.99.12; iOS 15+ and pages (0.99.59, from a click): the system's small window
+showing the app's frames, `setAutoPip` too on iOS), `dragToApps(paths)`/`droppedFromApps()` (Android; desktops drag files
 out; iOS 0.99.12: call `dragToApps` as the finger comes down -- the system's long press lifts it),
 purchases
 `storeStart()` until `ssReady`, `storeProducts(ids)`, `storeBuy(id)`, `storeEvent()` each frame,
@@ -272,7 +274,7 @@ every system's answer and what the app declares): `notify`, `setBadge`,
 `psWaiting` until the first fix), `speak`, `setOpenAtLogin`,
 `requestAttention`, `online`, `systemLanguage`, `battery`, `deviceInfo`,
 `revealFile`. "Not here" answers false (never raises): fall back
-(`share` false -> `putClipboardText`; `notify` false -> `toast`). Ask from a
+(`notify` false -> `toast`; `share` has the kit's own sheet where the system has none). Ask from a
 click (phones and browsers ask the user). Secrets: `retroui/secrets` (on
 macOS and Linux a keyring may wait for its password: ask for a secret
 needed at start on a thread, not in the first frame);
@@ -307,7 +309,7 @@ does both.
 `import retroui/hardware`: `setTorch`, `screenBrightness`/`setScreenBrightness`,
 `volume`/`setVolume` (0 .. 1, -1 unknown), `nfcState`, `bluetoothState` (`hsNone`, `hsOff`,
 `hsOn`), `startSensor(skLight)`/`sensor`/`stopSensor` (iOS: pressure, steps, compass,
-nearness), `screenOn`, `screenLocked`, `powerSaving`. `import retroui/shell`:
+nearness; 0.99.59 Windows: light, pressure, compass; Linux: those, nearness, temperature), `screenOn`, `screenLocked`, `powerSaving`. `import retroui/shell`:
 `registerFileTypes(["rdoc"], "Retro document")`, `openedFiles()`, `addRecentFile`/`recentFiles`,
 `setDockMenu(items)`/`dockMenuPicked()` (Windows: the jump list), `onBattery`, `powerChanged`.
 `import retroui/personal`: `contacts()`, `calendarEvents(from, to)`, `addCalendarEvent`,
@@ -319,9 +321,9 @@ ask for a permission at start: ask when the user wants the feature.
 dFri})`, `cancelNotifyAt("alarm")` (`retroui/notifyat`: Android's alarm clock posts it with the app
 closed; 0.99.11 Windows, macOS, iOS and Linux's systemd too; elsewhere while it runs);
 `zoneTime("Asia/Muscat")`, `utcOffsetAt(zone, t)`, `zoneNames()` (`retroui/timezones`; Windows from
-its ICU). `notify(..., tag, actions = ["Reply"])` buttons, heard by `notificationActions()` each
+its ICU, a page from the browser). `notify(..., tag, actions = ["Reply"])` buttons, heard by `notificationActions()` each
 frame: Android, Linux, Windows, iOS, macOS (0.99.12: Windows with the app closed too -- started
-for it --, and a bare macOS program through a helper bundle the kit makes).
+for it --, and a bare macOS program through a helper bundle the kit makes; 0.99.59 pages, a `tag` needed).
 
 **The system's other parts** (`retroui/system`, docs/system.md): `metered()`,
 `systemWoke()` (true the frame after the computer slept), `systemPrefs()`

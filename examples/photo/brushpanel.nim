@@ -37,7 +37,7 @@ proc loadPresets() =
 
 proc savePresets() =
   inc presetsVer
-  try: writeFile(presetsPath(), presetsToJson(presets))
+  try: writeWhole(presetsPath(), presetsToJson(presets))
   except CatchableError: status = "Could not keep the brushes: " & getCurrentExceptionMsg()
 
 proc brushOwner(): Tool = (if tool in brushTools: tool else: tBrush)

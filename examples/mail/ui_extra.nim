@@ -446,7 +446,7 @@ proc emlDialogs() =
           if button(fit(a.filename, dp(200)) & "  (" & sizeText(a.data.len) & ")", pxFile):
             let p = downloadsDir() / a.filename.multiReplace(("/", "_"), ("\\", "_"), (":", "_"))
             try:
-              writeFile(p, a.data)
+              writeWhole(p, a.data)
               status = "Saved " & p
             except CatchableError as e: status = e.msg
     discard htmlView(emlHtml, height = max(dp(220), ui.h - dp(300)), key = "eml")
@@ -502,7 +502,10 @@ proc startImport(path: string) =
   importTotal = 0
   importCount = 0
   importResult = ""
-  createThread(importThread, importMain, addr importLink)
+  if not startThread(importThread, importMain, addr importLink):
+    importLink.progress.close()
+    importRunning = false
+    importResult = "The import cannot start now: the system gives no thread."
 
 proc importProgress() =
   ## (each frame while an import runs: how far it is)

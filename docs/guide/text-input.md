@@ -228,7 +228,8 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
 ```
 
 A text box with a magnifier and a clear button; true when the text
-changed. Esc clears it. (On a phone its keyboard's Enter says Search.)
+changed. Esc clears it. (On a phone its keyboard's Enter says Search. 0.99.59: true too when the word its keyboard still
+holds did: look for `withWord(s)`, as one types.)
 
 ```nim
 proc entered*(): bool

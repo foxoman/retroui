@@ -30,7 +30,7 @@ proc saveSources() =
   for s in sources: a.add s.toJson
   try:
     createDir(sourcesFile().parentDir)
-    writeFile(sourcesFile(), $a)
+    writeWhole(sourcesFile(), $a)
   except CatchableError: status = tr("Could not keep the sources")
 
 # ---- Calendar -------------------------------------------------------------------------------------------

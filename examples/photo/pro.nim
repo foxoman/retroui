@@ -662,7 +662,7 @@ proc actionDialogs() =
       if actFileSave:
         var p = actFilePath
         if p.splitFile.ext.len == 0: p &= ".actions"
-        writeFile(p, actionsText(actions))
+        writeWhole(p, actionsText(actions))
         status = tr("Saved ") & p.extractFilename
       elif actFilePath.toLowerAscii.endsWith(".atn"):
         # (another program's actions file: the steps Retro Atelier knows)
@@ -1583,7 +1583,7 @@ proc brushFiles() =
         var p = brushFilePath
         if p.splitFile.ext.len == 0: p &= ".abr"
         if p.splitFile.ext.toLowerAscii == ".json":
-          writeFile(p, presetsToJson(presets))
+          writeWhole(p, presetsToJson(presets))
           status = $presets.len & " brushes saved in " & p.extractFilename
         else:
           # (.abr: the sampled tips, which other programs read)
@@ -1593,7 +1593,7 @@ proc brushFiles() =
               var t = b.tip
               t.name = b.name
               custom.add t
-          writeFile(p, writeAbr(custom))
+          writeWhole(p, writeAbr(custom))
           status = $custom.len & " brushes saved in " & p.extractFilename
       else:
         let data = readFile(brushFilePath)

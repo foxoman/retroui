@@ -30,6 +30,7 @@
 ## to connect, or for the next bytes -- not the length of a whole download.
 
 import std/[strutils, uri]
+when defined(windows): import wholefile
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when defined(windows):
@@ -391,8 +392,9 @@ when defined(windows):
       let append = resumeAt > 0 and result.status == 206
       if not open(f, toPath, if append: fmAppend else: fmWrite):
         result = failed("cannot write " & toPath); return
+    var held = toFile
     defer:
-      if toFile: f.close()
+      if held: f.close()
     var chunk = newString(65536)
     while true:
       if not goOn(stop):
@@ -412,6 +414,10 @@ when defined(windows):
         let at = result.body.len
         result.body.setLen(at + int(got))
         copyMem(addr result.body[at], addr chunk[0], int(got))
+    if held:
+      held = false
+      try: closeFully(f)
+      except IOError as e: result = HttpResponse(status: 0, error: e.msg)
 
 # ---- Android: Java's HttpURLConnection (tools/android/RetroNet.java) ---------------------
 

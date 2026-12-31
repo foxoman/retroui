@@ -244,6 +244,8 @@ proc lit(im: Img; s: seq[float32]; amount: float): Img =
                   c255(bOf(p).float * f + add))
 
 proc mapPixels(im: Img; f: proc (p: uint32; i, x, y: int): uint32 {.gcsafe.}): Img =
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let im {.cursor.} = im
   result = newImgUninit(im.w, im.h)
   let s = pu(im.px)
   let o = pu(result.px)
@@ -488,6 +490,7 @@ proc charcoal*(thickness = 1; detail = 5; balance = 50; fg = 0xFF000000'u32; bg 
   ## paper (the background), `thickness` 1 .. 7, `detail` 0 .. 5,
   ## `balance` 0 .. 100.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let s = directional(src, 45, 2 + thickness * 2)
     var l = lumPlane(s)
     let e = edgePlane(lumPlane(src), src.w, src.h)
@@ -509,6 +512,7 @@ proc pencilSketch*(width = 8; darkness = 50; colored = 0; fg = 0xFF000000'u32; b
   ## dodge. `width` 1 .. 40: how broad the strokes are; `darkness` 0 .. 100;
   ## `colored` 0 .. 100: the picture's own colors kept in its strokes.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let w = src.w
     let l = lumPlane(src)
     var inv = newSeqUninit[float32](l.len)
@@ -544,6 +548,7 @@ proc graphicPen*(length = 15; balance = 50; direction = 0; fg = 0xFF000000'u32; 
   ## Sketch > Graphic Pen: fine straight ink strokes (the foreground color)
   ## along a direction (0 right diagonal, 1 left, 2 across, 3 down).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var l = lumPlane(src)
     let lp = pf(l)
     let t = float32(balance) / 100
@@ -564,6 +569,7 @@ proc halftonePattern*(size = 1; contrast = 5; kind = 0; fg = 0xFF000000'u32; bg 
   ## Sketch > Halftone Pattern: a screen of dots, circles or lines
   ## (`kind` 0, 1, 2) in the two colors (`size` 1 .. 12, `contrast` 0 .. 50).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var l = lumPlane(src)
     let lp = pf(l)
     let cell = float32(3 + size * 2)
@@ -584,6 +590,7 @@ proc photocopy*(detail = 7; darkness = 8; fg = 0xFF000000'u32; bg = 0xFFFFFFFF'u
   ## Sketch > Photocopy: the edges and darks as a copier keeps them
   ## (`detail` 1 .. 24, `darkness` 1 .. 50).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var l = lumPlane(src)
     var b = l
     blurPlane(b, src.w, src.h, 26 - float(clamp(detail, 1, 24)))
@@ -600,6 +607,7 @@ proc stamp*(balance = 25; smoothness = 5; fg = 0xFF000000'u32; bg = 0xFFFFFFFF'u
   ## Sketch > Stamp: as a rubber or wood stamp prints it (`balance` 0 ..
   ## 50 light and dark, `smoothness` 1 .. 50).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var l = lumPlane(src)
     blurPlane(l, src.w, src.h, float(smoothness) * 0.3)
     let lp = pf(l)
@@ -614,6 +622,7 @@ proc basRelief*(detail = 13; smoothness = 3; angle = 135.0; fg = 0xFF000000'u32;
   ## Sketch > Bas Relief: carved in low relief, lit from `angle` degrees
   ## (`detail` 1 .. 15, `smoothness` 1 .. 15).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var l = lumPlane(src)
     blurPlane(l, src.w, src.h, float(smoothness) * 0.5 + float(16 - detail) * 0.2)
     var s = shade(l, src.w, src.h, angle, 2.5)
@@ -639,6 +648,7 @@ proc chrome*(detail = 4; smoothness = 7): FilterFn =
 proc tornEdges*(balance = 25; smoothness = 11; contrast = 17; fg = 0xFF000000'u32; bg = 0xFFFFFFFF'u32): FilterFn =
   ## Sketch > Torn Edges: as torn pieces of paper, ragged at their edges.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var l = lumPlane(src)
     blurPlane(l, src.w, src.h, float(smoothness) * 0.25)
     let lp = pf(l)
@@ -655,6 +665,7 @@ proc reticulation*(density = 12; fgLevel = 40; bgLevel = 5; fg = 0xFF000000'u32;
   ## Sketch > Reticulation: the emulsion shrunk and puckered -- clumps in
   ## the darks, grain in the lights (`density` 0 .. 50).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var l = lumPlane(src)
     let lp = pf(l)
     let dn = float32(density) / 50
@@ -861,6 +872,7 @@ proc fibers*(variance = 16; strength = 4; fg = 0xFF000000'u32; bg = 0xFFFFFFFF'u
   ## background colors (`variance` 1 .. 64: how the colors vary along a
   ## fiber; `strength` 1 .. 64: how long the fibers are).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var v = newSeqUninit[float32](src.w * src.h)
     let vp = pf(v)
     let w = src.w
@@ -1051,6 +1063,7 @@ proc roughPastels*(length = 6; detail = 4; kind = tkCanvas; scaling = 100; relie
   ## strokes `length` 0 .. 40 long, `detail` 1 .. 20 kept, the texture
   ## `scaling` 50 .. 200 %, `relief` 0 .. 50, lit from `angle` degrees.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let st = directional(src, 45, max(1, length + 1))
     let sp = pu(st.px)
     let d = float(clamp(detail, 1, 20)) / 20
@@ -1162,6 +1175,10 @@ proc glassHeight(kind: GlassTexture; scaling, w, h: int): seq[float32] =
 
 proc displaced(src: Img; dx, dy: seq[float32]): Img =
   ## (each pixel read from where `dx`, `dy` send it, between pixels)
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let src {.cursor.} = src
+  let dx {.cursor.} = dx
+  let dy {.cursor.} = dy
   result = newImgUninit(src.w, src.h)
   let o = pu(result.px)
   let ap = pf(dx)
@@ -1195,6 +1212,7 @@ proc oceanRipple*(size = 9; magnitude = 9): FilterFn =
   ## Distort > Ocean Ripple: as if under rippling water -- ripples `size`
   ## 1 .. 15 apart, `magnitude` 0 .. 20 strong.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let w = src.w
     let h = src.h
     let cell = 2.5 + float(clamp(size, 1, 15)) * 1.3
@@ -1241,6 +1259,7 @@ proc chalkCharcoal*(charcoal = 6; chalk = 6; pressure = 1; fg = 0xFF000000'u32; 
   ## charcoal (the foreground color); `charcoal`, `chalk` 0 .. 20 how far
   ## each reaches, `pressure` 0 .. 5.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var l = lumPlane(src)
     let lp = pf(l)
     let darkEdge = 0.2'f32 + float32(clamp(charcoal, 0, 20)) / 20 * 0.4'f32
@@ -1267,6 +1286,7 @@ proc conteCrayon*(fgLevel = 11; bgLevel = 7; kind = tkCanvas; scaling = 100; rel
   ## lights (`fgLevel`, `bgLevel` 1 .. 15), on a texture (as Texturizer's;
   ## `invert`: its bumps the other way).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var l = lumPlane(src)
     let lp = pf(l)
     let hgt = textureHeight(kind, scaling, src.w, src.h)
@@ -1286,6 +1306,7 @@ proc notePaper*(balance = 25; graininess = 10; relief = 11; fg = 0xFF000000'u32;
   ## in the foreground color, the rest the background's, grained
   ## (`balance` 0 .. 50, `graininess` 0 .. 20, `relief` 0 .. 25).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let w = src.w
     let h = src.h
     var l = lumPlane(src)
@@ -1333,6 +1354,7 @@ proc waterPaper*(fiber = 15; brightness = 60; contrast = 80): FilterFn =
   ## colors run along its fibers (`fiber` 3 .. 50 how long) and blend
   ## (`brightness`, `contrast` 0 .. 100).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let w = src.w
     let h = src.h
     let ln = float32(clamp(fiber, 3, 50)) * 0.5'f32

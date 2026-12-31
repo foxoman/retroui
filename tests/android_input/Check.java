@@ -133,6 +133,34 @@ public class Check {
     RetroInput.setKind(app, 0 | 2 << 4, 1);
     RetroInput.view.onCreateInputConnection(out = new EditorInfo());
     check((out.inputType & InputType.TYPE_TEXT_FLAG_CAP_WORDS) != 0, "a name's: a capital at each word");
+
+    // (0.99.59) the keyboard asked for before the window has the focus: it comes with the focus; put away, it stays away
+    RetroInput.show(app, false);
+    android.view.View.later.clear();
+    android.view.View.windowFocus = false;
+    int came = imm.shows;
+    RetroInput.show(app, true);
+    check(imm.shows == came, "asked for too early: Android passes over it");
+    while (android.view.View.later.size() > 0) android.view.View.later.poll().run();
+    check(imm.shows == came, "... however often");
+    android.view.View.windowFocus = true;
+    RetroInput.view.onWindowFocusChanged(true);
+    check(imm.shows == came + 1, "the window has the focus: it comes");
+    RetroInput.view.onWindowFocusChanged(true);
+    check(imm.shows == came + 1 && android.view.View.later.isEmpty(), "... once");
+    RetroInput.show(app, false);
+    imm.refuses = true;
+    RetroInput.show(app, true);
+    imm.refuses = false;
+    android.view.View.later.poll().run();
+    check(imm.shows == came + 2, "refused for a moment, asked again a moment later");
+    imm.refuses = true;
+    RetroInput.show(app, true);
+    RetroInput.show(app, false);
+    imm.refuses = false;
+    while (android.view.View.later.size() > 0) android.view.View.later.poll().run();
+    RetroInput.view.onWindowFocusChanged(true);
+    check(imm.shows == came + 2, "hidden meanwhile: not asked again");
     System.out.println("android input tests passed (" + passed + ")");
   }
 }

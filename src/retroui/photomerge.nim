@@ -659,6 +659,8 @@ proc photomerge*(imgs: seq[Img]; model = amPerspective; blend = true; maxPixels 
 proc fullRect*(p: Panorama): Rect =
   ## The biggest rectangle (nearly) that the pictures fill: to crop a
   ## panorama to.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let p {.cursor.} = p
   if p.w == 0: return
   var cov = newSeq[bool](p.w * p.h)
   for L in p.layers:
@@ -1102,6 +1104,8 @@ proc placeSky*(sky: Img; w, h, horizon: int; scale = 1.0; flip = false; dx = 0.0
   ## The sky as big as the photo, its bottom a little below the horizon,
   ## `scale` times as big (more of it beyond the photo's edges), moved
   ## across by `dx` (-1..1).
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let sky {.cursor.} = sky
   result = newImg(w, h)
   if sky.w == 0 or sky.h == 0: return
   let reach = max(1, min(h, horizon + h div 12))

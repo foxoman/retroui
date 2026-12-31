@@ -28,6 +28,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/atomics
+import threadstart
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import native, core, bgcheck
 when androidApp: import uirelays/services   # (`minimizeApp`)
@@ -85,7 +86,7 @@ when threaded:
 proc startTicks() =
   when threaded:
     if tickWork != nil and not ticking.exchange(true):
-      createThread(tickThread, tickLoop)
+      if not startThread(tickThread, tickLoop): ticking.store(false)
 
 proc onServiceTick*(ms: int; work: ServiceTick) =
   ## Registers what runs every `ms` (100 at the least) while the service runs, on a thread of its own

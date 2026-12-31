@@ -1204,45 +1204,81 @@ template partOf(s: string; a, b: int) =
   tabPart.setLen(0)
   for k in a ..< b: tabPart.add s[k]
 
-iterator tabularParts(s: string; st: TextStyle): tuple[a, b, at, next: int] =
-  ## (`s` as `drawTabular` lays it out: each digit in a place as wide as the widest, what is
+type TabPart = tuple[a, b, at, w: int; rtl: bool]   # (`s[a ..< b]`, `at` from the left, `w` wide)
+var tabParts: seq[TabPart]   # (0.99.59: a tabular text's parts, in the order they are shown; used again)
+
+proc orderTabParts(s: string) =
+  ## (0.99.59: words with right-to-left letters among them: "12 يوم" has its number at the right, the number itself
+  ## read from its left. What is between the digits is cut where its direction changes)
+  let info = bidiInfo(s, ord(shownRtl(s)))
+  var parts: seq[TabPart]
+  var levels: seq[int8]
+  var i, k = 0
+  while i < s.len:
+    let a = i
+    var r: Rune
+    fastRuneAt(s, i, r)
+    let level = if k < info.levels.len: info.levels[k] else: 0'i8
+    if parts.len == 0 or s[a] in Digits or s[parts[^1].a] in Digits or levels[^1] != level:
+      parts.add (a, i, 0, 0, (level and 1) == 1)
+      levels.add level
+    else: parts[^1].b = i
+    inc k
+  for n in visualOrderOf(levels): tabParts.add parts[n]
+
+proc tabPartNow(s: string; p: TabPart) =
+  ## (`tabPart`: that part of `s`; signs alone, in a right-to-left run, told so by a mark -- a bracket turns)
+  partOf(s, p.a, p.b)
+  if p.rtl and not textIsRtl(tabPart): tabPart.add "\u200F"
+
+proc layTabular(s: string; st: TextStyle): int =
+  ## (`tabParts`: `s` as `drawTabular` lays it out, each digit in a place as wide as the widest, what is
   ## between them as one run -- 0.99.9: a byte at a time drew "·" as two broken halves, and the
-  ## letters' widths one by one were not the run's; each part `s[a ..< b]`)
+  ## letters' widths one by one were not the run's --; how wide it is in all)
+  tabParts.setLen(0)
   var dw = 0
   for d in '0' .. '9':
     tabPart.setLen(0)
     tabPart.add d
     dw = max(dw, textWidth(tabPart, st))
-  var x = 0
-  var i = 0
-  while i < s.len:
-    if s[i] in {'0'..'9'}:
-      partOf(s, i, i + 1)
-      let w = textWidth(tabPart, st)
-      yield (i, i + 1, x + (dw - w) div 2, x + dw)
-      x += dw
-      inc i
-    else:
-      var j = i
-      while j < s.len and s[j] notin {'0'..'9'}: inc j
-      partOf(s, i, j)
-      let w = textWidth(tabPart, st)
-      yield (i, j, x, x + w)
-      x += w
+  var ordered = false        # (letters of the right-to-left scripts, by their first bytes)
+  for ch in s:
+    if ch in {'\xD6' .. '\xE0', '\xEF', '\xF0'}: ordered = true
+  if ordered: orderTabParts(s)
+  else:
+    var i = 0
+    while i < s.len:
+      var j = i + 1
+      if s[i] notin Digits:
+        while j < s.len and s[j] notin Digits: inc j
+      tabParts.add (i, j, 0, 0, false)
       i = j
+  for p in tabParts.mitems:
+    tabPartNow(s, p)
+    p.w = textWidth(tabPart, st)
+    if s[p.a] in Digits:
+      p.at = result + (dw - p.w) div 2
+      result += dw
+    else:
+      p.at = result
+      result += p.w
 
 proc tabularWidth*(s: string; st = TextStyle()): int =
   ## How wide `s` is with its digits all as wide as the widest (`drawTabular`).
-  for p in tabularParts(s, st): result = p.next
+  layTabular(s, st)
 
 proc drawTabular*(x, y: int; s: string; c: Color; st = TextStyle(); align = alLeft) =
   ## `s` with its digits all as wide as the widest, each in the middle of its place -- a count, a
   ## time, a percentage that changes as it is looked at does not shift what is beside it (0.94).
   ## `align`: `x` its left end, its middle or its right end (0.99.9).
-  let x0 = if align == alLeft: x else: anchoredX(x, tabularWidth(s, st), align)
-  for p in tabularParts(s, st):
-    partOf(s, p.a, p.b)
-    text(x0 + p.at, y, tabPart, c, st)
+  let w = layTabular(s, st)
+  let x0 = if align == alLeft: x else: anchoredX(x, w, align)
+  # (0.99.59: right to left, each part goes across the window by itself -- 86% was read %68 --: placed from the
+  # other end, they are in order again there)
+  let turned = mirrorsNow()
+  for p in tabParts:
+    tabPartNow(s, p)
+    text(if turned: x0 + w - p.at - p.w else: x0 + p.at, y, tabPart, c, st)
 
 proc glassFace*(r: Rect; pressed = false; hot = false; radius = -1.0; ring = Color(); shadow = true) =
   ## A surface of frosted glass in `r` (the Glass look): a soft shadow under it, a hairline round
@@ -5926,7 +5962,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   # the searches made lately --: the box takes it, the caret at its end, and what the keyboard
   # was still composing is dropped, not settled over it as the keys go)
   if ui.focus == id and st.held != 0 and st.held != heldOf(s):
-    if ui.composing.len > 0: keyboardForget()
+    # (0.99.59: an emptied one too: the keyboard had taken its last word up again, and went on from it)
+    if ui.composing.len > 0 or s.len == 0: keyboardForget()
     # (a text of another length: the caret at its end; the same length -- the app's own change of
     # case, a letter put right --: where it was)
     if int(st.held shr 32) != s.len or st.caret > s.len:
@@ -6469,6 +6506,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       let b = runeLenOf(s, clamp(max(st.caret, st.anchor), 0, s.len))
       accessText(k, c, a, b)
   if focusedNow and keyboardSees and not pass: noteTextAround(s, st.caret, st.anchor)
+  if focusedNow and not pass and not readOnly: noteWordAt(s, id, min(st.caret, st.anchor), max(st.caret, st.anchor))
   st.held = if ui.focus == id: heldOf(s) else: 0
   swap(state(id), st)
   if barW > 0:
@@ -6519,7 +6557,7 @@ proc edit*(s: var string; w = 0; password = false;
         focusNext()
         ui.typed = over
       elif over.len > 0 or s.runeLen == maxLen: ui.typed.setLen(0)
-    if hint.len > 0 and s.len == 0:
+    if hint.len > 0 and hintShows(id, s):
       pushClip(inset(r, 2))
       let hx = r.x + max(dp(4), textInset(r))
       text(hx, r.y + (r.h - FontH) div 2, tr(hint), hintInk())
@@ -6673,7 +6711,9 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
   if not styledField(whole, enabled, hit.focused): fieldFace(whole, th.field, enabled, hit.focused)
   if bar and glassLook(): scrollBarPaint(id + 9, viewBar(r), true, off, maxOff, max(ItemH, viewH - ItemH), enabled)
   pushClip(inset(area, 1))
-  let top = off div ItemH
+  let fineY = scrollFine(id, off)
+  let fine = beginFine(0, fineY)               # (0.99.59: between two units while it moves)
+  let top = max(0, off div ItemH - ord(fineY > 0))
   let glass = glassLook()
   let pillRows = glass or listStyle.styleOn    # (the chosen row a pill, the words in from it)
   # (0.99.47: 8 from the pill's end, 3 of it before)
@@ -6702,6 +6742,7 @@ proc listbox*(items: openArray[string]; sel: var int; rows = 6; w = 0;
     else:
       drawItem(ir.x + wordX, itemTextY(y), ir.w, items[i],
                if enabled: th.fieldText else: th.gray, tabs)
+  if fine: endFine()
   if hit.focused and (sel < 0 or sel >= n):
     dots(rect(area.x + 1, r.y + 1, area.w - 2, ItemH), th.fieldText)
   popClip()
@@ -7318,6 +7359,8 @@ proc slider*(v: var int; lo, hi: int; w = 0; ticks = -1;
             if not enabled: th.gray elif glassLook(): hereMuted() else: th.text)
   if hit.focused: focusDots(rect(r.x, r.y - 1, r.w, r.h + 2))
 
+proc progressFace(r: Rect; f: float; showText = true)
+
 proc progress*(value: float; w = 0; showText = true) =
   ## A progress bar, `value` from 0.0 to 1.0, with the percentage.
   let r = place(if w > 0: w else: 0, max(dp(18), FontH + 4), fill = w <= 0)
@@ -7327,6 +7370,10 @@ proc progress*(value: float; w = 0; showText = true) =
   if accessOn:
     let k = accessNode(arProgressBar, value = $int(f * 100.0 + 0.5) & "%", id = 0, r = r)
     accessRange(k, 0, 100, f * 100.0, 1.0)
+  progressFace(r, f, showText)
+
+proc progressFace(r: Rect; f: float; showText = true) =
+  ## What `progress` draws, in `r`: the look's bar, `f` of it done, with the percentage.
   if progressStyle.styleOn:
     # (the app's `progressStyle`, 0.99.43: its track, what is done in `selected`, the percentage
     # after it in its ink)
@@ -7435,6 +7482,64 @@ proc progress*(value: float; w = 0; showText = true) =
       drawTabular(tx, ty - 1, s, withAlpha(black, 110))
     drawTabular(tx, ty, s, th.selectText)
     popClip()
+
+proc busyInLook(elapsed: int; cancel: var Rect): bool {.nimcall.} =
+  ## (0.99.59, `busyBoxDraws`) The busy box in the newer looks: a card of the look's -- its face and corners --, what
+  ## is being done, the look's bar as far as it is, or a light crossing it, the seconds, and Cancel. 3.1's own box
+  ## stays the Classic look's.
+  if not glassLook(): return false
+  let pad = dp(20)
+  let pic = busyPicture
+  let picH = if pic != nil and pic.w > 0 and pic.h > 0: min(dp(180), ui.h div 3) else: 0
+  let canStop = busyCancelDepth > 0
+  let st = style(bold = true)
+  let bw = min(ui.w - dp(24), dp(320))
+  let lineH = lineHeight(st)
+  let bh = 2 * pad + lineH + dp(12) + dp(10) + (if picH > 0: picH + dp(14) else: 0) + (if canStop: dp(14) + CtrlH else: 0)
+  let r = rect((ui.w - bw) div 2, (ui.h - bh) div 2, bw, bh)
+  var stop = Rect()
+  overlayNow(inset(r, -2), proc () =
+    let rad = if lumenLook(): lumenRadius(r, true) elif flatLook(): float(dp(20)) elif liquidLook(): float(dp(26))
+              else: float(dp(12))
+    let face = th.field
+    # (its line in one solid color: the box is drawn over itself again and again, and a see-through one grew dark)
+    roundRect(inset(r, -1), rad + 1, mixColor(face, th.text, if glossLook(): 0.45 else: 0.16))
+    roundRect(r, rad, face)
+    var y = r.y + pad
+    let x = r.x + pad
+    let w = r.w - 2 * pad
+    if picH > 0:
+      let k = min(w / pic.w, picH / pic.h)
+      let (pw, ph) = (max(1, int(float(pic.w) * k)), max(1, int(float(pic.h) * k)))
+      drawBitmap(rect(x + (w - pw) div 2, y + (picH - ph) div 2, pw, ph), pic)
+      y += picH + dp(14)
+    let secs = $(elapsed div 1000) & " s"
+    let sw = textWidth(secs)
+    text(x + w - sw, y, secs, mixColor(th.text, face, 0.4))
+    text(x, y, ellipsize(if busyLabel.len > 0: busyLabel else: tr("Working"), w - sw - dp(12), st), th.text, st)
+    y += lineH + dp(12)
+    let bar = rect(x, y, w, dp(10))
+    if busyFraction >= 0: progressFace(bar, clamp(busyFraction, 0.0, 1.0), showText = false)
+    else:
+      # (as far as nobody knows: a light crossing the track, as `busyBar`'s)
+      let track = rect(x, y + dp(3), w, dp(4))
+      let one = track.w div 3
+      let at = float(elapsed mod 1100) / 1100
+      roundRect(track, float(track.h) / 2, withAlpha(accentColor(), 40))
+      pushClip(track)
+      roundRect(rect(track.x - one + int(float(track.w + one) * at * at * (3 - 2 * at)), track.y, one, track.h),
+                float(track.h) / 2, accentColor())
+      popClip()
+    if canStop:
+      let label = tr("Cancel")
+      let cw = max(dp(76), labelWidth(label) + dp(28))
+      stop = rect(r.x + r.w - pad - cw, bar.y + bar.h + dp(14), cw, CtrlH)
+      buttonFace(stop, false)
+      drawLabel(stop.x + (cw - labelWidth(label)) div 2, stop.y + (stop.h - FontH) div 2, label, th.text))
+  cancel = stop
+  true
+
+when not defined(retroTiny): busyBoxDraws = busyInLook
 
 type SumReader = object
   t: string
@@ -8803,7 +8908,7 @@ proc dashedRoundFrame*(r: Rect; radius, width: float; c: Color; dash = 0) =
     fill(rect(r.x + r.w - wd, y, wd, e - y), c)
     y += 2 * dl
 
-var scrollStack: seq[tuple[id: Id; r: Rect; framed: bool]]
+var scrollStack: seq[tuple[id: Id; r: Rect; framed, fine, scrolls: bool]]
 var
   dlgClient: Rect      ## the dialog being drawn: its client area
   dlgTall: bool        ## ... scrolls
@@ -8820,7 +8925,8 @@ proc beginScroll*(height: int; key = ""; framed = true) =
     if glassLook(): endView(beginView(r, th.window)) else: fieldFrame(r)
   let inner = rect(r.x + 1, r.y + 1, r.w - 1 - barRoom(), r.h - 2)
   pushClip(inner)
-  scrollStack.add (id, r, framed)
+  scrollStack.add (id, r, framed, beginFine(0, scrollFine(id, st.scrollY)), st.aux != 0)
+  if st.aux != 0: inScroller(true)          # (taller than its place, as the last frame had it)
   ui.focusRect = rect(0, 0, 0, 0)
   beginClipped()
   pushFrame(rect(inner.x + Pad, inner.y + Pad - st.scrollY,
@@ -8831,10 +8937,14 @@ proc endScroll*() =
   ## into a widget out of view.
   let ch = popFrame() + 2 * Pad
   endClipped()
+  let (id, r, framed, fine, scrolls) = scrollStack.pop()
+  if fine: endFine()
+  if scrolls: inScroller(false)
   popClip()
-  let (id, r, framed) = scrollStack.pop()
   var st = state(id)
+  let fineWas = scrollFine(id, st.scrollY)
   let maxY = max(0, ch - (r.h - 2))
+  st.aux = ord(maxY > 0)
   var y = clamp(st.scrollY, 0, maxY)
   scrollWheel(id, y, maxY, r, 3 * ItemH)
   scrollPan(id, y, maxY, r)
@@ -8856,6 +8966,7 @@ proc endScroll*() =
   if y != st.scrollY:
     st.scrollY = y
     ui.redraw = true
+  elif scrollFine(id, y) != fineWas: ui.redraw = true
   state(id) = st
 
 template scrollPanel*(height: int; body: untyped) =
@@ -8866,6 +8977,7 @@ template scrollPanel*(height: int; body: untyped) =
   endScroll()
 
 var panelStack: seq[tuple[id: Id; inner: Rect; top, reveal: int; glide: bool; underX, mark: int]]
+var panelFine: seq[tuple[dy: int; on, scrolls: bool]]   # (0.99.59: ... and what `beginFine` was given, and said)
 var panelOffsets: seq[int]   # (beside `panelStack`: how far each one's content is scrolled, as drawn)
 var panelClips: seq[Rect]    # (... and the clip its content is drawn in, 0.99.3)
 
@@ -8908,6 +9020,8 @@ proc pullRefresh*(refreshing: bool): bool =
   let room = int(ps.off)
   if room <= dp(4) and not refreshing: return
   # the spinner in the room the pull opened, over the content's top
+  let fineWas = putFineBy(0)               # (0.99.59: in its place, whatever the rows under it do)
+  defer: discard putFineBy(fineWas)
   let d = dp(26)
   let cx = inner.x + inner.w div 2
   let cy = inner.y + max(d div 2 + dp(4), room div 2)
@@ -9126,6 +9240,10 @@ proc beginPanel*(height = -1; key = ""; plain = false; scrollBy = 0) =
   panelStack.add (id, inner, inner.y + Pad - y, -1, true, (if up > 0: glassBand.r.x else: -1), mark)
   panelOffsets.add y - pull
   panelClips.add clipRect()
+  # (0.99.59: between two units while it moves, or is pulled past its end)
+  let fineY = scrollFine(id, y) + (if id in panelPulls and pxScale > 1: int(round((float(panelPulls[id].off) - float(pull)) * float(pxScale))) else: 0)
+  panelFine.add (fineY, beginFine(0, fineY), over)
+  if over: inScroller(true)
   pushFrame(rect(inner.x + Pad, inner.y + Pad - y + pull,
                  inner.w - 2 * Pad - (if over and not overlayBars(): SbW else: 0), inner.h - 2 * Pad))
 
@@ -9134,12 +9252,16 @@ proc endPanel*() =
   var ch = popFrame() + 2 * Pad
   nodeEnd()
   endClipped()
+  let fine = panelFine.pop()
+  let went = fine.on and endFine()
+  if fine.scrolls: inScroller(false)
   popClip()
   let (id, inner, _, reveal, glide, underX, mark) = panelStack.pop()
   # (its content's commands noted: only scrolled by the next frame, its pixels are moved, 0.97)
   var flatC: Color
   let clip = panelClips.pop()
-  noteScrolled(inner, panelOffsets.pop(), mark, flatUnder(inner, flatC, mark, holes = true), clip)
+  noteScrolled(inner, panelOffsets.pop(), mark, flatUnder(inner, flatC, mark, holes = true), clip,
+               fineDy = if went: fine.dy else: 0)
   # (0.99.47: where it is cut at its top -- its edge's line, its bar, its thumb start there)
   var seen = inner
   if underX < 0:
@@ -9153,6 +9275,7 @@ proc endPanel*() =
     ui.floatTaken = true
   var st = state(id)
   let maxY = if ch - inner.h > dp(2): ch - inner.h else: 0
+  let fineWas = scrollFine(id, st.scrollY)
   var y = clamp(st.scrollY, 0, maxY)
   if reveal >= 0:
     let goal = clamp(reveal, 0, maxY)
@@ -9199,6 +9322,7 @@ proc endPanel*() =
     st.scrollY = y
     st.aux = over
     ui.redraw = true
+  elif scrollFine(id, y) != fineWas: ui.redraw = true
   state(id) = st
 
 proc panelScrollBy*(dy: int) =
@@ -12267,6 +12391,9 @@ var captionPic: tuple[bmp: Bitmap; size, source: int]
 proc captionPicture(want: int): Bitmap =
   ## (the app's icon for a title bar `want` device pixels high: the window
   ## icon's picture of that size, or the next larger)
+  if windowIcon.len < 3 and windowIconLater.read != nil:
+    windowIcon = windowIconLater.read(windowIconLater.png, [16, 24, 32, 48, 64, 128])
+    windowIconLater = default(typeof(windowIconLater))
   if windowIcon.len < 3: return nil
   if captionPic.bmp != nil and captionPic.size == want and captionPic.source == windowIcon.len:
     return captionPic.bmp

@@ -14,7 +14,7 @@
 ##
 ## | | Linux | Windows | macOS |
 ## |---|---|---|---|
-## | `registerFileTypes` | ✓ a desktop entry, xdg-mime | ✓ the user's classes | – (the bundle's Info.plist) |
+## | `registerFileTypes` | ✓ a desktop entry, xdg-mime | ✓ the user's classes | – (`retrokit mac --opens`) |
 ## | `openedFiles` | ✓ | ✓ | ✓ the Finder's too |
 ## | `addRecentFile` | ✓ recently-used.xbel | ✓ Recent items | ✓ the app's Open Recent |
 ## | `setDockMenu` | ✓ the launcher's actions | ✓ the jump list's tasks | ✓ the Dock's menu |
@@ -23,6 +23,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, osproc, times]
+import wholefile
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/[target, services]
 when defined(linux) and not androidApp: import std/uri
@@ -62,8 +63,9 @@ proc registerFileTypes*(exts: openArray[string]; description: string; icon = "")
   ## Makes this program the one the system opens files ending in `exts` with ("rdoc", no dot):
   ## the file manager shows them as `description` and a double click opens them in it (they
   ## come as `openedFiles`). Linux: a desktop entry, a type of the user's own, xdg-mime; Windows:
-  ## the user's classes in the registry. Once, at the first start, is enough. (macOS says it in
-  ## the app's bundle; phones: `retroapk --opens`.)
+  ## the user's classes in the registry. Once, at the first start, is enough. (An app from a
+  ## package has it said there: `retrokit linux`, `msix`, `mac` and `web`, `retroapk`, `retroios`, each with
+  ## `--opens:TYPES`.)
   let exe = getAppFilename()
   when defined(windows):
     let prog = "Retro." & exe.splitFile.name & "." & (if exts.len > 0: exts[0] else: "file")
@@ -152,7 +154,7 @@ proc addRecentFile*(path: string; most = 10) =
     if f != p and l.len < most: l.add f
   try:
     createDir(recentPath().parentDir)
-    writeFile(recentPath(), l.join("\n") & "\n")
+    writeWhole(recentPath(), l.join("\n") & "\n")
   except CatchableError: discard
   when defined(windows):
     shAddToRecentDocs(3, newWideCString(p))          # SHARD_PATHW

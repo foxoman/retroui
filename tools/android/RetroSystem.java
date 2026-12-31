@@ -144,6 +144,11 @@ public class RetroSystem {
     return "1";
   }
 
+  /** (0.99.59) Files, a path a line, with words beside them. */
+  public static String shareFiles(Activity a, String title, String text, String paths) {
+    return a instanceof RetroActivity && ((RetroActivity) a).shareFiles(paths.split("\n"), title, text) ? "1" : "0";
+  }
+
   // ---- a tap felt ----
   /** 0 a tap, 1 a heavier one, 2 success, 3 warning, 4 error, 5 a selection. */
   public static String haptic(final Activity a, final int kind) {

@@ -28,6 +28,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/strutils
+import threadstart
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 const posixDesktop = not (androidApp or defined(ios) or defined(wasm) or defined(js) or
@@ -225,7 +226,7 @@ when compileOption("threads") and not defined(js) and not defined(wasm):
     asks: Channel[(string, string, seq[string], string, bool)]
     done: Channel[(string, AdminRun)]
     worker: Thread[void]
-    opened = false
+    opened, workerUp = false
     waiting: Table[string, bool]
     came: Table[string, AdminRun]
 
@@ -257,7 +258,8 @@ proc ask(key, exe: string; args: openArray[string]; why: string; root: bool): Ad
       asks.roomFor(8)
       done.roomFor(8)
       opened = true
-      createThread(worker, work)
+    if not workerUp: workerUp = startThread(worker, work)
+    if not workerUp: return AdminRun(state: adFailed, output: "The system gives no thread now.")
     while true:
       let (got, d) = done.tryRecv()
       if not got: break

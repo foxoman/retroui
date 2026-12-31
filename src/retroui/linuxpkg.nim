@@ -8,12 +8,13 @@
 ## The packages put the program at /usr/bin/<id>, its menu entry at
 ## /usr/share/applications/<id>.desktop and its icon at
 ## /usr/share/icons/hicolor/256x256/apps/<id>.png; install.sh the same under
-## ~/.local.
+## ~/.local. An app that asks its owner (`askUnlock`, 0.99.59) has its polkit action beside them, in
+## the packages alone: a program installed for one user cannot put one, and uses its own password.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, times]
-import codec, sha2
+import codec, sha2, opentypes
 
 type
   LinuxApp* = object
@@ -31,6 +32,8 @@ type
     arch*: string           ## "x86_64" or "aarch64" ("": this machine's)
     program*: string        ## the program's file (or an AppImage)
     icon*: string           ## a PNG, 256 pixels square at best ("": none)
+    opens*: seq[OpenKind]   ## (0.99.59) the kinds of file it opens (`openKinds`)
+    files*: seq[(string, string)]  ## (0.99.59) the files it brings: path, bytes -- /usr/share/<id>/files (`mapAsset`)
 
   PkgFile = tuple[path: string; mode: int; data: string]
     ## (a file of a package: where it goes, without the first "/")
@@ -50,13 +53,46 @@ proc desktopEntry*(a: LinuxApp; exec: string): string =
   ## The menu entry (`exec`: the command it starts).
   "[Desktop Entry]\nType=Application\nName=" & a.name & "\nComment=" & a.summary &
     "\nExec=" & exec & " %F\nIcon=" & a.id & "\nTerminal=false\nCategories=" &
-    (if a.categories.len > 0: a.categories else: "Utility;") & "\nStartupWMClass=" & a.id & "\n"
+    (if a.categories.len > 0: a.categories else: "Utility;") & "\nStartupWMClass=" & a.id & "\n" &
+    a.opens.desktopMimes
+
+proc asksOwner*(a: LinuxApp): bool = "org.freedesktop.PolicyKit1.Authority" in readFile(a.program)
+  ## (0.99.59) The app asks its owner (`askUnlock`): its packages carry `policyOf` then.
+
+proc policyOf*(a: LinuxApp): string =
+  ## (0.99.59) What `askUnlock` asks for on Linux, told to polkit -- the part of the desktop that asks
+  ## the user for their password or fingerprint --: `org.retroui.<id>.unlock`, asked every time.
+  # (polkit loses what stands before an "&amp;" in a text: said in words)
+  proc x(s: string): string = s.multiReplace((" & ", " and "), ("&", " and "), ("<", ""), (">", ""))
+  """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>$1</vendor>
+  <action id="org.retroui.$2.unlock">
+    <description>Confirm it is you in $1</description>
+    <message>$1 asks you to confirm that it is you</message>
+    <icon_name>$2</icon_name>
+    <defaults>
+      <allow_any>auth_self</allow_any>
+      <allow_inactive>auth_self</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+  </action>
+</policyconfig>
+""" % [x(a.name), a.id]
+
+proc policyFile(a: LinuxApp): string = "org.retroui." & a.id & ".policy"
 
 proc filesOf(a: LinuxApp): seq[PkgFile] =
   result.add ("usr/bin/" & a.id, 0o755, readFile(a.program))
   result.add ("usr/share/applications/" & a.id & ".desktop", 0o644, a.desktopEntry(a.id))
   if a.icon.len > 0:
     result.add ("usr/share/icons/hicolor/256x256/apps/" & a.id & ".png", 0o644, readFile(a.icon))
+  if a.asksOwner: result.add ("usr/share/polkit-1/actions/" & a.policyFile, 0o644, a.policyOf)
+  let own = a.opens.mimePackage(a.name)
+  if own.len > 0: result.add ("usr/share/mime/packages/" & a.id & ".xml", 0o644, own)
+  for (p, data) in a.files: result.add ("usr/share/" & a.id & "/files/" & p, 0o644, data)
 
 # ---- tar, gzip, ar --------------------------------------------------------------------------
 
@@ -69,7 +105,13 @@ proc tarEntry(name: string; mode: int; data: string; dir = false; mtime: int64):
   for i in 0 ..< h.len: h[i] = '\0'
   proc put(at: int; s: string) =
     for i, c in s: h[at + i] = c
-  put(0, name[0 ..< min(name.len, 99)])
+  # (a longer name in two: its folders in the field for them)
+  var cut = 0
+  if name.len > 99:
+    cut = name.find('/', name.len - 100) + 1
+    if cut == 0 or cut > 155: raise newException(ValueError, "too long a name for a tar: " & name)
+    put(345, name[0 ..< cut - 1])
+  put(0, name[cut .. ^1])
   put(100, octal(mode, 8))
   put(108, octal(0, 8))
   put(116, octal(0, 8))
@@ -268,14 +310,20 @@ proc installScript*(a: LinuxApp): string =
   ## install.sh: the app in the user's own folders (no administrator);
   ## `--uninstall` takes it away (the app's data stays).
   let icon = if a.icon.len > 0: a.id & ".png" else: ""
+  let own = a.opens.mimePackage(a.name).len > 0
+  let mime = "command -v update-mime-database >/dev/null 2>&1 && update-mime-database \"$mime\" 2>/dev/null || true\n"
   "#!/bin/sh\n# " & a.name & " " & a.version & ": installed for this user, no administrator needed.\n" &
     "#   sh install.sh               install (or update)\n" &
     "#   sh install.sh --uninstall   take it away (its data stays)\nset -e\n" &
     "here=$(cd \"$(dirname \"$0\")\" && pwd)\n" &
     "bin=\"$HOME/.local/bin\"; apps=\"${XDG_DATA_HOME:-$HOME/.local/share}/applications\"\n" &
     "icons=\"${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps\"\n" &
+    (if own: "mime=\"${XDG_DATA_HOME:-$HOME/.local/share}/mime\"\n" else: "") &
+    (if a.files.len > 0: "files=\"$HOME/.local/share/" & a.id & "/files\"\n" else: "") &
     "if [ \"${1:-}\" = \"--uninstall\" ]; then\n" &
     "  rm -f \"$bin/" & a.id & "\" \"$apps/" & a.id & ".desktop\" \"$icons/" & a.id & ".png\"\n" &
+    (if own: "  rm -f \"$mime/packages/" & a.id & ".xml\"\n  " & mime else: "") &
+    (if a.files.len > 0: "  rm -rf \"$files\"\n" else: "") &
     "  echo \"" & a.name & " is uninstalled.\"; exit 0\nfi\n" &
     "mkdir -p \"$bin\" \"$apps\" \"$icons\"\n" &
     "cp \"$here/" & a.id & "\" \"$bin/" & a.id & ".new\" && chmod 755 \"$bin/" & a.id & ".new\" && " &
@@ -283,6 +331,8 @@ proc installScript*(a: LinuxApp): string =
     (if icon.len > 0: "cp \"$here/" & icon & "\" \"$icons/" & icon & "\"\n" else: "") &
     "sed \"s|^Exec=" & a.id & "|Exec=$bin/" & a.id & "|\" \"$here/" & a.id & ".desktop\" > \"$apps/" &
       a.id & ".desktop\"\n" &
+    (if a.files.len > 0: "rm -rf \"$files\"; mkdir -p \"$files\"; cp -R \"$here/files/.\" \"$files/\"\n" else: "") &
+    (if own: "mkdir -p \"$mime/packages\"; cp \"$here/" & a.id & ".xml\" \"$mime/packages/\"\n" & mime else: "") &
     "command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database \"$apps\" 2>/dev/null || true\n" &
     "echo \"" & a.name & " " & a.version & " is installed: $bin/" & a.id & " (and in the menu).\"\n"
 
@@ -294,6 +344,10 @@ proc tarballOf*(a: LinuxApp; mtime = getTime().toUnix): string =
     (top & "/" & a.id & ".desktop", 0o644, a.desktopEntry(a.id)),
     (top & "/install.sh", 0o755, a.installScript)]
   if a.icon.len > 0: files.add (top & "/" & a.id & ".png", 0o644, readFile(a.icon))
+  if a.asksOwner: files.add (top & "/" & a.policyFile, 0o644, a.policyOf)      # (the PKGBUILD's)
+  let own = a.opens.mimePackage(a.name)
+  if own.len > 0: files.add (top & "/" & a.id & ".xml", 0o644, own)
+  for (p, data) in a.files: files.add (top & "/files/" & p, 0o644, data)
   gzipOf(tarOf(files, [top], mtime), mtime)
 
 proc pkgbuildOf*(a: LinuxApp; tarball, tarballSha256: string): string =
@@ -306,7 +360,13 @@ proc pkgbuildOf*(a: LinuxApp; tarball, tarballSha256: string): string =
     "  install -Dm755 " & a.id & " \"$pkgdir/usr/bin/" & a.id & "\"\n" &
     "  install -Dm644 " & a.id & ".desktop \"$pkgdir/usr/share/applications/" & a.id & ".desktop\"\n" &
     (if a.icon.len > 0: "  install -Dm644 " & a.id & ".png \"$pkgdir/usr/share/icons/hicolor/256x256/apps/" &
-                        a.id & ".png\"\n" else: "") & "}\n"
+                        a.id & ".png\"\n" else: "") &
+    (if a.asksOwner: "  install -Dm644 " & a.policyFile & " \"$pkgdir/usr/share/polkit-1/actions/" &
+                     a.policyFile & "\"\n" else: "") &
+    (if a.opens.mimePackage(a.name).len > 0: "  install -Dm644 " & a.id & ".xml \"$pkgdir/usr/share/mime/packages/" &
+                                             a.id & ".xml\"\n" else: "") &
+    (if a.files.len > 0: "  mkdir -p \"$pkgdir/usr/share/" & a.id & "\"\n  cp -R files \"$pkgdir/usr/share/" & a.id & "/\"\n"
+     else: "") & "}\n"
 
 proc makeLinuxPackages*(a: LinuxApp; outDir: string): seq[string] =
   ## Every package of `a` in `outDir`: the .deb, the .rpm, the .tar.gz with

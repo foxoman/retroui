@@ -46,6 +46,7 @@ else:
   import std/[net, strutils, xmlparser, xmltree, base64, os, json, times, typedthreads, random, locks]
   from std/posix import poll, TPollfd, POLLIN
 import http
+import threadstart
 
 when defined(android) and defined(ssl):
   # (bionic has glob() only from Android 9, and std/net looks for the
@@ -119,6 +120,7 @@ var
 
 when not defined(wasm) or compileOption("threads"):
   var worker: Thread[Config]
+  var workerUp = false
 
 proc bareJid*(jid: string): string =
   ## "me@yax.im/Retro" -> "me@yax.im".
@@ -733,8 +735,12 @@ proc xmppStart*(jid, password: string; host = ""; port = 0; insecure = false;
       inbox.add XmppEvent(kind: xeError, text: "chat in a web page needs threads (retrokit web --threads)")
       inbox.add XmppEvent(kind: xeOffline, text: "no threads")
   else:
-    createThread(worker, runWorker, Config(jid: jid, password: password, host: host, port: port,
+    workerUp = startThread(worker, runWorker, Config(jid: jid, password: password, host: host, port: port,
                  insecure: insecure, register: register, resource: resource, show: show, status: status))
+    if not workerUp:
+      withLock lock:
+        inbox.add XmppEvent(kind: xeError, text: "the system gives no thread for the chat")
+        inbox.add XmppEvent(kind: xeOffline, text: "no thread")
 
 proc xmppEvents*(): seq[XmppEvent] =
   ## What came since the last call (call it every frame).
@@ -748,7 +754,8 @@ proc xmppEvents*(): seq[XmppEvent] =
     result.add e
     if e.kind == xeOffline:
       running = false
-      when not defined(wasm) or compileOption("threads"): joinThread(worker)
+      when not defined(wasm) or compileOption("threads"):
+        if workerUp: joinThread(worker)
       return
 
 proc xmppSend*(xml: string) =

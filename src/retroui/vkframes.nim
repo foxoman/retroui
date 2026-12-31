@@ -1155,10 +1155,10 @@ proc vgStart(kind: string; a, b: pointer; w, h: int): bool =
   gWindowed = kind.len > 0
   if gWindowed and not vk.swapchainOk: return glFail("the device shows no windows")
   if not loadGlFns(): return false
-  var props: array[1024, byte]
-  vk.f.getPhysicalDeviceProperties(vk.phys, addr props[0])
-  gMaxTex = clamp(int(cast[ptr uint32](addr props[296 + 4])[]), 1024, 16384)
-  gUboAlign = max(16, int(cast[ptr uint64](addr props[296 + 320])[]))
+  var props: VkDeviceFacts
+  vk.f.getPhysicalDeviceProperties(vk.phys, addr props)
+  gMaxTex = int(clamp(props.limits.maxImageDimension2D, 1024'u32, 16384'u32))
+  gUboAlign = int(clamp(props.limits.minUniformBufferOffsetAlignment, 16'u64, 65536'u64))
   if not gSlotsMade:
     # (made once, 0.99.3: a start after a stop -- the CPU drew a while -- keeps them, its slots
     # idle; made again they were a render pass, pools, fences and rings more each time)
@@ -1398,7 +1398,7 @@ proc vulkanSuboptimalKept*(): int = gSuboptimalKept
 
 proc vulkanIncremental*(): bool = vk.incremental
   ## (0.99.25) Vulkan tells the system what changed with each frame it shows
-  ## (VK_KHR_incremental_present: the device has it and `setVulkanIncremental` left it on).
+  ## (VK_KHR_incremental_present: the device has it and `setVulkanIncremental` left it on; 0.99.59: not on Android).
 
 proc vulkanRendererOn*(): bool = gStarted and not gLost
   ## (0.99.2) Frames are drawn by Vulkan.

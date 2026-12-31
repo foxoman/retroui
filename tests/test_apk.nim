@@ -289,6 +289,14 @@ doAssert fileRef.pbOne(1) == IconPath and fileRef.pbInt(2) == 1, "a PNG file"
 let bc = bundleConfig().toStr
 doAssert bc.pbOne(1).pbOne(2).len > 0, "the bundletool version"
 doAssert bc.pbOne(2).pbOne(2).pbInt(1) == 1, "native libraries uncompressed"
+# (--store: the assets kept as they are, in an APK and in what bundletool makes of a bundle)
+for (file, pattern, want) in [("assets/emoji-3d.pack", "*.pack", true), ("assets/sets/a.pack", "*.pack", true),
+                              ("assets/sets/a.pack", "sets/*.pack", true), ("assets/sets/b/a.pack", "sets/*.pack", false),
+                              ("assets/a.pack", "assets/a.pac?", true), ("assets/a.packs", "*.pack", false),
+                              ("lib/x86_64/a.pack", "*.pack", false), ("assets/notes.txt", "*.pack", false)]:
+  doAssert file.isStored([pattern]) == want, file & " and " & pattern
+let globs = bundleConfig(["*.pack", "sets/*.bin"]).toStr.pbOne(3)
+doAssert "assets/*.pack" in globs and "assets/**/*.pack" in globs and "assets/sets/*.bin" in globs, "the bundle's"
 
 # a whole bundle, signed: jarsigner and bundletool check it when they are here
 block:

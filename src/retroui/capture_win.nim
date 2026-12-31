@@ -6,6 +6,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/dynlib
+import wholefile
 import wincom
 
 const
@@ -86,6 +87,9 @@ proc sysCameras(): seq[CameraInfo] =
     d.release()
 
 type
+  MfKnob = object
+    there, asked, auto: bool
+    lo, hi, step, normal, want: int32
   MfShared = object
     ## (the camera's thread and the app's)
     lock: Lock
@@ -93,9 +97,28 @@ type
     w, h: int
     fresh, stop, failed, started: bool
     link: string
+    # (0.99.59: IAMCameraControl's numbers of the zoom and the exposure, asked as it starts, and what is wanted
+    # of them -- set by the camera's own thread between two pictures)
+    zoom, exposure: MfKnob
   MfCam = ref object of RootObj
     sh: ptr MfShared
     thread: Thread[ptr MfShared]
+
+const
+  IidCameraControl = guid"c6e13370-30ac-11d0-a18c-00a0c9118956"
+  KnobZoom = 3'i32            # (CameraControl_Zoom, _Exposure: strmif.h's)
+  KnobExposure = 4'i32
+
+proc askKnob(ctl: Com; what: int32): MfKnob =
+  var flags = 0'i32
+  result.there = succeeded(ctl.call(3, proc (this: Com; what: int32; lo, hi, step, normal, flags: ptr int32): HRESULT
+    {.stdcall, gcsafe.})(ctl, what, addr result.lo, addr result.hi, addr result.step, addr result.normal, addr flags)) and
+    result.hi > result.lo and (flags and 2) != 0           # (it can be set by hand)
+  result.step = max(1, result.step)
+
+proc turnKnob(ctl: Com; what: int32; k: MfKnob) =
+  discard ctl.call(4, proc (this: Com; what, value, flags: int32): HRESULT {.stdcall, gcsafe.})(
+    ctl, what, k.want, if k.auto: 1 else: 2)
 
 proc cameraLoop(sh: ptr MfShared) {.thread.} =
   {.cast(gcsafe).}:
@@ -142,12 +165,23 @@ proc cameraLoop(sh: ptr MfShared) {.thread.} =
       withLock sh.lock: sh.failed = true
       if source != nil: source.release()
       return
+    var ctl: Com
+    if source.queryInterface(IidCameraControl, ctl):
+      let (z, e) = (ctl.askKnob(KnobZoom), ctl.askKnob(KnobExposure))
+      withLock sh.lock: (sh.zoom, sh.exposure) = (z, e)
     withLock sh.lock: sh.started = true
     if stride == 0: stride = sh.w * 4
     while true:
       var stop: bool
-      withLock sh.lock: stop = sh.stop
+      var zoom, exposure: MfKnob
+      withLock sh.lock:
+        stop = sh.stop
+        (zoom, exposure) = (sh.zoom, sh.exposure)
+        sh.zoom.asked = false
+        sh.exposure.asked = false
       if stop: break
+      if ctl != nil and zoom.asked: ctl.turnKnob(KnobZoom, zoom)
+      if ctl != nil and exposure.asked: ctl.turnKnob(KnobExposure, exposure)
       var actual, flags: uint32
       var ts: int64
       var sample: Com
@@ -180,6 +214,7 @@ proc cameraLoop(sh: ptr MfShared) {.thread.} =
           discard buf.call(4, proc (this: Com): HRESULT {.stdcall, gcsafe.})(buf)
         buf.release()
       sample.release()
+    ctl.release()
     reader.release()
     discard source.call(12, proc (this: Com): HRESULT {.stdcall, gcsafe.})(source)   # Shutdown
     source.release()
@@ -194,8 +229,8 @@ proc sysOpen(c: CamState) =
   let m = MfCam(sh: cast[ptr MfShared](allocShared0(sizeof(MfShared))))
   initLock m.sh.lock
   m.sh.link = c.camera
-  c.sys = m
-  createThread(m.thread, cameraLoop, m.sh)
+  if startThread(m.thread, cameraLoop, m.sh): c.sys = m
+  else: c.error = "The camera does not start."
 
 proc sysTake(c: CamState): bool =
   if c.sys == nil: return false
@@ -210,6 +245,44 @@ proc sysTake(c: CamState): bool =
         copyMem(addr c.frame.px[0], addr m.sh.px[0], m.sh.px.len * 4)
         c.frame.changed()
         result = true
+
+proc sysCaps(c: CamState): CameraCaps =
+  result.zoomMin = 1
+  result.zoomMax = 1
+  if c.sys == nil: return
+  let m = MfCam(c.sys)
+  withLock m.sh.lock:
+    let (z, e) = (m.sh.zoom, m.sh.exposure)
+    if z.there and z.lo > 0: result.zoomMax = z.hi / z.lo             # (its least is no zoom)
+    if e.there:
+      # (a power of two of a second: one more is one EV)
+      result.exposureMin = clamp(float(e.lo - e.normal), -4.0, 0.0)
+      result.exposureMax = clamp(float(e.hi - e.normal), 0.0, 4.0)
+      result.exposureStep = float(e.step)
+
+proc sysSet(c: CamState; what, value: string): bool =
+  if c.sys == nil: return false
+  let m = MfCam(c.sys)
+  let v = (try: parseFloat(value) except ValueError: return false)
+  withLock m.sh.lock:
+    case what
+    of "zoom":
+      if m.sh.zoom.there and m.sh.zoom.lo > 0:
+        let k = m.sh.zoom
+        m.sh.zoom.want = clamp(k.lo + int32(round((v * float(k.lo) - float(k.lo)) / float(k.step))) * k.step, k.lo, k.hi)
+        m.sh.zoom.asked = true
+        result = true
+    of "exposure":
+      if m.sh.exposure.there:
+        let k = m.sh.exposure
+        m.sh.exposure.want = clamp(k.normal + int32(round(v)), k.lo, k.hi)
+        m.sh.exposure.auto = v == 0
+        m.sh.exposure.asked = true
+        result = true
+    else: discard
+
+proc sysStill(c: CamState; path: string): bool = false
+proc sysStillDone(c: CamState): string = ""
 
 proc sysClose(c: CamState) =
   if c.sys == nil: return
@@ -293,6 +366,7 @@ proc recordLoop(r: ptr Recorder) {.thread.} =
       sleep(20)
     withLock r.lock: r.running = false
 
+proc sysRecordStop(): int
 proc sysRecordStart(path: string): bool =
   if not waveIn(): return false
   winRec = cast[ptr WinRec](allocShared0(sizeof(WinRec)))
@@ -314,13 +388,14 @@ proc sysRecordStart(path: string): bool =
   rec.running = true
   rec.started = epochTime()
   discard wiStart(winRec.h)
-  createThread(recThread, recordLoop, rec)
-  true
+  recThreaded = startThread(recThread, recordLoop, rec)
+  if not recThreaded: discard sysRecordStop()
+  recThreaded
 
 proc sysRecordStop(): int =
   if rec == nil: return 0
   withLock rec.lock: rec.stopAsked = true
-  joinThread(recThread)
+  if recThreaded: joinThread(recThread)
   discard wiStop(winRec.h)
   discard wiReset(winRec.h)
   for i in 0 ..< WiBuffers:
@@ -330,7 +405,7 @@ proc sysRecordStop(): int =
   winRec = nil
   let bytes = rec.pcm.len
   result = bytes * 1000 div (2 * rec.channels * rec.rate)
-  try: writeFile(rec.path, wavHeader(rec.rate, rec.channels, bytes) & rec.pcm)
+  try: writeWhole(rec.path, wavHeader(rec.rate, rec.channels, bytes) & rec.pcm)
   except IOError, OSError: result = -1
   deinitLock rec.lock
   `=destroy`(rec[])

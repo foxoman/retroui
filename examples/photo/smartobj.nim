@@ -199,7 +199,7 @@ proc editSmartContents(d: Doc; L: Layer) =
   if L.smart.file.len > 0:
     try:
       let tmp = getTempDir() / "retro-photo-contents.rpd"
-      writeFile(tmp, L.smart.file)
+      writeWhole(tmp, L.smart.file)
       child = loadRpd(tmp)
       removeFile(tmp)
     except CatchableError: child = nil
@@ -298,7 +298,7 @@ proc smartFiles() =
       try:
         let b = newBitmap(d.current.smart.w, d.current.smart.h)
         b.px = d.current.smart.src.px
-        writeFile(p, encodePng(b))
+        writeWhole(p, encodePng(b))
         status = "Saved " & p.extractFilename
       except CatchableError:
         status = "Could not save " & p.extractFilename

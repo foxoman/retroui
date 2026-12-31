@@ -12,6 +12,7 @@
 ##   let fn = f.filterFn([64, 0, 0, 0, 0, 0, 0, 0])
 
 import std/[math, strutils, json, os]
+import wholefile
 import gfx, photofx, parallel, peres
 
 type
@@ -509,7 +510,7 @@ proc savePlugin*(f: FactoryFilter; dir: string): string =
     if ch.isAlphaNumeric or ch in {' ', '-', '_'}: base.add ch
   if base.strip.len == 0: base = "filter"
   result = dir / base.strip & pluginExt
-  writeFile(result, pretty(f.toJson))
+  writeWhole(result, pretty(f.toJson))
 
 proc readFactoryFile*(data: string; name = "Untitled"): FactoryFilter
 

@@ -514,6 +514,8 @@ proc iccFromPng*(data: string): string =
 
 proc iccFromTiff*(data: string): string =
   ## The profile in a TIFF's first directory (tag 34675).
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   if data.len < 8: return
   let le = data[0] == 'I'
   proc r16(at: int): int =

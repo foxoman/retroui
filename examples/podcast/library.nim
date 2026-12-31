@@ -59,9 +59,7 @@ proc load*(): Library =
 proc save*(lib: Library) =
   try:
     createDir(folder())
-    let tmp = folder() / "library.json.part"
-    writeFile(tmp, $lib.toJson)
-    moveFile(tmp, folder() / "library.json")
+    writeWhole(folder() / "library.json", $lib.toJson)
   except CatchableError:
     discard
 

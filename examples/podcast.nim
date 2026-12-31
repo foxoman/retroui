@@ -157,7 +157,7 @@ proc artOf(url: string): string =
       let r = httpRequest("GET", url, timeoutSec = 30)
       if r.ok and r.body.len > 0:
         createDir(f.parentDir)
-        writeFile(f, r.body)
+        writeWhole(f, r.body)
       f)
   ""
 
@@ -740,7 +740,7 @@ when isMainModule and not declared(podcastUnderTest):
       var links: seq[FeedLink]
       for s in lib.shows: links.add (s.title, s.url)
       try:
-        writeFile(opmlPath, toOpml(links, "Retro Podcast"))
+        writeWhole(opmlPath, toOpml(links, "Retro Podcast"))
         status = "Exported " & $links.len & " shows to " & opmlPath.extractFilename
       except IOError: status = "Could not write " & opmlPath
     dialog(settingsOpen, "Settings", 460):

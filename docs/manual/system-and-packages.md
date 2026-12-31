@@ -127,13 +127,15 @@ app "Shop", 420, 300:
 
 | | Linux | Windows | macOS | Android | iOS | Web |
 |---|---|---|---|---|---|---|
-| `notify`, `setBadge` | ✓ | ✓ | ✓ | ✓ | – | ✓ |
-| `share` | – | – | ✓ | ✓ | ✓ | ✓ |
-| `location` | – | – | ✓ | ✓ | ✓ | ✓ |
+| `notify`, its buttons, `setBadge` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `share` | ✓ the kit's sheet | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `location` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `speak` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `haptic`, `vibrate` | – | – | ✓ | ✓ | ✓ | ✓ |
 | `setOpenAtLogin` | ✓ | ✓ | ✓ | – | – | – |
 | `requestAttention` | ✓ | ✓ | ✓ | – | – | ✓ |
+| `iconProgress` | ✓ | ✓ | ✓ | – | – | ✓ |
+| time zones | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | camera, microphone, media keys, secrets, signing in | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
 The Gallery's System page tries each one. A notification's buttons may act
@@ -164,15 +166,16 @@ app "Shop", 420, 300:
   if button("&Buy Pro"): storeBuy("pro")    # Play Billing or StoreKit
 ```
 
-| | Linux | Windows | macOS | Android | iOS |
-|---|---|---|---|---|---|
-| `takeLink` (`registerLinks`; `retroapk --links`, `retroios --links`, `RETRO_LINKS`) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `singleInstance`, `bringForward` | ✓ (X11) | ✓ | ✓ | – | – |
-| `askUnlock` | – | – | ✓ | ✓ | ✓ |
-| `motion`, `shaken`, `glassTilt` | – | – | – | ✓ | ✓ |
-| `pictureInPicture` (`retroapk --pip`) | – | – | – | ✓ | – |
-| Drag and drop with other apps | ✓ (X11) | ✓ | ✓ | ✓ (`dragToApps`, `droppedFromApps`) | – |
-| `storeStart`, `storeBuy`... | – | – | – | ✓ (Play Billing, brought with `--java`) | ✓ (StoreKit) |
+| | Linux | Windows | macOS | Android | iOS | Web |
+|---|---|---|---|---|---|---|
+| `takeLink` (`registerLinks`; `retroapk --links`, `retroios --links`, `RETRO_LINKS`) | ✓ | ✓ | ✓ | ✓ | ✓ | – |
+| `singleInstance`, `bringForward` | ✓ | ✓ | ✓ | – | – | – |
+| `askUnlock` | ✓ from its package | ✓ | ✓ | ✓ | ✓ | ✓ https |
+| `motion`, `shaken`, `glassTilt` | ✓ with the sensor | ✓ with the sensor | – | ✓ | ✓ | ✓ a phone |
+| `startSensor`, `sensor` (`retroui/hardware`) | ✓ | ✓ | – | ✓ | ✓ | – |
+| `pictureInPicture` (`retroapk --pip`) | ✓ (X11) | ✓ | ✓ | ✓ | ✓ | ✓ but Firefox |
+| Drag and drop with other apps | ✓ | ✓ | ✓ | ✓ (`dragToApps`, `droppedFromApps`) | ✓ | files in |
+| `storeStart`, `storeBuy`... | – | – | – | ✓ (Play Billing, brought with `--java`) | ✓ (StoreKit) | – |
 
 On a desktop a drag of the kit's with files (`startDrag(..., files = ...)`,
 `fileDragSource`) goes on out of the window by itself, and what other apps

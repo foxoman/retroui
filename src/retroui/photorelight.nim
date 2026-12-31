@@ -61,6 +61,7 @@ proc relight*(lights: seq[RelightLight]; ambient = 0.5; depth: seq[uint8] = @[];
   ## own light). `depth` (`depthW` x `depthH`, 0 near .. 255 far; empty: a flat picture) makes
   ## its relief, `relief` 0..3 times as deep.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let w = src.w
     let h = src.h
     result = newImgUninit(w, h)

@@ -505,7 +505,7 @@ proc listValues(v: var TableView; cols: seq[Column]; rows: int; cell: proc (row,
   for r in 0 ..< rows:
     if v.without.len > 0 and not v.isShown(r, cell, but = v.menuCol): continue
     inc n.mgetOrPut(cell(r, v.menuCol), 0)
-  let q = foldedText(v.search)
+  let q = foldedText(withWord(v.search))
   v.values.setLen(0)
   for s, k in n:
     if q.len == 0 or foldedHas(s, q): v.values.add (s, k)
@@ -559,7 +559,7 @@ proc columnMenu(v: var TableView; cols: seq[Column]; rows: int; cell: proc (row,
           if v.ticked[i] != (s.text notin gone): v.leaveOut(c, s.text, not v.ticked[i])
       row([-1, -1]):
         if button("All"):
-          if v.search.len == 0: v.showAll(c)
+          if withWord(v.search).len == 0: v.showAll(c)
           else:
             for s in v.values: v.leaveOut(c, s.text, false)
         if button("None"):

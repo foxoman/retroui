@@ -334,6 +334,9 @@ proc boxBlur*(radius: int): FilterFn =
 proc shapeBlurImg*(src: Img; radius: int; shape: seq[uint8]; side: int): Img =
   ## Each pixel the mean of a shape round it: `shape` (`side` x `side`, any
   ## size: it is stretched) `2 * radius + 1` across.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let src {.cursor.} = src
+  let shape {.cursor.} = shape
   proc make(r: float): KernelRuns =
     let m = max(1, 2 * int(round(r)) + 1)
     var k = newSeq[uint8](m * m)

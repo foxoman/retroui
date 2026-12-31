@@ -15,6 +15,7 @@
 ## thread, the pool being the first's.
 
 import std/[locks, atomics]
+import threadstart
 import busy, codec
 {.used.}   # (0.99.52: imported by a tool for what it sets as it starts: `codec.compressPieces`)
 when compileOption("threads"):
@@ -113,9 +114,7 @@ proc start() =
   initCond(wake)
   initCond(doneCond)
   when compileOption("threads"):
-    let n = threadCount() - 1
-    workers.setLen(n)
-    for i in 0 ..< n: createThread(workers[i], work)
+    discard startThreads(workers, threadCount() - 1, work)
 
 proc runAlone*() =
   ## This thread (one of its own: saving in the background) does its

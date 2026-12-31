@@ -467,7 +467,7 @@ What 0.99.18 adds (from Dial 2.15, Ramsa TV 2.9.2, Now Playing 2.7.1 and the kit
 | whether the screen's rate was the system's or a guess | `refreshTold()`; set `systemRefreshHz` where your system says it (Android: the kit does) |
 | a shape changing every frame sent whole to the GPU (a device that draws strips wrong) | `setGpuStrips(false)` before the app starts (0.99.24) |
 | OpenGL's programs compiled at every start, none kept | `setGlPrograms(false)` (0.99.24) |
-| Vulkan not telling the system what changed | `setVulkanIncremental(false)` (0.99.24) |
+| Vulkan not telling the system what changed | `setVulkanIncremental(false)` (0.99.24; on Android it never does, 0.99.59) |
 | Vulkan's window images upright, the system turning each frame | `setVulkanPreRotation(false)` (0.99.25) |
 | Vulkan's images and buffers in blocks (a driver that limits its allocations) | `setVulkanBlocks(4)` before Vulkan starts (0.99.26; off by default) |
 | the GPU's device made when the first frame shows, not as the app starts | `setGpuEarly(false)` (0.99.26) |

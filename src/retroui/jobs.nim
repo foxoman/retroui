@@ -35,6 +35,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[locks, atomics]
+import threadstart
 from std/strutils import parseBiggestInt, parseInt, startsWith, endsWith, splitLines, strip, split,
                          toLowerAscii, find
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
@@ -114,6 +115,7 @@ when compileOption("threads"):
   var
     workers = cast[ptr array[workerCount, Thread[void]]](allocShared0(sizeof(array[workerCount, Thread[void]])))
       # (the threads' own: the program's life, as `pool`)
+    workersUp = 0               # (how many of them the system gave: 0.99.59)
     busy: Atomic[int]           # the workers running a job now
     closing: Atomic[bool]       # the program is ending: no job is started any more
   when (defined(linux) or defined(bsd)) and not defined(android):
@@ -263,6 +265,12 @@ proc leave(l: sink Leaving) =
   if leaving.len > LeavingMost: letGoOne()
   if letGoPoll notin idlePollers: idlePollers.add letGoPoll
 
+when compileOption("threads"):
+  proc moreWorkers() =
+    ## (0.99.59: the workers there are not yet, as many as the system gives; none: asked again while
+    ## jobs wait)
+    while workersUp < workerCount and startThread(workers[workersUp], work): inc workersUp
+
 proc checkJobs() {.nimcall.} =
   ## (each frame: the jobs that ended let go, their `onDone` run; more
   ## frames while some run)
@@ -276,6 +284,8 @@ proc checkJobs() {.nimcall.} =
       var gone: seq[Work]
       withLock lock: swap(gone, pool.ran)
       for g in gone.mitems: leave(Leaving(what: g.what, ran: move g.r))
+      if workersUp == 0 and pool.pending.len > 0:
+        moreWorkers()
   var i = 0
   while i < pool.pending.len:
     if pool.pending[i].look():
@@ -300,7 +310,7 @@ proc submit(r: sink Runner; what = "a job") =
           for fd in wakePipe:
             discard fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) or O_NONBLOCK)
           addWaitSource(wakePipe[0], pipeReady)     # (one socket: nothing made at each wait)
-      for i in 0 ..< workerCount: createThread(workers[i], work)
+  when compileOption("threads"): moreWorkers()
   if not hooked:
     hooked = true
     beginFrameHooks.add checkJobs
@@ -439,7 +449,8 @@ proc httpDownload*(url, dest: string; ctl: JobCtl; headers: openArray[(string, s
     # (the download on a thread of its own; its progress and a cancel looked at here)
     var f = Fetching(url: url, dest: dest, headers: @headers, resume: resume, timeoutSec: timeoutSec)
     var th: Thread[ptr Fetching]
-    createThread(th, fetching, addr f)
+    let apart = startThread(th, fetching, addr f)
+    if not apart: fetching(addr f)                   # (0.99.59: no thread: here, its progress not told)
     var asked = false
     while not f.done.load:
       if ctl.head != nil:
@@ -448,7 +459,7 @@ proc httpDownload*(url, dest: string; ctl: JobCtl; headers: openArray[(string, s
           asked = true
         if total > 0: ctl.progress(float(downloadedSoFar(dest)) / float(total) * 0.999)
       os.sleep(100)
-    joinThread(th)
+    if apart: joinThread(th)
     result = f.error
   else:
     result = downloadFile(url, dest, timeoutSec = timeoutSec, headers = headers, resume = resume)
@@ -607,7 +618,7 @@ when compileOption("threads"):
         # part kept when it is stopped)
         var f = Fetching(url: url, dest: dest, headers: hs, resume: true, timeoutSec: 0)
         var th: Thread[ptr Fetching]
-        createThread(th, fetching, addr f)
+        if not startThread(th, fetching, addr f): return "the system gives no thread to record on"
         var asked = false
         while not f.done.load:
           if not asked and ((ctl.head != nil and ctl.cancelled) or

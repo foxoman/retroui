@@ -250,6 +250,41 @@ jobs:
           name: soak-${{ matrix.app }}
           path: build/soak/
 
+  faults:
+    # (0.99.59) the apps with the system failing under them (tools/faults.sh, tests/faults/faults.c): no thread to
+    # be had at all, then disk, folders, names, network, threads and programs refused at random; an app that ends
+    # fails. A fifth of the apps each night: all of them in five
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/nim
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+      - name: X server
+        run: sh tools/apt.sh xvfb
+      - name: The system fails
+        run: |
+          apps=$(ls examples/*.nim | sed 's|.*/||; s|\.nim$||' | grep -v '^book$' | awk -v d="$(date +%j)" 'NR % 5 == d % 5')
+          echo "tonight: $apps"
+          bad=0
+          for app in $apps; do
+            FAULT_SEEDS="11 12" FAULT_RATE=1000 FAULT_KINDS=thread \
+              xvfb-run -a -s "-screen 0 1280x800x24" sh tools/faults.sh $app || bad=1
+            FAULT_BUILT=1 FAULT_SEEDS="1 2 3 4 5 6" FAULT_RATE=100 \
+              xvfb-run -a -s "-screen 0 1280x800x24" sh tools/faults.sh $app || bad=1
+            rm -f build/faults/$app
+          done
+          exit $bad
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: faults
+          path: build/faults/
+      - name: Copies made for closures
+        if: always()
+        run: python3 tools/closurecopies.py
+
   streamsoak:
     # a live HLS stream (ffmpeg, served on 127.0.0.1) watched in a
     # videoView for 4 minutes, its memory sampled: issue #12's TV grew

@@ -18,6 +18,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, math, atomics]
+import threadstart
 from std/times import Time, `==`
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 when not compileOption("threads") or defined(ios):
@@ -26,9 +27,17 @@ import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import uirelays/services
 when not defined(wasm) or compileOption("threads"): from uirelays/input import interruptWaitEvent
 import gfx, core, widgets
+when not (androidApp or defined(ios) or defined(wasm)): import wholefile
 when androidApp or defined(ios) or defined(macosx):
   import native
+const linuxDesk = not (androidApp or defined(ios) or defined(macosx) or defined(windows) or defined(wasm))
 when androidApp: import offframe   # (0.99.35: the small window's state asked off the frame)
+when defined(windows) or linuxDesk:
+  import std/[locks, monotimes]
+  from std/times import inMicroseconds, `-`
+when linuxDesk:
+  import iio
+  import uirelays/dbus
 
 when defined(windows):
   import std/winlean
@@ -76,6 +85,7 @@ var
   inboxPath: string                  # (singleInstance: the folder other copies write to)
   inboxLinks: seq[string]            # (links another copy handed over, not taken yet)
   inboxSeen: Atomic[bool]            # (the watcher found something in the inbox: a frame to read it)
+  inboxWatched = false               # (there is a watcher: the system gave it a thread)
   inboxChecked: float                # (without threads: when the inbox was looked at)
   wlToken: string                    # (Wayland: the token a copy started again handed over)
 
@@ -234,7 +244,7 @@ proc readInbox() {.nimcall.} =
   ## forward" -- read once the watcher saw it)
   if inboxPath.len == 0: return
   when compileOption("threads"):
-    if not inboxSeen.load: return
+    if inboxWatched and not inboxSeen.load: return
     inboxSeen.store(false)
   else:
     if epochTime() - inboxChecked < 0.3: return       # (no watcher: a look now and then)
@@ -364,8 +374,7 @@ proc singleInstance*(id = ""): bool =
         # (written beside, then renamed: the first copy never reads one half written)
         let name = dir / ($getCurrentProcessId() & "-" & $n)
         try:
-          writeFile(name & ".part", text)
-          moveFile(name & ".part", name & ".link")
+          writeWhole(name & ".link", text, sync = false)
           handed.add name & ".link"
           true
         except CatchableError: false
@@ -400,7 +409,7 @@ proc singleInstance*(id = ""): bool =
     except CatchableError: discard
     beginFrameHooks.add readInbox
     nameFrameHook(readInbox, "what was shared or opened with the app")   # (0.99.36: the frame report names it)
-    when compileOption("threads"): createThread(inboxWatcher, watchInbox, dir)
+    when compileOption("threads"): inboxWatched = startThread(inboxWatcher, watchInbox, dir)
     true
 
 proc registerLinks*(schemes: openArray[string]; app = ""): bool {.discardable.} =
@@ -508,8 +517,67 @@ when defined(windows):
     result = opState(op) == 1 and opAnswer(op) == 0             # (Available)
     op.release()
 
+when linuxDesk:
+  # (0.99.59: polkit, the part of a Linux desktop that asks who you are -- its own window, for the
+  # password or the fingerprint; the app sees the answer only. It asks for an action the system
+  # knows: the packages `retrokit linux` makes install the app's own, `org.retroui.<program>.unlock`)
+  var
+    lockBus: DBusConn
+    lockSerial = 0'u32
+
+  proc unlockAction(): string =
+    ## (the app's action; "" where no package of the app's put one)
+    var id = ""
+    for c in getAppFilename().extractFilename.toLowerAscii:
+      if c in {'a'..'z', '0'..'9', '-'}: id.add c
+    if id.len == 0: return ""
+    for dir in [getEnv("RETRO_POLKIT_ACTIONS"), "/usr/share/polkit-1/actions", "/usr/local/share/polkit-1/actions"]:
+      if dir.len > 0 and fileExists(dir / "org.retroui." & id & ".policy"): return "org.retroui." & id & ".unlock"
+
+  proc systemBus(): DBusConn =
+    if lockBus == nil or lockBus.fd < 0:
+      lockBus = connectBus(getEnv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/run/dbus/system_bus_socket"))
+    lockBus
+
+  proc askPolkit(action: string): bool =
+    let bus = systemBus()
+    if bus == nil: return false
+    # (((sa{sv}) subject, s action, a{ss} details, u flags: 1 the user may be asked, s to cancel by)
+    var w: DBusWriter
+    w.struct()
+    w.str("system-bus-name")
+    let props = w.beginArray(8)
+    w.struct()
+    w.str("name")
+    w.variantStr(bus.uniqueName)
+    w.endArray(props)
+    w.str(action)
+    w.endArray(w.beginArray(8))
+    w.u32(1)
+    w.str("")
+    lockSerial = bus.call("org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority",
+      "org.freedesktop.PolicyKit1.Authority", "CheckAuthorization", "(sa{sv})sa{ss}us", w.buf)
+    lockSerial != 0
+
+  proc polkitAnswer(): LockAnswer =
+    ## (what came, without waiting)
+    if lockBus == nil or lockBus.fd < 0: return laUnavailable
+    result = laAsking
+    for m in lockBus.receive():
+      if m.replySerial != lockSerial or m.kind notin {dkMethodReturn, dkError}: continue
+      if m.kind == dkError: return laUnavailable      # (no polkit, no such action, no window to ask in)
+      var r = m.reader
+      r.align(8)
+      let (yes, challenge) = (r.boolean(), r.boolean())
+      # (a challenge left: nothing there could ask -- no desktop's agent)
+      return if r.bad: laUnavailable elif yes: laOk elif challenge: laUnavailable else: laFailed
+    if lockBus.fd < 0: result = laUnavailable
+
 proc canUnlock*(): bool =
-  ## The device can ask its owner -- a screen lock is set (a fingerprint, a face, a PIN).
+  ## The device can ask its owner -- a screen lock is set (a fingerprint, a face, a PIN). On Linux
+  ## (0.99.59) the desktop asks for the user's password (polkit), for an app installed by its
+  ## package (`retrokit linux`'s .deb, .rpm); in a page (0.99.59) the browser asks for the
+  ## device's own unlock, over https.
   when androidApp:
     javaAvailable() and javaStatic("org.retro.RetroDevice", "lockAvailable", jactivity()) == "1"
   elif defined(ios) or defined(macosx):
@@ -521,7 +589,8 @@ proc canUnlock*(): bool =
         objcSend(void, ctx, "release")
     except CatchableError: result = false
   elif defined(windows): helloReady()
-  else: false
+  elif defined(wasm): systemCall("unlock.can", "") == "1"
+  else: unlockAction().len > 0 and systemBus() != nil
 
 proc askUnlock*(reason: string; title = "Confirm it is you"): bool {.discardable.} =
   ## Asks the device's owner to prove it is them, with the system's own sheet -- a fingerprint, a
@@ -530,8 +599,12 @@ proc askUnlock*(reason: string; title = "Confirm it is you"): bool {.discardable
   ## On Android 9 and later it is the system's biometric sheet (the PIN beside the fingerprint
   ## from Android 10), before that -- or with no fingerprint or face set up -- the screen lock's
   ## page; on iOS and macOS the fingerprint or the face, with the passcode; on Windows 10 and 11
-  ## (0.99.11) Windows Hello's -- the face, the fingerprint or the PIN -- over the app's window.
-  ## False when it can't be asked here (Linux, no lock set): offer the app's own password.
+  ## (0.99.11) Windows Hello's -- the face, the fingerprint or the PIN -- over the app's window;
+  ## on Linux (0.99.59) the desktop's window for the user's password or fingerprint (polkit; its
+  ## words are the package's, not `reason`); in a page the browser's, which makes a passkey the
+  ## first time and must be asked from a click.
+  ## False when it can't be asked here (no lock set, a Linux program run without its package):
+  ## offer the app's own password.
   lockState = laAsking
   when androidApp:
     if javaAvailable() and javaStatic("org.retro.RetroDevice", "askLock", jactivity(), title, reason) == "1":
@@ -563,6 +636,11 @@ proc askUnlock*(reason: string; title = "Confirm it is you"): bool {.discardable
       freeHstring(msg)
       interop.release()
       if helloOp != nil: return true
+  elif defined(wasm):
+    if systemCall("unlock.ask", title & "\t" & reason) == "1": return true
+  else:
+    let action = unlockAction()
+    if action.len > 0 and askPolkit(action): return true
   lockState = laUnavailable
   false
 
@@ -587,6 +665,13 @@ proc unlockAnswer*(): LockAnswer =
         lockState = if a == 0: laOk elif a in 1 .. 3: laUnavailable else: laFailed
         helloOp.release()
         helloOp = nil
+    elif defined(wasm):
+      case systemCall("unlock.state", "")
+      of "ok": lockState = laOk
+      of "failed": lockState = laFailed
+      of "none": lockState = laUnavailable
+      else: discard
+    else: lockState = polkitAnswer()
     if lockState == laAsking: wakeIn(100)
   lockState
 
@@ -607,9 +692,109 @@ var
 when defined(ios):
   var motionManager: ObjcId
 
+when defined(windows) or linuxDesk:
+  # (0.99.59: a desktop's accelerometer -- a tablet's, a folding laptop's --, read by a thread of its
+  # own while `startMotion` has it on: the sensor may take some milliseconds to answer, and a shake
+  # is seen while the app draws nothing, as a phone's is)
+  when defined(windows):
+    const IidAccelerometerStatics = guid"a5e28b74-5a87-4a2d-becc-0f906ea061dd"
+    var accel: Com
+
+    proc findAccel(): bool =
+      if accel != nil: return true
+      var statics: Com
+      if not winrtFactory("Windows.Devices.Sensors.Accelerometer", IidAccelerometerStatics, statics): return false
+      discard statics.call(6, proc (this: Com; r: ptr Com): HRESULT {.stdcall, gcsafe.})(statics, addr accel)
+      statics.release()
+      accel != nil
+
+    proc readAccel(v: var array[3, float]): bool =
+      ## (as Android's: m/s², the pull as the sensor feels it -- Windows' is in g, the other way round)
+      coInit()
+      var r: Com
+      if not succeeded(accel.call(6, proc (this: Com; r: ptr Com): HRESULT {.stdcall, gcsafe.})(accel, addr r)) or
+         r == nil: return false
+      for i in 0 .. 2:
+        discard r.call(7 + i, proc (this: Com; v: ptr float): HRESULT {.stdcall, gcsafe.})(r, addr v[i])
+        v[i] *= -9.81
+      r.release()
+      true
+  else:
+    var accel: IioAxes
+
+    proc findAccel(): bool =
+      if not accel.there: accel = findAxes("accel")
+      accel.there
+
+    proc readAccel(v: var array[3, float]): bool = accel.read(v)
+
+  type Moved = object
+    pull, push: array[3, float]
+    any: bool
+    shakes: int
+  var
+    moved: Moved                      # (under movedLock)
+    movedLock: Lock
+    movedThread: Thread[void]
+    movedMade, movedRuns: bool
+    movedStop: Atomic[bool]
+    shakesSeen = 0
+
+  proc watchMotion() {.thread.} =
+    {.cast(gcsafe).}:
+      var m: Moved
+      var last = getMonoTime()
+      var joltAt = last
+      var jolts = 0
+      while not movedStop.load:
+        var v: array[3, float]
+        if readAccel(v):
+          let now = getMonoTime()
+          # (the pull is what stays, the push what comes and goes: a quarter of a second apart)
+          let k = if m.any: 1.0 - exp(-float((now - last).inMicroseconds) / 250_000) else: 1.0
+          last = now
+          var f = 0.0
+          for i in 0 .. 2:
+            m.pull[i] += (v[i] - m.pull[i]) * k
+            m.push[i] = v[i] - m.pull[i]
+            f += m.push[i] * m.push[i]
+          m.any = true
+          # (a shake: three hard jolts within a second, as on a phone)
+          var shook = false
+          if f > 12.0 * 12.0:
+            if (now - joltAt).inMicroseconds > 1_000_000: jolts = 0
+            joltAt = now
+            inc jolts
+            shook = jolts >= 3
+          if shook:
+            jolts = 0
+            inc m.shakes
+          withLock movedLock: moved = m
+          if shook: interruptWaitEvent()
+        sleep(33)
+
+when androidApp or defined(wasm):
+  proc takeMoved(m: var Motion; text: string) =
+    ## ("gx gy gz jx jy jz lastShakeMs": Java's and the page's words)
+    # (axes: x right, y up, z out of the screen -- gravity's pull as the sensor feels it)
+    let v = text.splitWhitespace
+    if v.len < 7: return
+    try:
+      for k in 0 .. 2:
+        m.gravity[k] = parseFloat(v[k])
+        m.jolt[k] = parseFloat(v[3 + k])
+      let at = parseFloat(v[6]) / 1000
+      if at > lastShakeAt:
+        lastShakeAt = at
+        shakeSeen = at
+      m.ok = true
+    except ValueError: discard
+
 proc startMotion*(): bool {.discardable.} =
   ## Turns the motion sensors on (they use a little power: turn them off with `stopMotion` when
-  ## the app no longer needs them); false when the device has none.
+  ## the app no longer needs them); false when the device has none. A phone or tablet; 0.99.59: a
+  ## page on one (iOS asks the user, from a tap), and a laptop or tablet with Windows or Linux
+  ## that has an accelerometer.
   if motionOn: return true
   when androidApp:
     motionOn = javaAvailable() and javaStatic("org.retro.RetroDevice", "startMotion", jactivity()) == "1"
@@ -622,6 +807,18 @@ proc startMotion*(): bool {.discardable.} =
         objcSend(void, motionManager, "startDeviceMotionUpdates")
         motionOn = true
     except CatchableError: discard
+  elif defined(wasm): motionOn = systemCall("motion.start", "") == "1"
+  elif defined(windows) or linuxDesk:
+    motionOn = findAccel()
+    if motionOn:
+      if not movedMade: initLock(movedLock)
+      movedMade = true
+      if movedRuns: joinThread(movedThread)          # (the last one, told to stop: some milliseconds)
+      moved = Moved()
+      shakesSeen = 0
+      movedStop.store(false)
+      movedRuns = startThread(movedThread, watchMotion)
+      motionOn = movedRuns
   motionOn
 
 proc stopMotion*() =
@@ -632,25 +829,15 @@ proc stopMotion*() =
     discard javaStatic("org.retro.RetroDevice", "stopMotion")
   elif defined(ios):
     if motionManager != nil: objcSend(void, motionManager, "stopDeviceMotionUpdates")
+  elif defined(wasm): discard systemCall("motion.stop", "")
+  elif defined(windows) or linuxDesk: movedStop.store(true)
 
 proc motion*(): Motion =
   ## How the device is held and pushed now (`startMotion` first). `ok` false where there is no
   ## way to tell (a desktop).
   if not motionOn: return
   when androidApp:
-    let v = javaStatic("org.retro.RetroDevice", "motion").splitWhitespace
-    if v.len >= 7:
-      try:
-        # (Android's axes: x right, y up, z out of the screen -- gravity's pull as the sensor feels it)
-        for k in 0 .. 2:
-          result.gravity[k] = parseFloat(v[k])
-          result.jolt[k] = parseFloat(v[3 + k])
-        let at = parseFloat(v[6]) / 1000
-        if at > lastShakeAt:
-          lastShakeAt = at
-          shakeSeen = at
-        result.ok = true
-      except ValueError: discard
+    result.takeMoved(javaStatic("org.retro.RetroDevice", "motion"))
   elif defined(ios):
     try:
       let m = objcSend(ObjcId, motionManager, "deviceMotion")
@@ -668,6 +855,16 @@ proc motion*(): Motion =
           lastShakeAt = epochTime()
           shakeSeen = lastShakeAt
     except CatchableError: discard
+  elif defined(wasm): result.takeMoved(systemCall("motion", ""))
+  elif defined(windows) or linuxDesk:
+    var m: Moved
+    withLock movedLock: m = moved
+    result.ok = m.any
+    result.gravity = m.pull
+    result.jolt = m.push
+    if m.shakes != shakesSeen:
+      shakesSeen = m.shakes
+      shakeSeen = 1
   if result.ok:
     result.tiltX = clamp(-result.gravity[0] / 9.81, -1.0, 1.0)
     result.tiltY = clamp(result.gravity[1] / 9.81, -1.0, 1.0)
@@ -718,16 +915,16 @@ proc pictureInPicture*(aspectW = 0; aspectH = 0): bool {.discardable.} =
   ## back as it was (`pipChanged`, `inPictureInPicture` as on Android). iOS 15 and later
   ## (0.99.12): the system's small window showing the app's frames as drawn -- the middle of them
   ## of the shape asked for, the window's own buttons (no time line) --, on in the background (on
-  ## the CPU there: the GPU's again as the app comes back).
+  ## the CPU there: the GPU's again as the app comes back). A page (0.99.59; Chrome, Edge,
+  ## Safari -- from a click): the browser's small window, its frames as drawn, on while its
+  ## tab is out of sight; closed by the user.
   when androidApp:
     if not javaAvailable(): return false
     if aspectW > 0 and aspectH > 0:
       discard javaStatic("org.retro.RetroDevice", "setAutoPip", jactivity(), "", $aspectW, $aspectH)
     javaStatic("org.retro.RetroDevice", "enterPip", jactivity()) == "1"
   elif defined(ios): iosPipStart(aspectW, aspectH)
-  elif defined(wasm):
-    discard (aspectW, aspectH)
-    false
+  elif defined(wasm): systemCall("pip.start", $aspectW & " " & $aspectH) == "1"
   else:
     if pipOn: return true
     let p = floatingPlace()
@@ -787,7 +984,10 @@ proc pipChanged*(): bool =
       pipEvKept = try: parseInt(e[0]) except ValueError: 0
     result = pipEvKept != pipSeen
     pipSeen = pipEvKept
-  elif defined(wasm): false
+  elif defined(wasm):
+    let turns = try: parseInt(systemCall("pip.turns", "")) except ValueError: 0
+    result = turns != pipSeen
+    pipSeen = turns
   else:
     result = pipTurns != pipSeen
     pipSeen = pipTurns
@@ -805,7 +1005,7 @@ proc inPictureInPicture*(): bool =
       pipNowKept = pipAnswer == "1"
     pipNowKept
   elif defined(ios): iosPipOn()
-  elif defined(wasm): false
+  elif defined(wasm): systemCall("pip.on", "") == "1"
   else: pipOn
 
 # ---- a foldable's outer screen (0.99.56) --------------------------------------------------------------

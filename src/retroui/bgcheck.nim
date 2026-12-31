@@ -246,7 +246,7 @@ proc onBackgroundCheck*(check: BackgroundCheck) =
   elif not defined(wasm):
     if CheckFlag in appArguments():
       discard retroBackgroundCheck()
-      for h in bgExitHooks: h()
+      for i in 0 ..< bgExitHooks.len: bgExitHooks[i]()
       quit(0)
 
 proc androidSchedule(minutes: int): bool =
@@ -369,7 +369,7 @@ proc onBoot*(work: BootWork) =
   when not (androidApp or defined(ios) or defined(wasm)):
     if BootFlag in appArguments():
       discard runHeadless("boot", "")
-      for h in bgExitHooks: h()
+      for i in 0 ..< bgExitHooks.len: bgExitHooks[i]()
       quit(0)
 
 proc bootFlagFile(): string = getHomeDir() / ".cache" / "retroui" / bootName() & ".on"

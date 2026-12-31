@@ -94,6 +94,7 @@ var
   movesFrom = 0
   shotWhole: seq[uint32]
   compareStep = 0
+  movedAt = 0
   posters: seq[Bitmap]
   etcPic: Bitmap                     # (0.99.23: the ETC2 picture, its side 32 points)
   etcStep = 0
@@ -413,14 +414,19 @@ app "devicecheck", 720, 1280:
              "; under it: a " & flatMiss.what & " at " & $flatMiss.box & ", #" & toHex(flatMiss.color, 8)
            else: "") & ")"
       scrollBy(news, dp(9))
+      movedAt = ui.now
       compareStep = 1
       wakeIn(0)
     elif compareStep == 1:
       # (0.99.21: the scroll asked for in the frame before is drawn in this one -- its picture taken
       # in the next: the snapshot is of the frame drawn last. Before, the frame before the move was
       # taken and set against the one after it, 9 pixels apart)
-      compareStep = 2
-      wakeIn(0)
+      # (0.99.59: a third of a second on, nothing asked since: what stands on the screen then is the frame that
+      # moved -- Android 15's emulator had not shown it yet in the next frame, and one never shown is a fault)
+      if ui.now - movedAt < 330: wakeIn(40)
+      else:
+        compareStep = 2
+        wakeIn(0)
     elif compareStep == 2:
       shotWhole = gpuSnapshot()                # (the frame moved: what the screen got)
       invalidate()
@@ -437,10 +443,21 @@ app "devicecheck", 720, 1280:
           for s in [0, 8, 16]: most = max(most, abs(int((whole[i] shr s) and 255) - int((shotWhole[i] shr s) and 255)))
           let (x, y) = (i mod ui.w, i div ui.w)
           box = (min(box.x0, x), min(box.y0, y), max(box.x1, x), max(box.y1, y))
+        # (how far apart they stand, when one is the other a few rows on)
+        var shift = 0
+        if most > 1 and whole.len == shotWhole.len:
+          for k in -40 .. 40:
+            var same, looked = 0
+            for y in box.y0 + 41 ..< box.y1 - 41:
+              for x in countup(box.x0, box.x1, 7):
+                inc looked
+                if whole[y * ui.w + x] == shotWhole[(y + k) * ui.w + x]: inc same
+            if k != 0 and looked > 0 and same * 100 > looked * 97: shift = k
         # (0.99.57: 1 of 255 is the GPU's own rounding -- a picture made smaller, the same row of it a few pixels on)
         say (if most <= 1 and whole.len == shotWhole.len: "PASS" else: "FAIL") &
             " A2: a scrolled frame the same pixels as drawn whole on the GPU (" & $off & " differ" &
-            (if off > 0: ", " & $most & " of 255 at most, in " & $box else: "") & ")"
+            (if off > 0: ", " & $most & " of 255 at most, in " & $box else: "") &
+            (if shift != 0: "; the same " & $shift & " rows on" else: "") & ")"
       enter(phEtc2)
   of phEtc2:
     # (0.99.23) an ETC2 picture at one pixel a pixel: on the GPU as its blocks where it reads them

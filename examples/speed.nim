@@ -11,7 +11,7 @@
 
 import std/[os, monotimes, times, math]
 import retroui
-import retroui/[feed, picture, thumbcache, jpeg, memwatch]
+import retroui/[feed, picture, thumbcache, jpeg, memwatch, docfs]
 
 let started = getMonoTime()      # (as the program begins: its first frame is timed from here)
 
@@ -30,8 +30,8 @@ var made = false
 proc photoPath(i: int): string = folder / "photo-" & $(i mod Photos) & ".jpg"
 
 proc makePhotos() =
-  ## (the photos, once: gradients and a pattern, each its own colors, 2000 x 1500)
-  createDir(folder)
+  ## (the photos, once: gradients and a pattern, each its own colors, 2000 x 1500. No room for them: the pages keep
+  ## their empty places)
   for k in 0 ..< Photos:
     if fileExists(photoPath(k)): continue
     made = true
@@ -45,7 +45,10 @@ proc makePhotos() =
         let c = uint32(128 + 100 * sin(float(x + k * 50) / 90) * cos(float(y) / 70))
         b.px[y * w + x] = 0xFF000000'u32 or (r shl 16) or (g shl 8) or c
     b.opaque = true
-    writeFile(photoPath(k), encodeJpeg(b, 85))
+    try:
+      createDir(folder)
+      writeWhole(photoPath(k), encodeJpeg(b, 85))
+    except IOError, OSError: return
 
 when isMainModule: makePhotos()
 

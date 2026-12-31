@@ -53,6 +53,7 @@
 {.used.}   # (importing it is enough: the text boxes ask it)
 
 import std/[os, strutils, tables, sets, algorithm, sequtils]
+import wholefile
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/[services, target]
 import spellhook, spelldict
@@ -1437,7 +1438,7 @@ proc acSave() =
     keys.sort()
     var s = ""
     for k in keys: s.add k & '\t' & acOwn[k] & '\n'
-    writeFile(autoCorrectFile(), s)
+    writeWhole(autoCorrectFile(), s)
   except IOError, OSError: discard
 
 proc autoCorrectEnable*(kind: AutoCorrectKind; on = true) =

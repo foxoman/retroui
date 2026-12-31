@@ -1,6 +1,6 @@
 # Work off the frame: jobs, queries, the system's calls
 
-(Retro Nim UI 0.99.58 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.59 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 The frame never waits: what is slow -- the network, a big file, a call into the system that
 waits for another thread -- runs elsewhere and comes back in a later frame.
@@ -141,6 +141,7 @@ waits for another thread -- runs elsewhere and comes back in a later frame.
   parse(data); true)` (body empty; false stops); `httpDownload(url, dest, ctl)` in a `job` -- its
   progress, stopped by `cancel`, `resume`; `download(url, dest, resume = true)` does it as a job.
   `mapFile(path)` (`retroui/mapfile`): `m.bytes`, `m.lineSpans`, `m.text(span)`, `m.close()`.
+  `mapAsset("words.db")` (0.99.59): a file the app brings (`--files:DIR` of `retroapk`, `retroios`, `retrokit`), on every system.
   `notify(title, body, tag = "dl", progress = 0.4, ongoing = true, silent = true)`;
   `setAutoPip(playing, 16, 9)`, `pipChanged()`, `inPictureInPicture()` (`retroapk --pip`).
 
@@ -152,6 +153,8 @@ waits for another thread -- runs elsewhere and comes back in a later frame.
   title)`, `dl.tick()` each frame, `for it in dl.items: it.state, it.progressOf`, `pause`,
   `resume`, `remove(id, deleteFile = true)` (`retroui/downloads`: kept across runs, resumed).
 
+- Work on the drawing thread longer than a quarter of a second shows the busy box: `busy "Opening": ...` names it,
+  `setBusyBoxShows(bbNamed)` (0.99.59) keeps it to named work, `bbNever` to none; `busyTick()` in a long loop of your own.
 - 0.99.7: heavy work on the drawing thread -- a big list taken in, settings saved -- goes in
   `runWhenStill(proc () = ...)` (run between frames once no finger is down and nothing glides;
   `pageMoving()` says which); never in the middle of a drag. A phone's report: `startFrameReport()`,

@@ -10,7 +10,7 @@
 ## Run `retroios --help` for every option.
 
 import std/[os, osproc, strutils, parseopt, sets]
-import retroui/[appicon, applewhy, buildjobs]
+import retroui/[appicon, applewhy, buildjobs, opentypes]
 from retroui/macapp import ipaOf, MacError
 
 const Usage = """
@@ -34,6 +34,12 @@ Options:
   --links:SCHEMES    the app opens links of these schemes of its own (comma
                      separated: myapp opens myapp://song/12); the link is
                      retroui/device's takeLink()
+  --files:DIR        the files the app brings with it (0.99.59), beside its program
+                     (retroui/mapfile's mapAsset)
+  --opens:TYPES      the kinds of file the app opens (0.99.59; comma separated:
+                     application/pdf, image/*, .rnote): it is in the other
+                     apps' share sheets ("Open in ..."); what comes is
+                     retroui/system's sharedIn()
   --app-group:ID     the app is in the app group ID (group.org.me.app), its
                      folder shared with its extensions and widgets: retroui/
                      device's sharedFolder(ID) (0.99.43; a device build's
@@ -71,7 +77,7 @@ proc xmlEscape(s: string): string =
 
 proc infoPlist(name, id, exe, version, code, minIos: string; simulator: bool;
                audio = false; cleartext = false; links: seq[string] = @[]; bgcheck = false;
-               why: seq[(string, string)] = @[]): string =
+               why: seq[(string, string)] = @[]; opens: seq[OpenKind] = @[]): string =
   let platform = if simulator: "iPhoneSimulator" else: "iPhoneOS"
   # (a sound of audioView plays on in the background; retroui/bgcheck's check is a background
   # refresh of BGTaskScheduler, its task named here -- 0.99.11)
@@ -90,6 +96,9 @@ proc infoPlist(name, id, exe, version, code, minIos: string; simulator: bool;
               "</string><key>CFBundleURLSchemes</key><array>"
     for l in links: modes.add "<string>" & xmlEscape(l.split(':')[0]) & "</string>"
     modes.add "</array></dict></array>\n"
+  if opens.len > 0:
+    # (a copy is handed over, in the app's own inbox: `sharedIn` takes it)
+    modes.add macDocTypes(opens, name) & "  <key>LSSupportsOpeningDocumentsInPlace</key><false/>\n"
   # (0.99.56: the window's scene, UIApplicationSceneManifest below: an app built with iOS 27's SDK is stopped at
   # its start without one -- uikit_backend.m's UrSceneDelegate)
   # (what the app asks for: a reason the system shows. 0.99.48: retroui/applewhy's -- the place's was
@@ -169,6 +178,8 @@ proc main() =
     minIos = "14.0"
     simulator, runIt, makeIpa, cleartext = false
     links: seq[string]
+    openList = ""
+    filesDir = ""
     appGroups: seq[string]   ## (--app-group, 0.99.43)
     why: seq[(string, string)]   ## (--usage, 0.99.48)
     nimFlags: seq[string]
@@ -195,6 +206,8 @@ proc main() =
       of "links":
         for t in val.split(','):
           if t.strip.len > 0: links.add t.strip
+      of "opens": openList = val
+      of "files": filesDir = val
       of "cleartext": cleartext = true
       of "usage":
         let (words, wrong) = appleWhy(val)
@@ -266,9 +279,16 @@ proc main() =
   var bgcheck = false
   for f in walkFiles(work / "nimcache" / "*bgcheck.nim.c"):
     if isNow(f) and "submitTask_" in readFile(f): bgcheck = true
+  let opens = try: openKinds(openList, id.split('.')[^1]) except ValueError as e: die "--opens: " & e.msg
   writeFile(outDir / "Info.plist",
-            infoPlist(name, id, exe, version, code, minIos, simulator, audio, cleartext, links, bgcheck, why))
+            infoPlist(name, id, exe, version, code, minIos, simulator, audio, cleartext, links, bgcheck, why, opens))
   writeFile(outDir / "PkgInfo", "APPL????")
+  if filesDir.len > 0:
+    if not dirExists(filesDir): die "--files:" & filesDir & " is not a folder"
+    for f in walkDirRec(filesDir, relative = true):
+      if fileExists(outDir / f) and f in [exe, "Info.plist", "PkgInfo"]: die "--files: " & f & " is the app's own"
+      createDir((outDir / f).parentDir)
+      copyFile(filesDir / f, outDir / f)
   # icons: a given 1024 px PNG is copied for every size (iOS scales it)
   for (file, px) in [("AppIcon60x60@2x.png", 120), ("AppIcon60x60@3x.png", 180),
                      ("AppIcon76x76@2x~ipad.png", 152),

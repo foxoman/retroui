@@ -59,6 +59,7 @@ type
     packed: bool               ## (0.99.1) two bytes a pixel: a bfRgb565 or bfAlpha8 picture's
     etc2: int8                 ## (0.99.22) held as ETC2 on the GPU: 1 opaque (half a byte a pixel),
                                ## 2 with alpha (a byte)
+    soft: bool                 ## (0.99.59) drawn between its pixels: its clear ones along what shows have that's color
     changes: int               ## (0.99.21) its changes sent while it is in a page: past a few, a
                                ## texture of its own
 
@@ -776,9 +777,35 @@ proc flushDraw(blend = blOver) =
 var shadeNow: tuple[on: bool; y0, y1: float32; c0, c1: uint32; fade: bool; a0, a1: uint32]
   ## (a shaded shape being drawn: its top's and foot's rows and colors, for `quad`)
 
+var fineNow: tuple[on: bool; x, y: int32]
+  ## (0.99.59: a command of a view between two units drawn: every quad of it so far on, `gpuCmd`)
+
+proc onScreenNow(r: Rect): Rect {.inline.} =
+  ## (`r` of the command drawn now, where it is on the screen)
+  if fineNow.on: rect(r.x + fineNow.x, r.y + fineNow.y, r.w, r.h) else: r
+
+proc quadAt(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mode: uint8;
+            clip: Rect; p1, p2, p3: uint8; tex: Tex; linear: bool; lcd: uint32; shape: array[4, float32])
+
 proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mode: uint8;
           clip: Rect; p1 = 0'u8; tex = Tex(0); linear = false; lcd = 0'u32; p2 = 0'u8; p3 = 0'u8;
-          shape = [0'f32, 0, 0, 0]) =
+          shape = [0'f32, 0, 0, 0]) {.inline.} =
+  ## `quadAt`, where the command's view puts it (0.99.59).
+  if not fineNow.on:
+    quadAt(x0, y0, x1, y1, u0, v0, u1, v1, col, alpha, mode, clip, p1, p2, p3, tex, linear, lcd, shape)
+    return
+  let (dx, dy) = (float32(fineNow.x), float32(fineNow.y))
+  # (a rounded shape's middle, a disc's, a line's is in its `uv`, a covered shape's corner in its numbers: they go with it)
+  let (du, dv) = if mode in {ModeRound, ModeDisc, ModeLine, ModeArc}: (dx, dy) else: (0'f32, 0'f32)
+  var sh = shape
+  if mode == ModePath:
+    sh[0] += dx
+    sh[1] += dy
+  quadAt(x0 + dx, y0 + dy, x1 + dx, y1 + dy, u0 + du, v0 + dv, u1 + du, v1 + dv, col, alpha, mode, onScreenNow(clip),
+         p1, p2, p3, tex, linear, lcd, sh)
+
+proc quadAt(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mode: uint8;
+            clip: Rect; p1, p2, p3: uint8; tex: Tex; linear: bool; lcd: uint32; shape: array[4, float32]) =
   ## A rectangle (device pixels), clipped, its texture coordinates cut with it; `shape` a shape's
   ## numbers (0.99.11). A shape's `uv` is its middle at all four corners (0.99.12): the shader
   ## takes each pixel's place from its own middle, exact wherever the shape is drawn.
@@ -1216,7 +1243,7 @@ proc coverQuad(c: Cmd; cl, clip: Rect; key: uint64; col: uint32; alpha: uint8): 
         hit = true
     if hit: kept.frame = gpuFrame
   if hit:
-    madeShapes.add cl
+    madeShapes.add onScreenNow(cl)
     inc gpuPathsCovered
     inc gpuPathsKept
     if profOn: profCount("GPU shapes drawn from their tiles kept", 1)
@@ -1392,7 +1419,7 @@ proc coverQuad(c: Cmd; cl, clip: Rect; key: uint64; col: uint32; alpha: uint8): 
       if pathKept.len >= 2048: pathKept.clear()
     pathKept[key] = (@pathRecs, scratchPx.len > 0, gpuFrame, int32(rx), int32(ry))
   noteSeen(key)
-  madeShapes.add cl                # (drawn here: never held back the next frame -- it would blink out)
+  madeShapes.add onScreenNow(cl)   # (drawn here: never held back the next frame -- it would blink out)
   inc gpuPathsCovered
   if profOn:
     profCount("GPU shapes covered by the GPU", 1)
@@ -1724,11 +1751,11 @@ proc gpuPath(c: Cmd; screen: Rect) =
   # (0.99.37: and one that stays, from its tiles kept -- no mask made on the CPU the second time)
   if gpuPathCover and
      coverQuad(c, cl, clip, key, c.color and 0xFFFFFF'u32, if al != 0: uint8(al) else: 255'u8): return
-  if not spend(cl.w * cl.h) and not heldThere(cl):
-    gpuDeferred.add cl              # (0.99.7: past this frame's budget: drawn in the next)
+  if not spend(cl.w * cl.h) and not heldThere(onScreenNow(cl)):
+    gpuDeferred.add onScreenNow(cl)              # (0.99.7: past this frame's budget: drawn in the next)
     if profOn: profCount("GPU uploads held for the next frame", 1)
     return
-  madeShapes.add cl
+  madeShapes.add onScreenNow(cl)
   # (0.99.24: into a mask kept for the next shape -- a raster and a mask were made each, a chart's
   # changing area or a blob 18 allocations a frame)
   var pc = c
@@ -1878,12 +1905,65 @@ proc gpuPixIcon(c: Cmd; clip: Rect) =
     return
   colorAtlas.atlasQuad(e, float32(ox), float32(oy), float32(iw * f), float32(ih * f), 0, 255, cl)
 
-proc uploadRows(t: TexTile; px: ptr UncheckedArray[uint32]; pw: int; y0, y1: int; full: bool) =
+proc edgeColors(row: ptr UncheckedArray[uint32]; px: ptr UncheckedArray[uint32]; pw, ph, x0, y, n: int) =
+  ## (0.99.59, Daftar's) The clear pixels of a row to be sent -- `n` of picture `px` (`pw` x `ph`) from `x0`, `y` --
+  ## that touch one that shows take its color, clear as they are: read between two pixels, the GPU mixed the black of
+  ## 0x00000000 in, a dark line round a picture drawn bigger.
+  # (what shows in the three pixels of a column, one over the other. Most of a picture is far from any edge: sixteen
+  # columns with nothing in them, or sixteen pixels that all show, are passed over at once)
+  let above = max(0, y - 1) * pw
+  let here = y * pw
+  let under = min(ph - 1, y + 1) * pw
+  template shown(x: int): uint32 =
+    (if x < 0 or x >= pw: 0'u32 else: (px[above + x] or px[here + x] or px[under + x]) shr 24)
+  var i = 0
+  while i < n:
+    let x = x0 + i
+    if i + 16 < n and x + 16 < pw:
+      var some = shown(x - 1) shl 24
+      var all = 0xFFFFFFFF'u32
+      for k in 0 .. 16:
+        some = some or px[above + x + k] or px[here + x + k] or px[under + x + k]
+        all = all and px[here + x + k]
+      if (some shr 24) == 0 or (all shr 24) != 0:
+        i += 16
+        continue
+    for i in i ..< min(n, i + 16):
+      let x = x0 + i
+      if (row[i] shr 24) != 0 or (shown(x - 1) or shown(x) or shown(x + 1)) == 0: continue
+      var r, g, b, sum = 0'u32
+      for ny in max(0, y - 1) .. min(ph - 1, y + 1):
+        for nx in max(0, x - 1) .. min(pw - 1, x + 1):
+          let v = px[ny * pw + nx]
+          let a = v shr 24
+          if a == 0: continue
+          r += a * ((v shr 16) and 255)
+          g += a * ((v shr 8) and 255)
+          b += a * (v and 255)
+          sum += a
+      row[i] = ((r div sum) shl 16) or ((g div sum) shl 8) or (b div sum)
+    i += 16
+
+proc uploadRows(t: TexTile; px: ptr UncheckedArray[uint32]; pw: int; y0, y1: int; full: bool; soft = 0) =
   ## Rows `y0 ..< y1` of the pixels (`pw` wide) that are in tile `t`, sent
-  ## (all of the tile when `full`).
+  ## (all of the tile when `full`). `soft`: the picture's height, its clear pixels' colors seen to (`edgeColors`).
   let ra = if full: t.y else: max(y0, t.y)
   let rb = if full: t.y + t.h else: min(y1, t.y + t.h)
   if rb <= ra: return
+  if soft > 0:
+    # (a band at a time: no second copy of a big picture)
+    if profOn: profCount("GPU picture pixels sent", t.w * (rb - ra))
+    var y = ra
+    while y < rb:
+      let n = min(128, rb - y)
+      scratchPx.setLen(t.w * n)
+      for k in 0 ..< n:
+        let row = cast[ptr UncheckedArray[uint32]](addr scratchPx[k * t.w])
+        copyMem(row, addr px[(y + k) * pw + t.x], t.w * 4)
+        edgeColors(row, px, pw, soft, t.x, y + k, t.w)
+      updateTex(t.tex, tkColor, 0, y - t.y, t.w, n, addr scratchPx[0])
+      y += n
+    return
   if profOn: profCount("GPU picture pixels sent", t.w * (rb - ra))
   var p: pointer
   if t.x == 0 and t.w == pw:
@@ -1936,7 +2016,7 @@ proc pageTile(w, h: int; kind: TexKind): TexTile =
   pageLive[slot] = 1
   return TexTile(tex: picPages[slot].tex, w: w, h: h, page: slot, ox: at.x + 1, oy: at.y + 1)
 
-proc uploadPaged(t: TexTile; px: ptr UncheckedArray[uint32]; pw: int; y0 = 0; y1 = high(int)) =
+proc uploadPaged(t: TexTile; px: ptr UncheckedArray[uint32]; pw: int; y0 = 0; y1 = high(int); soft = 0) =
   ## (a picture in a page sent -- its rows `y0 ..< y1` --, a pixel round it its edges' own: nothing
   ## of its neighbours read when it is drawn between pixels)
   let w = t.w
@@ -1947,15 +2027,17 @@ proc uploadPaged(t: TexTile; px: ptr UncheckedArray[uint32]; pw: int; y0 = 0; y1
   if rb <= ra: return
   let a = if ra == 0: -1 else: ra             # (the first row and the last: their edge's too)
   let b = if rb == h: h + 1 else: rb
-  if (ra == 0 and rb == h) or pw != w:
+  if (ra == 0 and rb == h) or pw != w or soft > 0:
     # (all of it, or rows not lying one after another: copied with their edge, one upload)
     scratchPx.setLen(gw * (b - a))
     for y in a ..< b:
       let src = clamp(y, 0, h - 1) * pw
       let dst = (y - a) * gw
       copyMem(addr scratchPx[dst + 1], addr px[src], w * 4)
-      scratchPx[dst] = px[src]
-      scratchPx[dst + w + 1] = px[src + w - 1]
+      if soft > 0:
+        edgeColors(cast[ptr UncheckedArray[uint32]](addr scratchPx[dst + 1]), px, pw, soft, 0, clamp(y, 0, h - 1), w)
+      scratchPx[dst] = scratchPx[dst + 1]
+      scratchPx[dst + w + 1] = scratchPx[dst + w]
     if profOn: profCount("GPU picture pixels sent", gw * (b - a))
     updateTex(t.tex, tkColor, t.ox - 1, t.oy + a, gw, b - a, addr scratchPx[0])
     return
@@ -1978,6 +2060,10 @@ proc syncPixels(e: var TexEntry; px: ptr UncheckedArray[uint32]; w, h: int; dirt
   ## bigger than the GPU takes) when `whole` or of another size, else only
   ## the rows of `dirty` sent. `pageable` (0.99.21): a small one goes in a page of them.
   e.used = gpuFrame
+  let soft = if e.soft: h else: 0
+  # (a pixel that shows now, or no more, is the color of the clear ones round it)
+  let dirty = if e.soft and dirty.h > 0: intersect(rect(dirty.x - 1, dirty.y - 1, dirty.w + 2, dirty.h + 2), rect(0, 0, w, h))
+              else: dirty
   var whole = whole
   if e.tiles.len == 1 and e.tiles[0].page >= 0:
     # (one in a page, changed: sent in its place, its changed rows only -- past a few changes, a
@@ -1985,8 +2071,8 @@ proc syncPixels(e: var TexEntry; px: ptr UncheckedArray[uint32]; w, h: int; dirt
     inc e.changes
     if e.changes > PagedChanges: whole = true
     elif e.w == w and e.h == h:
-      if whole: uploadPaged(e.tiles[0], px, w)
-      elif dirty.w > 0 and dirty.h > 0: uploadPaged(e.tiles[0], px, w, dirty.y, dirty.y + dirty.h)
+      if whole: uploadPaged(e.tiles[0], px, w, soft = soft)
+      elif dirty.w > 0 and dirty.h > 0: uploadPaged(e.tiles[0], px, w, dirty.y, dirty.y + dirty.h, soft)
       return
   if whole or e.w != w or e.h != h or e.tiles.len == 0:
     for t in e.tiles: freeTile(t)
@@ -1996,7 +2082,7 @@ proc syncPixels(e: var TexEntry; px: ptr UncheckedArray[uint32]; w, h: int; dirt
     if pageable and e.changes <= PagedChanges:
       let t = pageTile(w, h, tkColor)
       if t.page >= 0:
-        uploadPaged(t, px, w)
+        uploadPaged(t, px, w, soft = soft)
         e.tiles.add t
         return
     let ts = max(64, maxTex)
@@ -2007,15 +2093,15 @@ proc syncPixels(e: var TexEntry; px: ptr UncheckedArray[uint32]; w, h: int; dirt
       while x < w:
         let tw = min(ts, w - x)
         let t = ownTile(newTex(tw, th, tkColor, nil), x, y, tw, th)
-        uploadRows(t, px, w, 0, 0, true)
+        uploadRows(t, px, w, 0, 0, true, soft)
         e.tiles.add t
         x += tw
       y += th
   elif dirty.w > 0 and dirty.h > 0:
     for t in e.tiles:
-      if t.page >= 0: uploadPaged(t, px, w, dirty.y, dirty.y + dirty.h)
+      if t.page >= 0: uploadPaged(t, px, w, dirty.y, dirty.y + dirty.h, soft)
       elif dirty.x < t.x + t.w and dirty.x + dirty.w > t.x:
-        uploadRows(t, px, w, dirty.y, dirty.y + dirty.h, false)
+        uploadRows(t, px, w, dirty.y, dirty.y + dirty.h, false, soft)
 
 var scratch16: seq[uint16]
 
@@ -2117,9 +2203,10 @@ proc syncEtc2(e: var TexEntry; b: Bitmap) =
     syncPixels(e, cast[ptr UncheckedArray[uint32]](addr etc2Px[0]), b.w, b.h, rect(0, 0, 0, 0), true)
   etc2Px = @[]                          # (a big poster's pixels: not kept)
 
-proc syncBitmap(b: Bitmap): ptr TexEntry =
+proc syncBitmap(b: Bitmap; between = false): ptr TexEntry =
   ## The bitmap's textures, brought up to date (only the rows that changed
-  ## sent again, when that is all).
+  ## sent again, when that is all). `between`: read between its pixels now -- one with clear pixels sent with their
+  ## colors seen to from here on (`edgeColors`).
   let key = cast[pointer](b)
   result = addr texCache.mgetOrPut(key, TexEntry())
   if not b.pixelsReady:
@@ -2144,7 +2231,9 @@ proc syncBitmap(b: Bitmap): ptr TexEntry =
     result.used = gpuFrame
     return
   let px = cast[ptr UncheckedArray[uint32]](unsafeAddr b.px[0])
-  if result.whole != b.whole or result.tiles.len == 0 or result.w != b.w or result.h != b.h:
+  let softNow = between and not b.opaque and not result.soft
+  if softNow: result.soft = true
+  if softNow or result.whole != b.whole or result.tiles.len == 0 or result.w != b.w or result.h != b.h:
     syncPixels(result[], px, b.w, b.h, rect(0, 0, 0, 0), true, pageable = true)
     result.whole = b.whole
     result.stamp = b.stamp
@@ -2214,18 +2303,18 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
     # its room kept for it there (0.99.10); one with a shape of its own -- a rounded pane --
     # waits unseen, not as a square)
     if not shaped(b): quad(dx, dy, dx + dw, dy + dh, 0, 0, 0, 0, 0x808080'u32, 40, ModeSolid, cl)
-    gpuDeferred.add intersect(cl, rect(int(dx), int(dy), int(dw) + 1, int(dh) + 1))
+    gpuDeferred.add onScreenNow(intersect(cl, rect(int(dx), int(dy), int(dw) + 1, int(dh) + 1)))
     var known = false
     for p in heldPics: known = known or p.key == key
     if not known: heldPics.add (key, b.w * b.h)
     if profOn: profCount("GPU uploads held for the next frame", 1)
     return
-  let e = syncBitmap(b)
   let linear = not (dw >= float32(b.w) and dh >= float32(b.h))
+  let e = syncBitmap(b, between = linear)
   let kx = dw / float32(b.w)
   let ky = dh / float32(b.h)
   # (0.99.11: in a mask's corners the shader rounds it: nothing copied and put back)
-  let rounded = inRoundCorners(intersect(cl, rect(int(dx), int(dy), int(dw) + 1, int(dh) + 1)))
+  let rounded = inRoundCorners(onScreenNow(intersect(cl, rect(int(dx), int(dy), int(dw) + 1, int(dh) + 1))))
   let r16 = clamp(int(roundClip.rad * 16 + 0.5), 0, 65535)
   let rc = roundClip.dr
   for t in e.tiles:
@@ -2262,7 +2351,7 @@ proc polyTex(pts: openArray[array[4, float32]]; tex: Tex; linear: bool; alpha: u
   let c = [uint8((col shr 16) and 255), uint8((col shr 8) and 255), uint8(col and 255), alpha]
   let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
   template v(p: array[4, float32]) =
-    verts.add Vtx(x: p[0], y: p[1], u: p[2], v: p[3], col: c, mode: md)
+    verts.add Vtx(x: p[0] + float32(fineNow.x), y: p[1] + float32(fineNow.y), u: p[2], v: p[3], col: c, mode: md)
   if pts.len == 4:
     # (0.99.52: four corners -- a sprite not cut --: a quad as it is)
     v(pts[0]); v(pts[1]); v(pts[2]); v(pts[3])
@@ -2325,7 +2414,7 @@ proc meshEmit(tex: Tex; linear: bool) =
   texBatch(tex, linear)
   let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
   template v(q: array[8, float32]) =
-    verts.add Vtx(x: q[0], y: q[1], u: q[2], v: q[3], mode: md,
+    verts.add Vtx(x: q[0] + float32(fineNow.x), y: q[1] + float32(fineNow.y), u: q[2], v: q[3], mode: md,
                   col: [uint8(clamp(q[4] + 0.5, 0, 255)), uint8(clamp(q[5] + 0.5, 0, 255)),
                         uint8(clamp(q[6] + 0.5, 0, 255)), uint8(clamp(q[7] + 0.5, 0, 255))])
   for i in 1 ..< meshPts.len - 1:
@@ -2402,8 +2491,9 @@ proc softTurned(t: TurnedPic; tl: TexTile; cl: Rect; linear: bool; tint: uint32;
   let c1 = [uint8((tint shr 16) and 255), uint8((tint shr 8) and 255), uint8(tint and 255), al]
   let c0 = [c1[0], c1[1], c1[2], 0'u8]
   let md = [ModeBitmap, 0'u8, 0'u8, 0'u8]
-  template inner(k: int) = verts.add Vtx(x: i[k][0], y: i[k][1], u: iuv[k][0], v: iuv[k][1], col: c1, mode: md)
-  template outer(k: int) = verts.add Vtx(x: o[k][0], y: o[k][1], u: ouv[k][0], v: ouv[k][1], col: c0, mode: md)
+  let (fx0, fy0) = (float32(fineNow.x), float32(fineNow.y))
+  template inner(k: int) = verts.add Vtx(x: i[k][0] + fx0, y: i[k][1] + fy0, u: iuv[k][0], v: iuv[k][1], col: c1, mode: md)
+  template outer(k: int) = verts.add Vtx(x: o[k][0] + fx0, y: o[k][1] + fy0, u: ouv[k][0], v: ouv[k][1], col: c0, mode: md)
   inner(0); inner(1); inner(2); inner(3)
   for k in 0 .. 3:
     let n = (k + 1) and 3
@@ -2421,9 +2511,9 @@ proc gpuTurned(c: Cmd; clip: Rect) =
   if cl.w <= 0 or cl.h <= 0: return
   let t = turnedOf(c)
   if t.sw <= 0 or t.sh <= 0: return
-  let e = syncBitmap(b)
-  let al = uint8(clamp(c.mag, 0, 255))
   let linear = (c.flags and 1) == 0
+  let e = syncBitmap(b, between = linear)
+  let al = uint8(clamp(c.mag, 0, 255))
   # (the tint as the vertex's colors: white none -- the shader takes them away from one)
   let tint = 0xFFFFFF'u32 and not t.tint
   let pic = TurnedPic(cx: t.cx, cy: t.cy, co: t.co, si: t.si, w2: t.w / 2, h2: t.h / 2, kx: t.w / float32(t.sw),
@@ -2496,8 +2586,8 @@ proc gpuMesh(c: Cmd; clip: Rect) =
   if b.w <= 0 or b.h <= 0 or (b.px.len < b.w * b.h and not onGpuNow(b)): return   # (0.99.52: one the GPU holds alone too)
   let cl = intersect(clip, devClip(c.clip))
   if cl.w <= 0 or cl.h <= 0: return
-  let e = syncBitmap(b)
   let linear = (c.flags and 1) == 0
+  let e = syncBitmap(b, between = linear)
   let al = float32(clamp(c.mag, 0, 255))
   let cols = int(imgArena[c.a])
   let rows = int(imgArena[c.a + 1])
@@ -2632,7 +2722,7 @@ proc gpuBarrier(c: Cmd) =
   let s = max(1, pxScale)
   let d = intersect(devBox(c), rect(0, 0, fbW, fbH))
   if d.w <= 0 or d.h <= 0: return
-  let dr = rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s)
+  let dr = fineMove(c, rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s))
   let rad = c.size * float32(s)
   flushDraw()
   case c.kind
@@ -2764,8 +2854,11 @@ proc gpuMaterial(c: Cmd) =
   ## kept -- the grain a tile of 128 x 128 on the GPU. Where the GPU has no such pass: its pixels
   ## made here, as the CPU makes them, and drawn as a picture of the frame's.
   let s = max(1, pxScale)
-  let dr = rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s)
-  let area = intersect(intersect(dr, devClip(c.clip)), rect(0, 0, fbW, fbH))
+  let d0 = rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s)
+  let dr = fineMove(c, d0)
+  let area = if c.fine == 0: intersect(intersect(dr, devClip(c.clip)), rect(0, 0, fbW, fbH))
+             else: intersect(fineBox(c, intersect(d0, rect(c.clip.x * s, c.clip.y * s, c.clip.w * s, c.clip.h * s))),
+                             rect(0, 0, fbW, fbH))
   if area.w <= 0 or area.h <= 0 or c.a < 0 or c.a.int + MaterialNumbers > pathArena.len: return
   flushDraw()
   template p(i: int): float32 = pathArena[c.a.int + i]
@@ -2799,11 +2892,12 @@ proc gpuMaterial(c: Cmd) =
   be.clip(partScissor)
   weighedPass(fxMaterial, grainTex, area, ps)
 
-proc gpuCmd(c: Cmd) =
-  let screen = rect(0, 0, fbW, fbH)
+proc gpuCmdHere(c: Cmd; screen: Rect) =
   case c.kind
   of ckFill:
-    let d = rect(c.r.x * pxScale, c.r.y * pxScale, c.r.w * pxScale, c.r.h * pxScale)
+    # (a fill in its view: where it is on the screen worked out at once, `fineBox`)
+    let d = fineBox(c, rect(c.r.x * pxScale, c.r.y * pxScale, c.r.w * pxScale, c.r.h * pxScale))
+    if d.w <= 0 or d.h <= 0: return
     if inRoundCorners(d):
       # (0.99.11: in a mask's corners, its rounded rectangle's cover: nothing copied and put back)
       let rc = roundClip.dr
@@ -2835,6 +2929,22 @@ proc gpuCmd(c: Cmd) =
   of ckSysText: gpuSysText(c, devClip(c.clip))
   of ckBlur, ckMaskSave, ckMaskCut: gpuBarrier(c)
   of ckMaterial: gpuMaterial(c)
+
+proc gpuCmd(c: Cmd) =
+  if c.fine == 0 or c.kind in {ckFill, ckHole, ckBlur, ckMaskSave, ckMaskCut, ckMaterial}:
+    gpuCmdHere(c, rect(0, 0, fbW, fbH))
+    return
+  # (0.99.59: in a view between two units: drawn where it always is, its band -- the view -- as far back, and
+  # every quad of it put on: `quad`)
+  let g = addr fineGroups[c.fine]
+  let keep = bandClip
+  let v = intersect(keep, g.view)
+  if v.w <= 0 or v.h <= 0: return
+  bandClip = rect(v.x - g.tx, v.y - g.ty, v.w, v.h)
+  fineNow = (true, g.tx, g.ty)
+  gpuCmdHere(c, bandClip)
+  fineNow = (false, 0'i32, 0'i32)
+  bandClip = keep
 
 proc beginGpuFrame(): bool =
   if not be.ready(): return false
@@ -3054,7 +3164,7 @@ var
   cutPieces: seq[Rect]
 
 proc fillDev(c: Cmd): Rect {.inline.} =
-  rect(c.r.x * pxScale, c.r.y * pxScale, c.r.w * pxScale, c.r.h * pxScale)
+  fineBox(c, rect(c.r.x * pxScale, c.r.y * pxScale, c.r.w * pxScale, c.r.h * pxScale))
 
 proc containsRect(a, b: Rect): bool {.inline.} =
   b.x >= a.x and b.y >= a.y and b.x + b.w <= a.x + a.w and b.y + b.h <= a.y + a.h

@@ -1045,12 +1045,26 @@ proc hotkeyText*(key: KeyCode; mods: set[Modifier]): string =
     if m in mods: result.add modifierName(m) & "+"
   result.add keyName(key)
 
+var
+  keysByName: Table[string, KeyCode]        # (their names in small letters: made once)
+  hotkeysRead: Table[string, tuple[key: KeyCode; mods: set[Modifier]]]
+
+proc readHotkey(s: string): tuple[key: KeyCode; mods: set[Modifier]]
+
 proc parseHotkey*(s: string): tuple[key: KeyCode; mods: set[Modifier]] =
   ## "Ctrl+Shift+S" -> (KeyS, {CtrlPressed, ShiftPressed}); KeyNone when it
   ## is not a shortcut. "Cmd" is Ctrl on every system (the key shortcuts
   ## are made with: Cmd on a Mac, Ctrl elsewhere), so a shortcut kept on one
   ## is the same on the others; "Control" is a Mac's Control key there (the
   ## Gui key), Ctrl elsewhere.
+  # (0.99.59: each text read once -- an app asks for all its shortcuts at every key, and each made the names
+  # of all the keys to find its own: 7,500 strings for Retro Atelier's)
+  hotkeysRead.withValue(s, kept): return kept[]
+  result = readHotkey(s)
+  if hotkeysRead.len >= 1024: hotkeysRead.clear()
+  hotkeysRead[s] = result
+
+proc readHotkey(s: string): tuple[key: KeyCode; mods: set[Modifier]] =
   result.key = KeyNone
   let parts = s.split('+')
   if parts.len == 0: return
@@ -1064,11 +1078,11 @@ proc parseHotkey*(s: string): tuple[key: KeyCode; mods: set[Modifier]] =
     else: result = (KeyNone, {}); return
   let name = parts[^1].strip
   if name.len == 0: result = (KeyNone, {}); return
-  for k in KeyCode:
-    if k != KeyNone and cmpIgnoreCase(keyName(k), name) == 0:
-      result.key = k
-      return
-  result.mods = {}
+  if keysByName.len == 0:
+    for k in KeyCode:
+      if k != KeyNone: discard keysByName.hasKeyOrPut(keyName(k).toLowerAscii, k)
+  result.key = keysByName.getOrDefault(name.toLowerAscii, KeyNone)
+  if result.key == KeyNone: result.mods = {}
 
 proc hotkeyPressed*(s: string): bool =
   ## The shortcut `s` ("Ctrl+S") was pressed this frame (and not used yet);

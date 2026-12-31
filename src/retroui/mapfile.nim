@@ -11,14 +11,28 @@
 ##       if m.startsWith(line.a, "#EXTINF"): channels.add m.text(line)
 ##     m.close()
 ##
+## A file the app brings with it -- a dictionary, a pack of pictures -- is `mapAsset("words.db")` (0.99.59): on Android
+## read in the package itself, elsewhere from the `assets` folder beside the program.
+##
 ## `m.bytes` is the whole file as an `openArray[char]` for a parser that takes one, nothing
 ## copied. Where there is no mapping (a web page) the file is read into memory instead, the same
 ## calls working on that.
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
+from uirelays/target import androidApp
+
+const inPackage = androidApp or defined(retroAndroidMock)    # (assets are no files: the glue reads them)
+
 when not defined(wasm):
   import std/[memfiles, os]
+else:
+  from std/os import fileExists, `/`
+
+when inPackage:
+  proc assetMap(name: cstring; base: ptr pointer; mapped, size: ptr int64; why: ptr cint): pointer
+    {.importc: "uirelays_asset_map", cdecl.}
+  proc munmap(p: pointer; n: csize_t): cint {.importc, header: "<sys/mman.h>".}
 
 type MappedFile* = object
   ## A file mapped read-only (`mapFile`); `close` it when done.
@@ -28,6 +42,9 @@ type MappedFile* = object
   size: int
   when not defined(wasm):
     mf: MemFile
+  when inPackage:
+    base: pointer              # (an asset's own mapping: `mapAsset`)
+    mapped: int
   copy: string                 # (where it cannot be mapped: the file read)
 
 proc mapFile*(path: string): MappedFile =
@@ -53,8 +70,48 @@ proc mapFile*(path: string): MappedFile =
     except OSError, IOError:
       result.error = getCurrentExceptionMsg()
 
+proc assetFile*(name: string): string =
+  ## (0.99.59) Where a file the app brings with it is, once packaged with `--files:DIR` (`retrokit linux`, `mac`,
+  ## `msix`, `web`, `retroios`): beside the program, in a Mac app's Resources, a web app's /app, share/PROGRAM/files
+  ## on Linux; and in `assets/` beside the program or in the current folder, while the app is being written. "" when
+  ## it is in none. Android: "" -- its assets are no files, `mapAsset` reads them.
+  when inPackage: return ""
+  else:
+    when defined(wasm): (let places = ["/app", "/app/assets", "assets"])
+    else:
+      let own = getAppDir()
+      let places = [own / "assets", own, own / ".." / "Resources",
+                    own / ".." / "share" / getAppFilename().extractFilename / "files", "assets"]
+    for p in places:
+      if fileExists(p / name): return p / name
+
+proc mapAsset*(name: string): MappedFile =
+  ## (0.99.59, Daftar's) A file the app brings with it (`--files:DIR` of the kit's packagers), mapped read-only: `name`
+  ## in the package's `assets/` on Android, else where `assetFile` finds it. Android reads it in the package, nothing copied, where it
+  ## is stored as it is -- `retroapk --store:"*.pack"` --; one the package (or a store that packs it again) deflated is
+  ## copied out into the app's cache, once for each version installed. `ok` false, `error` why: it is not there.
+  when inPackage:
+    var mapped, size: int64
+    var why: cint
+    let p = assetMap(cstring(name), addr result.base, addr mapped, addr size, addr why)
+    result.data = cast[ptr UncheckedArray[char]](p)
+    (result.mapped, result.size) = (int(mapped), int(size))
+    result.ok = why == 0
+    if why != 0:
+      result.error = name & (if why == 1: ": no such asset" elif why == 2: ": no room to unpack it"
+                             else: ": it cannot be mapped")
+  else:
+    let path = assetFile(name)
+    if path.len > 0: result = mapFile(path)
+    else: result.error = name & ": no such asset"
+
 proc close*(m: var MappedFile) =
   ## Lets the file go (what was read from it must not be used after: copy what is kept).
+  when inPackage:
+    if m.base != nil:
+      discard munmap(m.base, csize_t(m.mapped))
+      m = MappedFile()
+      return
   when not defined(wasm):
     if m.ok and m.size > 0:
       try: m.mf.close() except OSError: discard

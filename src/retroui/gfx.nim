@@ -9,6 +9,7 @@
 from rawsort import sort
 from uirelays/target import androidApp   # (an APK, not a program in Termux)
 import std/[tables, math, strutils, hashes, monotimes, times]
+import threadstart
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 from std/os import getEnv, fileExists, removeFile, createDir, parentDir
@@ -22,6 +23,7 @@ from std/strutils import toLowerAscii, contains
 from std/typetraits import distinctBase
 import uirelays/[coords, screen]
 import ttf, typeset, raster, parallel, simdkit, frameprof, lru, etc2dec
+from busy import busyQuiet, busyStill, busyIsStill
 
 proc hashF*(x: float): Hash {.inline.} =
   ## A float's hash from all its bits. (Nim's `hash(float)` keeps only the
@@ -75,6 +77,7 @@ type
     flags: uint16         ## vector text: TextStyle bits
     mag: int32            ## image magnification
     size: float32         ## vector text: size in ems of the UI's text
+    fine: int32           ## (0.99.59: the scrolled view it is in, drawn between two units: `beginFine`; 0 none)
     h: uint64             ## what it draws, hashed (for partial redraws)
     color: uint32         ## 0x00RRGGBB
     r: Rect               ## fill rect, text origin, dots rect, image dst
@@ -282,8 +285,43 @@ proc inset*(r: Rect; d: int): Rect =
 # ---- Recording --------------------------------------------------------------
 
 var
-  layerStack: seq[tuple[layer: int, clip: Rect]]
+  layerStack: seq[tuple[layer: int, clip: Rect, fine: int]]
   screenRect: Rect
+
+# ---- a scrolled view between two units (0.99.59) -------------------------------------------------
+#
+# The layout is in whole units, two to four device pixels each on a phone; a page that glides or
+# follows a finger by whole units goes in steps the eye sees. What a view draws between `beginFine`
+# and `endFine` is put as many device pixels further on, each of its commands as it is: its text and
+# shapes stay on whole pixels, cut at the view's own edge.
+
+type FineGroup = object
+  parent: int32
+  dx, dy: int32            # (its own: device pixels)
+  clip: Rect               # (the view: units, as the commands' clips are)
+  mark: int                # (its layer's commands when it began)
+  tx, ty: int32            # (with the views round it: `resolveFine`)
+  view: Rect               # (... and where it shows, device pixels)
+  h: uint64
+
+var
+  fineGroups: seq[FineGroup]      # (this frame's; the first is none)
+  curFine = 0                     # (the one drawn in now; 0 none)
+  fineLayer = 0                   # (... on this layer: a menu over it is where it always was)
+  fineStack: seq[tuple[fine, layer, me: int; clip: Rect]]
+  fineHeld = false                # (none begun now: `holdFine`)
+  fineResolved = -1               # (the frame they were worked out for: `drawCount`)
+
+proc holdFine(): tuple[fine: int; held: bool] =
+  ## (a picture made in the middle of a frame: nothing in it between two units)
+  result = (curFine, fineHeld)
+  curFine = 0
+  fineHeld = true
+
+proc clearFine() =
+  fineGroups.setLen(0)
+  fineStack.setLen(0)
+  curFine = 0
 
 var drawCount = 0    # (frames begun: `beginDraw`)
 var presentedDraw = -1   # (0.99.3: the frame last given to `present`: one being recorded is not)
@@ -300,6 +338,7 @@ proc beginDraw*(w, h: int; clear: Color) =
   layerStack.setLen(0)
   maskOpen.setLen(0)
   fadeOpen.setLen(0)
+  if fineGroups.len > 0: clearFine()
   curLayer = 0
   curClip = rect(0, 0, w, h)
   screenRect = curClip
@@ -323,7 +362,8 @@ proc setLayer*(n: int) = curLayer = clamp(n, 0, MaxLayers - 1)
 proc pushLayer*(n: int) =
   ## Draw on layer `n` (a popup, a dialog) until `popLayer`, unclipped by
   ## the widgets around: a drop-down may reach out of a panel.
-  layerStack.add (curLayer, curClip)
+  layerStack.add (curLayer, curClip, curFine)
+  curFine = 0
   curLayer = clamp(n, 0, MaxLayers - 1)
   curClip = screenRect
 
@@ -337,6 +377,7 @@ proc popLayer*() =
     let t = layerStack.pop()
     curLayer = t.layer
     curClip = t.clip
+    curFine = t.fine
   else:
     curLayer = 0
   if layerPopped != nil: layerPopped(layerStack.len)
@@ -358,8 +399,11 @@ proc pushClip*(r: Rect) =
   clipStack.add curClip
   curClip = intersect(curClip, r)
 
+proc endFine*(): bool {.discardable.}
+
 proc resetClip*() =
   ## Back to the whole screen, forgetting every `pushClip`.
+  while fineStack.len > 0: endFine()
   clipStack.setLen(0)
   curClip = screenRect
 
@@ -367,21 +411,33 @@ proc popClip*() =
   ## Back to the clip before the matching `pushClip`.
   if clipStack.len > 0: curClip = clipStack.pop()
 
+var
+  mirrorW* = 0
+    ## > 0: the frame is drawn mirrored -- right to left, as an Arabic
+    ## interface -- in a screen this wide (logical pixels); set by `core`.
+  noMirror: seq[int]           # (the regions drawn as they are, moved over: how far)
+  sideClip: Rect               # (the clip as it was before the first of them)
+
 type DrawMark* = object
   ## Where the clip and layer stacks were (`drawMark`): what `drawRestore`
   ## goes back to when drawing stopped half way (a fault in a panel).
-  clips, layers: int
+  clips, layers, fines, sides: int
   clip: Rect
   layer: int
 
 proc drawMark*(): DrawMark =
   ## Where drawing is now (clips, layer): `drawRestore` goes back to it.
-  DrawMark(clips: clipStack.len, layers: layerStack.len, clip: curClip, layer: curLayer)
+  DrawMark(clips: clipStack.len, layers: layerStack.len, clip: curClip, layer: curLayer, fines: fineStack.len,
+           sides: noMirror.len)
 
 proc drawRestore*(m: DrawMark) =
   ## The clips and layers pushed since `m` let go.
   if clipStack.len > m.clips: clipStack.setLen(m.clips)
   if layerStack.len > m.layers: layerStack.setLen(m.layers)
+  if fineStack.len > m.fines:
+    (curFine, fineLayer) = (fineStack[m.fines].fine, fineStack[m.fines].layer)
+    fineStack.setLen(m.fines)
+  if noMirror.len > m.sides: noMirror.setLen(m.sides)     # (0.99.59: else all after a fault in a text box was turned)
   curClip = m.clip
   curLayer = m.layer
 
@@ -394,30 +450,37 @@ proc cmdHash(c: Cmd): uint64 =
   mixRect(result, c.r)
   mixRect(result, c.clip)
 
-var
-  mirrorW* = 0
-    ## > 0: the frame is drawn mirrored -- right to left, as an Arabic
-    ## interface -- in a screen this wide (logical pixels); set by `core`.
-  noMirror: seq[int]           # (the regions drawn as they are, moved over: how far)
-
 proc beginNoMirror*(area: Rect) =
   ## What is drawn from here to `endNoMirror` keeps its left and right (a
   ## picture and what is drawn over it, a text being edited): only moved to
   ## where `area` is in the mirrored frame.
-  noMirror.add (if mirrorW > 0: mirrorW - 2 * area.x - area.w else: 0)
+  let over = if mirrorW > 0: mirrorW - 2 * area.x - area.w else: 0
+  if mirrorW > 0 and noMirror.len == 0:
+    # (0.99.59: the clip in force goes across, not over: a text box half out of a view scrolled sideways was cut at
+    # its other end)
+    sideClip = curClip
+    curClip.x = mirrorW - curClip.x - curClip.w - over
+  noMirror.add over
 
 proc endNoMirror*() =
   ## Ends `beginNoMirror`.
-  if noMirror.len > 0: noMirror.setLen(noMirror.len - 1)
+  if noMirror.len == 0: return
+  noMirror.setLen(noMirror.len - 1)
+  if noMirror.len == 0 and mirrorW > 0: curClip = sideClip
+
+proc mirrorsNow*(): bool {.inline.} =
+  ## (0.99.59) Whether what is drawn here goes across the window -- a right-to-left interface, outside `beginNoMirror`:
+  ## for words drawn a piece at a time, whose pieces are then placed from the other end.
+  mirrorW > 0 and noMirror.len == 0
 
 template unmirrored*(area: Rect; body: untyped) =
   ## (0.99.49) `body` drawn as it is where `area` is, in a right-to-left interface too: a check mark, a
   ## clock, a logo -- what a mirror would turn into another sign. Within `beginNoMirror` nothing more.
-  if mirrorW > 0 and noMirror.len == 0:
-    beginNoMirror(area)
+  if true:
+    let across = mirrorsNow()
+    if across: beginNoMirror(area)
     body
-    endNoMirror()
-  else: body
+    if across: endNoMirror()
 
 proc mirrorRect(r: var Rect) {.inline.} =
   if noMirror.len > 0: r.x += noMirror[^1]
@@ -504,6 +567,7 @@ proc add(c: sink Cmd) =
   l[].add c
   let p = addr l[][^1]
   if mirrorW > 0: mirrorCmd(p[])
+  if curFine != 0 and curLayer == fineLayer: p.fine = int32(curFine)
   p.h = cmdHash(p[])
   mix(frameHash, p.h xor (uint64(curLayer) shl 61))
 
@@ -606,9 +670,109 @@ proc replay*(rec: Recording): bool =
       c.a += di
       c.b += db
     else: discard
+    c.fine = if curLayer == fineLayer: int32(curFine) else: 0
     mix(frameHash, c.h xor (uint64(curLayer) shl 61))
     layers[curLayer].add c
   true
+
+proc beginFine*(dx, dy: int): bool =
+  ## (0.99.59) What is drawn from here to `endFine`, on this layer, is put `dx`, `dy` device pixels further on
+  ## (less than a unit): the content of a view that scrolls, between two whole units of the layout. The
+  ## view is the clip now (`pushClip` before it): its content is drawn a unit past it, and cut at its edge.
+  ## False, and nothing to end: no way to go, or a screen of one pixel a unit.
+  let outer = if curLayer == fineLayer: curFine else: 0
+  if pxScale <= 1 or fineHeld or (dx == 0 and dy == 0) or curClip.w <= 0 or curClip.h <= 0: return false
+  if fineGroups.len == 0: fineGroups.add FineGroup()
+  var g = FineGroup(parent: int32(outer), dx: int32(if mirrorW > 0 and noMirror.len == 0: -dx else: dx), dy: int32(dy),
+                    clip: curClip, mark: layers[curLayer].len)
+  if mirrorW > 0: mirrorRect(g.clip)
+  fineStack.add (curFine, fineLayer, fineGroups.len, curClip)
+  curFine = fineGroups.len
+  fineLayer = curLayer
+  fineGroups.add g
+  let (gx, gy) = (ord(dx != 0), ord(dy != 0))
+  curClip = rect(curClip.x - gx, curClip.y - gy, curClip.w + 2 * gx, curClip.h + 2 * gy)
+  true
+
+proc endFine*(): bool {.discardable.} =
+  ## Ends what `beginFine` began (when it said true); true when it goes so. A view with something in it that is tied
+  ## to its place on the screen -- a hole over a video or a page of the system's, a checkerboard, a dotted line, the
+  ## system's own text -- goes by whole units, as before.
+  if fineStack.len == 0: return
+  let was = fineStack.pop()
+  template g: untyped = fineGroups[was.me]
+  const tied = {ckChecker, ckAnts, ckHole, ckDots, ckSysText}
+  result = true
+  for i in g.mark ..< layers[fineLayer].len:
+    if layers[fineLayer][i].kind in tied:
+      result = false
+      break
+  if not result:
+    g.dx = 0
+    g.dy = 0
+    # (cut at the view's own edge again: what is drawn a unit past it is cut there as the frame is shown, but these)
+    for i in g.mark ..< layers[fineLayer].len:
+      template c: untyped = layers[fineLayer][i]
+      if c.kind in tied:
+        if c.kind == ckHole: c.r = intersect(c.r, g.clip) else: c.clip = intersect(c.clip, g.clip)
+        c.h = cmdHash(c)
+        mix(c.h, c.ch)
+        mix(frameHash, c.h)
+  curFine = was.fine
+  fineLayer = was.layer
+  curClip = was.clip
+
+proc fineOn*(): bool {.inline.} = curFine != 0 and curLayer == fineLayer
+  ## (0.99.59) What is drawn now is in a view between two units (`beginFine`).
+
+proc putFineBy*(k: int): int =
+  ## (`staysPut`'s: the view drawn in set to `k`, 0 none; the one it was)
+  result = curFine
+  curFine = k
+
+template staysPut*(body: untyped) =
+  ## (0.99.59) What `body` draws in a view that scrolls keeps its place on the screen: a head that stays at the
+  ## view's top while its rows go under it, a letter over a list. (The rest of the view goes by the screen's own
+  ## pixels, `fineScroll`: without this it would shake by one or two of them.)
+  block:
+    let fineWas = putFineBy(0)
+    body
+    discard putFineBy(fineWas)
+
+proc fineHash(c: var Cmd) {.inline.} =
+  ## (where its view put it, in what tells its tiles from the last frame's)
+  c.h = c.h xor (fineGroups[c.fine].h * 0x9E3779B97F4A7C15'u64)
+
+proc resolveFine() =
+  ## (once a frame, before it is compared with the last: where each view's content goes, and the edge it is cut at)
+  if fineGroups.len <= 1 or fineResolved == drawCount: return
+  fineResolved = drawCount
+  let s = pxScale
+  for i in 1 ..< fineGroups.len:
+    template g: untyped = fineGroups[i]
+    let p = fineGroups[g.parent]                # (made before it)
+    g.tx = g.dx + p.tx
+    g.ty = g.dy + p.ty
+    g.view = rect(g.clip.x * s + p.tx, g.clip.y * s + p.ty, g.clip.w * s, g.clip.h * s)
+    if g.parent != 0: g.view = intersect(g.view, p.view)
+    g.h = 0x51afd7ed558ccd4d'u64
+    mix(g.h, uint64(cast[uint32](g.tx)) or (uint64(cast[uint32](g.ty)) shl 32))
+    mixRect(g.h, g.view)
+    mix(frameHash, g.h)
+  for l in 0 ..< MaxLayers:
+    for c in layers[l].mitems:
+      if c.fine != 0: fineHash(c)
+
+template fineMove(c: Cmd; r: Rect): Rect =
+  ## (device rectangle `r` of a command where its view puts it)
+  if c.fine == 0: r else: rect(r.x + fineGroups[c.fine].tx, r.y + fineGroups[c.fine].ty, r.w, r.h)
+
+template fineBox(c: Cmd; r: Rect): Rect =
+  ## (device rectangle `r` of a command where its view puts it, cut at the view's edge)
+  if c.fine == 0: r
+  else:
+    let g = addr fineGroups[c.fine]
+    intersect(rect(r.x + g.tx, r.y + g.ty, r.w, r.h), g.view)
 
 proc cmdMark*(): int =
   ## How many drawing commands the current layer has so far (to mark where
@@ -625,6 +789,13 @@ proc reorderSpans*(spans: openArray[tuple[a, b: int]]; order: openArray[int]) =
   let a0 = spans[0].a
   let b1 = spans[^1].b
   if a0 < 0 or b1 > L[].len or a0 >= b1: return
+  # (0.99.59: drawn in that order already, nothing between them: nothing to move)
+  block:
+    var asIs = order.len == spans.len
+    for j in 0 ..< spans.len:
+      if not asIs: break
+      asIs = order[j] == j and (j == 0 or spans[j].a == spans[j - 1].b)
+    if asIs: return
   # (0.99.16: its two lists' room kept -- a card of glass behind its words drawn every frame
   # allocated them)
   var inSpan {.global.}: seq[bool]
@@ -692,12 +863,13 @@ type
   ScrollNote = object
     area: Rect                    # (the view, logical pixels)
     offset: int                   # (how far its content is scrolled, logical pixels)
+    dev: int                      # (... and in the screen's own: 0.99.59, between two units)
     local: seq[tuple[h: uint64; r: Rect]]   # (its commands: each hashed, and where, in the content)
     layer, a, b: int              # (its commands: layer `layer`, a ..< b)
     ok: bool                      # (flat under it, its commands all movable)
     frame: int                    # (the frame it was noted in: `drawCount`)
   ScrollKept = object
-    offset: int
+    offset, dev: int
     local: seq[tuple[h: uint64; r: Rect]]
     over: seq[Rect]               # (device: what was drawn over it then -- a scroll bar, a fade)
     outer: Table[int, uint64]     # (the tiles it reaches into from round it: what else was drawn there)
@@ -738,6 +910,7 @@ type
     arg: float
     every: int
     draw: TimedDraw
+    fine, fineLayer: int            # (0.99.59: the view they are in, between two units)
 
 var
   timedParts: seq[TimedPart]
@@ -762,7 +935,7 @@ proc timedPart*(r: Rect; everyMs: int; draw: TimedDraw; now: int; c = Color(); a
   draw(r, c, arg, now)
   if mirrorW > 0 or fadeOpen.len > 0 or everyMs <= 0: return false
   timedParts.add TimedPart(layer: curLayer, a: a, b: layers[curLayer].len, r: r, clip: curClip, c: c,
-                           arg: arg, every: everyMs, draw: draw)
+                           arg: arg, every: everyMs, draw: draw, fine: curFine, fineLayer: fineLayer)
   timedAt = now
   true
 
@@ -803,9 +976,15 @@ proc redrawTimed*(now: int): bool =
     let l = timedParts[k].layer
     curLayer = l
     curClip = timedParts[k].clip
+    curFine = timedParts[k].fine
+    fineLayer = timedParts[k].fineLayer
     let mark = layers[l].len
     timedParts[k].draw(timedParts[k].r, timedParts[k].c, timedParts[k].arg, now)
+    curFine = 0
     let n = layers[l].len - mark
+    if fineResolved == drawCount:
+      for j in mark ..< layers[l].len:
+        if layers[l][j].fine != 0: fineHash(layers[l][j])
     let (a, b) = (timedParts[k].a, timedParts[k].b)
     if n == b - a:
       for j in 0 ..< n: layers[l][a + j] = layers[l][mark + j]
@@ -847,12 +1026,13 @@ proc biggestScroll*(): tuple[area: Rect; offset: int] =
   ## empty area when none was drawn: the report's judder follows it.
   if bigScroll.frame == drawCount: (bigScroll.area, bigScroll.offset) else: (Rect(), 0)
 
-proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect()) =
+proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect(); fineDy = 0) =
   ## A view in `area` (logical pixels) whose content, scrolled `offset` pixels, is the commands of
   ## the current layer from `mark` to now, a flat color under it (`flat`): when only its scroll
   ## changed by the next frame, its pixels are moved there and the strip uncovered drawn (the CPU's
   ## frame; `endPanel` notes its views). `viewClip`: the clip the view's content was drawn in
-  ## (`area` when not given) -- clips inside it move with the content (0.99.3).
+  ## (`area` when not given) -- clips inside it move with the content (0.99.3). `fineDy` (0.99.59): the
+  ## device pixels `beginFine` put it further down by.
   if scrollNoteCount > 0 and scrollNotes[0].frame != drawCount: scrollNoteCount = 0
   # (0.99.37: the frame's biggest scrolled view and where it is, for the report's judder)
   if bigScroll.frame != drawCount or area.w * area.h > bigScroll.area.w * bigScroll.area.h:
@@ -862,10 +1042,11 @@ proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect())
   template n: untyped = scrollNotes[scrollNoteCount]
   n.area = area
   n.offset = offset
+  n.dev = offset * max(1, pxScale) - fineDy
   n.layer = curLayer
   n.a = mark
   n.b = layers[curLayer].len
-  n.ok = flat and mirrorW == 0
+  n.ok = flat and mirrorW == 0 and curFine == 0       # (one in a view itself between two units: drawn)
   if not n.ok: scrollMoveWhy = (if flat: "the page mirrored" else: "more than one flat color under the view")
   n.frame = drawCount
   n.local.setLen(0)
@@ -890,6 +1071,8 @@ proc noteScrolled*(area: Rect; offset, mark: int; flat: bool; viewClip = Rect())
         mix(k, c.ch)
         mix(k, uint64(c.r.y and 1))       # (its dots on every other pixel of the screen, not the content)
       else: mix(k, c.ch)
+      # (0.99.59: one that stays put -- `staysPut` -- while the content goes between two units: not where it was in it)
+      if fineDy != 0 and c.fine == 0: mix(k, uint64(cast[uint32](int32(fineDy))))
       var box = cmdBox(c)                # (what the view shows of it, where it is in the content)
       box.y += offset
       c.r.y += offset
@@ -943,11 +1126,21 @@ proc vline*(x, y, h: int; c: Color) {.inline.} = fill(rect(x, y, 1, h), c)
 
 proc box*(r: Rect; c: Color; t = 1) =
   ## A rectangle outline `t` pixels thick, inside `r`.
+  if t > 1:
+    # (0.99.59: four sides as thick as each other -- the right and the bottom were one pixel thin --, none over
+    # another: a see-through one is even at its corners)
+    if r.w <= 2 * t or r.h <= 2 * t:
+      fill(r, c)
+      return
+    fill(rect(r.x, r.y, r.w, t), c)
+    fill(rect(r.x, r.y + r.h - t, r.w, t), c)
+    fill(rect(r.x, r.y + t, t, r.h - 2 * t), c)
+    fill(rect(r.x + r.w - t, r.y + t, t, r.h - 2 * t), c)
+    return
   hline(r.x, r.y, r.w, c)
   hline(r.x, r.y + r.h - t, r.w, c)
   vline(r.x, r.y, r.h, c)
   vline(r.x + r.w - t, r.y, r.h, c)
-  if t > 1: box(inset(r, 1), c, t - 1)
 
 proc line*(x1, y1, x2, y2: int; c: Color) =
   ## A one-pixel line in any direction.
@@ -977,7 +1170,7 @@ proc reserveFill*(): int =
   ## Reserve a fill whose rectangle is known only later (a popup's
   ## background, drawn before its items).
   result = layers[curLayer].len
-  layers[curLayer].add Cmd(kind: ckFill)
+  layers[curLayer].add Cmd(kind: ckFill, fine: (if curLayer == fineLayer: int32(curFine) else: 0'i32))
 
 const FillPending = 1'u16      ## (a fill's flag: reserved, its color said: `promiseFill`)
 
@@ -988,7 +1181,7 @@ proc promiseFill*(i: int; under: Rect; c: Color) =
   if i < 0 or i >= layers[curLayer].len: return
   var q = rect(under.x, under.y, under.w, 1_000_000)
   if mirrorW > 0: mirrorRect(q)
-  layers[curLayer][i] = Cmd(kind: ckFill, color: pack(c), flags: FillPending, clip: q,
+  layers[curLayer][i] = Cmd(kind: ckFill, color: pack(c), flags: FillPending, clip: q, fine: layers[curLayer][i].fine,
                             mag: (if c.a == 0: 255'i32 else: int32(c.a)))
 
 proc patchFill*(i: int; r: Rect; c: Color) =
@@ -996,7 +1189,7 @@ proc patchFill*(i: int; r: Rect; c: Color) =
   if i < 0 or i >= layers[curLayer].len: return
   var rr = intersect(r, curClip)
   if mirrorW > 0: mirrorRect(rr)
-  layers[curLayer][i] = Cmd(kind: ckFill, color: pack(c), r: rr)
+  layers[curLayer][i] = Cmd(kind: ckFill, color: pack(c), r: rr, fine: layers[curLayer][i].fine)
   layers[curLayer][i].h = cmdHash(layers[curLayer][i])
   mix(frameHash, layers[curLayer][i].h)
 
@@ -1423,6 +1616,10 @@ var emojiDrawn*: proc (cluster: string; size: int): EmojiPixels {.nimcall.}
   ## An emoji from a font of them the kit reads itself, about `size` pixels an em, all it covers
   ## (`retroui/emojifont`'s: Linux, Windows); empty: none. nil: the system's own text alone.
 
+var
+  emojiKits: typeof(emojiDrawn)     # (what paints them where the app's own painter is there, `setEmojiPainter`)
+  emojiOwn = false
+
 const emojiInkColor* = Color(r: 255, g: 0, b: 255, a: 255)
   ## (the ink an emoji is painted in to see whether it has colors of its own: no emoji's)
 
@@ -1452,21 +1649,33 @@ proc emojiCut*(w, h: int; px: openArray[uint32]): EmojiPixels =
   for y in 0 ..< result.h:
     for x in 0 ..< result.w: result.px[y * result.w + x] = px[(y0 + y) * w + x0 + x]
 
-proc emojiPainted(s: string; size: int): EmojiPic =
-  ## `s` in the system's font of `size`, cut to what it covers; empty when it is a sign drawn in one
-  ## color -- the text's.
-  if emojiDrawn != nil:
-    var p = emojiDrawn(s, size)
-    if p.w > 0 and p.h > 0 and p.px.len >= p.w * p.h: return EmojiPic(w: p.w, h: p.h, px: move p.px, wide: p.wide)
+proc has(p: EmojiPixels): bool {.inline.} = p.w > 0 and p.h > 0 and p.px.len >= p.w * p.h
+
+proc systemEmoji*(cluster: string; size: int): EmojiPixels =
+  ## (0.99.59) Emoji `cluster` as the system paints it, about `size` pixels an em, premultiplied 0xAARRGGBB, cut to
+  ## what it covers; empty where the system has none in color. For an app's own painter (`setEmojiPainter`), and for a
+  ## picture of one anywhere else.
+  let kits = if emojiOwn: emojiKits else: emojiDrawn
+  if kits != nil:
+    var p = kits(cluster, size)
+    if p.has: return move p
   if not sysRunsOn(): return
   var fm = FontMetrics()
   let f = openFont(SysFontPath, size, fm)
   var px: seq[uint32]
   # (in magenta: what comes out in another color is its own)
-  let e = renderText(f, s, emojiInkColor, px)
+  let e = renderText(f, cluster, emojiInkColor, px)
   closeFont(f)
-  var c = emojiCut(e.w, e.h, px)
-  EmojiPic(w: c.w, h: c.h, px: move c.px, wide: c.wide)
+  result = emojiCut(e.w, e.h, px)
+
+proc emojiPainted(s: string; size: int): EmojiPic =
+  ## `s` in color, cut to what it covers -- by the app's own painter, else as the system has it --; empty when it is
+  ## a sign drawn in one color, the text's. (0.99.59: with no word of the busy box, though unpacking one is work that
+  ## ticks: a line of text is being laid out or drawn here.)
+  busyQuiet:
+    var p = if emojiOwn and emojiDrawn != nil: emojiDrawn(s, size) else: EmojiPixels()
+    if not p.has: p = systemEmoji(s, size)
+    if p.has: result = EmojiPic(w: p.w, h: p.h, px: move p.px, wide: p.wide)
 
 proc emojiFound(cluster: string): int {.nimcall.} =
   ## (`typeset.emojiOf`: asked once for each)
@@ -1533,6 +1742,24 @@ proc trimEmoji() =
     emojiPics.setLen(0)
     emojiPicAt.clear()
 
+proc emojiAnew() =
+  ## (each emoji asked for again: other pictures of them from here on)
+  emojiNumber.clear()
+  emojiOne = 0
+  forgetPictures()
+  inc fontGen
+
+proc setEmojiPainter*(painter: proc (cluster: string; size: int): EmojiPixels {.nimcall.}) =
+  ## (0.99.59, Daftar's) The app's own emoji -- a set it brings, drawn its way -- in the interface's text from now on:
+  ## `painter` gives the picture of one (`cluster`: its characters, a flag's two, a family joined), about `size`
+  ## pixels an em, premultiplied 0xAARRGGBB; empty: the system's is drawn (`systemEmoji` calls for that one by hand).
+  ## Asked once for each emoji and size, the text laid out again when it changes; nil: the system's own set again.
+  ## Emoji in one color (`setColorEmoji(false)`) stay so.
+  if not emojiOwn: emojiKits = emojiDrawn
+  emojiOwn = painter != nil
+  emojiDrawn = if painter != nil: painter else: emojiKits
+  emojiAnew()
+
 proc setColorEmoji*(on: bool) =
   ## (0.99.50) Emoji in the interface's text in the system's own colors, where it paints them so
   ## (Android, macOS, iOS, a web page, Linux with a font of them) -- the default --, or in the
@@ -1540,10 +1767,7 @@ proc setColorEmoji*(on: bool) =
   let was = emojiOf != nil
   if on == was: return
   emojiOf = if on: emojiFound else: nil
-  emojiNumber.clear()                      # (0.99.51: looked at anew: another painter may be there now)
-  emojiOne = 0
-  forgetPictures()
-  inc fontGen
+  emojiAnew()                              # (0.99.51: looked at anew: another painter may be there now)
 
 proc colorEmoji*(): bool = emojiOf != nil
   ## See `setColorEmoji`.
@@ -2638,6 +2862,7 @@ proc patchRoundRect*(i: int; r: Rect; radius: float; c: Color; width = 0.0; smoo
                 flags: PathRound or (if band: PathFrame else: 0'u8) or (if smooth: PathSmooth else: 0'u8),
                 mag: (if band: int32(width * 256) else: 0'i32), size: float32(max(0.0, rad)))
   if mirrorW > 0: mirrorCmd(cmd)
+  cmd.fine = layers[curLayer][i].fine
   cmd.h = cmdHash(cmd)
   for k in countup(a, pathArena.high, 2):
     mix(cmd.h, uint64(cast[uint32](pathArena[k])) xor (uint64(cast[uint32](pathArena[min(k + 1, pathArena.high)])) shl 32))
@@ -3447,6 +3672,7 @@ proc patchBlur*(i: int; r: Rect; radius = 16; tint = Color(); corner = 0.0; lens
             color: pack(tint) or (uint32(tint.a) shl 24), size: cornerOf(r, corner),
             flags: uint16(clamp(lens, 0, 255)))
     if mirrorW > 0: mirrorCmd(c)
+  c.fine = layers[curLayer][i].fine
   c.h = cmdHash(c)
   layers[curLayer][i] = c
   mix(frameHash, c.h)
@@ -3724,6 +3950,9 @@ proc marchingAnts*(area: Rect; segs: openArray[array[4, int32]]; phase: int) =
 var bandClip {.threadvar.}: Rect
   ## the part of the framebuffer being drawn now (each thread its own)
 
+var fineBytes {.threadvar.}: int
+  ## (0.99.59: a command of a view between two units drawn: how far on in the framebuffer, `rasterAt`)
+
 proc devClip(r: Rect): Rect {.inline.} =
   intersect(rect(r.x * pxScale, r.y * pxScale, r.w * pxScale, r.h * pxScale),
             bandClip)
@@ -3731,7 +3960,7 @@ proc devClip(r: Rect): Rect {.inline.} =
 template fbPtr(): ptr UncheckedArray[uint32] =
   ## The framebuffer's pixels (a local pointer: loops over it vectorize,
   ## where the global would be loaded again for every pixel).
-  fbMem
+  cast[ptr UncheckedArray[uint32]](cast[int](fbMem) + fineBytes)
 
 template blend(q, c: uint32; a: uint32): uint32 =
   ## `c` over `q` with alpha `a` (0..255), red and blue in one multiply,
@@ -4401,6 +4630,7 @@ proc prepareTextAhead*(budgetMs = 3.0; mostMs = 8.0; send = true): int =
   ## cut short then, not finished late. `send` false: not sent to the GPU, which the frame that draws
   ## them does.
   if aheadCount == 0: return 0
+  busyStill()
   let t0 = getMonoTime()
   let (a0, g0, s0) = (arena.len, prepGlyphs.len, prepSpans.len)
   # (0.99.17: `warmText`'s lines -- a page about to show -- 8 ms at a time)
@@ -6102,7 +6332,7 @@ proc rasterMaterial(c: Cmd) {.nimcall.} =
   let s = max(1, pxScale)
   let dr = rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s)
   let cl = intersect(intersect(dr, devClip(c.clip)), bandClip)
-  let fp = fbMem
+  let fp = fbPtr()
   for y in cl.y ..< cl.y + cl.h:
     for x in cl.x ..< cl.x + cl.w:
       let q = materialAt(p, s, float(dr.w), float(dr.h), x - dr.x, y - dr.y)
@@ -6152,6 +6382,20 @@ proc rasterCmd(c: Cmd): bool =
     if run == nil: return true     # (drawn by the system, over the frame)
     rasterSysRun(c, run[])
 
+proc rasterAt(c: Cmd): bool =
+  ## (`rasterCmd` where the command's view puts it: drawn where it always is, in a framebuffer and a band that
+  ## lie as far back -- 0.99.59)
+  if c.fine == 0: return rasterCmd(c)
+  let g = addr fineGroups[c.fine]
+  let keep = bandClip
+  let v = intersect(keep, g.view)
+  if v.w <= 0 or v.h <= 0: return false
+  bandClip = rect(v.x - g.tx, v.y - g.ty, v.w, v.h)
+  fineBytes = (int(g.ty) * fbW + int(g.tx)) * 4
+  result = rasterCmd(c)
+  fineBytes = 0
+  bandClip = keep
+
 var
   bandCmds: seq[seq[uint32]]
     ## per row of tiles, the commands that reach into it (layer shl 28 or
@@ -6192,13 +6436,16 @@ proc coverOf(c: Cmd): Rect =
   case c.kind
   of ckFill, ckHole:
     let s = pxScale
-    rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s)
+    fineBox(c, rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s))
   of ckBitmap:
     let b = unsafeAddr frameBitmaps[c.a]
     if not b[].opaque or not b[].pixelsReady: return
     if (c.flags and BitmapTinted) != 0 and c.mag < 255: return   # (0.99.40: faded)
     let s = pxScale
-    intersect(devClip(c.clip), rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s))
+    if c.fine == 0: intersect(devClip(c.clip), rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s))
+    else:
+      intersect(bandClip, fineBox(c, intersect(rect(c.clip.x * s, c.clip.y * s, c.clip.w * s, c.clip.h * s),
+                                               rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s))))
   else: Rect()
 
 # ---- blurs and masks: what reads the pixels drawn before it --------------------------------------
@@ -6521,7 +6768,7 @@ proc drawRegion(d: Rect; band, item: int): bool =
     let b = cmdDev[l][i]
     if b.y + b.h <= d.y or b.y >= d.y + d.h or b.x + b.w <= d.x or b.x >= d.x + d.w:
       continue
-    if rasterCmd(layers[l][i]): result = true
+    if rasterAt(layers[l][i]): result = true
   bandClip = rect(0, 0, fbW, fbH)
 
 var cpuMasks: seq[tuple[dr: Rect; rad: float32; parts: array[4, Rect]; px: seq[uint32]]]
@@ -6530,7 +6777,7 @@ var cpuMasks: seq[tuple[dr: Rect; rad: float32; parts: array[4, Rect]; px: seq[u
 proc cpuBarrier(c: Cmd; d: Rect) {.nimcall.} =
   ## (a blur or a mask's end at device rectangle `d`, on the CPU: what the phases so far drew)
   let s = max(1, pxScale)
-  let dr = rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s)
+  let dr = fineMove(c, rect(c.r.x * s, c.r.y * s, c.r.w * s, c.r.h * s))
   let rad = c.size * float32(s)
   case c.kind
   of ckBlur:
@@ -6728,7 +6975,8 @@ when compileOption("threads") and not defined(wasm):
       presMade = true
       initLock(presLock)
       initCond(presCond)
-      createThread(presThread, presentLoop)
+      if not startThread(presThread, presentLoop): presentThreadOn = false     # (none: here, as before)
+      if not presentThreadOn: return false
     presentWait()
     presJob.setLen 0
     presJob.add runs
@@ -6751,7 +6999,8 @@ proc forgetShown(dr: Rect) =
 
 proc devBox(c: Cmd): Rect {.inline.} =
   let b = cmdBox(c)
-  rect(b.x * pxScale, b.y * pxScale, b.w * pxScale, b.h * pxScale)
+  result = rect(b.x * pxScale, b.y * pxScale, b.w * pxScale, b.h * pxScale)
+  if c.fine != 0: result = fineBox(c, result)
 
 template eachTile(d: Rect; t: untyped; body: untyped) =
   ## The tiles device rectangle `d` touches.
@@ -6839,7 +7088,7 @@ proc moveScrolled() =
                 if cx1 == rx1 and rx1 != rx0: outer.withValue(ty * tilesX + rx1, v): mix(v[], hh)
     let kp = addr scrollKept.mgetOrPut(n.area, ScrollKept())
     template k: untyped = kp[]
-    let d = (n.offset - k.offset) * s            # (> 0: its content went up)
+    let d = n.dev - k.dev                        # (> 0: its content went up)
     # (the same commands, in the same order, where the view showed them both times: what came in
     # at one edge and went out at the other does not count)
     # (moved only where that is cheaper than drawing: a fast processor drawing plain text draws
@@ -6918,6 +7167,7 @@ proc moveScrolled() =
       scrollSends.add ad
       inc scrollMoves
     k.offset = n.offset
+    k.dev = n.dev
     swap(k.local, n.local)              # (this frame's lists kept, the last one's room reused)
     swap(k.over, scrollOver)
     swap(k.outer, scrollOuter)
@@ -7074,6 +7324,8 @@ proc overlayNow*(r: Rect; body: proc ()) =
   ## as it was: a box shown while the program works between frames. The
   ## next frame draws those rows again.
   if (fbMem == nil and not gpuOn) or fbW <= 0 or fbH <= 0: return
+  if busyIsStill(): return              # (0.99.59: in the middle of a drawing pass: what it draws would be lost)
+  busyStill()
   if not gpuOn and lentGone(): return
   presentWait()
   var saved: array[MaxLayers, seq[Cmd]]
@@ -7089,6 +7341,7 @@ proc overlayNow*(r: Rect; body: proc ()) =
   let sClips = clipStack
   let sLayers = layerStack
   let sHash = frameHash
+  let sFine = holdFine()
   let sScreen = screenRect
   curLayer = 0
   screenRect = rect(0, 0, fbW div max(1, pxScale), fbH div max(1, pxScale))
@@ -7104,7 +7357,7 @@ proc overlayNow*(r: Rect; body: proc ()) =
       shownHash = 0
     elif dr.w > 0 and dr.h > 0:
       bandClip = dr
-      for c in layers[0]: discard rasterCmd(c)
+      for c in layers[0]: discard rasterAt(c)
       bandClip = rect(0, 0, fbW, fbH)
       send(dr)
       refresh()
@@ -7121,6 +7374,7 @@ proc overlayNow*(r: Rect; body: proc ()) =
     clipStack = sClips
     layerStack = sLayers
     frameHash = sHash
+    (curFine, fineHeld) = sFine
     screenRect = sScreen
 
 var drawingExtra = false
@@ -7137,13 +7391,16 @@ type
     pathArena: seq[float32]
     frameBitmaps: seq[Bitmap]
     clipStack: seq[Rect]
-    layerStack: seq[tuple[layer: int, clip: Rect]]
+    layerStack: seq[tuple[layer: int, clip: Rect, fine: int]]
     curLayer: int
     curClip, screenRect: Rect
     clearColor: uint32
     frameHash, shownHash: uint64
     mirrorW: int
     noMirror: seq[int]
+    fineGroups: seq[FineGroup]
+    fineStack: seq[tuple[fine, layer, me: int; clip: Rect]]
+    curFine, fineLayer: int
     fb: seq[uint32]
     fbMem: ptr UncheckedArray[uint32]
     fbSurface: bool
@@ -7171,6 +7428,10 @@ proc swapFrameState*(s: var FrameState) =
   swap(s.shownHash, shownHash)
   swap(s.mirrorW, mirrorW)
   swap(s.noMirror, noMirror)
+  swap(s.fineGroups, fineGroups)
+  swap(s.fineStack, fineStack)
+  swap(s.curFine, curFine)
+  swap(s.fineLayer, fineLayer)
   swap(s.fb, fb)
   swap(s.fbMem, fbMem)
   swap(s.fbSurface, fbSurface)
@@ -7194,6 +7455,7 @@ proc framePicture*(): Bitmap =
   ## frame drawn again by it and read back -- before, nil. (0.99.42) The last frame shown: one
   ## drawn while input waited, or one that asked to be drawn again, is passed over for the next
   ## -- `readFramePicture` asks for the next frame's whatever.
+  busyStill()
   if gpuOn:
     let px = gpuPicture()
     if px.len == fbW * fbH and px.len > 0:
@@ -7204,6 +7466,14 @@ proc framePicture*(): Bitmap =
     result = newBitmap(fbW, fbH)
     for i in 0 ..< fbW * fbH: result.px[i] = fbMem[i] or 0xFF000000'u32
     result.opaque = true
+
+iterator eachHook*[T](hooks: seq[T]): T =
+  ## (0.99.59) What is in a list of hooks, one added by a hook as it runs too: a `for` over the list itself ends the
+  ## app there (the first `toast` of a hook puts one in).
+  var i = 0
+  while i < hooks.len:
+    yield hooks[i]
+    inc i
 
 var dropFrameHooks*: seq[proc () {.nimcall.}]
   ## (0.99.37) Run by `dropFrame` before the frame is let go of, its pixels still there
@@ -7219,7 +7489,7 @@ proc dropFrame*() =
   if gpuOn or fbMem == nil: return
   if fbSurface and surfaceRelays.dropSurface == nil: return
   presentWait()
-  for hook in dropFrameHooks: hook()
+  for hook in eachHook(dropFrameHooks): hook()
   if fbSurface: surfaceRelays.dropSurface()
   fb = @[]
   fbMem = nil
@@ -7303,8 +7573,10 @@ proc present*(devW, devH: int; force: bool): bool =
   ## Rasterize and show the frame. Nothing happens -- not even a driver
   ## call -- when the frame is the one already on screen; otherwise only
   ## the tiles that changed are drawn and sent.
+  busyStill()                           # (0.99.59: an emoji unpacked in here showed the busy box over half a frame)
   presentedDraw = drawCount
   screenWaited = 0
+  resolveFine()
   if not force and not gpuStartDue and frameHash == shownHash and devW == fbW and devH == fbH and
      not screenPick.want and not framePick.want and frameShown == shownBefore:
     return false
@@ -7552,6 +7824,7 @@ proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap =
   let sLayers = layerStack
   let sMasks = maskOpen
   let sHash = frameHash
+  let sFine = holdFine()
   curLayer = 0
   curClip = screenRect
   clipStack.setLen(0)
@@ -7560,6 +7833,7 @@ proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap =
   try:
     body()
     let b = if into != nil: into else: Bitmap()
+    busyStill()
     if gpuDrawnInto(b): result = b
   finally:
     for l in 0 ..< MaxLayers: layers[l] = move(saved[l])
@@ -7573,6 +7847,7 @@ proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap =
     layerStack = sLayers
     maskOpen = sMasks
     frameHash = sHash
+    (curFine, fineHeld) = sFine
 
 proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
   ## What `body` draws in `r` -- the window's logical pixels: kit controls laid out there, text,
@@ -7605,6 +7880,7 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
   let sLayers = layerStack
   let sMasks = maskOpen
   let sHash = frameHash
+  let sFine = holdFine()
   let sScreen = screenRect
   let sMem = fbMem
   let sW = fbW
@@ -7621,6 +7897,7 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
   maskOpen.setLen(0)
   try:
     body()
+    busyStill()
     let dr = rect(x0 * s, y0 * s, bw - x0 * s, bh - y0 * s)
     pictureBuf.setLen(bw * bh)
     fbMem = cast[ptr UncheckedArray[uint32]](addr pictureBuf[0])
@@ -7639,7 +7916,7 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
             let d = intersect(intersect(devBox(c), rect(c.clip.x * s, c.clip.y * s, c.clip.w * s,
                                                          c.clip.h * s)), dr)
             if d.w > 0 and d.h > 0 and barrierDraw != nil: barrierDraw(c, d)
-          else: discard rasterCmd(c)
+          else: discard rasterAt(c)
       bandClip = rect(0, 0, fbW, fbH)
     let ox = (x0 - r.x) * s
     let oy = (y0 - r.y) * s
@@ -7707,6 +7984,7 @@ proc pictureOf*(r: Rect; body: proc (); back = Color()): Bitmap =
     layerStack = sLayers
     maskOpen = sMasks
     frameHash = sHash
+    (curFine, fineHeld) = sFine
     screenRect = sScreen
 
 template offscreen*(r: Rect; body: untyped): Bitmap =

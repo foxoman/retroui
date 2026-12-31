@@ -265,7 +265,8 @@ proc shell() =
 
 proc main() =
   dir = dataDir(AppId)
-  createDir(dir)
+  # (a folder that cannot be made now: each save makes it again, and says so when it cannot)
+  try: createDir(dir) except OSError: discard
   setupMode = not hasData(dir)
   # (the look chosen in Settings > Look is kept in the settings "HRBook")
   reportedVersion = AppVersion

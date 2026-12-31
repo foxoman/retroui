@@ -552,6 +552,8 @@ proc vectorHalftone*(im: Img; x0, y0: float; cell, angle: float; shape: int; mos
   ## (`HalftoneShapes`) on a grid of `cell` pixels turned `angle` degrees, as big as the picture
   ## is dark there (`most`: the biggest, 1 touching), or lines across it as thick; light ones
   ## with `invert`. One path: a shape layer to fill.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let im {.cursor.} = im
   let c = max(2.0, cell)
   let a = degToRad(angle)
   let (ca, sa) = (cos(a), sin(a))

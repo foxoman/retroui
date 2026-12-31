@@ -21,6 +21,8 @@
 
 import std/[os, strutils, times, locks, hashes]
 import uirelays/services
+import wholefile
+export wholefile
 
 type
   DocRoot* = object
@@ -216,14 +218,17 @@ proc vReadFile*(p: string): string =
   f.readAll()
 
 proc vWriteFile*(p, data: string) =
-  ## Writes `data` as the whole file (made if it is not there). Raises
-  ## `IOError`.
+  ## Writes `data` as the whole file (made if it is not there), whole or not
+  ## at all (0.99.59: `writeWhole`). Raises `IOError`.
   if not isDocPath(p.parentDir):
-    writeFile(p, data)
+    writeWhole(p, data)
     return
-  var f = vOpen(p, fmWrite)
-  defer: f.close()
-  f.write(data)
+  let f = vOpen(p, fmWrite)
+  try: f.write(data)
+  except IOError:
+    f.close()
+    raise
+  closeFully(f)
 
 proc vRemoveFile*(p: string) =
   ## Deletes the file. Raises `OSError`.
@@ -241,14 +246,22 @@ proc vCopyFile*(src, dst: string) {.gcsafe.} =
   ## Copies a file, between documents and files on disk in any direction.
   var f = vOpen(src, fmRead)
   defer: f.close()
-  var g = vOpen(dst, fmWrite)
-  defer: g.close()
+  let g = vOpen(dst, fmWrite)
+  var open = true
+  var whole = false
+  defer:
+    if open: g.close()
+    if not whole:                                # (a part of it is of no use to anyone)
+      try: vRemoveFile(dst) except CatchableError: discard
   var buf = newString(1 shl 20)
   while true:
     let n = f.readBuffer(addr buf[0], buf.len)
     if n > 0 and g.writeBuffer(addr buf[0], n) != n:
       raise newException(IOError, "the disk is full")
     if n < buf.len: break
+  open = false
+  closeFully(g)
+  whole = true                                   # (0.99.59: a move takes the first away after this)
 
 proc copyTree(s, d: string) =
   ## `s` (a file or a folder with all in it) copied to the path `d`.
@@ -280,7 +293,7 @@ proc vMove*(src, dst: string) =
   let a = isDocPath(src)
   let b = isDocPath(dst.parentDir)
   if not a and not b:
-    if dirExists(src) and not symlinkExists(src): moveDir(src, dst) else: moveFile(src, dst)
+    moveFully(src, dst)
     return
   if a and b and rootOf(src).tree == rootOf(dst.parentDir).tree:
     if src.parentDir == dst.parentDir:

@@ -1542,7 +1542,7 @@ proc studioDialogs() =
     let n = studioDlg.path.splitFile.name
     keepStudio(n)
     try:
-      writeFile(studioDlg.path, pretty(studioJson(n)))
+      writeWhole(studioDlg.path, pretty(studioJson(n)))
       status = tr("Written: ") & studioDlg.path & tr(" (Import Workspace reads it on another computer)")
     except CatchableError as e: status = e.msg
   var pick = ""

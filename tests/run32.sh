@@ -25,6 +25,10 @@ JOBS=${RETRO32_JOBS:-4}
 # (0.99.58: Mesa's processor-drawn GL, 32-bit, leaves the soft edge of a rounded corner out with vectors of 256 bits -- the
 # same program is right with 128, and as a 64-bit one with either. It is Mesa's: the tests ask for 128)
 export LP_NATIVE_VECTOR_WIDTH=${LP_NATIVE_VECTOR_WIDTH:-128}
+# (0.99.59: a folder of its own for the shaders Mesa keeps: one filled by many runs, some with other vectors, gave a shader back
+# whose texture calls did not fit, and 32-bit Vulkan ended in it -- the kit's programs and an empty folder are right)
+export MESA_SHADER_CACHE_DIR=${MESA_SHADER_CACHE_DIR:-$OUT/mesa}
+mkdir -p "$MESA_SHADER_CACHE_DIR"
 if [ $# -gt 0 ]; then
   tests="$*"
 else

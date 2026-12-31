@@ -8,6 +8,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[locks, dynlib, os, osproc, streams, tables, exitprocs, times]
+import threadstart
 from std/unicode import runes, toUTF8
 from std/posix import exitnow, kill, Pid, SIGTERM
 import uirelays/drivers/x11_driver
@@ -1297,7 +1298,9 @@ proc gtkWarm() =
     return
   gtkWarmAsked = true
   putEnv("GDK_BACKEND", "x11")
-  createThread(gtkThread, webkitLoop)
+  if not startThread(gtkThread, webkitLoop):
+    gtkWarmAsked = false
+    gtkState = 0                      # (asked again by the first page)
 
 proc gtkStarted(): bool =
   ## (WebKitGTK loaded and its thread started -- the first call starts it, a second or so)
@@ -1307,7 +1310,9 @@ proc gtkStarted(): bool =
       gtkState = -1
       return false
     putEnv("GDK_BACKEND", "x11")      # (its windows go inside an X11 window)
-    createThread(gtkThread, webkitLoop)
+    if not startThread(gtkThread, webkitLoop):
+      gtkState = 0
+      return false
   var waited = 0
   while true:
     var s: int

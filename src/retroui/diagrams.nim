@@ -406,6 +406,8 @@ proc treeLinks(s: DiagramSpec; m: TreeM; n: TNode; tops: seq[float]; inStack: bo
     treeLinks(s, m, k, tops, inStack or n.it.stack, plain, dashed, hi)
 
 proc treeParts(s: DiagramSpec; x, y, w, h, b: float): Built =
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let s {.cursor.} = s
   let roots = treeOf(parseItems(s.data))
   if roots.len == 0: return
   let m = treeMetrics(s, b)
@@ -463,6 +465,8 @@ proc treeParts(s: DiagramSpec; x, y, w, h, b: float): Built =
 # ---- a dendrogram ----------------------------------------------------------------------------------------
 
 proc dendroParts(s: DiagramSpec; x, y, w, h, b: float): Built =
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let s {.cursor.} = s
   let roots = treeOf(parseItems(s.data))
   if roots.len == 0: return
   var leaves: seq[TNode]

@@ -15,10 +15,12 @@
 # tests/web/site.js): a page's link, the browser's Back, a phone's tab bar; tests/web/touchcheck.nim
 # (tests/web/touch.js, 0.99.43): a finger on a page whose browser says it has no touch screen;
 # tests/web/pagecheck.nim (tests/web/page.js, 0.99.48): the page as pages are;
-# tests/web/startcheck.nim (tests/web/start.js, 0.99.49): how a page starts.
+# tests/web/startcheck.nim (tests/web/start.js, 0.99.49): how a page starts;
+# tests/web/syscheck.nim (tests/web/sys.js, 0.99.59): what a page asks of the browser.
 #
 #   sh tests/web/run.sh            (all of them)
 #   sh tests/web/run.sh start      (how a page starts, alone)
+#   sh tests/web/run.sh sys        (what a page asks of the browser, alone)
 #
 # Exit code: 0 when every check passed.
 
@@ -51,7 +53,21 @@ startcheck() {
   drive tests/web/start.js "http://127.0.0.1:$PORT/" "$OUT/startcheck" || failed=$((failed + 1))
   kill $server 2> /dev/null
 }
+# (0.99.59) what a page asks of the browser: zones, motion, the device's lock, notifications' buttons, a
+# camera's numbers (tests/web/syscheck; by the name localhost, a passkey wants one)
+syscheck() {
+  "$OUT/retroweb" tests/web/syscheck.nim --no-threads --out:"$OUT/syscheck" --path:src \
+    "--opens:.rnote,image/png" "--share-target:image/*,text/plain,.rnote" \
+    > "$OUT/syscheck.log" 2>&1 || { echo "FAIL syscheck's build"; tail "$OUT/syscheck.log"; exit 1; }
+  ( cd "$OUT/syscheck" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
+  server=$!
+  sleep 1
+  echo "== what a page asks of the browser"
+  drive tests/web/sys.js "http://localhost:$PORT/" || failed=$((failed + 1))
+  kill $server 2> /dev/null
+}
 if [ "${1:-}" = start ]; then startcheck; exit $failed; fi
+if [ "${1:-}" = sys ]; then syscheck; exit $failed; fi
 "$OUT/retroweb" tests/web/webcheck.nim --no-threads --out:"$OUT/page" --files:"$OUT/files" --path:src || exit 1
 ( cd "$OUT/page" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
 server=$!
@@ -74,6 +90,7 @@ echo "== the page as pages are"
 drive tests/web/page.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
 kill $server 2> /dev/null
 startcheck
+syscheck
 # with threads: through a server that says nothing of isolation (the
 # service worker does)
 "$OUT/retroweb" tests/web/webcheck.nim --threads --out:"$OUT/page-threads" --files:"$OUT/files" \

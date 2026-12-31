@@ -85,7 +85,11 @@ proc save*(ix: MeaningIndex): bool {.discardable.} =
       s.writeLine(ix.keys[i].replace("\n", " "))
       s.writeLine(ix.stamps[i].replace("\n", " "))
       s.writeData(unsafeAddr ix.vecs[i][0], dim * 4)
+    let all = s.getPosition()
     s.close()
+    if getFileSize(ix.path & ".new") != all:         # (a full disk: the last of it lost as it was closed)
+      removeFile(ix.path & ".new")
+      return false
     moveFile(ix.path & ".new", ix.path)
     true
   except CatchableError: false

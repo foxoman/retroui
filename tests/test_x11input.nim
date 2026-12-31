@@ -2,12 +2,12 @@
 ## xdotool into a window of the driver's own: Ctrl+C with a Cyrillic layout
 ## (alone, and with a Latin one), Ctrl+1 on AZERTY, the keypad, the
 ## sideways wheel (buttons 6 and 7), the side buttons, clicks counted for
-## each button, the pointer leaving the window, the title in UTF-8, the
+## each button, dead keys from the first one on, the pointer leaving the window, the title in UTF-8, the
 ## clipboard with an old program's Latin-1. Needs an X server ($DISPLAY,
 ## e.g. `Xvfb :95 &`), xdotool and setxkbmap; skipped without them.
 
 import std/[os, osproc, strutils]
-import retroui/uirelays
+import retroui/[uirelays, uirelays/services]
 
 when defined(linux) and not defined(android):
   if getEnv("DISPLAY").len == 0 or findExe("xdotool").len == 0 or
@@ -16,6 +16,7 @@ when defined(linux) and not defined(android):
     quit 0
   delEnv("GDK_SCALE")
   delEnv("QT_SCALE_FACTOR")
+  putEnv("LC_ALL", "C.UTF-8")   # (the Compose table's: dead keys)
 
   proc sh(cmd: string): string =
     let (o, code) = execCmdEx(cmd)
@@ -42,7 +43,7 @@ when defined(linux) and not defined(android):
   drain()
 
   # (the title: _NET_WM_NAME in UTF-8, WM_NAME in Latin-1)
-  let props = sh("xprop -id " & win & " _NET_WM_NAME WM_NAME")
+  let props = sh("LC_ALL=C xprop -id " & win & " _NET_WM_NAME WM_NAME")
   # (xprop writes what is not ASCII as octal)
   doAssert "_NET_WM_NAME(UTF8_STRING) = \"x11 input \\342\\200\\224 \\303\\244\"" in props, props
   doAssert "WM_NAME(STRING) = \"x11 input ? \\344\"" in props, props
@@ -63,6 +64,15 @@ when defined(linux) and not defined(android):
       if e.kind == TextInputEvent:
         for c in e.text:
           if c != '\0': result.add c
+
+  # (0.99.59: the input method is opened by the first key: a dead key, and the letter that is waited for)
+  discard sh("setxkbmap -layout us -variant intl")
+  doAssert typed(keysOf("key dead_acute key e")) == "é", $events
+  doAssert typed(keysOf("key dead_diaeresis key u")) == "ü", $events
+  setTextCaret(20, 20, 1, 16)
+  drain()
+  doAssert typed(keysOf("key dead_circumflex key o")) == "ô", $events
+  discard sh("setxkbmap -option '' -layout us -variant ''")
 
   # the US layout: as always
   discard sh("setxkbmap -layout us")

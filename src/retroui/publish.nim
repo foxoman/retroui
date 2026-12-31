@@ -138,6 +138,8 @@ proc paraHtml(p: PubPara; baseSize: float): string =
 
 proc readingOrder(pg: PubPage): seq[int] =
   ## (the blocks as they are read: down the page, and across where they stand side by side)
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let pg {.cursor.} = pg
   result = toSeq(0 ..< pg.blocks.len)
   let rtl = block:
     var r = false

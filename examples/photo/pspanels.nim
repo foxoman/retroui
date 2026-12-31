@@ -943,7 +943,7 @@ proc saveLibrary(k: int) =
     a.add j
   try:
     createDir(libDir())
-    writeFile(libFile(libs[k].name), $(%*{"name": libs[k].name, "items": a}))
+    writeWhole(libFile(libs[k].name), $(%*{"name": libs[k].name, "items": a}))
   except CatchableError: status = "Could not keep the library: " & getCurrentExceptionMsg()
 
 proc loadLibraries() =
@@ -998,7 +998,7 @@ proc addGraphic(d: Doc) =
   let file = "graphic-" & $getTime().toUnix & "-" & $libs[libCur].items.len & ".png"
   try:
     createDir(libDir())
-    writeFile(libDir() / file, encodePng(bm))
+    writeWhole(libDir() / file, encodePng(bm))
     libAdd LibItem(kind: "graphic", name: L.name, file: file)
   except CatchableError: status = "Could not keep the graphic: " & getCurrentExceptionMsg()
 

@@ -7,8 +7,10 @@
 
 when defined(ios) or defined(macosx):
   import std/[locks, strutils, times]
-  when not defined(ios): import std/dynlib
   import native
+  when not defined(ios):
+    import std/dynlib
+    import wholefile
   from uirelays/input import interruptWaitEvent
 
   type
@@ -261,8 +263,7 @@ when defined(ios) or defined(macosx):
         createDir(dir)
         writeFile(helperDir() / "app", $getCurrentProcessId() & "\n" & getAppFilename())
         let f = dir / $(epochTime() * 1e6).int64 & ".req"
-        writeFile(f & ".part", tag & "\x1E" & title & "\x1E" & body & "\x1E" & actions.join("\x1F"))
-        moveFile(f & ".part", f)
+        writeWhole(f, tag & "\x1E" & title & "\x1E" & body & "\x1E" & actions.join("\x1F"), sync = false)
         execCmdEx("/usr/bin/open -g " & quoteShell(helperApp())).exitCode == 0
       except OSError, IOError: false
 

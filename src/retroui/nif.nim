@@ -23,6 +23,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[strutils, tables, sets, options, os, parseutils, math]
+import wholefile
 
 type
   NifKind* = enum
@@ -433,10 +434,8 @@ proc fromNif*[T](s: string; t: typedesc[T]): T =
 proc saveNif*[T](path: string; v: T) =
   ## Writes `v` to the file `path` as NIF: whole to a new file beside it, then put in its place --
   ## a crash or a full disk leaves the old one as it was.
-  let tmp = path & ".new"
   createDir(parentDir(path))
-  writeFile(tmp, toNif(v))
-  moveFile(tmp, path)
+  writeWhole(path, toNif(v))
 
 proc loadNif*[T](path: string; t: typedesc[T]; default: T = default(T)): T =
   ## The value kept in the NIF file `path` (`saveNif`); `default` when there is none, or it can't

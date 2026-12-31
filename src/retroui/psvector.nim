@@ -861,6 +861,8 @@ proc psShapes*(data: string): tuple[x0, y0, x1, y1: float; shapes: seq[ShapeData
   ## What an EPS or PostScript file draws as shapes, in its own points (y up), with its
   ## bounding box (`%%BoundingBox`, else what it draws). Raises `PsError` on a program it
   ## cannot read; a program that draws nothing gives no shapes.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   var src = data
   if data.len > 30 and data[0 .. 3] == "\xC5\xD0\xD3\xC6":
     # (a DOS EPS: its PostScript part)

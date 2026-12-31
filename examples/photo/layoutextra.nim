@@ -750,7 +750,7 @@ proc layoutExtraDialogs() =
             elif L != nil and L.attrs.alt.len > 0: txt.add "[" & L.attrs.alt & "]\n\n"
           let p = (if d.path.len > 0: d.path.parentDir else: picturesDir()) / (d.name & " articles.txt")
           try:
-            writeFile(p, txt)
+            writeWhole(p, txt)
             status = tr("Saved ") & p
           except IOError: status = tr("Could not save ") & p
         spring()

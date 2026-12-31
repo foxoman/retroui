@@ -121,7 +121,7 @@ proc saveBrand() =
   for c in brand.colors: cs.add %int64(c)
   try:
     createDir(brandFile().parentDir)
-    writeFile(brandFile(), $(%*{"colors": cs, "heading": brand.heading, "body": brand.body, "logo": brand.logo}))
+    writeWhole(brandFile(), $(%*{"colors": cs, "heading": brand.heading, "body": brand.body, "logo": brand.logo}))
   except CatchableError: status = "Could not keep the Brand Kit: " & getCurrentExceptionMsg()
 
 proc applyBrandFonts(d: Doc) =

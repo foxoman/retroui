@@ -15,6 +15,8 @@
 ##   d.undo()
 
 import std/[math, tables, strutils, json, os, base64, algorithm, locks, atomics, hashes, times]
+import wholefile
+import threadstart
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 when compileOption("threads"):
   import std/typedthreads
@@ -2015,6 +2017,8 @@ proc pathPolygons(p: Path; steps = 12): seq[seq[(float32, float32)]] =
 
 proc thinned(poly: seq[(float32, float32)]; tol: float32): seq[(float32, float32)] =
   ## (a closed outline with the points it can do without taken away: Douglas-Peucker, `tol` pixels)
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let poly {.cursor.} = poly
   if poly.len < 8: return poly
   var keep = newSeq[bool](poly.len)
   proc dp(a, b: int) =
@@ -4736,6 +4740,7 @@ var
   spillQueue: array[256, ptr SpillJob]
   spillHead, spillTail: int
   spillStarted = false
+  spillLocks = false
   spillFinished: Atomic[int]    # the jobs the writer is done with
   spillCount = 0
   scratchBroken = false         # the scratch disk failed: the history in memory only
@@ -4778,7 +4783,7 @@ proc spillWriter() {.thread.} =
                 ok = false
                 break writing
               at += n
-        close(f)
+        closeFully(f)
     except CatchableError: ok = false
     job.done.store(if ok: 1 else: 2)
     spillFinished.atomicInc
@@ -4865,10 +4870,12 @@ proc spillStep(s: var Step) =
     return
   else:
     if not spillStarted:
-      initLock(spillLock)
-      initCond(spillCond)
-      createThread(spillThread, spillWriter)
-      spillStarted = true
+      if not spillLocks:
+        initLock(spillLock)
+        initCond(spillCond)
+        spillLocks = true
+      spillStarted = startThread(spillThread, spillWriter)
+      if not spillStarted: return            # (the history stays in memory, asked again at the next step)
     if spillTail - spillHead >= spillQueue.len - 1: return
     inc spillCount
     let path = scratchFolder() / ("undo-" & $getCurrentProcessId() & "-" & $spillCount & ".raw")
@@ -7194,6 +7201,8 @@ proc channelOf*(px: seq[uint32]; ch: int; invert = false): seq[uint8] =
 proc applyImage*(d: Doc; src: seq[uint32]; mode = bmNormal; opacity = 100) =
   ## Image > Apply Image: `src` (as big as the image) mixed into the current
   ## layer by `mode`, in the selection.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let src {.cursor.} = src
   if src.len != d.w * d.h: return
   let op = clamp(opacity, 0, 100) * 255 div 100
   let w = d.w
@@ -9585,7 +9594,7 @@ proc encodeBmp*(px: seq[uint32]; w, h: int): string =
     for x in 0 ..< w:
       let p = blendPx(0xFFFFFFFF'u32, px[y * w + x], 255, bmNormal)
       s[row + x * 3] = char(bOf(p)); s[row + x * 3 + 1] = char(gOf(p)); s[row + x * 3 + 2] = char(rOf(p))
-  s
+  move s
 
 proc maskPng(m: seq[uint8]; w, h: int): string =
   let b = newBitmap(w, h)
@@ -10716,7 +10725,7 @@ proc rpdParts*(d: Doc): seq[RpdPart] =
     j["spots"] = sp
     j["spotBase"] = %($d.spotBase)
   addRaw("document.json", pretty(j))
-  parts
+  move parts
 
 proc writeRpd*(parts: sink seq[RpdPart]; path: string) =
   ## Writes a ".rpd" from its parts (`rpdParts`): the pictures made PNGs,
@@ -10731,9 +10740,7 @@ proc writeRpd*(parts: sink seq[RpdPart]; path: string) =
       z.addFile(p.name, encodePng(b, level = 3))
     elif p.gray.len > 0: z.addFile(p.name, maskPng(p.gray, p.w, p.h))
     else: z.addFile(p.name, p.data)
-  let tmp = path & ".part"
-  writeFile(tmp, z.finish())
-  moveFile(tmp, path)
+  writeWhole(path, z.finish())
 
 proc saveRpd*(d: Doc; path: string) =
   ## Saves the document with its layers, channels, paths and file info
@@ -11060,12 +11067,12 @@ proc saveFlat*(d: Doc; path: string; format: string; quality = 85) =
   ## 1..100), "bmp".
   case format
   of "png":
-    writeFile(path, encodePng(d.toBitmap()))
+    writeWhole(path, encodePng(d.toBitmap()))
   of "jpg", "jpeg":
     let b = d.toBitmap(0xFFFFFFFF'u32)
-    writeFile(path, encodeJpeg(b, quality))
+    writeWhole(path, encodeJpeg(b, quality))
   of "bmp":
-    writeFile(path, encodeBmp(d.flattened(), d.w, d.h))
+    writeWhole(path, encodeBmp(d.flattened(), d.w, d.h))
   else:
     d.saveRpd(path)
 

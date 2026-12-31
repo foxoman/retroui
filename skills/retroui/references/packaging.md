@@ -1,9 +1,20 @@
 # Build and package
 
-(Retro Nim UI 0.99.58 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.59 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
+
+## New in 0.99.59
+
+- `retrokit linux` sees a program that calls `askUnlock` and puts its polkit action in the .deb, the .rpm and the PKGBUILD: nothing to write. The
+  .tar.gz's install.sh, for one user, cannot: `canUnlock()` is false there.
+- `--opens:application/pdf,image/*,.rnote` for `retrokit linux`, `msix`, `mac`, `web` and for `retroios`, as `retroapk` had: the app in "Open With", its own
+  ending told to the system. The files come as `sharedIn()` (phones, a page) or `openedFiles()` (`retroui/shell`, a desktop).
+  `retrokit web --share-target:text/plain,image/*`: the installed page in Android's share sheet.
+- `--files:DIR` for every packager now, `mapAsset("words.db")` (`retroui/mapfile`) to read one of them on any system. `retroapk --store:"*.pack"`: kept
+  unpacked in the APK and the bundle, read in place.
+- Android: build again. A field focused as the app opens brings up the keyboard, and `share(files = ...)` sends them all.
 
 ## New in 0.99.58
 

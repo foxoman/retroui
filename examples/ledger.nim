@@ -147,7 +147,7 @@ proc exportCsv(path: string) =
           intToStr(inv.date.year, 4) & "-" & intToStr(inv.date.month, 2) & "-" &
           intToStr(inv.date.day, 2) & "," &
           formatFloat(inv.amount, ffDecimal, 2) & "," & $inv.paid & "\n"
-  writeFile(path, s)
+  writeWhole(path, s)
 
 proc importCsv(path: string): int =
   for line in lines(path):

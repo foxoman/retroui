@@ -231,7 +231,7 @@ proc markupView*(m: var Markup) =
         m.status = "Saved: " & path.extractFilename
       else:
         let path = if m.savePath.toLowerAscii.endsWith(".png"): m.savePath else: m.savePath & ".png"
-        writeFile(path, encodePng(m.marked))
+        writeWhole(path, encodePng(m.marked))
         m.status = "Saved: " & path.extractFilename
     except CatchableError as e:
       m.status = "Not saved: " & e.msg

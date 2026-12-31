@@ -15,7 +15,8 @@
 ## `retrokit mac` runs them.
 
 import std/[os, strutils, base64, algorithm]
-import rsa, appicon, imaging, zip, applewhy
+import wholefile
+import rsa, appicon, imaging, zip, applewhy, opentypes
 
 type MacError* = object of CatchableError
 
@@ -106,10 +107,10 @@ $8</dict>
 
 proc writeMacApp*(dir, program, name, id, version: string; icon = ""; build = "";
                   minMac = "11.0"; files: seq[(string, string)] = @[];
-                  why: seq[(string, string)] = @[]): string =
+                  why: seq[(string, string)] = @[]; opens: seq[OpenKind] = @[]): string =
   ## `dir`/<name>.app with `program` (a macOS program: one architecture or
   ## universal) in it, its Info.plist, icon and `files` (path in
-  ## Contents/Resources, bytes). Returns the bundle's path. Not signed yet:
+  ## Contents/Resources, bytes); `opens`: the kinds of file it opens (`openKinds`, 0.99.59). Returns the bundle's path. Not signed yet:
   ## `adhocSign` it, or codesign it on a Mac.
   var exe = ""
   for c in name:
@@ -125,7 +126,7 @@ proc writeMacApp*(dir, program, name, id, version: string; icon = ""; build = ""
                      {fpUserRead, fpUserWrite, fpUserExec, fpGroupRead, fpGroupExec,
                       fpOthersRead, fpOthersExec})
   writeFile(app / "Contents" / "Info.plist", macInfoPlist(name, id, exe, version, build, minMac,
-                                                                extra = appleWhyKeys(name, why)))
+                                                                extra = appleWhyKeys(name, why) & macDocTypes(opens, name)))
   writeFile(app / "Contents" / "PkgInfo", "APPL????")
   writeFile(app / "Contents" / "Resources" / "icon.icns", icns(if icon.len > 0: readFile(icon) else: ""))
   for (p, data) in files:
@@ -508,7 +509,7 @@ proc adhocSign*(app: string) =
   # (a new file, not the old one written over: macOS keeps a program's
   # signature with the file it read it from, and would kill the new one)
   let fresh = program & ".signing"
-  writeFile(fresh, signMachO(readFile(program), id, plist, res))
+  writeFully(fresh, signMachO(readFile(program), id, plist, res))
   setFilePermissions(fresh, perms)
   moveFile(fresh, program)
 

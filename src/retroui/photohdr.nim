@@ -48,6 +48,8 @@ template up(s: seq[uint32]): ptr UncheckedArray[uint32] =
 
 proc lightOf*(px: seq[uint32]): seq[float32] =
   ## 8-bit pixels as light (R G B A, alpha 0 .. 1).
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let px {.cursor.} = px
   result = newSeqUninit[float32](px.len * 4)
   if px.len == 0: return
   let s = up(px)

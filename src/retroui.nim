@@ -349,7 +349,11 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   if font != uiFont(): setUiFont(font)
   if scale > 0: setUiScale(scale)
   if not resizable: setResizable(false)
-  if icon.len > 0 and readIcon != nil: windowIcon = readIcon(icon, [16, 24, 32, 48, 64, 128])
+  if icon.len > 0 and readIcon != nil:
+    # (0.99.59: X11's windows alone take it from the program; elsewhere it is made if a title bar shows it)
+    when androidApp or defined(ios) or defined(macosx) or defined(windows) or defined(wasm):
+      windowIconLater = (icon, readIcon)
+    else: windowIcon = readIcon(icon, [16, 24, 32, 48, 64, 128])
   core.captionIcon = captionIcon
   core.captionAlign = captionAlign
   core.captionStyle = captionStyle

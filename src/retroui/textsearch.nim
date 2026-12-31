@@ -275,6 +275,8 @@ proc atWordEdge(m: Matcher; i: int): bool =
 proc matchNode(m: Matcher; n: Node; i: int; k: proc (j: int): bool): bool
 
 proc matchSeq(m: Matcher; items: seq[Node]; at, i: int; k: proc (j: int): bool): bool =
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let items {.cursor.} = items
   if at >= items.len: return k(i)
   matchNode(m, items[at], i, proc (j: int): bool = matchSeq(m, items, at + 1, j, k))
 

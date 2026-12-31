@@ -48,10 +48,10 @@ var back: seq[uint32]
 be.readBack(rect(0, 0, N, N), back)
 proc at(x, y: int): uint32 = back[(N - 1 - y) * N + x]   # (row y of the texture as written)
 check at(0, 0) == 0xFF00FF00'u32 and at(7, 7) == 0xFF00FF00'u32, "the second write in it: green " &
-      at(0, 0).int.toHex
-check at(15, 15) == 0xFF0000FF'u32, "the third: blue " & at(15, 15).int.toHex
+      at(0, 0).toHex
+check at(15, 15) == 0xFF0000FF'u32, "the third: blue " & at(15, 15).toHex
 check at(8, 8) == 0xFFFF0000'u32 and at(N - 1, 0) == 0xFFFF0000'u32, "the first where the others did not go: red " &
-      at(8, 8).int.toHex
+      at(8, 8).toHex
 
 # (0.99.51) letters sent one after another: one copy of as many parts, whatever comes after it; a part over
 # another of the same copy goes after it

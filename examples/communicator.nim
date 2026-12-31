@@ -29,7 +29,7 @@
 import std/[os, strutils, tables, times, algorithm, base64, typedthreads, locks, sets, osproc, hashes, exitprocs, uri, sequtils]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import retroui
-import retroui/[qrcode, xmpp, media, mediaaudio, notify, http, secrets, omemo]
+import retroui/[qrcode, xmpp, media, mediaaudio, notify, http, secrets, omemo, threadstart]
 when not defined(windows): import std/posix
 
 const
@@ -157,7 +157,7 @@ var
 
 proc dataPath(name: string): string =
   result = dataDir(App) / name
-  createDir(result.parentDir)
+  try: createDir(result.parentDir) except OSError: discard      # (what is written there says so)
 
 proc keep() =
   conf["address"] = address
@@ -241,7 +241,7 @@ proc logLine(jid: string; l: Line) =
         if ok and o.at.len == 0: break       # (older lines, without times)
         dec k
       all.insert(logText(l), k)
-      writeFile(logFile(jid), all.join("\n") & "\n")
+      writeWhole(logFile(jid), all.join("\n") & "\n")
   except CatchableError: discard
   remember(jid, l)
 
@@ -253,7 +253,7 @@ proc logEarlier(jid: string; lines: seq[Line]) =
       all.add logText(l) & "\n"
       remember(jid, l)
     let old = if fileExists(logFile(jid)): readFile(logFile(jid)) else: ""
-    writeFile(logFile(jid), all & old)
+    writeWhole(logFile(jid), all & old)
   except CatchableError: discard
 
 proc history(jid: string): seq[Line] =
@@ -338,7 +338,7 @@ proc photoOf(fields: seq[(string, string)]): Bitmap =
   try:
     let ext = if "png" in kind: ".png" elif "gif" in kind: ".gif" else: ".jpg"
     let f = getTempDir() / "retro-comm-photo" & ext
-    writeFile(f, decode(data))
+    writeWhole(f, decode(data))
     result = loadPicture(f, 96, 96)
     removeFile(f)
   except CatchableError: result = nil
@@ -515,7 +515,7 @@ proc sendFile(t: Talk; path: string) =
     try:
       let (data, secret) = encryptFile(readFile(path))
       up.sent = dataPath("voice" / "upload-" & newId() & path.splitFile.ext)
-      writeFile(up.sent, data)
+      writeWhole(up.sent, data)
       up.secret = secret
       mime = "application/octet-stream"
     except CatchableError as e:
@@ -639,7 +639,7 @@ proc fetchNow(j: FetchJob) {.thread.} =
     if r.ok:
       # (a file of an encrypted talk: opened with the key in its address)
       {.cast(gcsafe).}:
-        writeFile(j.path, if j.url.isAesgcm: decryptFile(j.url, r.body) else: r.body)
+        writeWhole(j.path, if j.url.isAesgcm: decryptFile(j.url, r.body) else: r.body)
     else: err = "the server says " & $r.status
   except CatchableError as e: err = e.msg
   {.cast(gcsafe).}:
@@ -648,8 +648,9 @@ proc fetchNow(j: FetchJob) {.thread.} =
 proc fetchFile(url: string; open: bool) =
   if not fetching.hasKey(url):
     var th = new Thread[FetchJob]
-    createThread(th[], fetchNow, FetchJob(url: url, path: voicePath(url), open: open, plainHttp: insecure))
-    fetching[url] = th
+    if startThread(th[], fetchNow, FetchJob(url: url, path: voicePath(url), open: open, plainHttp: insecure)):
+      fetching[url] = th
+    else: said = "The file cannot be fetched now: the system gives no thread."
 
 proc openFile(url: string) =
   ## A file sent in a talk: an encrypted one fetched and opened here first;
@@ -949,10 +950,11 @@ proc takeEvents() =
       if uploads.hasKey(e.id):
         let up = uploads[e.id]
         var th = new Thread[UploadJob]
-        createThread(th[], uploadNow, UploadJob(id: e.id, putUrl: e.putUrl, getUrl: e.url, path: up.sent,
-                     mime: (if up.secret.len > 0: "application/octet-stream" else: mimeOf(up.path)),
-                     headers: e.headers))
-        upThreads.add th
+        let job = UploadJob(id: e.id, putUrl: e.putUrl, getUrl: e.url, path: up.sent,
+                            mime: (if up.secret.len > 0: "application/octet-stream" else: mimeOf(up.path)),
+                            headers: e.headers)
+        if startThread(th[], uploadNow, job): upThreads.add th
+        else: uploadNow(job)
     of xeStanza: discard
     of xeServices:
       for (k, v) in e.fields:
@@ -1152,7 +1154,7 @@ proc friendRow(b: Buddy) =
 proc groupedBuddies(): seq[(string, seq[Buddy])] =
   var groups: OrderedTable[string, seq[Buddy]]
   var offline: seq[Buddy]
-  let f = find.strip.toLowerAscii
+  let f = withWord(find).strip.toLowerAscii
   for b in buddies.values:
     if f.len > 0 and f notin nameOf(b.jid).toLowerAscii and f notin b.jid: continue
     if b.showOf == "unavailable":

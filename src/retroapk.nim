@@ -120,6 +120,12 @@ Options:
                      out (their own rules, the manifest's classes; nothing
                      renamed); name what your Java uses with --keep-rules
   --keep-rules:FILE  more ProGuard rules for --shrink (-keep class ...)
+  --files:DIR        (0.99.59) the files the app brings with it, in the package's assets/
+                     (retroui/mapfile's mapAsset; retrokit web, linux, mac, msix and
+                     retroios take the same option)
+  --store:PATTERN    (0.99.59) assets kept as they are, not deflated (*.pack; repeatable,
+                     comma separated; with a / the whole path under assets/): read in
+                     the package itself, nothing unpacked (retroui/mapfile's mapAsset)
   --placeholder:K=V  a library manifest's ${K} (beside ${applicationId})
   --background       the app checks while it is closed (retroui/bgcheck): its
                      job service, kept across reboots
@@ -1320,9 +1326,27 @@ proc protoResources(pkg: string; o: ResOptions): Bytes =
 proc protoResources(pkg: string; widget = false): Bytes =
   protoResources(pkg, ResOptions(widget: widget))
 
-proc bundleConfig(): Bytes =
+proc isStored(inZip: string; patterns: openArray[string]): bool =
+  ## (--store) The file `inZip` (assets/...) is one of `patterns`': "*.pack" by its name, "sets/*.bin" by its path
+  ## under assets/. `*`: any letters but "/"; `?`: one.
+  func like(s, p: string; i, j: int): bool =
+    if j == p.len: return i == s.len
+    if p[j] == '*':
+      for k in i .. s.len:
+        if like(s, p, k, j + 1): return true
+        if k < s.len and s[k] == '/': return false
+      return false
+    i < s.len and (p[j] == s[i] or (p[j] == '?' and s[i] != '/')) and like(s, p, i + 1, j + 1)
+  if not inZip.startsWith("assets/"): return false
+  let path = inZip["assets/".len .. ^1]
+  for raw in patterns:
+    let p = if raw.startsWith("assets/"): raw["assets/".len .. ^1] else: raw
+    if like(if '/' in p: path else: path[path.rfind('/') + 1 .. ^1], p, 0, 0): return true
+
+proc bundleConfig(stored: openArray[string] = []): Bytes =
   ## BundleConfig.pb: the bundletool it is made for, and the native
-  ## libraries kept uncompressed in the APKs made of it, on 16 KB pages.
+  ## libraries kept uncompressed in the APKs made of it, on 16 KB pages; the
+  ## assets of `stored` (--store) too.
   var tool, opt, uncompressed: Bytes
   tool.pbStr(2, "1.15.6")
   result.pbBytes(1, tool)
@@ -1330,6 +1354,12 @@ proc bundleConfig(): Bytes =
   uncompressed.pbInt(2, 2)
   opt.pbBytes(2, uncompressed)
   result.pbBytes(2, opt)
+  var globs: Bytes
+  for raw in stored:
+    let p = if raw.startsWith("assets/"): raw["assets/".len .. ^1] else: raw
+    globs.pbStr(1, "assets/" & p)
+    if '/' notin p: globs.pbStr(1, "assets/**/" & p)
+  if globs.len > 0: result.pbBytes(3, globs)
 
 # ---- zip -------------------------------------------------------------------------
 
@@ -2680,6 +2710,8 @@ proc main() =
     placeholders: seq[(string, string)]   ## (--placeholder:key=value: a library manifest's ${key})
     shrink = false          ## (--shrink: the libraries' classes through R8)
     keepRules: seq[string]  ## (--keep-rules:FILE)
+    stored: seq[string]     ## (0.99.59: --store:PATTERN)
+    filesDir = ""           ## (0.99.59: --files:DIR)
     debuggable, install, runIt, storage, background, clean, aab, cleartext, widget = false
     overlay, floatOnly, mediaWatch = false
     shareTypes, openTypes, linkSchemes: seq[string]
@@ -2799,6 +2831,11 @@ proc main() =
       of "sizereport": sizeReport = true
       of "shrink": shrink = true
       of "keeprules": keepRules.add val
+      of "files": filesDir = val
+      of "store":
+        for p in val.split(','):
+          if p.strip.len > 0: stored.add p.strip
+        if stored.len == 0: die "--store:PATTERN -- the assets not deflated, as \"*.pack\""
       of "placeholder":
         let eq = val.find('=')
         if eq <= 0: die "--placeholder:" & val & ": not key=value"
@@ -3409,6 +3446,11 @@ proc main() =
     manifest.kids.add queriesNode(queries, launchers = mediaWatch or launchersSeen,
                                   actions = if voices: @["android.intent.action.TTS_SERVICE"] else: @[])
   manifest.kids.add app
+  if filesDir.len > 0:
+    if not dirExists(filesDir): die "--files:" & filesDir & " is not a folder"
+    for f in walkDirRec(filesDir):
+      let inZip = "assets/" & f.relativePath(filesDir).replace('\\', '/')
+      if not assets.anyIt(it[0] == inZip): assets.add (inZip, f)
   # the app's own Java (--java) and manifest entries (--java, --manifest)
   var dexes: seq[string]                    ## (classes2.dex, classes3.dex...)
   var dexFrom: seq[string]                  ## (where each came from: a folder, the libraries)
@@ -3515,7 +3557,7 @@ proc main() =
               except IOError: die "cannot read the key " & keyPem
     let cert = try: readFile(certDer).toBytes
                except IOError: die "cannot read the certificate " & certDer
-    var files = @[("BundleConfig.pb", bundleConfig().toStr),
+    var files = @[("BundleConfig.pb", bundleConfig(stored).toStr),
                   ("base/manifest/AndroidManifest.xml", protoXml(manifest).toStr),
                   ("base/resources.pb",
                    if linked.resources.len > 0: linked.resources else: protoResources(id, res).toStr),
@@ -3554,7 +3596,7 @@ proc main() =
     z.addFile(IconPath, icon, compress = false)
     for (path, data) in resFiles: z.addFile(path, data, compress = false)
     for (path, x) in resXml: z.addFile(path, axml(x))
-  for (inZip, path) in assets: z.addFile(inZip, readFile(path).toBytes)
+  for (inZip, path) in assets: z.addFile(inZip, readFile(path).toBytes, compress = not inZip.isStored(stored))
   for (inZip, path) in symbolTables: z.addFile(inZip, readFile(path).toBytes)
   for (inZip, path) in libs: z.addFile(inZip, readFile(path).toBytes, 16384)
 

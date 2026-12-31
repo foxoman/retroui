@@ -8,6 +8,7 @@
 ##   if photo != nil: drawBitmap(rect(10, 10, 160, 120), photo)
 
 import std/[math, strutils]
+import wholefile
 import gfx, codec, jpeg, appicon, bigpicture, simdkit, busy, webp, gifanim, etc2
 import uirelays/services
 when not (defined(android) or defined(ios)): import uirelays/input   # (the clipboard's pictures)
@@ -567,7 +568,7 @@ proc encodePng*(b: Bitmap; level = 6; dpi = 0; alpha = -1; gray = -1): string =
     copyMem(addr o[p0], unsafeAddr z[a0], e - a0)
     add32(crcs[k])
   chunk("IEND", [])
-  o
+  move o
 
 
 proc encodePng16*(w, h: int; px: openArray[uint16]; level = 6; dpi = 0; alpha = true): string =
@@ -620,12 +621,12 @@ proc encodePng16*(w, h: int; px: openArray[uint16]; level = 6; dpi = 0; alpha = 
     chunk("pHYs", ph)
   chunk("IDAT", z)
   chunk("IEND", [])
-  o
+  move o
 
 proc savePng*(b: Bitmap; path: string): bool {.discardable.} =
   ## Writes `b` to the PNG file `path`; false if it cannot be written.
   try:
-    writeFile(path, encodePng(b))
+    writeWhole(path, encodePng(b))
     true
   except IOError, OSError:
     false
@@ -639,30 +640,40 @@ proc windowIconFromPng*(data: string; sizes: openArray[int] = [16, 24, 32, 48, 6
   var b: Bitmap
   try: b = decodePng(data)
   except CatchableError: return
-  if b == nil or b.w <= 0 or b.h <= 0: return
+  if b == nil or b.w <= 0 or b.h <= 0 or b.w >= 65536 or b.px.len < b.w * b.h: return
+  var room = 0
+  for n in sizes: room += 2 + n * n
+  result = newSeqOfCap[uint32](room)
+  let px = cast[ptr UncheckedArray[uint32]](addr b.px[0])
   for n in sizes:
     result.add uint32(n)
     result.add uint32(n)
     for y in 0 ..< n:
+      let sy0 = y * b.h div n
+      let sy1 = max(sy0 + 1, (y + 1) * b.h div n)
       for x in 0 ..< n:
         # (the source pixels this one covers, averaged by their alpha)
         let sx0 = x * b.w div n
         let sx1 = max(sx0 + 1, (x + 1) * b.w div n)
-        let sy0 = y * b.h div n
-        let sy1 = max(sy0 + 1, (y + 1) * b.h div n)
-        var a, r, g, bl, cnt = 0
+        var a, r, g, bl = 0'u64
         for yy in sy0 ..< sy1:
-          for xx in sx0 ..< sx1:
-            let p = b.px[yy * b.w + xx]
-            let pa = int(p shr 24)
-            a += pa
-            r += int((p shr 16) and 255) * pa
-            g += int((p shr 8) and 255) * pa
-            bl += int(p and 255) * pa
-            inc cnt
+          # (a row's sums in 32 bits: the widest there is, 65,535 pixels, fits)
+          var ra, rr, rg, rb = 0'u32
+          for i in yy * b.w + sx0 ..< yy * b.w + sx1:
+            let p = px[i]
+            let pa = p shr 24
+            ra += pa
+            rr += ((p shr 16) and 255) * pa
+            rg += ((p shr 8) and 255) * pa
+            rb += (p and 255) * pa
+          a += ra
+          r += rr
+          g += rg
+          bl += rb
         if a == 0:
           result.add 0'u32
         else:
+          let cnt = uint64((sx1 - sx0) * (sy1 - sy0))
           result.add (uint32(a div cnt) shl 24) or (uint32(r div a) shl 16) or (uint32(g div a) shl 8) or
                      uint32(bl div a)
 
@@ -694,7 +705,7 @@ proc copyPicture*(b: Bitmap): bool {.discardable.} =
     let path = dataDir("clip") / "copied.png"
     try:
       createDir(path.parentDir)
-      writeFile(path, encodePng(b))
+      writeWhole(path, encodePng(b))
     except IOError, OSError: return false
     clipCall("copy", path) == "1"
   elif defined(ios):

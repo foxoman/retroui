@@ -261,6 +261,8 @@ proc chartTextSizes*(c: ChartSpec): tuple[title, text: float] =
 proc chartSvg*(c: ChartSpec): string =
   ## The chart as SVG: its shapes and its text (placed in a document,
   ## shape and type layers).
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let c {.cursor.} = c
   let W = (if c.w > 0: c.w else: 800).float
   let H = (if c.h > 0: c.h else: 500).float
   let th = chartTheme(c.theme)

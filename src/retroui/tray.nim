@@ -23,6 +23,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/locks
+import threadstart
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core
 
@@ -289,9 +290,8 @@ when defined(windows):
       withLock trayLock:
         shared = (png, tip, menu)
     if not winStarted:
-      winStarted = true
-      createThread(winThread, winLoop)
-      return true
+      winStarted = startThread(winThread, winLoop)
+      return winStarted
     var h: pointer
     withLock trayLock: h = winWnd
     if h != nil: discard PostMessageW(h, WmTrayUpdate, 0, 0)

@@ -745,6 +745,43 @@ public class RetroActivity extends NativeActivity {
     }
   }
 
+  /** Files (one or many) and words to the user's other apps, one share sheet for all of them (0.99.59).
+   *  False when no app can take them. */
+  public boolean shareFiles(String[] paths, String title, String text) {
+    try {
+      java.util.ArrayList<Uri> uris = new java.util.ArrayList<Uri>();
+      String mime = null;
+      ClipData clip = null;
+      for (String path : paths) {
+        Uri doc = new java.io.File(path).canRead() ? null : docUriFor(path);
+        Uri uri = doc != null ? doc : new Uri.Builder().scheme("content")
+            .authority(getPackageName() + ".files").path(path).build();
+        uris.add(uri);
+        if (clip == null) clip = ClipData.newRawUri("", uri); else clip.addItem(new ClipData.Item(uri));
+        // (what they all are: image/png, or image/&#42; of several kinds, or anything)
+        String m = mimeOf(path);
+        if (mime == null || mime.equals(m)) mime = m;
+        else mime = mime.substring(0, mime.indexOf('/')).equals(m.substring(0, m.indexOf('/')))
+            ? m.substring(0, m.indexOf('/')) + "/*" : "*/*";
+      }
+      if (uris.isEmpty()) return false;
+      Intent i = new Intent(uris.size() > 1 ? Intent.ACTION_SEND_MULTIPLE : Intent.ACTION_SEND);
+      i.setType(mime);
+      if (uris.size() > 1) i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+      else i.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+      if (text.length() > 0) i.putExtra(Intent.EXTRA_TEXT, text);
+      if (title.length() > 0) i.putExtra(Intent.EXTRA_SUBJECT, title);
+      i.setClipData(clip);
+      i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      Intent go = Intent.createChooser(i, title.length() > 0 ? title : null);
+      go.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      startActivity(go);
+      return true;
+    } catch (Throwable t) {
+      return false;
+    }
+  }
+
   /** An app's package (.apk) to Android's installer: 0 the installer
    *  opened; 1 the system's "Install unknown apps" setting opened instead
    *  (this app is not allowed yet: allowed there, ask again); 2 this app

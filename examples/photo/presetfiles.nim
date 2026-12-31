@@ -81,7 +81,7 @@ proc importPresets(path: string) =
     try:
       let dir = dataDir(AppData) / "Color Books"
       createDir(dir)
-      writeFile(dir / path.extractFilename, data)
+      writeWhole(dir / path.extractFilename, data)
     except CatchableError: discard
     status = b.title & ": " & $b.colors.len & " colors in Color Libraries (in the color picker)"
   of "radj":
@@ -130,19 +130,19 @@ proc exportPresets(path: string) =
     var sw: seq[Swatch]
     for i, c in swatches: sw.add ("Swatch " & $(i + 1), c)
     if p.splitFile.ext.len == 0: p.add ".aco"
-    writeFile(p, if p.toLowerAscii.endsWith(".ase"): writeAse(sw) else: writeAco(sw))
+    writeWhole(p, if p.toLowerAscii.endsWith(".ase"): writeAse(sw) else: writeAco(sw))
     status = $sw.len & " swatches saved in " & p.extractFilename
   of pfCurves:
     if p.splitFile.ext.len == 0: p.add ".acv"
     var curves: seq[seq[CurvePoint]]
     for c in cv: curves.add(if c.len >= 2: c else: @[(0, 0), (255, 255)])
-    writeFile(p, writeAcv(curves))
+    writeWhole(p, writeAcv(curves))
     status = "Curves saved in " & p.extractFilename
   of pfLevels:
     if p.splitFile.ext.len == 0: p.add ".alv"
     var recs: seq[LevelsRecord]
     for l in lv: recs.add LevelsRecord(inLo: l.inLo, inHi: l.inHi, outLo: l.outLo, outHi: l.outHi, gamma: l.gamma)
-    writeFile(p, writeAlv(recs))
+    writeWhole(p, writeAlv(recs))
     status = "Levels saved in " & p.extractFilename
   of pfAdjust:
     if p.splitFile.ext.len == 0: p.add ".radj"

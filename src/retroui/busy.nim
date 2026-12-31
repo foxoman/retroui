@@ -26,12 +26,21 @@
 
 import std/monotimes
 
+type BusyBoxShows* = enum
+  ## (0.99.59) When the busy box shows (`busyBoxShows`). The window's events are read in all three: what is typed
+  ## meanwhile waits for the next frame, the system never calls the app hung.
+  bbAlways        ## in any frame that takes over a quarter of a second -- the default
+  bbNamed         ## only in work the app names: `beginBusy`, `busy "Opening": ...`
+  bbNever         ## never: the app shows its own
+
 type BusyCancelled* = object of CatchableError
   ## The user pressed Cancel (or Esc) while the work went on.
 
 var
   busyHook*: proc () {.nimcall.}
     ## What a tick does (set by `retroui/core`: the box, the events).
+  busyBoxShows* = bbAlways
+    ## (0.99.59) When the busy box shows (`setBusyBoxShows`).
   busyCancelAsked*: bool
     ## Cancel was pressed (reset by `beginBusy`).
   busyDepth*: int                 ## how many `beginBusy` are open (0: no work under way)
@@ -110,6 +119,22 @@ template busyQuiet*(body: untyped) =
   inc busyHeld
   try: body
   finally: dec busyHeld
+
+template busyStill*() =
+  ## (0.99.59, Daftar's) From here to the end of the block no word of the busy box, and no event read: the middle of
+  ## a drawing pass. The box is a frame of its own -- begun in another, it took the letters and the target of that
+  ## one, and a picture being made for `pictureOnGpu` came out empty --, and an event may take the pixels a pass
+  ## draws in away (Windows makes a sized window's anew).
+  inc busyHeld
+  defer: dec busyHeld
+
+proc setBusyBoxShows*(how: BusyBoxShows) =
+  ## (0.99.59, Daftar's) When the busy box shows from now on: in any long frame, only in work the app names, or
+  ## never (`busyBoxShows`: read it).
+  busyBoxShows = how
+
+proc busyIsStill*(): bool {.inline.} = busyHeld > 0
+  ## (0.99.59) Inside a `busyQuiet` or after a `busyStill`: nothing may be shown now.
 
 proc busyTick*() {.gcsafe.} =
   ## Keeps the window alive during long work (cheap when called often). Safe on any thread:

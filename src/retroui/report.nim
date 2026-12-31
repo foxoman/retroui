@@ -27,6 +27,7 @@
 ## left. Sizes are points (1/72 inch; `mm` converts).
 
 import std/[strutils, tables, math, os]
+import wholefile
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when not androidApp and not defined(ios) and not defined(windows):
@@ -894,13 +895,7 @@ proc savePdf*(r: Report; path: string) =
   ## Writes the document as a PDF file -- first to a temporary file next to
   ## it, then moved into place, so a reader never sees half a file. Raises
   ## `IOError` (or `OSError`) when it cannot.
-  let part = path & ".part"
-  writeFile(part, r.pdfBytes())
-  try:
-    moveFile(part, path)
-  except OSError as e:
-    removeFile(part)
-    raise e
+  writeWhole(path, r.pdfBytes())
 
 # ---- pages as pictures -----------------------------------------------------------------------------
 
@@ -1053,7 +1048,7 @@ proc savePng*(r: Report; index: int; path: string; dpi = 150.0): bool {.discarda
   let b = r.renderPage(index, dpi / 72)
   if b == nil: return false
   try:
-    writeFile(path, encodePng(b))
+    writeWhole(path, encodePng(b))
     true
   except IOError, OSError:
     false

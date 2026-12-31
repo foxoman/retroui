@@ -9,6 +9,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, osproc, strutils, times, algorithm]
+import wholefile
 
 from std/sequtils import mapIt
 
@@ -84,9 +85,7 @@ proc hotLib*(app, work: string; n: int; builtAt: Time): tuple[lib: string; inits
 
 proc hotSignal*(work, lib: string; inits: openArray[string]) =
   ## The running window told: load `lib`, start `inits` first.
-  let tmp = work / "next.tmp"
-  writeFile(tmp, lib & "\n" & inits.join("\n") & "\n")
-  moveFile(tmp, work / "next")
+  writeWhole(work / "next", lib & "\n" & inits.join("\n") & "\n", sync = false)
 
 proc hotWait*(lib: string; timeoutMs = 5000): tuple[loaded: bool; why: string] =
   ## What the window said of `lib`: loaded, or why not (and "" when it said nothing in time).

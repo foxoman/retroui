@@ -16,6 +16,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, algorithm, monotimes, times]
+import wholefile
 import core, widgets, jobs, fetch, sha2, aiconnect, zip
 import uirelays/services
 
@@ -285,7 +286,7 @@ proc fetchFile(f: ModelFile; dir: string; c: JobCtl): string {.gcsafe.} =
       for e in zipEntries(got):
         if e.name == f.member:
           # (inflating ticks the busy box: on the UI thread alone -- here, nothing)
-          {.cast(gcsafe).}: writeFile(dest, readEntry(got, e))
+          {.cast(gcsafe).}: writeFully(dest, readEntry(got, e))
           found = true
           break
       if not found: return f.member & " is not in the archive"

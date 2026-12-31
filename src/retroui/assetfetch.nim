@@ -22,6 +22,7 @@
 ## the APK needs the INTERNET permission).
 
 import std/[os, strutils, times, locks, algorithm, sequtils, tables]
+import threadstart
 when compileOption("threads"):
   import std/typedthreads
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
@@ -339,14 +340,13 @@ when compileOption("threads"):
     while true: discard workOne(true)
 
 proc start() =
-  if started: return
-  started = true
-  initLock(lock)
-  initCond(cond)
+  if not started:
+    started = true
+    initLock(lock)
+    initCond(cond)
   when compileOption("threads"):
-    let n = clamp(assetFetchThreads, 1, 4)
-    workers.setLen(n)
-    for i in 0 ..< n: createThread(workers[i], work)
+    # (0.99.59: none to be had: asked again with the next file, and while some wait)
+    discard startThreads(workers, clamp(assetFetchThreads, 1, 4), work)
 
 var groupHooks: Table[int, proc (r: FetchResult) {.closure.}]
 

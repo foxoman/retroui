@@ -5,7 +5,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[json, strutils, os, times, hashes]
-import retroui/[http, mime]
+import retroui/[http, mime, wholefile]
 import api, store, imapsync, othersync
 import retroui/db
 
@@ -64,5 +64,5 @@ proc forwardAttachment*(acc: Account; token: string; m: Msg; dir: string): JsonN
   let data = rawMessage(acc, token, m.remoteId)
   createDir(dir)
   let path = dir / ("fwd-" & $(hash(m.remoteId) and 0xFFFFFF) & "-" & $int(epochTime() * 1000) & ".eml")
-  writeFile(path, data)
+  writeWhole(path, data)
   %*{"path": path, "name": attachmentName(m.subject), "mime": "message/rfc822", "copy": true}

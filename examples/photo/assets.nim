@@ -226,7 +226,7 @@ proc assetFile(it: var AssetItem): string =
   if data.len > 0:
     try:
       createDir(assetCacheDir)
-      writeFile(dest, data)
+      writeWhole(dest, data)
     except CatchableError: return ""
     return dest
   if fileExists(dest) and getFileSize(dest) > 0: return dest
@@ -242,7 +242,7 @@ proc assetFile(it: var AssetItem): string =
         status = tr("Could not get it:") & " " & tr("no picture in the download")
         return ""
       let p = assetCacheDir / "full-" & $hash(it.fullUrl) & "-" & name.extractFilename
-      writeFile(p, img)
+      writeWhole(p, img)
       return p
     except CatchableError:
       status = tr("Could not get it:") & " " & getCurrentExceptionMsg()

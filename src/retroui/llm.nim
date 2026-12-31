@@ -21,6 +21,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[math, strutils, random]
+import threadstart
 import gguf, llmtokens
 export gguf, llmtokens
 
@@ -352,8 +353,7 @@ when compileOption("threads"):
     initCond(pWake)
     initCond(pDone)
     let n = (if llmThreadsWanted > 0: llmThreadsWanted else: threadCount()) - 1
-    pThreads.setLen(max(0, n))
-    for i in 0 ..< pThreads.len: createThread(pThreads[i], poolWork)
+    discard startThreads(pThreads, n, poolWork)
 
 proc share(fn: Fn; w: ptr Work; n, grain: int) =
   ## (`fn` on pieces of `0 ..< n`, on the model's threads and this one)

@@ -37,7 +37,7 @@ const notApps = ["RETRO_SMOKE", "RETRO_SMOKE_OUT", "RETRO_SMOKE_SEED", "RETRO_SM
                  "RETRO_ANDROID_TOOLCHAIN", "RETRO_ANDROID_JAR", "RETRO_R8_JAR", "RETRO_MAVEN_REPOS",
                  "RETRO_MAVEN_CACHE", "RETRO_TIMESTAMP", "RETRO_UPDATE_KEY", "RETRO_JOBS", "RETRO_SYSTEM_CONTRAST",
                  "RETRO_TEST_GPU_API", "RETRO_GOLDEN_WRITE", "RETRO_LIVE_GPU_NEED", "RETRO_SECRETS",
-                 "RETRO_HOT_DIR", "RETRO_VULKAN_UPRIGHT", "RETRO_VULKAN_TURN",
+                 "RETRO_HOT_DIR", "RETRO_POLKIT_ACTIONS", "RETRO_VULKAN_UPRIGHT", "RETRO_VULKAN_TURN",
                  "RETRO_EDITOR", "RETRO_TEXT_WRITE", "RETRO_CHECK",   # (0.99.34: the programmer's editor, a test's)
                  "RETRO_IME"]   # (0.99.50: a keyboard tried on the computer that makes it)
 var named: HashSet[string]

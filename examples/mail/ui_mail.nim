@@ -1236,7 +1236,7 @@ proc openAttachment(id: int) =
   let p = dir / $id & "-" & name.multiReplace(("/", "_"), ("\\", "_"), (":", "_"))
   try:
     createDir(dir)
-    writeFile(p, data)
+    writeWhole(p, data)
     if openFile(p): status = "Opened " & name
     else: status = "No program here opens " & name & ": Save As keeps it"
   except CatchableError as e: status = e.msg
@@ -1278,7 +1278,7 @@ proc attachmentDragFile(a: Att): seq[string] =
   let p = dir / dragName(a.name)
   try:
     createDir(dir)
-    writeFile(p, data)
+    writeWhole(p, data)
     result = @[p]
   except CatchableError as e: status = e.msg
 
@@ -1297,7 +1297,7 @@ proc messagesDragFiles(ids: seq[int]): seq[string] =
     if name in used: name = name.changeFileExt("") & " (" & $id & ").eml"
     used.incl name
     try:
-      writeFile(dir / name, rawOf(store0, m, me))
+      writeWhole(dir / name, rawOf(store0, m, me))
       result.add dir / name
     except CatchableError: discard
 
@@ -1754,7 +1754,7 @@ proc smallDialogs() =
     if data.len == 0: status = "The attachment is still downloading: try again in a moment"
     else:
       try:
-        writeFile(saveAttPath, data)
+        writeWhole(saveAttPath, data)
         status = "Saved " & saveAttPath
       except CatchableError as e: status = e.msg
   if fileDialog(saveAllOpen, saveAllDir, fmFolder, title = "Save All Attachments"):
@@ -1767,7 +1767,7 @@ proc smallDialogs() =
         inc waiting
         continue
       try:
-        writeFile(saveAllDir / a.name.multiReplace(("/", "_"), ("\\", "_"), (":", "_")), data)
+        writeWhole(saveAllDir / a.name.multiReplace(("/", "_"), ("\\", "_"), (":", "_")), data)
         inc n
       except CatchableError as e: status = e.msg
     status = "Saved " & $n & " file(s) in " & saveAllDir &

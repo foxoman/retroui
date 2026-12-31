@@ -54,9 +54,11 @@ proc share*(text = ""; url = ""; files: openArray[string] = []; title = ""): boo
 Offers `text`, a link (`url`) or `files` to the user's other apps:
 the share sheet of Android, iOS and Windows 10 and 11, macOS's share
 menu, the browser's (Web Share: phones, Safari, Chrome and Edge on
-Windows and macOS). False where the system has none (Linux desktops,
-Firefox): the app then offers Copy (`putClipboardText`) or Save As
-instead.
+Windows and macOS). Where the system has none (Linux's desktops, Firefox:
+0.99.59) the kit's own sheet over the app's window: Copy, by email, in
+another app, shown in their folder. False with nothing to share, or a
+file that is not there. On Android all the `files` go (0.99.59; the first
+alone before), the words beside them.
 
 ```nim
 proc haptic*(kind = hTap): bool {.discardable.}
@@ -195,8 +197,12 @@ face, or the PIN or pattern of the screen lock -- before something private is sh
 On Android 9 and later it is the system's biometric sheet (the PIN beside the fingerprint
 from Android 10), before that -- or with no fingerprint or face set up -- the screen lock's
 page; on iOS and macOS the fingerprint or the face, with the passcode; on Windows 10 and 11
-(0.99.11) Windows Hello's -- the face, the fingerprint or the PIN -- over the app's window.
-False when it can't be asked here (Linux, no lock set): offer the app's own password.
+(0.99.11) Windows Hello's -- the face, the fingerprint or the PIN -- over the app's window;
+on Linux (0.99.59) the desktop's window for the user's password or fingerprint (polkit; its
+words are the package's, not `reason`); in a page the browser's, which makes a passkey the
+first time and must be asked from a click.
+False when it can't be asked here (no lock set, a Linux program run without its package):
+offer the app's own password.
 
 ```nim
 proc unlockAnswer*(): LockAnswer
@@ -209,14 +215,19 @@ What the screen lock asked by `askUnlock` said: `laAsking` while its sheet is up
 proc canUnlock*(): bool
 ```
 
-The device can ask its owner -- a screen lock is set (a fingerprint, a face, a PIN).
+The device can ask its owner -- a screen lock is set (a fingerprint, a face, a PIN). On Linux
+(0.99.59) the desktop asks for the user's password (polkit), for an app installed by its
+package (`retrokit linux`'s .deb, .rpm); in a page (0.99.59) the browser asks for the
+device's own unlock, over https.
 
 ```nim
 proc startMotion*(): bool {.discardable.}
 ```
 
 Turns the motion sensors on (they use a little power: turn them off with `stopMotion` when
-the app no longer needs them); false when the device has none.
+the app no longer needs them); false when the device has none. A phone or tablet; 0.99.59: a
+page on one (iOS asks the user, from a tap), and a laptop or tablet with Windows or Linux
+that has an accelerometer.
 
 ```nim
 proc motion*(): Motion
@@ -245,7 +256,9 @@ right corner; dragged where the app has no control; a double click on it or Esc 
 back as it was (`pipChanged`, `inPictureInPicture` as on Android). iOS 15 and later
 (0.99.12): the system's small window showing the app's frames as drawn -- the middle of them
 of the shape asked for, the window's own buttons (no time line) --, on in the background (on
-the CPU there: the GPU's again as the app comes back).
+the CPU there: the GPU's again as the app comes back). A page (0.99.59; Chrome, Edge,
+Safari -- from a click): the browser's small window, its frames as drawn, on while its
+tab is out of sight; closed by the user.
 
 ```nim
 proc inPictureInPicture*(): bool

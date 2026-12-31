@@ -3,6 +3,39 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.59 (more systems, a system that says no, faster Arabic)
+
+- **`share` always answers**: the kit's own sheet where the system has none (Linux, Firefox). A fallback of yours (`if not share(...): putClipboardText(...)`)
+  may go or stay. On Android all of `files` go, with the text.
+- **`askUnlock` on Linux and in pages**: Linux for an app from its package (`retrokit linux`), pages over https and from a click. `canUnlock` says
+  where; keep the app's own password for the rest.
+- **`motion`, `shaken`, `startSensor`** on Windows, Linux (`startSensor`), and `motion` in pages, where the machine has the sensor. `startMotion()` false: none.
+- **A page** has `retroui/timezones`, `notificationActions`, `cameraCaps` and what goes with it, `iconProgress`, `pictureInPicture` (from a click). Drop a table of
+  zones or a script of your own that did it.
+- **`--opens:TYPES` everywhere** (it was `retroapk`'s alone), `--share-target` for `retrokit web`: an iOS or web app that never asked `sharedIn()` starts to,
+  each frame.
+- **Save a user's file with `writeWhole(path, data)`**, not `writeFile`: whole or not at all, and `IOError` on a full disk, where `writeFile` leaves an empty
+  file and says nothing. `sync = false` for what is saved often. `saveSettings` returns false now when there is no room: say it. `moveFully`, `copyFully` for
+  files that go to another disk (`moveFile` deletes the original after a short copy).
+- **A thread of your own**: `startThread(t, work, arg)` (`retroui/threadstart`) says false where `createThread` ends the app; `joinStarted(t)` waits
+  for one that may never have begun.
+- **A slow proc with a proc or a closure inside it** that reads a big parameter: `let data {.cursor.} = data` as its first line (when the closure ends before the
+  proc does). `python3 tools/closurecopies.py app.nim` in the kit's repository names them.
+- **Files the app brings**: `--files:DIR` with every packager, `mapAsset("words.db")` (`retroui/mapfile`) to read one anywhere; `retroapk
+  --store:"*.pack"` for what is read in place. Drop Java of your own that opened assets, and a pack scrambled so it would not shrink.
+- **Scrolling** by the screen's pixels: drop a `zoom = 2` with half the scale that did it. A view of your own: `beginFine(0, scrollFine(id, v))`, `endFine()`,
+  `staysPut: ...` for its head, `inScroller(true)` / `(false)` round its content.
+- **Right to left, a number of `drawTabular`, `statTile`, `progress`, `ringProgress` or `quantity`** reads 86% again, not %68: drop what went round it. Digits
+  or letters you draw one at a time: from the other end where `mirrorsNow()`. `otpEdit`, `codeInput`, `timePicker`, `timeWheels` and `clockFace` read
+  right there too.
+- **`hit.down` of a finger's press in a view that scrolls comes 90 ms later** (`pressShowMs`; 0 as before). `ui.pressed` is at once, as it was.
+- **Vulkan on Android**: drop a `setVulkanIncremental(false)` that was there against lists that flicker.
+- **A live search**: `searchBox(query)`, then `withWord(query)` for what to look for (the word a phone's keyboard still holds with it). Drop code of your own that
+  put `ui.composing` in. After you set a text box's text yourself: `keyboardForget()`.
+- **The busy box**: `setBusyBoxShows(bbNamed)` or `bbNever` where it flashed; drop a `busyHook` of your own.
+- **Your own emoji**: `setEmojiPainter(p)`, not `gfx.emojiDrawn` with `setColorEmoji(false)`, `(true)` after it. `systemEmoji(cluster, size)`: the system's.
+- **Android**: build again with this `retroapk`: a field focused as the app opens brings up the keyboard.
+
 ## 0.99.58 (keyboards read by TalkBack, names by language)
 
 - **A keyboard app** (`retroui/ime`): build it again and TalkBack reads its buttons and types by touch and lift. A key you draw and follow with `imeFingers`

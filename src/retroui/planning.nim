@@ -1739,6 +1739,8 @@ var orgLayouts: Table[Id, OrgLayout]
 proc layoutOrg(nodes: seq[OrgNode]; L: var OrgLayout) =
   ## Places the boxes: leaves side by side, each box over the middle of the
   ## ones under it (loops and parents that are not there: at the top).
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let nodes {.cursor.} = nodes
   let n = nodes.len
   L.kids = newSeq[seq[int]](n)
   L.roots.setLen(0)

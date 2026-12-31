@@ -248,6 +248,12 @@ a desktop's touch screen -- every scroller of the kit's and the app's (`scrollPa
 `scrollSnap(id, every)` brings one to rest on a stop, or a page at a time (`paging`).
 `RETRO_SCROLL=ios` (or `android`) tries another system's.
 
+A view moves by the screen's own pixels: on a phone a unit of the layout is two to four of them. The kit's panels, pages,
+lists and shelves do it themselves; a view of your own draws its content between `beginFine(0, scrollFine(id, v))` and
+`endFine()`, and `staysPut: body` is for what keeps its place in it, a head over the rows. Tell the kit of such a view with
+`inScroller(true)` before its content and `inScroller(false)` after: a finger that comes down on a row lights it after
+`pressShowMs` (90), not on its way to scroll.
+
 `memo(key, inputs): body` keeps a part of the window that has not changed: its code does not
 run again until `inputs` do (or the pointer or a key is in it), and it is drawn from what it
 kept -- a dashboard's still half, a long form beside a spinner.

@@ -48,6 +48,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[json, os, strutils, sysrand, base64, tables]
+import wholefile
 import http, sha2, vault
 import uirelays/services
 from codec import unbase64
@@ -357,7 +358,7 @@ proc downloadUpdate*(u: UpdateInfo; dir = ""; timeoutSec = 600): string =
     raise newException(UpdateError, "the download is not the file that was signed (its SHA-256 differs)")
   createDir(d)
   result = d / name
-  writeFile(result, body)
+  writeFully(result, body)
 
 proc webUpdate*(): bool {.discardable.} =
   ## A web page: its service worker asked for the newest build, the page
@@ -384,7 +385,7 @@ proc installUpdate*(path: string): bool =
       try:
         if fileExists(old): removeFile(old)
         moveFile(me, old)                  # (a running program may be renamed)
-        copyFile(path, me)
+        copyFully(path, me)
         return true
       except OSError, IOError:
         if not fileExists(me) and fileExists(old): moveFile(old, me)
@@ -397,7 +398,7 @@ proc installUpdate*(path: string): bool =
       # (beside the running one, then over it in one step)
       let next = image & ".new"
       try:
-        copyFile(path, next)
+        copyFully(path, next)
         setFilePermissions(next, {fpUserRead, fpUserWrite, fpUserExec, fpGroupRead, fpGroupExec,
                                   fpOthersRead, fpOthersExec})
         moveFile(next, image)

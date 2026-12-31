@@ -153,6 +153,9 @@ retrokit -- start, check and build Retro Nim UI apps
         --out:DIR  --files:DIR (the app's files, in /app)  --icon:FILE.png
         --name:TEXT  --small  --debug
         --lazy-files   the app's files kept offline once read (a site's pages)
+        --opens:TYPES  the kinds of file the installed app opens (0.99.59:
+                       application/pdf,image/*,.rnote);  --share-target:TYPES
+                       what other apps share with it: both come as sharedIn()
         --html:FILE    HTML under the app: shown until it starts, read by
                        search engines;  --head:FILE  HTML in the page's head
         --gpu          frames drawn with the GPU where the browser has a real

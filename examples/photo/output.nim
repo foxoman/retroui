@@ -733,7 +733,7 @@ proc publishDialog() =
           if pd.lang.len == 0: pd.lang = if prefs.language == 1: "ar" else: "en"
           if pubDlg.kind == 0:
             if p.splitFile.ext.toLowerAscii != ".epub": p.add ".epub"
-            writeFile(p, epubOf(pd, pubDlg.fixed))
+            writeWhole(p, epubOf(pd, pubDlg.fixed))
             rememberFile(p)
             status = "Saved " & p.extractFilename & " (" & $pd.pages.len & " pages)"
           else:

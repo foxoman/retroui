@@ -14,6 +14,7 @@
 ## endnotes as text after the story.
 
 import std/[strutils, os, tables, hashes]
+import wholefile
 from std/unicode import runeAt, runeLenAt, runeLen, toUTF8
 import gfx, imaging, jpeg, photo, photobook, photoshapes, textengine, zip
 
@@ -993,7 +994,7 @@ proc saveBookIdml*(b: Book; path: string; keep: openArray[int] = []) =
   if o.links.len > 0:
     createDir(o.linksDir)
     for (file, png) in o.links: writeFile(o.linksDir / file, png)
-  writeFile(path, data)
+  writeWhole(path, data)
 
 proc saveDocIdml*(d: Doc; path: string) =
   ## One document as a one-page IDML, its pictures as PNG files beside it.
@@ -1017,7 +1018,7 @@ proc saveDocIdml*(d: Doc; path: string) =
   if o.links.len > 0:
     createDir(o.linksDir)
     for (file, png) in o.links: writeFile(o.linksDir / file, png)
-  writeFile(path, data)
+  writeWhole(path, data)
 
 # ---- reading IDML -------------------------------------------------------------------------------------------
 

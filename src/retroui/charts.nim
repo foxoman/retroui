@@ -27,7 +27,7 @@
 import std/[math, strutils, algorithm, tables, hashes]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/screen
-import gfx, core, widgets, business, imaging, lru
+import gfx, core, widgets, business, imaging, lru, docfs
 
 template th: untyped = ui.theme
 
@@ -445,7 +445,7 @@ proc writeCsv*(path: string; t: DataTable; sep = ','; header = true): bool =
   ## Saves the table to the CSV file `path` (see `toCsv`); false when it
   ## cannot be written (it never raises).
   try:
-    writeFile(path, toCsv(t, sep, header))
+    writeWhole(path, toCsv(t, sep, header))
     true
   except CatchableError: false
 

@@ -2417,11 +2417,12 @@ proc guidelinesTab() =
       if navBar("Groceries", action = if gEditing: "Done" else: "Edit", done = gEditing) == npAction:
         gEditing = not gEditing
       searchBar(gQuery)
+      let words = withWord(gQuery).toLowerAscii      # (with the word a phone's keyboard still holds)
       scopeBar(["All", "To Buy", "Bought"], gScope)
       var gone = -1
       editTableGroup("Today", gEditing):
         for i, it in gGroceries:
-          if gQuery.len > 0 and gQuery.toLowerAscii notin it.toLowerAscii: continue
+          if words.len > 0 and words notin it.toLowerAscii: continue
           if tableRow(it, accessory = taChevron, key = it).deleted: gone = i
       if gone >= 0: gGroceries.delete(gone)
       let m = tableMoved()

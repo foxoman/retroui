@@ -30,6 +30,7 @@ when defined(wasm) or defined(js):
     webDone.setLen(0)
 else:
   import std/[net, nativesockets, monotimes, times, typedthreads]
+  import retroui/threadstart
 
   const Workers = 2
 
@@ -39,6 +40,7 @@ else:
     threads: array[Workers, Thread[void]]
     opened = false             ## the channels are open
     running = false            ## the workers are there
+    started = 0                ## how many of them
     testsPending* = 0          ## jobs sent and not answered yet
 
   proc connectMs(host: string; port: int): int =
@@ -65,15 +67,19 @@ else:
       if j.key.len == 0: break
       done.send(TestDone(key: j.key, ms: connectMs(j.host, j.port)))
 
+  proc startWorkers() =
+    ## (as many as the system gives; none: asked again while a test waits)
+    started = 0
+    while started < threads.len and startThread(threads[started], worker): inc started
+    running = started > 0
+
   proc submitTest*(j: TestJob) =
     ## Starts the test `j` (and the workers, when they are not there).
     if not opened:
       jobs.open()
       done.open()
       opened = true
-    if not running:
-      running = true
-      for t in threads.mitems: createThread(t, worker)
+    if not running: startWorkers()
     jobs.send(j)
     inc testsPending
 
@@ -86,7 +92,8 @@ else:
       if not got: break
       dec testsPending
       result.add d
+    if testsPending > 0 and not running: startWorkers()
     if running and testsPending == 0:
-      for i in 0 ..< Workers: jobs.send(TestJob())
-      for t in threads.mitems: joinThread(t)
+      for i in 0 ..< started: jobs.send(TestJob())
+      for i in 0 ..< started: joinThread(threads[i])
       running = false

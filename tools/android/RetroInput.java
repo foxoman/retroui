@@ -146,6 +146,18 @@ public class RetroInput extends View {
              args[3].replace('\u0001', '\t'), args[4].replace('\u0001', '\t'));
       return "1";
     }
+    if (what.equals("drop")) {
+      // (0.99.59) What the keyboard composed is not settled into the box any more, whatever comes: its text was set by
+      // the app. "reset" follows, once the keyboard was told what is there now
+      a.runOnUiThread(new Runnable() {
+        public void run() {
+          if (view == null) return;
+          view.composing = "";
+          if (last != null) last.regionBefore = last.regionAfter = 0;
+        }
+      });
+      return "1";
+    }
     if (what.equals("reset")) {
       // (0.99.44) The box's text was set by the app: what the keyboard composed is dropped, not
       // settled into it as the keys go, and the keyboard starts again on it
@@ -398,6 +410,27 @@ public class RetroInput extends View {
 
   static RetroInput view;
 
+  // (0.99.59) The keyboard asked for and not up yet: Android passes over an ask made before the window has the
+  // focus -- a field focused as the app starts --, or before the view is the one written in. Asked again
+  // as the focus comes, and a few times after; once up, or hidden again, no more: what the user puts
+  // away stays away.
+  private static boolean pending;
+
+  private static void bring(final int left) {
+    if (!pending || view == null) return;
+    final RetroInput v = view;
+    InputMethodManager imm = (InputMethodManager) v.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+    if (imm == null) return;
+    if (imm.showSoftInput(v, 0) && v.hasWindowFocus()) { pending = false; return; }
+    if (left > 0) v.postDelayed(new Runnable() { public void run() { bring(left - 1); } }, 80);
+  }
+
+  @Override
+  public void onWindowFocusChanged(boolean has) {
+    super.onWindowFocusChanged(has);
+    if (has && pending) bring(12);
+  }
+
   /** Show or hide the keyboard (on the UI thread). */
   static void show(Activity a, boolean on) {
     InputMethodManager imm = (InputMethodManager) a.getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -409,8 +442,10 @@ public class RetroInput extends View {
     if (on) {
       view.requestFocus();
       imm.restartInput(view);
-      imm.showSoftInput(view, 0);
+      pending = true;
+      bring(12);
     } else {
+      pending = false;
       if (view.composing.length() > 0) {
         // (what was being composed stays: settled)
         String s = view.composing;

@@ -160,6 +160,9 @@ proc installForUser*(i: InstallInfo): string =
           # (beside it first, then over it in one step: a running copy is not cut)
           let next = dest & ".new"
           copyFileWithPermissions(src, next)
+          if getFileSize(next) != getFileSize(src):       # (a full disk: `copyFile` does not say it)
+            removeFile(next)
+            raise newException(InstallError, "the disk is full")
           when defined(windows):
             if fileExists(dest):
               let old = dest & ".old"

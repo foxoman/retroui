@@ -16,6 +16,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[dynlib, locks, os, strutils, tables, atomics, exitprocs]
+import threadstart
 import vulkanspv, gpubackend, gpushaders, frameprof, parallel
 import std/[monotimes, times]
 import uirelays/[coords, screen, target]
@@ -98,6 +99,24 @@ type
   VkMemoryHeap = object
     size: uint64
     flags: VkFlags
+  VkLimitsStart {.bycopy.} = object
+    dim1D, maxImageDimension2D: uint32
+    more: array[9, uint32]
+    granularity, sparseSpace: uint64
+    counts: array[39, uint32]
+    maxComputeWorkGroupCount: array[3, uint32]
+    counts2: array[17, uint32]
+    minMemoryMapAlignment: csize_t
+    minTexelBufferOffsetAlignment, minUniformBufferOffsetAlignment: uint64
+    rest: array[640, uint8]           # (the rest of them and the sparse properties: room for it)
+  VkDeviceFacts {.bycopy.} = object
+    ## VkPhysicalDeviceProperties, as far as the kit reads it. (0.99.59: laid out by the C compiler, as
+    ## the driver's is -- not read at fixed places: a 64-bit number stands at a multiple of 4 on a
+    ## 32-bit Intel, and what was read there as an alignment was something else.)
+    apiVersion, driverVersion, vendorID, deviceID, deviceType: uint32
+    deviceName: array[256, char]
+    cacheUUID: array[16, uint8]
+    limits: VkLimitsStart
   VkPhysicalDeviceMemoryProperties = object
     memoryTypeCount: uint32
     memoryTypes: array[32, VkMemoryType]
@@ -300,7 +319,7 @@ type
     enumerateInstanceExtensionProperties: proc (layer: cstring; count: ptr uint32;
                                                 props: ptr VkExtensionProperties): VkResult {.vkcall.}
     enumeratePhysicalDevices: proc (inst: VkHandle; count: ptr uint32; devs: ptr VkHandle): VkResult {.vkcall.}
-    getPhysicalDeviceProperties: proc (pd: VkHandle; props: pointer) {.vkcall.}
+    getPhysicalDeviceProperties: proc (pd: VkHandle; props: ptr VkDeviceFacts) {.vkcall.}
     getPhysicalDeviceQueueFamilyProperties: proc (pd: VkHandle; count: ptr uint32;
                                                   props: ptr VkQueueFamilyProperties) {.vkcall.}
     getPhysicalDeviceMemoryProperties: proc (pd: VkHandle; props: ptr VkPhysicalDeviceMemoryProperties) {.vkcall.}
@@ -560,12 +579,12 @@ proc open(globs: string): bool =
   discard vk.f.enumeratePhysicalDevices(vk.inst, addr n, addr devs[0])
   var best = -1
   var bestRank = -1
-  var props: array[1024, byte]               # (VkPhysicalDeviceProperties: what is read of it)
+  var props: VkDeviceFacts
   for i, d in devs:
-    vk.f.getPhysicalDeviceProperties(d, addr props[0])
-    var kind = cast[ptr uint32](addr props[16])[]
+    vk.f.getPhysicalDeviceProperties(d, addr props)
+    var kind = props.deviceType
     # (0.99.52: Android 11's emulator passes the computer's SwiftShader on as a virtual GPU: known by its name)
-    if softDevice($cast[cstring](addr props[20])): kind = 4
+    if softDevice($cast[cstring](addr props.deviceName[0])): kind = 4
     var fams = 0'u32
     vk.f.getPhysicalDeviceQueueFamilyProperties(d, addr fams, nil)
     if fams == 0: continue
@@ -592,9 +611,9 @@ proc open(globs: string): bool =
       vk.family = uint32(family)
       vk.graphics = graphics
       vk.kind = kind
-      vk.name = $cast[cstring](addr props[20])
-      vk.api = cast[ptr uint32](addr props[0])[]
-      vk.maxGroups = cast[ptr uint32](addr props[296 + 220])[]   # (limits.maxComputeWorkGroupCount[0])
+      vk.name = $cast[cstring](addr props.deviceName[0])
+      vk.api = props.apiVersion
+      vk.maxGroups = props.limits.maxComputeWorkGroupCount[0]
   if best < 0: return fail("no Vulkan device that computes")
   vk.phys = devs[best]
   vk.f.getPhysicalDeviceMemoryProperties(vk.phys, addr vk.mem)
@@ -614,8 +633,11 @@ proc open(globs: string): bool =
           devExts.add "VK_KHR_swapchain"            # (0.99.1: frames shown)
           vk.swapchainOk = true
       # (0.99.24: what changed told to the system with each frame -- it composes only that -- where
-      # the device can; after the swapchain's, which it needs)
-      if vk.swapchainOk and "VK_KHR_incremental_present" in has and getEnv("RETRO_VULKAN_INCREMENTAL") != "0":
+      # the device can; after the swapchain's, which it needs. 0.99.59, Qaws' issue 1: not on Android, whose Vulkan
+      # hands the rows on as if they were counted from the bottom, and turns them itself where the screen is turned: a
+      # screen that takes only what changed refreshed the mirrored part, and lists flickered)
+      if not defined(android) and vk.swapchainOk and "VK_KHR_incremental_present" in has and
+         getEnv("RETRO_VULKAN_INCREMENTAL") != "0":
         devExts.add "VK_KHR_incremental_present"
         vk.incremental = true
       # (0.99.26: when each frame's light left the screen, where the device tells -- Android's -- for
@@ -858,7 +880,11 @@ proc vulkanStartEarly*() =
       vkEarlyGlobs = driverGlobs()
       if vkEarlyGlobs.len > 0: putEnv("VK_LOADER_DRIVERS_SELECT", vkEarlyGlobs)
     vkEarlyRunning.store(true)
-    createThread(vkEarlyThread, earlyOpen, vkEarlyGlobs)
+    if not startThread(vkEarlyThread, earlyOpen, vkEarlyGlobs):
+      # (0.99.59: no thread: made when first asked)
+      vkEarlyRunning.store(false)
+      vkEarlyStarted = false
+      if vkEarlyGlobs.len > 0: delEnv("VK_LOADER_DRIVERS_SELECT")
 
 proc vulkanEarlyEnd*() =
   ## (0.99.26) The early thread done with: waited for, and the loader's drivers taken out of the

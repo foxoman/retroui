@@ -549,7 +549,7 @@ a long press opens their menu: Cut, Copy, Paste, Delete, Select All.
 | Feel a tap | `haptic` (after a snap, a success, an error -- not every tap) |
 | Know how it is held, and a shake | `motion`, `shaken` |
 | Go on in a small window over other apps | `pictureInPicture` (`retroapk --pip`) |
-| Share and take shared things | `share`, `sharedIn` (`retroapk --share-target`) |
+| Share and take shared things | `share`, `sharedIn` (`retroapk --share-target`, `retroios --opens`, `retrokit web --share-target`) |
 | Drag to the app beside it, take its drops | `dragToApps`, `fileDragSource`, `droppedFromApps` |
 | Read a code | `scannerView`, `qrRead`, `barcodeRead` |
 | Sell in the app | `storeStart`, `storeProducts`, `storeBuy`, `storeEvent`, `storeFinish`; in a flow, `bought(id)` |

@@ -15,6 +15,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[math, tables, strutils, algorithm, monotimes, times, os]
+import threadstart
 import onnx, gpucompute
 export onnx
 
@@ -105,8 +106,7 @@ when compileOption("threads"):
       var k = netThreadsWanted
       if k <= 0: k = try: parseInt(getEnv("RETRO_THREADS", "0")) except ValueError: 0
       if k <= 0: k = countProcessors()
-      nThreads.setLen(clamp(k, 1, 32) - 1)
-      for i in 0 ..< nThreads.len: createThread(nThreads[i], nWork)
+      discard startThreads(nThreads, clamp(k, 1, 32) - 1, nWork)
       nStarted.store(true)
 
 proc netFor(n: int; body: NetBody; grain = 1) =

@@ -829,8 +829,7 @@ proc autosavePath(): string = dataDir(AppName) / "autosave.board"
 proc writeAutosave() =
   try:
     let p = autosavePath()
-    writeFile(p & ".part", $bd.toJson)
-    moveFile(p & ".part", p)
+    writeWhole(p, $bd.toJson)
     savedVer = bd.ver
   except CatchableError: discard
 
@@ -1021,7 +1020,7 @@ proc exportTo(path: string) =
   var p = path
   if p.splitFile.ext.toLowerAscii != exportExt(): p.add exportExt()
   try:
-    writeFile(p, exportBytes())
+    writeWhole(p, exportBytes())
     status = "Exported " & p.extractFilename
   except CatchableError:
     status = "Could not write " & p.extractFilename
@@ -1031,7 +1030,7 @@ proc exportShare() =
   try:
     createDir(dir)
     let p = dir / docName() & exportExt()
-    writeFile(p, exportBytes())
+    writeWhole(p, exportBytes())
     if not shareFile(p): status = "Saved for sharing: " & p
   except CatchableError:
     status = "Could not share the export"

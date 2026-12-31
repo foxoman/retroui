@@ -229,6 +229,7 @@ proc mapFn*(f: proc (p: uint32): uint32): FilterFn =
   ## the cores (`f` must only read what it shares). At 16 and 32 bits it is
   ## done through a table of `f`.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = newImgUninit(src.w, src.h)
     let sp = pixPtr(src.px)
     let dp = pixPtr(o.px)
@@ -248,6 +249,7 @@ proc mapFn3D*(f: proc (p: uint32): uint32): FilterFn =
   ## read between them (trilinear), as photo programs do -- several times
   ## quicker than working each pixel out.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     if src.px.len < 600_000: result = mapFn(f)(src, inner); return
     const N = 52                       # grid colours 0, 5, 10 .. 255
     var lut = newSeq[uint32](N * N * N)
@@ -622,6 +624,7 @@ proc blurMore*(): FilterFn =
 proc motionBlur*(angle: float; distance: int): FilterFn =
   ## Blur along a direction, `distance` pixels.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = newImg(src.w, src.h)
     let a = degToRad(angle)
     let dx = cos(a)
@@ -646,6 +649,7 @@ proc motionBlur*(angle: float; distance: int): FilterFn =
 proc radialBlur*(amount: int; zoom: bool): FilterFn =
   ## Spin (round about the middle) or Zoom (out from it).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = newImg(src.w, src.h)
     let cx = inner.x.float + inner.w.float / 2
     let cy = inner.y.float + inner.h.float / 2
@@ -728,6 +732,7 @@ proc addNoise*(amount: int; gaussian: bool; mono = false; seed = 1): FilterFn =
   ## own, from the seed and the row: the same noise however many cores
   ## make it, on all of them.)
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     result = newImg(src.w, src.h)
     let sp = pixPtr(src.px)
     let op = pixPtr(result.px)
@@ -815,6 +820,8 @@ proc medianImg(src: Img; radius: int): Img =
 proc warp(src: Img; inner: Rect; f: proc (u, v: float): (float, float)): Img =
   ## Each pixel of `inner` taken from where `f` says (in -1..1 around the
   ## middle of `inner`), bilinear; the rest as it was.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let src {.cursor.} = src
   var o = src
   let cx = inner.x.float + inner.w.float / 2
   let cy = inner.y.float + inner.h.float / 2
@@ -1185,6 +1192,7 @@ proc extrude*(size, depth: int; pyramids = false; randomDepth = false; frontsSol
   ## the farther); each block's front is its average color (`frontsSolid`)
   ## or the image, its sides darker.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     result = src
     let sz = max(2, size)
     let cx = inner.x.float + inner.w.float / 2
@@ -1359,6 +1367,7 @@ proc lensFlare*(cx, cy: float; brightness: int): FilterFn =
 proc findEdges*(): FilterFn =
   ## The edges dark on white, as if drawn.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = newImg(src.w, src.h)
     let dp = pixPtr(o.px)
     parallelRows(src.h, y):
@@ -1378,6 +1387,7 @@ proc findEdges*(): FilterFn =
 proc emboss*(angle: float; height: int; amount: int): FilterFn =
   ## Gray relief lit from `angle`.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = newImg(src.w, src.h)
     let a = degToRad(angle)
     let dx = cos(a) * max(1, height).float
@@ -1462,6 +1472,7 @@ proc tiles*(number: int; maxOffset: int; bg: uint32; seed = 9): FilterFn =
 proc traceContour*(level: int; upper: bool): FilterFn =
   ## Thin lines where each channel crosses `level`.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     result = newImg(src.w, src.h)
     for y in 0 ..< src.h:
       for x in 0 ..< src.w:
@@ -1535,6 +1546,7 @@ proc ntscColors*(): FilterFn =
 proc highPass*(radius: float): FilterFn =
   ## Keeps the detail (gray where it is smooth).
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     let b = gaussianBlurImg(src, radius)
     var o = newImg(src.w, src.h)
     let sp = pixPtr(src.px)
@@ -1619,6 +1631,7 @@ proc removeMatte*(white: bool): FilterFn =
   ## something cut from black (or white) made as if cut from nothing -- the
   ## color the matte darkened (or lightened) them by taken out.
   result = proc (src: Img; inner: Rect): Img =
+    let src {.cursor.} = src
     var o = newImgUninit(src.w, src.h)
     let sp = pixPtr(src.px)
     let dp = pixPtr(o.px)

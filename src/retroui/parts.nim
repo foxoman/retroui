@@ -240,7 +240,8 @@ proc otpEdit*(code: var string; digits = 6; enabled = true; key = ""; secret = f
              elif glassLook(): (if th.edge.a != 0: th.edge else: th.line) else: th.frame
   let st = style(bold = true, size = 1.2)
   for i in 0 ..< digits:
-    let b = rect(r.x + i * (bw + gap), r.y, bw, r.h)
+    # (0.99.59: from the left in a right-to-left interface too, as a code is written)
+    let b = rect(r.x + (if mirrorsNow(): digits - 1 - i else: i) * (bw + gap), r.y, bw, r.h)
     roundRect(b, rad, face)
     let now = hit.focused and (i == code.len or (i == digits - 1 and code.len == digits))
     if glassLook() or fieldStyle.styleOn:
@@ -948,7 +949,7 @@ proc composer*(s: var string; placeholder = "Message"; maxLines = 6; busy = fals
   accessNameOr(placeholder)
   textKeyboard(kbText, keSend)                   # (a phone's keyboard: Send)
   discard editAt(id, s, er, multi = true, pass = false, enabled = enabled, frameless = true, wrap = true)
-  if s.len == 0 and placeholder.len > 0:
+  if placeholder.len > 0 and hintShows(id, s):
     text(er.x + dp(3), er.y + dp(3), placeholder, quiet)
   # (the send button: filled when there is something to send; a stop button while busy)
   let sb = rect(r.x + r.w - pad - bs, by, bs, bs)

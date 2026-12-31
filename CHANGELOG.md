@@ -1,5 +1,127 @@
 # Changes
 
+## 0.99.59
+
+What one system had and another had not; what an app does when the system says no; and copies nobody wrote, gone.
+
+**The same on more systems**
+
+- **In a page**: the world's time zones (`retroui/timezones`, the browser's own), a camera's zoom, torch, focus, exposure and full-size photo
+  (Chrome, Edge), a notification's buttons (through the page's service worker, which opens the page when it was closed), `iconProgress` as a ring on the tab's
+  icon, `motion` and `shaken` on a phone, `askUnlock` with the device's own fingerprint, face or PIN (a passkey, over https), and `pictureInPicture`: the
+  app's frames in the browser's small window, going on while its tab is out of sight.
+- **On Linux**: `askUnlock` in the desktop's own window for the user's password or fingerprint (polkit). `retrokit linux` puts what it needs in the .deb, the .rpm and
+  the PKGBUILD of a program that calls it, by itself. `motion`, `shaken` and `startSensor` (light, nearness, pressure, temperature,
+  compass) on a tablet or a laptop that has them, read from the kernel. A webcam's zoom, exposure and lamp.
+- **`share` always opens something**: where the system has no share sheet -- Linux's desktops, Firefox, an old Windows -- the kit's own: Copy, Send by Email,
+  Open With Another App, Show in Folder.
+- **The kinds of file an app opens, said once for each package**: `--opens:application/pdf,image/*,.rnote` for `retrokit linux`, `msix`, `mac` and `web` and
+  for `retroios` too, `retroapk` alone had it. The app is in "Open With", an ending of its own (`.rnote`) told to the system with it; on an
+  iPhone it is in the other apps' share sheets, and what they open in it comes as `sharedIn`.
+- **An installed web app is in the phone's share sheet**: `retrokit web --share-target:text/plain,image/*`, the words and files as `sharedIn` (Chrome on
+  Android, Edge).
+- **On Windows**: `motion`, `shaken`, `startSensor` (light, pressure, compass), a webcam's zoom and exposure.
+- **On Android `share(files = ...)` sends all the files**, with the words beside them. It sent the first alone, and no words.
+- **The files an app brings with it**: `--files:DIR` for `retroapk`, `retroios` and `retrokit linux` too (`mac`, `msix` and `web` had it), and
+  `mapAsset("words.db")` reads one on every system. On Android in the package itself where it is stored as it is, `retroapk --store:"*.pack"`; one a
+  store packed again is copied out once for each version (from Daftar).
+
+**Under the finger** (from Qaws)
+
+- **Scrolling moves by the screen's own pixels.** It went by whole units of the layout: four pixels at a time on a phone of density 3.5. Panels,
+  pages, lists and shelves do it by themselves, by the processor and the graphics card; a view of your own with `beginFine` and `scrollFine`.
+- **A row under a finger that comes to scroll does not light up.** It is shown pressed after 90 ms (`pressShowMs`), as Android and iOS do; a quick tap
+  shows it as the finger lifts. What acts on the press still has it at once, and a mouse's shows at once.
+- A text box draws its hint no more over the word the keyboard is still composing.
+- **A search as one types**: a phone's keyboard holds the word being typed, and the app had it at the space. `withWord(query)` is the box's text with that word in
+  it, and `searchBox` says true as it changes; its cross is there for a word still held. The kit's own searches and the examples' go by it.
+- **A box that was emptied stays empty.** "da", the cross, "da" typed again was "dada": Android's keyboard was started again before it was told that the box was
+  empty, and went on from the old word; and with words of its own still waiting, it could be told of the old word again. It is told first now, of the box as
+  it is, after the cross as after a message sent. Tried on Android 11's keyboard.
+- `tableSwitch` wraps a long title, and the words under it, before the switch: they ran under it.
+
+**Pictures and emoji** (from Daftar)
+
+- **A picture made with `pictureOnGpu` could come out empty, and stay so.** An emoji unpacked in the middle of the drawing took long enough for the
+  "Working..." box, a frame of its own inside the one being drawn: what was drawn so far was lost. In the middle of a drawing pass nothing of the box is
+  shown now, and no event read -- one may take away the very pixels drawn in: Windows makes a sized window's anew. The box waits for the pass to end.
+- **When the box shows is the app's to say**: `setBusyBoxShows(bbNamed)`, only in work the app names (`busy "Opening": ...`), or `bbNever`. The
+  events are read in each. And it is drawn in the app's look, no longer 3.1's everywhere.
+- **An app's own emoji**: `setEmojiPainter(painter)`, which clears what was kept of the old ones; `systemEmoji` is the system's picture of one, drawn by
+  itself where the painter has none.
+- **No dark line round a clear picture drawn bigger**: the graphics card mixed the black of its clear pixels in. They take their neighbours' color
+  as they are sent; the app's own pixels stay as they are.
+
+**Right to left**
+
+- **Right to left, `drawTabular` showed its digits backwards**: 86% read as %68, 24 as 42 -- in `statTile`, `progress`, `ringProgress` and `quantity`. Each digit is
+  a text of its own and went across the window by itself. With Arabic words among them ("12 يوم") the number and the words are now in `text`'s order, in both directions.
+  `mirrorsNow()` tells whether what is drawn goes across, for words you draw a piece at a time.
+- **Right to left, what is written from its left in Arabic too** is so now: a code in its boxes (`otpEdit`, `codeInput`: 123456 read 654321), a time
+  (`timePicker`, `timeWheels`: 14:35 was 35:14; AM and PM stay left of it, and Tab still goes to the hours first). `clockFace`'s hands go round to the
+  right again: mirrored, it told another time.
+- `unmirrored` and `beginKeepSides` (a text box, a picture) half out of a view, right to left: cut where the view ends, not at the other side. And a
+  fault inside one no longer leaves all that comes after it turned.
+
+**Vulkan on Android** (from Qaws)
+
+- **Lists flickered as they scrolled** on a screen that takes only what changed (a Huawei Pura 80 Ultra). What changed was told as Vulkan asks,
+  rows from the top, and Android's own Vulkan passes it on as rows from the bottom: the mirrored part was refreshed. The kit tells Android nothing of it now.
+- **Black or white blocks with words upside down** in a list that scrolls or under glass (a OnePlus 15): a pass into a texture was not given two
+  of the numbers its shader reads, and found what the pass before had left there. Every pass is given all of them. A frame with several panes of
+  glass could show it anywhere Vulkan draws.
+
+**When the system says no**
+
+- **No thread to be had no longer ends an app.** A phone short of memory, a user's limit of processes: Nim raises there, and an app stopped for a thumbnail it
+  would have made in the background. Every thread of the kit's is asked for with `startThread` now (`retroui/threadstart`, for an app's own too): fewer
+  workers, the work done between frames, or asked again a second later.
+- **On a full disk settings were lost, and `saveSettings` answered true.** Nim's `writeFile` says nothing when the last words of a file, all of
+  a small one's, do not get to the disk as it is closed: an empty file took the good one's place. Every place where the kit writes beside a file and
+  puts it in its place looks now that all of it is there -- settings, `keep`, kept states, documents, pictures, PDFs, the lists of downloads and tags --,
+  and the examples' own files too. The old one stays, and `saveSettings` says false.
+- **A move to another disk that is full lost what was moved**: Nim's `moveFile` copies there, does not look, and deletes the original. The file manager's Move, the
+  trash and putting back from it check each file first; it is where it was, and said, when there was no room. A copy's last words are looked at too.
+- **`writeWhole(path, data)`** (`retroui/wholefile`): a file saved whole or not at all, `sync = false` for what is written often; `writeFully`, `copyFully`,
+  `moveFully` and `closeFully` for the rest.
+- Retro Mail set its store aside, and asked for the accounts again, when it could not be opened for a full disk. It does that for a broken store alone now, and
+  says what stands in the way otherwise, with a Try Again. HR Book, Retro DNS and the chat example start without their folder too.
+- **Every app is tried so**: `tools/faults.sh` runs them with files, folders, names, the network, threads and programs refused at random. It found the
+  threads and the folders above; the nightly goes on with it.
+
+**Faster, and less memory**
+
+- **Justified Arabic, fifty times faster**: a sample book of eight pages took 217 seconds to lay out and save, 3.8 now. Each letter asked of had copied all the
+  letters of the page -- Nim does it for a proc inside a proc, and nothing says so.
+- The same copy was in forty more places: a raw photo's file for each of its tiles (2.4 times faster now), a photo filter's whole picture (151 MB
+  at its most for 12 megapixels, 124 now), an SVG's document, a font's tables, a PDF's fonts. A PNG, JPEG, TIFF or GIF
+  is no longer held twice as it is written.
+- `tools/closurecopies.py` finds them, in an app's code too (`docs/nim-bugs.md`, 14).
+- **An app on Linux opens a sixth earlier** (35 ms to its first frame, 29 now, on this machine): the X server's input method, which reads the whole table of
+  composed letters, is opened once the first frame is seen, and only where there is text to type or a key pressed; the desktop's font is looked up again a
+  moment later too, no longer beside that frame.
+- At each key press the menus' shortcuts are read as they were written the first time; the frames' times are put in order
+  every eighth frame, not every one (6 % of a busy window's work); windows already in order are not moved; the window's icon is made at the start only where
+  the system takes it.
+- The smallest first app (`retrokit tiny`) is 1,019 KB, 15 more than 0.99.58's: scrolling by the screen's pixels 5, a file saved whole or not at all 4, a thread that
+  may be refused 1, the rest in pieces. Its budget in `tools/sizecheck.sh` went up by as much.
+
+**Mended**
+
+- **An app built with no fonts of its own (`-d:retroFonts=none`) could end** while the frame report was on: to name a font first used in a frame it was read
+  again, and went into the list being gone through. So could one whose hook showed its first `toast`.
+- `box` with a thickness above 1 drew its right and bottom sides one pixel thin: the keyboard's ring round every control in the Classic look among them.
+- **What is there and is no file was not found**: Nim's `fileExists` is false for a socket and for a device. A video had no sound where PulseAudio was
+  known only by its socket, notifications and the media keys missed a message bus known only by its place, and an app started on a bare screen did not
+  see `/dev/dri/card0`.
+- **Android: an app that opens on a text field gets its keyboard.** Asked for before the window has the focus, Android passes over it, and
+  nothing asked again. It is asked again as the focus comes; one the user put away stays away.
+- **32-bit programs with Vulkan**: an app could stop as it started, on Intel. The driver's limits were read at the places they have on 64 bits.
+- An action sheet's message had no room under it in Lumen, Harmony and Glass.
+- The workflows' steps that keep a cache, a report and the site's pages are on versions that run on Node 24: GitHub warned of the old one in each run.
+- The keyboard's check on Android 8 failed on GitHub at the lock screen: that Android's data is encrypted whole, and with a password set the phone asks for it
+  before anything of the user's is there.
+
 ## 0.99.58
 
 A keyboard app is read by TalkBack, has its name in each language, and is typed on in GitHub's emulators.

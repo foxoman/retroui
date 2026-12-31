@@ -1075,6 +1075,8 @@ proc fontCount*(data: string): int =
 
 proc ttcFaceOf(data: string; index: int): string =
   ## (`sfntOf` of a collection)
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   proc be32(i: int): int = farAt(data, i)
   proc be16(i: int): int = (ord(data[i]) shl 8) or ord(data[i + 1])
   if index < 0 or index >= fontCount(data) or 12 + 4 * index + 4 > data.len: return ""
@@ -1111,6 +1113,8 @@ proc faceInfoOf(readAt: proc (pos, n: int): string {.gcsafe.}; size: int): seq[F
 
 proc faceInfoData*(data: string): seq[FaceInfo] =
   ## `faceInfo` of a font file's bytes.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   faceInfoOf(proc (pos, n: int): string =
     if pos < 0 or pos >= data.len or n <= 0: "" else: data[pos ..< min(data.len, pos + n)],
     data.len)

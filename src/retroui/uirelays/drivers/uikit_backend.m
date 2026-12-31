@@ -926,8 +926,44 @@ static void openWindow(UIWindow *w) {
   [w makeKeyAndVisible];
 }
 
+/* the files the app was opened with -- "Open in ..." in another app's share sheet (CFBundleDocumentTypes) --, each a
+   copy in the app's temporary folder, oldest first: taken by uirelays_take_file (retroui/system's sharedIn) */
+static NSMutableArray *openedFiles = nil;
+
+static void keepFile(NSURL *url) {
+  NSFileManager *files = NSFileManager.defaultManager;
+  NSString *dir = [[NSTemporaryDirectory() stringByAppendingPathComponent:@"shared"]
+                    stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+  NSString *to = [dir stringByAppendingPathComponent:url.lastPathComponent];
+  BOOL lent = [url startAccessingSecurityScopedResource];
+  BOOL ok = [files createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil] &&
+            [files copyItemAtPath:url.path toPath:to error:nil];
+  if (lent) [url stopAccessingSecurityScopedResource];
+  /* (the copy iOS made for the app is the app's to take away) */
+  if (ok && [url.path containsString:@"/Documents/Inbox/"]) [files removeItemAtPath:url.path error:nil];
+  if (!ok) return;
+  @synchronized ([UrAppDelegate class]) {
+    if (openedFiles == nil) openedFiles = [[NSMutableArray alloc] init];
+    [openedFiles addObject:to];
+  }
+}
+
+const char *uirelays_take_file(void) {
+  static char *last = NULL;
+  @synchronized ([UrAppDelegate class]) {
+    if (openedFiles == nil || openedFiles.count == 0) return "";
+    NSString *s = openedFiles[0];
+    [openedFiles removeObjectAtIndex:0];
+    free(last);
+    last = strdup(s.fileSystemRepresentation);
+    return last;
+  }
+}
+
 static void keepLink(NSURL *url) {
-  if (url == nil || url.isFileURL) return;
+  if (url == nil) return;
+  dirty = 1;
+  if (url.isFileURL) { keepFile(url); return; }
   @synchronized ([UrAppDelegate class]) {
     if (openedLinks == nil) openedLinks = [[NSMutableArray alloc] init];
     [openedLinks addObject:url.absoluteString];

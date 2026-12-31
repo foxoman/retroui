@@ -9,6 +9,8 @@
 ## ```
 
 import std/[os, atomics, strutils]
+import wholefile
+import threadstart
 import photo, photofiles, psd, busy
 when compileOption("threads"):
   import std/typedthreads
@@ -56,14 +58,10 @@ proc runSave*(job: var SaveJob) =
       if job.same.len > 0:
         copyWhole(job.same, job.path)
         return
-      let tmp = job.path & ".part"
-      writeFile(tmp, writePsd(job.psd))
-      moveFile(tmp, job.path)
+      writeWhole(job.path, writePsd(job.psd))
     of skFlat:
       let data = encodeFlat(move(job.flat), job.o)
-      let tmp = job.path & ".part"
-      writeFile(tmp, data)
-      moveFile(tmp, job.path)
+      writeWhole(job.path, data)
   except CatchableError as e:
     job.error = if e.msg.len > 0: e.msg else: "could not be written"
   job.parts = @[]
@@ -75,6 +73,7 @@ var
 
 when compileOption("threads"):
   var worker: Thread[ptr SaveJob]
+  var threaded = false
 
   proc work(j: ptr SaveJob) {.thread.} =
     runAlone()
@@ -92,7 +91,7 @@ proc startSave*(job: sink SaveJob) =
   ## Saves in the background (one at a time: a save still going on is
   ## waited for first).
   if current != nil:
-    when compileOption("threads"): joinThread(worker)
+    when compileOption("threads"): (if threaded: joinThread(worker))
     `=destroy`(current[])
     deallocShared(current)
     current = nil
@@ -100,7 +99,10 @@ proc startSave*(job: sink SaveJob) =
   current[] = move(job)
   finished.store(false)
   when compileOption("threads"):
-    createThread(worker, work, current)
+    threaded = startThread(worker, work, current)
+    if not threaded:                         # (0.99.59: no thread: saved here, before it goes on)
+      runSave(current[])
+      finished.store(true)
   else:
     # (a web page without threads: saved now)
     runSave(current[])
@@ -109,7 +111,7 @@ proc startSave*(job: sink SaveJob) =
 proc saveFinished*(): tuple[done: bool; error, path: string] =
   ## Whether the background save is over (once: then it is forgotten).
   if current == nil or not finished.load: return
-  when compileOption("threads"): joinThread(worker)
+  when compileOption("threads"): (if threaded: joinThread(worker))
   result = (true, current.error, current.path)
   `=destroy`(current[])
   deallocShared(current)

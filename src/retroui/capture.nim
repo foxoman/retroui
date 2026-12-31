@@ -36,7 +36,9 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils, tables, times, locks]
+import std/[os, strutils, tables, times, locks, math]
+import wholefile
+import threadstart
 import uirelays/target
 when androidApp or defined(wasm):
   import uirelays/services
@@ -77,7 +79,8 @@ type
     ## What a camera lets the app set (`cameraCaps`): most of it on a
     ## phone (Android: Camera2; iOS, 0.99.11: the zoom, the torch, focus and
     ## exposure, no photo's size); macOS a camera's torch and focus where it
-    ## has them; nothing yet elsewhere (all 0).
+    ## has them; 0.99.59: a web page all of it where the browser lets it (Chrome,
+    ## Edge), Linux and Windows a webcam's zoom, its exposure, on Linux a lamp.
     zoomMin*, zoomMax*: float  ## the zoom's range (1, 1: none; under 1: a wider lens)
     flash*: bool               ## it has a flash (`cameraFlash`)
     focus*: bool               ## it focuses on a point (`cameraFocus`)
@@ -156,6 +159,7 @@ type
 var rec: ptr Recorder
 when not defined(wasm):
   var recThread: Thread[ptr Recorder]
+  var recThreaded = false
 
 proc wavHeader*(rate, channels, bytes: int): string =
   ## The 44 bytes before `bytes` of 16-bit PCM samples in a WAV file.
@@ -344,8 +348,104 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
     var back = V4lBuffer(index: uint32(last), typ: BufTypeCapture, memory: MemoryMmap)
     discard ioctl(d.fd, VidiocQbuf, addr back)
 
+  # (0.99.59) what the camera lets a program set -- the zoom, brighter and darker, a lamp --, the kernel's
+  # controls (videodev2.h's numbers): a webcam has some of them, asked for when it opens
+  type
+    V4lQuery {.bycopy.} = object
+      id, typ: uint32
+      name: array[32, char]
+      minimum, maximum, step, default: int32
+      flags: uint32
+      reserved: array[2, uint32]
+    V4lControl {.bycopy.} = object
+      id: uint32
+      value: int32
+    V4lKnob = object                  ## (a control as the camera has it: `there` false, none)
+      there: bool
+      lo, hi, step, normal: int
+  const
+    VidiocQueryctrl = 0xC0445624'u
+    VidiocGCtrl = 0xC008561B'u
+    VidiocSCtrl = 0xC008561C'u
+    CidExposureAuto = 0x009A0901'u32
+    CidExposure = 0x009A0902'u32
+    CidFocusAuto = 0x009A090C'u32
+    CidZoom = 0x009A090D'u32
+    CidLedMode = 0x009C0901'u32
+  static: doAssert sizeof(V4lQuery) == 68 and sizeof(V4lControl) == 8
+
+  var v4lAsk: proc (fd: cint; req: uint; arg: pointer): cint {.nimcall.} =
+    proc (fd: cint; req: uint; arg: pointer): cint {.nimcall.} = ioctl(fd, req, arg)
+    ## (the kernel; the tests' camera of numbers)
+
+  proc knob(fd: cint; id: uint32): V4lKnob =
+    var q = V4lQuery(id: id)
+    if v4lAsk(fd, VidiocQueryctrl, addr q) != 0 or (q.flags and 1) != 0: return     # (disabled)
+    V4lKnob(there: q.maximum > q.minimum, lo: int(q.minimum), hi: int(q.maximum), step: max(1, int(q.step)),
+            normal: int(q.default))
+
+  proc turn(fd: cint; id: uint32; value: int): bool =
+    var c = V4lControl(id: id, value: int32(value))
+    v4lAsk(fd, VidiocSCtrl, addr c) == 0
+
+  proc onStep(k: V4lKnob; v: float): int =
+    ## (the value the camera takes nearest to `v`)
+    clamp(k.lo + int(round((v - float(k.lo)) / float(k.step))) * k.step, k.lo, k.hi)
+
   type V4lCam = ref object of RootObj
     dev: V4lDevice
+    zoom, exposure, expAuto, lamp, focusAuto: V4lKnob
+    expAt: int                        ## (the exposure it had by itself: 0 EV)
+
+  proc knobs(v: V4lCam) =
+    let fd = v.dev.fd
+    v.zoom = fd.knob(CidZoom)
+    v.exposure = fd.knob(CidExposure)
+    v.expAuto = fd.knob(CidExposureAuto)
+    v.lamp = fd.knob(CidLedMode)
+    v.focusAuto = fd.knob(CidFocusAuto)
+    v.expAt = v.exposure.normal
+    var now = V4lControl(id: CidExposure)
+    if v.exposure.there and v4lAsk(fd, VidiocGCtrl, addr now) == 0 and now.value > 0: v.expAt = int(now.value)
+
+  proc sysCaps(c: CamState): CameraCaps =
+    result.zoomMin = 1
+    result.zoomMax = 1
+    if c.sys == nil: return
+    let v = V4lCam(c.sys)
+    if v.zoom.there and v.zoom.lo > 0: result.zoomMax = v.zoom.hi / v.zoom.lo      # (its least is no zoom)
+    if v.exposure.there and v.expAt > 0:
+      # (its times in 100 µs: twice as long is one EV)
+      result.exposureMin = clamp(log2(max(1, v.exposure.lo) / v.expAt), -4.0, 0.0)
+      result.exposureMax = clamp(log2(v.exposure.hi / v.expAt), 0.0, 4.0)
+      result.exposureStep = 1 / 3
+    result.flash = v.lamp.there and v.lamp.hi >= 2                                # (2: a torch)
+
+  proc sysSet(c: CamState; what, value: string): bool =
+    if c.sys == nil: return false
+    let v = V4lCam(c.sys)
+    let fd = v.dev.fd
+    try:
+      case what
+      of "zoom":
+        if v.zoom.there and v.zoom.lo > 0:
+          result = fd.turn(CidZoom, v.zoom.onStep(parseFloat(value) * float(v.zoom.lo)))
+      of "flash":
+        if v.lamp.there: result = fd.turn(CidLedMode, if value == "torch" and v.lamp.hi >= 2: 2 else: 0)
+      of "focus":
+        # (no point of the picture's to focus on: by itself, on and on)
+        if v.focusAuto.there: result = fd.turn(CidFocusAuto, 1)
+      of "exposure":
+        if v.exposure.there and v.expAt > 0:
+          let ev = parseFloat(value)
+          if v.expAuto.there: discard fd.turn(CidExposureAuto, if ev == 0: v.expAuto.normal else: 1)   # (1: by hand)
+          result = ev == 0 and v.expAuto.there or
+                   fd.turn(CidExposure, v.exposure.onStep(float(v.expAt) * pow(2.0, ev)))
+      else: discard
+    except ValueError: discard
+
+  proc sysStill(c: CamState; path: string): bool = false
+  proc sysStillDone(c: CamState): string = ""
 
   proc sysCameras(): seq[CameraInfo] = v4lCameras()
 
@@ -361,6 +461,7 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
     let v = V4lCam()
     c.sys = v
     c.error = v.dev.open(id)
+    if c.error.len == 0: v.knobs()
 
   proc sysTake(c: CamState): bool =
     c.sys != nil and V4lCam(c.sys).dev.take(c.frame)
@@ -451,6 +552,7 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
       if pcm != nil: discard alsaClose(pcm)
       withLock r.lock: r.running = false
 
+  proc sysRecordStop(): int
   proc sysRecordStart(path: string): bool =
     when defined(android):
       # (Termux: the phone's microphone through Termux:API)
@@ -480,8 +582,9 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
       rec.channels = 1
       rec.running = true
       rec.started = epochTime()
-      createThread(recThread, recordLoop, rec)
-      true
+      recThreaded = startThread(recThread, recordLoop, rec)
+      if not recThreaded: discard sysRecordStop()
+      recThreaded
 
   proc sysRecordStop(): int =
     when defined(android):
@@ -490,10 +593,10 @@ when not (androidApp or defined(windows) or defined(macosx) or defined(ios) or
     else:
       if rec == nil: return 0
       withLock rec.lock: rec.stopAsked = true
-      joinThread(recThread)
+      if recThreaded: joinThread(recThread)
       let bytes = rec.pcm.len
       result = bytes * 1000 div (2 * rec.channels * rec.rate)
-      try: writeFile(rec.path, wavHeader(rec.rate, rec.channels, bytes) & rec.pcm)
+      try: writeWhole(rec.path, wavHeader(rec.rate, rec.channels, bytes) & rec.pcm)
       except IOError, OSError: result = -1
       deinitLock rec.lock
       `=destroy`(rec[])
@@ -544,7 +647,7 @@ proc cameras*(): seq[CameraInfo] =
 proc savePicture(b: Bitmap; path: string): bool =
   let ext = path.splitFile.ext.toLowerAscii
   try:
-    writeFile(path, if ext == ".png": b.encodePng() else: b.encodeJpeg(quality = 90))
+    writeWhole(path, if ext == ".png": b.encodePng() else: b.encodeJpeg(quality = 90))
     true
   except IOError, OSError: false
 

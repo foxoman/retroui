@@ -556,6 +556,47 @@ or `{.global.}` and others have not. In Retro Nim UI (0.99.22 to 0.99.47) a stro
 two PDF pages with lines drawn at once lost lines or crashed. Each name has its own pragma now;
 `tools/pragmacheck.py` finds the shape, in an app too.
 
+## 14. A parameter read by an inner proc is copied whole at every call
+
+```nim
+proc last(s: seq[int]; at: int): int =
+  proc ends(m: int): bool = m + 1 >= s.len      # reads `s`: the closure's environment gets a copy of it
+  if ends(at): s[at] else: 0
+
+let s = newSeq[int](1_000_000)
+for i in 0 ..< 1000: discard last(s, i)          # 8 GB moved
+```
+
+`--mm:orc` keeps what an inner proc or a closure reads in an environment on the heap, and a list, a string or an object that
+is a *parameter* is copied into it as the proc begins -- although the parameter outlives the call and the closure does not.
+Nothing says so: not a warning, not `--hint:Performance`. The time of a loop over the letters of a text goes with the
+square of its length.
+
+Expected: a parameter captured by a closure that does not escape kept as a cursor, or a performance hint. In Retro Nim UI (to
+0.99.58) a justified Arabic page copied all its letters for each letter asked of -- the sample book of eight pages took three
+and a half minutes, 3.8 seconds since --, a raw photo's decoder its whole file for each tile, a photo's filter the whole
+picture. The cure is a line at the proc's start, where the closure ends before the proc does:
+
+```nim
+  let s {.cursor.} = s
+```
+
+`python3 tools/closurecopies.py program.nim` finds them in the generated C, an app's too.
+
+## 15. `writeFile` on a full disk leaves an empty file, without a word
+
+```nim
+writeFile("/full/settings.tmp", "volume=7\n")       # no error: nothing was written yet but to C's buffer
+moveFile("/full/settings.tmp", "/full/settings")     # an empty file takes the good one's place
+```
+
+`write` and `writeBuffer` see an error only when C's buffer (4 KB) runs over; the rest is written as the file is closed, and `close` drops what
+`fclose` says (`discard c_fclose(f)`), as `flushFile` does with `fflush`. So does `copyFile` on Linux and Android with a copy's last
+words, and `moveFile` and `moveDir` to another disk, which are that copy and then the original deleted.
+
+Expected: `close` in `writeFile` and `copyFile` raising `IOError`, `flushFile` too. In Retro Nim UI (to 0.99.58) settings were lost on a
+full phone while `saveSettings` answered true. `retroui/wholefile` looks at the size of what was written and at what `fflush` says.
+
 ---
 
 The first two were found while running Retro Nim UI's tests under

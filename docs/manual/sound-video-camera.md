@@ -137,3 +137,6 @@ if caps.flash: cameraFlash("", cflAuto)     # cflOff, cflAuto, cflOn, cflTorch
 cameraExposure("", -0.7)                    # EV
 cameraFocus("", 0.5)                   # a point of the picture, 0..1
 ```
+
+The same calls set a webcam on Linux (zoom, exposure, its lamp), on Windows (zoom, exposure) and, in a page, what the
+browser gives (0.99.59): ask `cameraCaps`, and show only what is there.

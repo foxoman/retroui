@@ -37,7 +37,7 @@ jobs:
           python3 -m pip install --user strix-agent
           export PATH=$HOME/.local/bin:$PATH
           sh tools/strix.sh "${{ github.event.inputs.mode }}" || echo "Strix found something: see the report"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: env.HAS_KEY == 'true' && always()
         with:
           name: strix-report

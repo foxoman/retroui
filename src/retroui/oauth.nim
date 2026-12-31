@@ -47,6 +47,7 @@ when defined(wasm):
 else:
   import std/[json, strutils, times, locks, net, nativesockets, selectors, sysrand, base64, typedthreads]
 import http, sha2, core
+import threadstart
 from codec import unbase64
 import uirelays/services
 
@@ -513,9 +514,13 @@ when not defined(wasm):
       for (fd, _) in listeners: fd.close()
       return failedFlow("too many sign-ins at once")
     result = OAuthFlow(link: Link(held: slot + 1), st: osWaiting, address: address)
-    createThread(slots[slot].thread, listen,
-                 Job(slot: slot, provider: p, verifier: verifier, expected: expected,
-                     redirect: redirect, listeners: listeners))
+    if not startThread(slots[slot].thread, listen,
+                       Job(slot: slot, provider: p, verifier: verifier, expected: expected,
+                           redirect: redirect, listeners: listeners)):
+      result.link.held = 0                 # (nobody waits on it: free)
+      withLock signInLock: slots[slot].inUse = false
+      for (fd, _) in listeners: fd.close()
+      return failedFlow("the system gives no thread")
     if openBrowser != nil: openBrowser(address)
     else: discard openUrl(address)
 

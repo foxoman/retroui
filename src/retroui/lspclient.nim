@@ -18,6 +18,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[strutils, tables]
+import threadstart
 when not (defined(wasm) or defined(android) or defined(ios)):
   import std/[json, os, osproc, streams, typedthreads]
 
@@ -179,8 +180,14 @@ else:
     result.running = true
     result.inbox = cast[ptr Channel[string]](allocShared0(sizeof(Channel[string])))
     result.inbox[].open()
-    createThread(result.readers[0], reader, (result.p.outputHandle, result.inbox, false))
-    createThread(result.readers[1], reader, (result.p.errorHandle, result.inbox, true))
+    if not (startThread(result.readers[0], reader, (result.p.outputHandle, result.inbox, false)) and
+            startThread(result.readers[1], reader, (result.p.errorHandle, result.inbox, true))):
+      # (the first one, if it runs, ends with the program's output; its channel is left to it)
+      result.running = false
+      result.error = "cannot start " & command & ": the system gives no thread"
+      result.p.terminate()
+      result.p = nil
+      return
     let rootUri = "file://" & (when defined(windows): "/" & dir.replace('\\', '/') else: dir)
     result.request("initialize", %*{
       "processId": getCurrentProcessId(), "rootUri": rootUri, "rootPath": dir,

@@ -16,6 +16,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/locks
+import threadstart
 import codec, lzma
 
 const Threads = compileOption("threads") and not defined(js) and not defined(emscripten)
@@ -96,8 +97,8 @@ proc unpackSoon*(packed: string): int =
   when Threads:
     if start:
       if started: joinThread(worker)      # (the one before: ended, or ending now)
-      createThread(worker, work)
-      started = true
+      started = startThread(worker, work)
+      if not started: work()              # (0.99.59: no thread: here, now)
 
 proc unpackDone*(ticket: int): bool =
   ## (0.99.46) `unpackSoon`'s `ticket` is ready: `unpacked` gives it without waiting (without

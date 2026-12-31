@@ -4064,6 +4064,8 @@ proc strokePoly(c: var Cov; pts: seq[Pt]; corner: seq[bool]; closed: bool; hw: f
                 join: StrokeJoin; miter, tol: float; tm: SvgMatrix) =
   ## The outline of a line `hw` to each side of `pts`, with its joins and
   ## caps, as convex pieces.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let pts {.cursor.} = pts
   let n = pts.len
   if n == 0: return
   if n == 1:
@@ -5587,6 +5589,8 @@ proc putLayer(r: var Rnd; doc: SvgDoc; g: int; layer: var seq[uint32]; box: IBox
 
 proc drawList(r: var Rnd; doc: SvgDoc; items: seq[SvgItem]; base: var seq[uint32]; depth = 0) =
   ## Items drawn in order into `base` (premultiplied), each in its groups.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let doc {.cursor.} = doc
   type Open = object
     g: int
     px: seq[uint32]
@@ -5852,6 +5856,8 @@ proc patternPaint(doc: SvgDoc; p: SvgPaint; M: SvgMatrix; alpha: float; color: u
 proc pieces(doc: SvgDoc; box: (float, float, float, float); color: uint32; flat: bool): seq[SvgPiece] =
   ## (`svgPieces`; `flat`: the shapes alone as `svgShapes` gives them -- no
   ## groups kept, their opacity on each shape, nothing hidden, no pixels)
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let doc {.cursor.} = doc
   let M = svgMap(doc, box[0], box[1], box[2], box[3])
   let k = scaleOf(M)
   if not (k > 0) or not finite(k): return

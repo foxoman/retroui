@@ -1207,6 +1207,8 @@ proc learn(m: var Gmm; col: seq[Col]; members: seq[int32]; comp: seq[int8]; k: i
 
 proc kmeans(col: seq[Col]; members: seq[int32]; k: int): seq[int8] =
   ## Each member's cluster of `k` (by color), as a start for a model.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let col {.cursor.} = col
   result = newSeq[int8](col.len)
   if members.len == 0: return
   # centers spread through the members by lightness

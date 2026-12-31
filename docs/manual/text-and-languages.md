@@ -145,6 +145,8 @@ changes only the direction mixed lines read in; text
 boxes, documents and Markdown keep their own direction, and charts,
 maps, the media controls (play, the time bar), check marks and pictures their sides
 (`unmirrored(r): ...` for a sign of your own that a mirror would turn into another).
+A text is never turned round, nor is a number of `drawTabular`. Words you draw a letter or a digit at a
+time go across one by one, and read backwards: place them from the other end where `mirrorsNow()`.
 
 The fonts are subsets of GNU FreeFont 0412 made by `tools/genfreefont.py`
 from the fonts GNU publishes: Latin (with Latin-1, Extended-A and -B,
@@ -180,6 +182,10 @@ letters placed at quarter pixels without drift; FreeMono's thin strokes
 (half a pixel at 12) are darkened to a whole pixel there; small text is
 drawn with a light gamma (1.2). Lines take the font's own line gap.
 
+**What a phone's keyboard still holds.** The word being typed stands underlined at the caret and goes into the box's text at a
+space or Enter: `ui.composing` meanwhile. The kit's boxes draw it; `withWord(query)` is the text with it, for a search as one types, and
+`keyboardForget()` lets go of it when your code sets the text.
+
 **Emoji** in the UI's text -- a label, a button, a text box, a terminal -- are
 the system's, in their own colours, one picture each laid in the line as a
 letter is: a face with its tone of skin, a family joined, a flag. Android, iOS,
@@ -187,6 +193,8 @@ macOS and a browser paint them; on Linux and Windows the kit reads the
 system's font of them (Noto Color Emoji, Segoe UI Emoji), or one your app
 brings (`useEmojiFont`). The older signs, a star or a heart, are letters where a
 font has them, unless U+FE0F follows. `setColorEmoji(false)` draws them all in the text's ink.
+A set of the app's own is `setEmojiPainter(painter)`: a proc that gives the picture of one, asked once for each and each
+size; where it gives none, the system's is drawn (`systemEmoji` is that one, for anywhere else).
 
 **Colour fonts.** In documents (`retroui/textengine`: the
 canvas, PDF, SVG), a colour font's glyphs are drawn in its colours: layers

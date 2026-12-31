@@ -14,6 +14,7 @@
 ## ```
 
 import std/[locks, math, hashes]
+import threadstart
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import simdkit
@@ -613,13 +614,14 @@ when compileOption("threads"):
 
 proc startMixer() =
   if not mixerStarted:
-    mixerStarted = true
     when defined(wasm):
+      mixerStarted = true
       rwAudioStart(OutRate, OutChannels)
       deviceName = "webaudio"
     elif compileOption("threads"):
-      createThread(mixer, mixerLoop)
+      mixerStarted = startThread(mixer, mixerLoop)     # (none now: asked again with the next sound)
     else:
+      mixerStarted = true
       deviceName = "none"
 
 proc mixSound*(s: Sound; volume = 1.0; loop = false; start = true): int {.gcsafe.} =

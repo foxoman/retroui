@@ -20,6 +20,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[math, tables, json, strutils, algorithm, base64, hashes, sets, os, monotimes, times]
+import wholefile
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import gfx, freehand, textengine, raster, imaging, pdf, ttf, forcelayout
 from codec import unbase64
@@ -2683,9 +2684,7 @@ proc boardFrom*(j: JsonNode): Board =
 
 proc saveBoard*(b: Board; path: string) =
   ## Writes the board to `path` (JSON), safely (a part file first).
-  let tmp = path & ".part"
-  writeFile(tmp, $b.toJson)
-  moveFile(tmp, path)
+  writeWhole(path, $b.toJson)
   b.path = path
   b.modified = false
 

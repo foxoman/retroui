@@ -25,6 +25,7 @@
 
 from rawsort import sort
 import std/[tables, unicode, locks, monotimes, times, math]
+import threadstart
 when compileOption("threads"): import std/[atomics, typedthreads]
 import ttf, arabicdata, unpacking, otshape, lru
 from busy import busyQuiet, handOver
@@ -1778,8 +1779,8 @@ proc askSystem(base: FaceId; cp: int): (FaceId, int) =
         return (base, 0)
       sysLookCp = cp
       sysLookDone.store(false)
-      createThread(sysLookThread, sysLookWork)
-      return (base, 0)
+      if startThread(sysLookThread, sysLookWork): return (base, 0)
+      sysLookCp = 0                          # (0.99.59: no thread: looked for here)
   let t0 = getMonoTime()
   let hit = systemFontFor(cp)
   var k = if hit.regular.len > 0: openSystemFont(hit, cp) else: -1

@@ -929,17 +929,26 @@ proc timeWheels*(h, m: var int; minuteStep = 1; hours12 = false; enabled = true)
   var half = if h >= 12: 1 else: 0
   var mi = clamp(m, 0, 59) div step
   var changed = false
+  let hw = textWidth(if hours12: "12" else: "00", wheelStyle()) + dp(30)
+  let mw = textWidth("00", wheelStyle()) + dp(30)
   wheelGroup:
+    # (0.99.59: a time is read from its left in a right-to-left interface too: `timePicker`)
+    let turned = mirrorsNow()
+    if turned: space(mw + Gap)
     accessName(tr("Hours"))
     if hours12:
-      if wheelPicker(Hour12Texts, hi, w = textWidth("12", wheelStyle()) + dp(30), enabled = enabled,
+      if wheelPicker(Hour12Texts, hi, w = hw, enabled = enabled,
                      key = keyOf("timewheels:", addr h, 'h'), label = tr("Hours")): changed = true
-    elif wheelPicker(TwoDigitTexts.toOpenArray(0, 23), hi, w = textWidth("00", wheelStyle()) + dp(30),
+    elif wheelPicker(TwoDigitTexts.toOpenArray(0, 23), hi, w = hw,
                      enabled = enabled, key = keyOf("timewheels:", addr h, 'h'), label = tr("Hours")):
       changed = true
+    if turned: space(-hw - mw - 2 * Gap)
     accessName(tr("Minutes"))
-    if wheelPicker(minutesOf(step), mi, w = textWidth("00", wheelStyle()) + dp(30), enabled = enabled,
+    if wheelPicker(minutesOf(step), mi, w = mw, enabled = enabled,
                    key = keyOf("timewheels:", addr h, 'm'), label = tr("Minutes")): changed = true
+    if turned:
+      space(hw + Gap)
+      if wheelRects.len == 2: swap(wheelRects[0], wheelRects[1])     # (side by side, for what is drawn between)
     if hours12:
       if wheelPicker(["AM", "PM"], half, w = max(textWidth("AM", wheelStyle()), textWidth("PM", wheelStyle())) + dp(30),
                      enabled = enabled, key = keyOf("timewheels:", addr h, 'p'), label = "AM/PM"):
@@ -1986,7 +1995,8 @@ proc actionSheet*(open: var bool; title: string; actions: openArray[string]; des
   # (the title's and the message's places first: Glass draws its card under them too)
   var titleR, messageR: Rect
   if title.len > 0: titleR = place(0, FontH + dp(if cards: 12 else: 2), fill = true)
-  if message.len > 0: messageR = place(0, FontH + dp(2), fill = true)
+  # (0.99.59: a little room under the message in a card: it stood on the line)
+  if message.len > 0: messageR = place(0, FontH + dp(if cards: 10 else: 2), fill = true)
   if title.len > 0 or message.len > 0:
     if cards: space(-Gap)
     else: space(dp(4))
@@ -3904,12 +3914,25 @@ proc checkRow*(title: string; v: var bool; detail = ""; subtitle = ""; accessory
 proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled = true;
                   tint = Color()): bool {.discardable.} =
   ## A row of a `tableGroup` with a switch at its end (Wi-Fi, Airplane Mode): a click or a tap
-  ## on the row or the switch flips it, Space too. True when `v` changed.
+  ## on the row or the switch flips it, Space too. True when `v` changed. (0.99.59) Words too long for
+  ## the row go on in a second line and a third, the row as tall as they need: none under the switch.
   let two = subtitle.len > 0
-  let r = place(0, tableRowH(two), fill = true)
+  let pad = tableRowPad()
   let gid = if tableGroups.len > 0: tableGroups[^1].id else: Id(0)
   let id = Id(mixId(uint32(gid), fnv(title, static(fnv("tableswitch:")))))
-  let pad = tableRowPad()
+  let bold = glossLook()
+  # (the words' room is known once the row is drawn, its icon's too: last frame's, the first about)
+  const most = 3
+  let wide = (let kept = state(id + 6).aux;
+              if kept > 0: kept else: available() - 2 * pad - switchSize()[0] - dp(10) - (if glyph.len > 0: dp(42) else: 0))
+  let fits = labelWidth(title, bold) <= wide
+  var said = 1
+  if not fits: said = clamp(wrapLinesKept(splitMnemonic(title).text, max(dp(40), wide), bold)[].len, 1, most)
+  let underFits = not two or textWidth(subtitle) <= wide
+  let under = if not two: 0 elif underFits: 1 else: clamp(wrapLinesKept(subtitle, max(dp(40), wide))[].len, 1, most)
+  var h = tableRowH(two)
+  if said + under > 1 + ord(two): h = max(h, (said + under) * FontH + (if two: dp(2) else: 0) + dp(14))
+  let r = place(0, h, fill = true)
   var hit = interact(id, r, enabled = enabled, holdToo = true)
   if enabled:
     spaceKey(id, hit)
@@ -3922,13 +3945,23 @@ proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled
   var x = r.x + pad
   if glyph.len > 0: rowGlyph(r, x, glyph, tint, false, ink)
   discard link
-  let bold = glossLook()
   let room = track.x - dp(10) - x
-  if two:
-    let y0 = r.y + (r.h - 2 * FontH - dp(2)) div 2
-    drawLabel(x, y0, title, ink, bold)
-    text(x, y0 + FontH + dp(2), ellipsizeKept(subtitle, room)[], sub)
-  else: drawLabel(x, r.y + (r.h - FontH) div 2, title, ink, bold)
+  if state(id + 6).aux != room:
+    var kept = state(id + 6)
+    kept.aux = room
+    state(id + 6) = kept
+    ui.redraw = true
+  template wrapped(s: string; top, n: int; c: Color; bold: bool) =
+    let l = wrapLinesKept(s, max(dp(40), room), bold)
+    for k in 0 ..< min(n, l[].len):
+      # (more than there is room for: the last line cut short)
+      if k == n - 1 and k < l[].high: textEllipsized(x, top + k * FontH, l[][k] & " " & l[][k + 1], room, c, bold)
+      else: textEllipsized(x, top + k * FontH, l[][k], room, c, bold)
+  let y0 = r.y + (r.h - (said + under) * FontH - (if two: dp(2) else: 0)) div 2
+  if fits: drawLabel(x, y0, title, ink, bold)
+  else: wrapped(splitMnemonic(title).text, y0, said, ink, bold)
+  if two and underFits: textEllipsized(x, y0 + said * FontH + dp(2), subtitle, room, sub)
+  elif two: wrapped(subtitle, y0 + said * FontH + dp(2), under, sub, false)
   if hit.focused: focusDots(inset(r, 2))
   if accessOn:
     accessNode(arCheckBox, title, id = id, r = r, states = offIf(enabled) + (if v: {asChecked} else: {}))
@@ -4654,6 +4687,8 @@ proc cardShelf*(cards: openArray[ShelfCard]; key: string; side = 0;
       ui.wheelX = 0
     scrollTick(id, x, hi)
   pushClip(r)
+  let fine = beginFine(scrollFine(id, x), 0)        # (0.99.59: between two units while it moves)
+  if hi > 0: inScroller(true)
   for i, c in cards:
     let cx = r.x + i * (w + gap) - x
     if cx + w < r.x or cx > r.x + r.w: continue
@@ -4677,6 +4712,8 @@ proc cardShelf*(cards: openArray[ShelfCard]; key: string; side = 0;
     if c.subtitle.len > 0: text(cx, r.y + w + dp(6) + lh, ellipsizeKept(c.subtitle, w)[], secondaryText())
     if accessOn: accessNode(arButton, c.title, id = id + 7 + Id(i), r = pic)
     if hit.clicked and not scrollCaught(): result = i
+  if hi > 0: inScroller(false)
+  if fine: endFine()
   popClip()
   if x != st.scrollX:
     st.scrollX = x
@@ -4756,6 +4793,7 @@ proc searchBar*(s: var string; placeholder = "Search"; cancel = "Cancel"): bool 
       if s.len > 0:
         s = ""
         result = true
+      keyboardForget()
       if ui.focus == boxId: ui.focus = 0
   if fxBar:
     inputAs = -1
@@ -5168,6 +5206,9 @@ proc clockFace*(h, m: int; s = -1; size = 0; night = false; label = "") =
   let cx = float(cell.x) + float(cell.w) / 2
   let cy = float(cell.y) + float(d) / 2
   let rad = float(d) / 2
+  # (0.99.59: a clock goes round to the right in a right-to-left interface too: mirrored, it told another time)
+  let turned = mirrorsNow()
+  if turned: beginNoMirror(rect(cell.x, cell.y, cell.w, d))
   let gloss = glossLook()
   let glass = glassLook() and not gloss
   var face, ink, mark: Color
@@ -5231,6 +5272,7 @@ proc clockFace*(h, m: int; s = -1; size = 0; night = false; label = "") =
     pushClip(rect(int(cx - rad), int(cy - rad), int(2 * rad) + 1, int(rad * 0.92)))
     disc(cx, cy, rad - 0.5, withAlpha(white, if night: 30 else: 80))
     popClip()
+  if turned: endNoMirror()
   if label.len > 0:
     let tw = textWidth(label, small)
     let ly = cell.y + d + dp(4)

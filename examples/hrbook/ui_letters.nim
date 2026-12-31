@@ -297,9 +297,10 @@ proc letterDialogs() =
                 "#[Total Salary]# becomes 790.000. After a | it can be written another way.",
                 color = ui.theme.gray)
       searchBox(tagQuery, "Search the tags")
+      let words = withWord(tagQuery).toLowerAscii
       var names: seq[string]
       for n in book.tagNames(draftTemplate().lang == llArabic):
-        if tagQuery.len == 0 or tagQuery.toLowerAscii in n.toLowerAscii: names.add n
+        if words.len == 0 or words in n.toLowerAscii: names.add n
       tagPickSel = clamp(tagPickSel, 0, max(0, names.high))
       listbox(names, tagPickSel, rows = 8)
       label("Written as:")

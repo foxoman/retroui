@@ -21,6 +21,7 @@
 ## Folder names come out as UTF-8, with "/" between a folder and a folder in it.
 
 import std/[os, strutils, algorithm, sets, tables, times]
+import wholefile
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 from std/unicode import nil
 import mime
@@ -755,9 +756,13 @@ proc addMboxMessage*(f: File; raw: string) =
 proc writeMbox*(path: string; raws: openArray[string]) =
   ## Writes the messages `raws` as the mbox file `path` (mboxrd, LF lines),
   ## replacing it. Raises IOError when it cannot be written.
-  var f = open(path, fmWrite)
-  defer: f.close()
-  for r in raws: addMboxMessage(f, r)
+  let f = open(path, fmWrite)
+  try:
+    for r in raws: addMboxMessage(f, r)
+  except IOError:
+    f.close()
+    raise
+  closeFully(f)
 
 # ---- .eml --------------------------------------------------------------------------------------
 

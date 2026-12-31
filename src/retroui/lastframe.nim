@@ -19,6 +19,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, math, monotimes, times]
+import wholefile
 import core, gfx
 from thumbcache import cacheFolder
 
@@ -56,8 +57,7 @@ proc keepLastFrame*() =
     for x in 0 ..< w: px[y * w + x] = b.px[(y * f) * b.w + x * f]
   try:
     createDir(lastFramePath().parentDir)
-    writeFile(lastFramePath() & ".new", data)
-    moveFile(lastFramePath() & ".new", lastFramePath())
+    writeWhole(lastFramePath(), data, sync = false)
   except CatchableError: discard
 
 proc forgetLastFrame*() =

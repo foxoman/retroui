@@ -180,6 +180,9 @@ proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key
   let clip = clipRect()
   let corner = float(dp(8))
   pushClip(r)
+  let fineX = scrollFine(id, x)
+  let fine = beginFine((if ui.rtl: -fineX else: fineX), 0)     # (0.99.59: between two units while it moves)
+  if hi > 0: inScroller(true)
   for i in 0 ..< count:
     let cx0 = i * (cw + gap) - x
     let cx = if ui.rtl: r.x + r.w - cx0 - cw else: r.x + cx0
@@ -230,6 +233,8 @@ proc posterShelf*(title: string; count: int; item: proc (i: int): ShelfItem; key
     if accessOn: accessNode(arButton, it.title, id = cid, r = cell)
     if hit.clicked and not scrollCaught(): result.hit = i
     elif ui.rpressed and canInput() and mouseIn(cell) and mouseIn(clip): result.held = i   # (a long press too)
+  if hi > 0: inScroller(false)
+  if fine: endFine()
   popClip()
   if x != ws.scrollX or lines != ws.aux:
     if lines != ws.aux: ui.redraw = true       # (the lines under them changed: laid out again)
@@ -373,7 +378,9 @@ proc heroBanner*(count: int; item: proc (i: int): HeroItem; key: string; height 
     else: wakeInShown(r, everyMs - since, "a banner's next title")
   let white = color(255, 255, 255)
   pushClip(r)
-  for i in max(0, x div max(1, r.w)) .. min(count - 1, (x + r.w - 1) div max(1, r.w)):
+  let fineX = scrollFine(id, x)
+  let fine = beginFine((if ui.rtl: -fineX else: fineX), 0)     # (0.99.59: between two units while it moves)
+  for i in max(0, (x - 1) div max(1, r.w)) .. min(count - 1, (x + r.w) div max(1, r.w)):
     let off = i * r.w - x
     let pr = rect(if ui.rtl: r.x - off else: r.x + off, r.y, r.w, r.h)
     let it = item(i)
@@ -411,6 +418,7 @@ proc heroBanner*(count: int; item: proc (i: int): HeroItem; key: string; height 
            tr(it.action), color(20, 20, 20), bs)
       if kh.clicked and not scrollCaught(): result.action = i
     if accessOn: accessNode(arButton, it.title, id = id + 1, r = pr)
+  if fine: endFine()
   # (which one: dots at its foot)
   if count > 1 and count <= 16:
     let d = dp(6)

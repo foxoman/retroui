@@ -40,6 +40,7 @@
 ## being made, and a question nobody answers holds up no picture.
 
 import std/[locks, tables, os, times, strutils, monotimes]
+import threadstart
 import gfx, files, imaging, core, thumbcache, docfs, frameprof
 from uirelays/input import getTicks
 from uirelays/services import places
@@ -295,6 +296,12 @@ when compileOption("threads"):
 proc takeDone()
 proc backgroundQuiet*(waitMs = 2000)
 
+when compileOption("threads"):
+  proc startWorkers() =
+    ## (0.99.59: as many as the system gives; none at all: asked again while tasks wait)
+    discard startThreads(workers, clamp(countProcessors() - 1, 1, 3), work)
+    while askerCount < 2 and startThread(askers[askerCount], askWork): inc askerCount
+
 proc start() =
   if started: return
   started = true
@@ -307,22 +314,29 @@ proc start() =
   initCond(cond)
   initCond(askCond)
   when compileOption("threads"):
-    let n = clamp(countProcessors() - 1, 1, 3)
-    workers.setLen(n)
-    for i in 0 ..< n: createThread(workers[i], work)
-    for i in 0 ..< 2:
-      createThread(askers[i], askWork)
-      inc askerCount
+    startWorkers()
 
 proc workHere() =
-  ## Without threads (a browser): the tasks done between frames, the most
-  ## urgent first, for a few milliseconds a frame.
-  when not compileOption("threads"):
-    let t0 = getTicks()
-    while asks.len > 0 and getTicks() - t0 < 12:
-      runTask(takeAsk())
-    while todo.len > 0 and getTicks() - t0 < 12:
-      runTask(takeNext())
+  ## Without threads (a browser; 0.99.59: a system that gives none): the tasks done
+  ## between frames, the most urgent first, for a few milliseconds a frame.
+  when compileOption("threads"):
+    let (noAsker, noWorker) = (askerCount == 0, workers.len == 0)
+    if not (noAsker or noWorker): return
+  else:
+    const (noAsker, noWorker) = (true, true)
+  let t0 = getTicks()
+  template oneOf(none: bool; waiting, take: untyped) =
+    while none and getTicks() - t0 < 12:
+      var t: Task
+      var got = false
+      withLock lock:
+        if waiting.len > 0:
+          t = take()
+          got = true
+      if not got: break
+      runTask(t)
+  oneOf(noAsker, asks, takeAsk)
+  oneOf(noWorker, todo, takeNext)
 
 proc submit(t: sink Task; onDone: TaskDone): int =
   start()
@@ -390,9 +404,9 @@ proc takeDone() =
     # second: the threads there are wait on a disk that does not answer)
     heldUp = asks.len > 0 and sh.idle == 0 and getTicks() - sh.tookAt > 300
   when compileOption("threads"):
+    if more and (workers.len == 0 or askerCount == 0): startWorkers()
     if heldUp and askerCount < MostAskers:
-      createThread(askers[askerCount], askWork)
-      inc askerCount
+      if startThread(askers[askerCount], askWork): inc askerCount
       withLock lock: sh.tookAt = getTicks()         # (the next one a third of a second on)
   if more: wakeIn(15)
   if got.len == 0 and heldBack.len == 0: return

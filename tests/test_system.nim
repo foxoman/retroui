@@ -43,7 +43,7 @@ block startWithTheComputer:
 
 block whatALinuxDesktopSays:
   doAssert not share()                                    # nothing to share
-  doAssert not share(text = "hello")                      # no share sheet on a Linux desktop
+  doAssert share(text = "hello")                          # (0.99.59: the kit's own sheet: a Linux desktop has none)
   doAssert not haptic(hSuccess)
   if not inTermux():
     doAssert location().state == psNone

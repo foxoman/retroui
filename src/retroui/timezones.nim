@@ -2,8 +2,9 @@
 ## of another city, a meeting's hour where the others are (0.99.9). The system's own zone data is
 ## read: its folder of zone files on Linux, the BSDs and macOS (/usr/share/zoneinfo), Android's
 ## one file of them all; Windows 10 (1903) and on its ICU (icu.dll, 0.99.11: the changes from
-## 1900 to 2100); a folder of your own besides (`zoneDirs`: tzdata's files shipped with the app,
-## first). Each zone is read once and kept.
+## 1900 to 2100); a web page asks the browser (0.99.59: from 1970 to thirty years from now); a folder
+## of your own besides (`zoneDirs`: tzdata's files shipped with the app, first). Each zone is read
+## once and kept.
 ##
 ## .. code-block:: nim
 ##   import std/times, retroui/timezones
@@ -155,6 +156,8 @@ proc parseTzif(data: string): Zone =
   if data[4] >= '2':
     # (version 2 and on: the 32-bit table skipped, the 64-bit one read)
     let cnt = [be32(data, 20), be32(data, 24), be32(data, 28), be32(data, 32), be32(data, 36), be32(data, 40)]
+    for n in cnt:
+      if n < 0 or n > 1 shl 20: return nil             # (0.99.59: a damaged file's: no zone, not a crash)
     at = 44 + int(cnt[3] * 4 + cnt[3] + cnt[4] * 6 + cnt[5] + cnt[2] * 8 + cnt[1] + cnt[0])
     if at + 44 > data.len or not data.continuesWith("TZif", at): return nil
     wide = true
@@ -164,6 +167,8 @@ proc parseTzif(data: string): Zone =
   let timecnt = int(be32(data, at + 32))
   let typecnt = int(be32(data, at + 36))
   let charcnt = int(be32(data, at + 40))
+  for n in [isut, isstd, leap, timecnt, typecnt, charcnt]:
+    if n < 0 or n > 1 shl 20: return nil
   var p = at + 44
   let tw = if wide: 8 else: 4
   if p + timecnt * (tw + 1) + typecnt * 6 + charcnt > data.len: return nil
@@ -340,6 +345,35 @@ when defined(windows) or defined(retroIcuTest):
       result.add $s
     close(e)
 
+when defined(wasm):
+  import uirelays/services
+
+  proc webZone(name: string): Zone =
+    ## (0.99.59: the zone's changes as the browser knows them, from 1970 to thirty years on; nil for none.
+    ## "GMT+4", its short name where English has none, as the zone files write it: "+04")
+    let said = systemCall("zone", name)
+    if said.len == 0 or said == "\0": return nil
+    result = Zone()
+    for line in said.splitLines:
+      let f = line.split(' ')
+      if f.len < 4: continue
+      try:
+        var abbr = f[3].replace("_", " ")
+        if abbr.len > 3 and abbr.startsWith("GMT"):
+          let p = abbr[4 .. ^1].split(':')
+          abbr = $abbr[3] & align(p[0], 2, '0') & (if p.len > 1: p[1] else: "")
+        let k = (parseInt(f[1]), f[2] == "1", abbr)
+        var i = result.types.find(k)
+        if i < 0:
+          if result.types.len > 250: break
+          i = result.types.len
+          result.types.add k
+        if f[0] == "-": continue                 # (before the first change: the first type)
+        result.trans.add parseBiggestInt(f[0])
+        result.idx.add uint8(i)
+      except ValueError: discard
+    if result.types.len == 0: return nil
+
 proc loadZone(name: string): Zone =
   if name in zones: return zones[name]
   if name.len == 0 or ".." in name or name.startsWith("/"): return nil   # (a name, not a path)
@@ -355,6 +389,8 @@ proc loadZone(name: string): Zone =
   result = parseTzif(data)
   when defined(windows):
     if result == nil: result = icuZone(name)
+  elif defined(wasm):
+    if result == nil: result = webZone(name)
   if result != nil: zones[name] = result
 
 proc infoAt(z: Zone; t: int64): tuple[off: int; dst: bool; abbr: string] =
@@ -429,4 +465,8 @@ proc zoneNames*(): seq[string] =
       for n in icuNames():
         if '/' in n and not n.startsWith("Etc/") and not n.startsWith("US/") and
            not n.startsWith("SystemV/"): result.add n
+  elif defined(wasm):
+    if result.len == 0:
+      for n in systemCall("zones", "").splitLines:
+        if '/' in n and not n.startsWith("Etc/"): result.add n
   result.sort()

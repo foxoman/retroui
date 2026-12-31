@@ -2001,7 +2001,7 @@ proc paneTop(p: int; strip = true; key = "") =
       if searchW > 0 and searchBox(pane.query, keptText(hash(t.m.dir) !& hash(uiLanguageGeneration()),
                                                         tr("Search ") & t.m.dir.extractFilename)):
         active = p
-        if pane.deep: t.m.search(pane.query) else: t.m.setFilter(pane.query)
+        if pane.deep: t.m.search(withWord(pane.query)) else: t.m.setFilter(withWord(pane.query))
   if boxBelow:
     row:
       if pane.findNow:
@@ -2010,12 +2010,12 @@ proc paneTop(p: int; strip = true; key = "") =
       if searchBox(pane.query, keptText(hash(t.m.dir) !& hash(uiLanguageGeneration()),
                                         tr("Search ") & t.m.dir.extractFilename)):
         active = p
-        if pane.deep: t.m.search(pane.query) else: t.m.setFilter(pane.query)
+        if pane.deep: t.m.search(withWord(pane.query)) else: t.m.setFilter(withWord(pane.query))
   if isCompact() and t.special == spFolder and pane.findNow:
     focusNext()
     pane.findNow = false
   if isCompact() and t.special == spFolder and searchBox(pane.query, tr("Search")):
-    if pane.deep: t.m.search(pane.query) else: t.m.setFilter(pane.query)
+    if pane.deep: t.m.search(withWord(pane.query)) else: t.m.setFilter(withWord(pane.query))
   if t.special == spFolder and pane.query.len > 0:
     row:
       if checkbox("Search in all &subfolders", pane.deep):

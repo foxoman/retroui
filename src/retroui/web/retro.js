@@ -33,6 +33,48 @@ const charsetDecode = (m, from, p, n, out, cap) => {
   m.set(b, out);
   return b.length;
 };
+// (0.99.59, retroui/timezones: when a zone's clocks changed and will, from 1970 to thirty years on, as the
+// browser knows them -- "seconds offset summer name" lines, the first for what was before; "" for no such
+// zone. Every 20 days looked at, a change then found to its quarter of an hour: about 30 ms a zone, once)
+const zoneChanges = (name) => {
+  let far, long, short;
+  try {
+    const f = (n) => new Intl.DateTimeFormat("en-US", { timeZone: name, timeZoneName: n });
+    far = f("longOffset"); long = f("long"); short = f("short");
+  } catch (e) { return ""; }
+  const tail = (f, t) => { const s = f.format(t * 1000); return s.slice(s.indexOf(", ") + 2); };
+  const at = (t) => tail(far, t) + "\t" + tail(short, t);
+  // (American English writes most zones GMT+1: CET is British, IST Indian, AEDT Australian English's)
+  const others = [];
+  const named = (abbr, t) => {
+    if (!/^(GMT|UTC)[+-]/.test(abbr)) return abbr;
+    if (!others.length) for (const l of ["en-GB", "en-IN", "en-AU", "en-NZ", "en-ZA"])
+      others.push(new Intl.DateTimeFormat(l, { timeZone: name, timeZoneName: "short" }));
+    for (const f of others) {
+      const p = f.formatToParts(t * 1000).find((x) => x.type === "timeZoneName");
+      if (p && !/^(GMT|UTC)[+-]/.test(p.value)) return p.value;
+    }
+    return abbr;
+  };
+  const line = (from, t) => {
+    const [off, plain] = at(t).split("\t"), m = /([+-])(\d+):?(\d*):?(\d*)/.exec(off), abbr = named(plain, t);
+    const s = m ? (m[1] === "-" ? -1 : 1) * (m[2] * 3600 + (m[3] || 0) * 60 + +(m[4] || 0)) : 0;
+    return from + " " + s + " " + (/Daylight|Summer/.test(tail(long, t)) ? 1 : 0) + " " + abbr.replace(/ /g, "_");
+  };
+  const step = 20 * 86400, end = Math.floor(Date.now() / 1000) + 30 * 366 * 86400;
+  const out = [line("-", 0)];
+  for (let t = 0, was = at(0); t < end; t += step) {
+    const now = at(t + step);
+    if (now === was) continue;
+    let a = t / 900, b = (t + step) / 900;
+    while (b - a > 1) { const m = Math.floor((a + b) / 2); if (at(m * 900) === was) a = m; else b = m; }
+    out.push(line(b * 900, b * 900));
+    // (two changes in the twenty days: the second looked for from the first)
+    was = at(b * 900);
+    if (was !== now) t = b * 900 - step; else was = now;
+  }
+  return out.join("\n");
+};
 const isWorker = typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope;
 // (this script's own address: a thread's worker runs it too)
 const scriptUrl = isWorker ? self.location.href
@@ -1267,8 +1309,10 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     // (Back, Forward, a link to another place of the page: a frame, which reads it)
     addEventListener("hashchange", () => this.push({ kind: EV.resize }));
     addEventListener("popstate", () => this.push({ kind: EV.resize }));
-    document.addEventListener("visibilitychange", () =>
-      this.push({ kind: document.hidden ? EV.hide : EV.show }));
+    document.addEventListener("visibilitychange", () => {
+      if (this.pip && this.pip.on) { this.pending = false; this.schedule(); return; }     // (seen still, in its small window)
+      this.push({ kind: document.hidden ? EV.hide : EV.show });
+    });
     // files dropped on the page: into /tmp/dropped (a big one left in the browser's storage), their
     // paths to the app
     c.addEventListener("dragover", (e) => e.preventDefault());
@@ -1288,7 +1332,66 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
   schedule() {
     if (this.pending || this.stopped || !this.rt) return;
     this.pending = true;
+    // (0.99.59: in the browser's small window over the others while its tab is out of sight: no pictures are
+    // asked for there -- a worker's clock runs the frames, `pipClock`)
+    if (this.pip && document.hidden) return;
     this.raf = requestAnimationFrame(() => { this.raf = 0; this.frame(); });
+  }
+  // (0.99.59) picture in picture (retroui/device's `pictureInPicture`): the canvas as a video the browser floats
+  // over the other windows -- Chrome, Edge, Safari --, the middle of it of the shape asked for
+  startPip(aw, ah) {
+    const c = this.canvas;
+    if (this.pip) return true;
+    if (this.presenter || !c || !c.captureStream || !document.pictureInPictureEnabled || typeof Worker === "undefined") return false;
+    const v = document.createElement("video");
+    if (!v.requestPictureInPicture) return false;
+    v.muted = true;
+    v.playsInline = true;
+    v.style.cssText = "position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none;z-index:-2";
+    const p = { v, cut: null, worker: null };
+    if (aw > 0 && ah > 0) {
+      p.cut = document.createElement("canvas");
+      p.g = p.cut.getContext("2d", { alpha: false });
+      p.aw = aw;
+      p.ah = ah;
+      this.pipDraw(p);
+    }
+    const end = (told) => {
+      if (this.pip !== p) return;
+      this.pip = null;
+      if (p.worker) p.worker.terminate();
+      for (const t of v.srcObject ? v.srcObject.getTracks() : []) t.stop();
+      v.remove();
+      if (told) this.pipTurns = (this.pipTurns || 0) + 1;
+      if (document.hidden) this.push({ kind: EV.hide });
+      this.pending = false;
+      this.schedule();
+    };
+    this.pip = p;
+    v.srcObject = (p.cut || c).captureStream();
+    this.root.appendChild(v);
+    v.addEventListener("leavepictureinpicture", () => end(true));
+    v.play().then(() => v.requestPictureInPicture()).then(() => {
+      p.on = true;
+      this.pipTurns = (this.pipTurns || 0) + 1;
+      const code = URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 33)"], { type: "text/javascript" }));
+      p.worker = new Worker(code);
+      p.worker.onmessage = () => this.pipClock();
+      URL.revokeObjectURL(code);
+      this.push({ kind: EV.resize, full: true });       // (all of it drawn: its first picture)
+    }).catch(() => end(false));
+    return true;
+  }
+  pipDraw(p) {
+    // (the middle of the picture, of the shape asked for)
+    const c = this.canvas, k = Math.min(c.width / p.aw, c.height / p.ah);
+    const w = Math.max(1, Math.round(p.aw * k)), h = Math.max(1, Math.round(p.ah * k));
+    if (p.cut.width !== w || p.cut.height !== h) { p.cut.width = w; p.cut.height = h; }
+    p.g.drawImage(c, (c.width - w) >> 1, (c.height - h) >> 1, w, h, 0, 0, w, h);
+  }
+  pipClock() {
+    if (!this.pip || !document.hidden || this.stopped) return;
+    if (this.pending || (this.dueAt && performance.now() >= this.dueAt)) this.frame();
   }
   runNow() {
     // (0.99.48: what came is taken now, not with the next picture: a key or a click whose answer the
@@ -1330,6 +1433,10 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     }
     this.rt.flushConsole();
     this.handOff();
+    if (this.pip) {
+      if (this.pip.cut) this.pipDraw(this.pip);
+      this.dueAt = wait > 0 ? performance.now() + wait : 0;
+    }
     if (wait === -2) {
       this.stopped = true;
       if (this.rt.threads) this.rt.threads.stop();
@@ -1855,16 +1962,27 @@ registerProcessor("retro-sound", RetroSound);`;
     case "notify": {
       if (typeof Notification === "undefined") return "0";
       const o = json();
-      const show = () => {
+      const opts = { body: o.body || "", tag: o.tag || undefined, icon: o.icon || "icon-192.png", silent: !!o.silent };
+      // (through the service worker: Chrome on Android shows no other; 0.99.59: and only its have buttons --
+      // sw.js tells the page which was pressed, and opens the page when it is closed)
+      const byWorker = (r) => {
+        const acts = (o.actions || []).slice(0, Notification.maxActions || 2);
+        return r.showNotification(o.title || document.title, Object.assign({}, opts, {
+          actions: acts.map((t, i) => ({ action: String(i), title: t })),
+          data: { retro: true, tag: o.tag || "", actions: acts, stay: !!o.stay } }));
+      };
+      const plain = () => {
         try {
-          const n = new Notification(o.title || document.title, { body: o.body || "", tag: o.tag || undefined,
-                                                                 icon: o.icon || "icon-192.png" });
+          const n = new Notification(o.title || document.title, opts);
           n.onclick = () => { try { window.focus(); } catch (e) {} n.close(); };
           (st.notes = st.notes || new Map()).set(o.tag || "", n);
         } catch (e) {
-          // (Chrome on Android: only through the service worker)
-          if (nav.serviceWorker) nav.serviceWorker.ready.then((r) => r.showNotification(o.title || "", { body: o.body || "", tag: o.tag || undefined, icon: "icon-192.png" })).catch(() => {});
+          if (nav.serviceWorker) nav.serviceWorker.ready.then(byWorker).catch(() => {});
         }
+      };
+      const show = () => {
+        if (!o.actions || !o.actions.length || !nav.serviceWorker) { plain(); return; }
+        nav.serviceWorker.getRegistration().then((r) => r && r.active ? byWorker(r) : plain()).catch(plain);
       };
       if (Notification.permission === "granted") { show(); return "1"; }
       if (Notification.permission === "denied") return "0";
@@ -1873,9 +1991,187 @@ registerProcessor("retro-sound", RetroSound);`;
     }
     case "notify.close": {
       const n = st.notes && st.notes.get(arg || "");
-      if (n) n.close();
+      if (n) { n.close(); st.notes.delete(arg || ""); }
+      if (nav.serviceWorker && nav.serviceWorker.getRegistration)
+        nav.serviceWorker.getRegistration().then((r) => r && r.getNotifications && r.getNotifications())
+          .then((l) => (l || []).forEach((w) => { if (w.tag === (arg || "")) w.close(); })).catch(() => {});
       return "1";
     }
+    case "notify.actions":
+      // (0.99.59: the buttons pressed since, "tag\taction" lines; one pressed with the page closed is kept
+      // by the service worker until the page it opened asks)
+      if (!st.noteHooked) {
+        st.noteHooked = true;
+        st.noteActs = [];
+        if (nav.serviceWorker && nav.serviceWorker.addEventListener) {
+          nav.serviceWorker.addEventListener("message", (e) => {
+            const n = e.data && e.data.retroNote;
+            if (!n) return;
+            st.noteActs.push(n.tag + "\t" + n.action);
+            this.schedule();
+          });
+          if (nav.serviceWorker.startMessages) nav.serviceWorker.startMessages();
+          nav.serviceWorker.ready.then((r) => { if (r.active) r.active.postMessage({ retroNotes: 1 }); }).catch(() => {});
+        }
+      }
+      return st.noteActs.splice(0).join("\n");
+    case "sharedIn":
+      // (0.99.59, retroweb --share-target, --opens: what another app shared with this page -- sw.js took it and
+      // opened the page --, and a file the system opened with it; "t" words or "f" a file's path, as on Android)
+      if (!st.shareHooked) {
+        st.shareHooked = true;
+        st.sharedIn = [];
+        const file = async (name, blob) => {
+          const p = "/tmp/shared/" + (st.sharedCount = (st.sharedCount || 0) + 1) + "/" + String(name || "file").replace(/[\/\\\x00-\x1f]/g, "_");
+          await this.rt.fs.addGiven(p, blob);
+          st.sharedIn.push("f" + p);
+        };
+        const kept = async () => {
+          const c = await caches.open("shared-in");
+          for (const k of await c.keys()) {
+            if (!k.url.endsWith("-list")) continue;
+            const l = await (await c.match(k)).json();
+            await c.delete(k);
+            if (l.text) st.sharedIn.push("t" + l.text);
+            for (const [at, name] of l.files) {
+              const r = await c.match("./shared/" + at);
+              if (r) { await file(name, await r.blob()); await c.delete("./shared/" + at); }
+            }
+          }
+          if (location.search === "?shared") history.replaceState(history.state, "", location.pathname + location.hash);
+          if (st.sharedIn.length) this.schedule();
+        };
+        if (typeof caches !== "undefined") kept().catch(() => {});
+        if (typeof launchQueue !== "undefined" && launchQueue.setConsumer) launchQueue.setConsumer(async (l) => {
+          for (const h of l.files || []) try { const f = await h.getFile(); await file(f.name, f); } catch (e) {}
+          this.schedule();
+        });
+      }
+      return st.sharedIn.splice(0).join("\x01");
+    // (0.99.59) how far something is, on the tab's icon: a ring filling, the page's own icon back after it
+    case "icon.progress": {
+      const v = parseFloat(arg);
+      let l = document.querySelector("link[rel~=icon]");
+      if (!l) { l = document.createElement("link"); l.rel = "icon"; document.head.appendChild(l); }
+      if (st.iconWas === undefined) st.iconWas = l.getAttribute("href") || "";
+      if (!(v >= 0)) {
+        if (st.iconWas) l.setAttribute("href", st.iconWas); else l.remove();
+        st.iconWas = undefined;
+        return "1";
+      }
+      const c = st.iconCanvas = st.iconCanvas || document.createElement("canvas");
+      c.width = c.height = 64;
+      const g = c.getContext("2d");
+      if (!g) return "0";
+      const full = Math.PI * 2;
+      g.clearRect(0, 0, 64, 64);
+      g.lineWidth = 12;
+      g.strokeStyle = "#8888"; g.beginPath(); g.arc(32, 32, 24, 0, full); g.stroke();
+      g.strokeStyle = "#0a64d8"; g.beginPath(); g.arc(32, 32, 24, -full / 4, -full / 4 + full * Math.min(1, v)); g.stroke();
+      l.setAttribute("href", c.toDataURL("image/png"));
+      return "1";
+    }
+    // ---- (0.99.59) the world's time zones (retroui/timezones): the browser's own, read once each ----
+    case "zones":
+      try { return Intl.supportedValuesOf("timeZone").join("\n"); } catch (e) { return ""; }
+    case "zone":
+      return zoneChanges(arg);
+    // ---- (0.99.59) how the device is held and moved (retroui/device): asked of the user on an iPhone ----
+    case "motion.start": {
+      if (typeof DeviceMotionEvent === "undefined") return "0";
+      if (st.motionOn) return "1";
+      const on = () => {
+        st.motionOn = true;
+        // (Safari's gravity points the other way)
+        const way = /iPhone|iPad|iPod/.test(nav.userAgent || "") || (/Mac/.test(nav.platform || "") && nav.maxTouchPoints > 1) ? -1 : 1;
+        st.motionTake = (e) => {
+          const g = e.accelerationIncludingGravity, a = e.acceleration || {};
+          if (!g || g.x === null) return;
+          const j = [(a.x || 0) * way, (a.y || 0) * way, (a.z || 0) * way];
+          const now = Math.round(performance.now());
+          // (a shake: three hard jolts within a second, as on Android; it alone makes a frame by itself)
+          let shook = false;
+          if (Math.hypot(j[0], j[1], j[2]) > 12) {
+            st.jolts = now - (st.joltAt || 0) > 1000 ? 1 : (st.jolts || 0) + 1;
+            st.joltAt = now;
+            if (st.jolts >= 3) { st.jolts = 0; st.shakenAt = now; shook = true; }
+          }
+          st.motion = [g.x * way - j[0], g.y * way - j[1], g.z * way - j[2]].concat(j).map((v) => v.toFixed(3))
+            .concat(String(st.shakenAt || 0)).join(" ");
+          if (shook) this.schedule();
+        };
+        window.addEventListener("devicemotion", st.motionTake);
+      };
+      on();
+      // (a browser that asks its user first asks from a tap: refused outside one, the next tap asks)
+      if (typeof DeviceMotionEvent.requestPermission === "function") {
+        const ask = () => DeviceMotionEvent.requestPermission();
+        try { ask().catch(() => window.addEventListener("click", () => { if (st.motionOn) ask().catch(() => {}); }, { once: true, capture: true })); } catch (e) {}
+      }
+      return "1";
+    }
+    case "motion.stop":
+      if (st.motionTake) window.removeEventListener("devicemotion", st.motionTake);
+      st.motionTake = null; st.motionOn = false; st.motion = "";
+      return "1";
+    case "motion":
+      return st.motion || "";
+    case "pip.start": {
+      const [w, h] = String(arg).split(" ").map(Number);
+      return this.startPip(w, h) ? "1" : "0";
+    }
+    case "pip.on":
+      return this.pip && this.pip.on ? "1" : "0";
+    case "pip.turns":
+      return String(this.pipTurns || 0);
+    // ---- (0.99.59) the device's own lock asked (retroui/device's askUnlock): a passkey of this page's that
+    // the fingerprint, the face or the PIN opens -- made the first time. Nothing leaves the device ----
+    case "unlock.can":
+      if (typeof PublicKeyCredential === "undefined" || !nav.credentials || !PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) return "0";
+      if (st.canUnlock === undefined) {
+        st.canUnlock = "";
+        PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+          .then((ok) => { st.canUnlock = ok ? "1" : "0"; this.schedule(); }).catch(() => { st.canUnlock = "0"; });
+      }
+      return st.canUnlock;
+    case "unlock.ask": {
+      if (typeof PublicKeyCredential === "undefined" || !nav.credentials) return "0";
+      const turn = st.unlockTurn = (st.unlockTurn || 0) + 1;
+      st.unlock = "asking";
+      const done = (s) => {
+        if (turn !== st.unlockTurn) return;
+        st.unlock = s;
+        // (a passkey the user took out of the browser fails like a Cancel: after two of them another is made)
+        st.unlockFails = s === "failed" ? (st.unlockFails || 0) + 1 : 0;
+        if (st.unlockFails >= 2) try { localStorage.removeItem("retro-unlock:" + location.pathname); } catch (e) {}
+        this.schedule();
+      };
+      const some = (n) => crypto.getRandomValues(new Uint8Array(n));
+      const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b)));
+      // (the 33rd byte's third bit: the user was verified, not only there)
+      const seen = (d) => d && d.byteLength > 32 && (new Uint8Array(d)[32] & 4) !== 0;
+      let id = "";
+      try { id = localStorage.getItem("retro-unlock:" + location.pathname) || ""; } catch (e) {}
+      const make = () => nav.credentials.create({ publicKey: {
+        challenge: some(32), rp: { name: document.title || "App" },
+        user: { id: some(16), name: document.title || "App", displayName: arg || document.title || "App" },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "discouraged" },
+        timeout: 120000 } }).then((c) => {
+          try { localStorage.setItem("retro-unlock:" + location.pathname, b64(c.rawId)); } catch (e) {}
+          const d = c.response.getAuthenticatorData ? c.response.getAuthenticatorData() : null;
+          done(!d || seen(d) ? "ok" : "failed");
+        });
+      const ask = () => nav.credentials.get({ publicKey: {
+        challenge: some(32), userVerification: "required", timeout: 120000,
+        allowCredentials: [{ type: "public-key", id: Uint8Array.from(atob(id), (c) => c.charCodeAt(0)), transports: ["internal"] }] } })
+        .then((c) => done(seen(c.response.authenticatorData) ? "ok" : "failed"));
+      Promise.resolve().then(id ? ask : make)
+        .catch((e) => done(e && (e.name === "NotSupportedError" || e.name === "SecurityError") ? "none" : "failed"));
+      return "1";
+    }
+    case "unlock.state":
+      return st.unlock || "none";
     case "notify.allowed":
       return typeof Notification === "undefined" ? "no" : Notification.permission;
     case "badge":
@@ -2240,6 +2536,72 @@ registerProcessor("retro-sound", RetroSound);`;
     case "camera.state": {
       const cam = st.cams && st.cams.get(+arg);
       return cam ? cam.state : "none";
+    }
+    // (0.99.59) what the camera lets the page set, as Android's ("zoomMin\tzoomMax\ttorch\tfocus\tevMin\tevMax\tevStep\tphotoW\tphotoH")
+    case "camera.caps": {
+      const cam = st.cams && st.cams.get(+arg);
+      const t = cam && cam.stream && cam.stream.getVideoTracks()[0];
+      if (!t || !t.getCapabilities) return "";
+      const c = t.getCapabilities() || {}, may = nav.mediaDevices.getSupportedConstraints();
+      if (cam.photo === undefined) {
+        cam.photo = null;
+        if (typeof ImageCapture !== "undefined") {
+          try {
+            cam.shot = new ImageCapture(t);
+            cam.shot.getPhotoCapabilities().then((p) => { cam.photo = p; this.schedule(); }).catch(() => {});
+          } catch (e) { cam.shot = null; }
+        }
+      }
+      const p = cam.photo || {}, z = c.zoom, ev = c.exposureCompensation, modes = c.focusMode || [];
+      const point = may.pointsOfInterest && (modes.includes("single-shot") || modes.includes("continuous"));
+      return [z ? z.min : 1, z ? z.max : 1, c.torch || (p.fillLightMode || []).includes("flash") ? 1 : 0, point ? 1 : 0,
+              ev ? ev.min : 0, ev ? ev.max : 0, ev ? ev.step : 0,
+              p.imageWidth ? p.imageWidth.max : 0, p.imageHeight ? p.imageHeight.max : 0].join("\t");
+    }
+    case "camera.set": {
+      const [id, what, value] = String(arg).split("\t");
+      const cam = st.cams && st.cams.get(+id);
+      const t = cam && cam.stream && cam.stream.getVideoTracks()[0];
+      if (!t || !t.applyConstraints || !t.getCapabilities) return "0";
+      const c = t.getCapabilities() || {}, now = cam.set = cam.set || {};
+      if (what === "zoom" && c.zoom) now.zoom = Math.min(c.zoom.max, Math.max(c.zoom.min, +value));
+      else if (what === "flash") {
+        cam.flash = value === "on" ? "flash" : value === "auto" ? "auto" : "off";
+        if (!c.torch) return "1";
+        now.torch = value === "torch";
+      } else if (what === "exposure" && c.exposureCompensation) {
+        const e = c.exposureCompensation;
+        now.exposureCompensation = Math.min(e.max, Math.max(e.min, +value));
+      } else if (what === "focus") {
+        const at = value ? value.split(" ").map(Number) : null, modes = c.focusMode || [];
+        if (at) now.pointsOfInterest = [{ x: at[0], y: at[1] }]; else delete now.pointsOfInterest;
+        const m = at && modes.includes("single-shot") ? "single-shot" : "continuous";
+        if (modes.includes(m)) now.focusMode = m;
+      } else return "0";
+      // (each asked for by itself: one the camera refuses does not take the others with it)
+      t.applyConstraints({ advanced: Object.keys(now).map((k) => ({ [k]: now[k] })) }).catch(() => {});
+      return "1";
+    }
+    case "camera.photo": {
+      const i = arg.indexOf("\t"), cam = st.cams && st.cams.get(+arg.slice(0, i)), path = arg.slice(i + 1);
+      if (!cam || !cam.shot || !cam.photo || !cam.photo.imageWidth || !/\.jpe?g$/i.test(path)) return "0";
+      const o = { imageWidth: cam.photo.imageWidth.max, imageHeight: cam.photo.imageHeight.max };
+      if (cam.flash && (cam.photo.fillLightMode || []).includes(cam.flash)) o.fillLightMode = cam.flash;
+      const take = (how) => cam.shot.takePhoto(how).then((b) => b.arrayBuffer().then((d) => {
+        const u = new Uint8Array(d);
+        if (u.length < 4 || u[0] !== 0xff || u[1] !== 0xd8) throw new Error("not a JPEG");
+        this.rt.fs.writeWhole(path, u);
+        cam.shotDone = path;
+        this.schedule();
+      }));
+      // (a camera that will not take it so: as it does by itself; not at all: the view's next picture)
+      take(o).catch(() => take()).catch(() => { cam.shotDone = "\t"; this.schedule(); });
+      return "1";
+    }
+    case "camera.photoDone": {
+      const cam = st.cams && st.cams.get(+arg), r = cam && cam.shotDone || "";
+      if (r) cam.shotDone = "";
+      return r;
     }
     case "camera.close": {
       const cam = st.cams && st.cams.get(+arg);

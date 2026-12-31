@@ -16,6 +16,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[monotimes, times]
+import threadstart
 from std/os import sleep
 import frameprof
 
@@ -37,7 +38,7 @@ when compileOption("threads"):
     sh = cast[ptr Shared](allocShared0(sizeof(Shared)))
       # (the program's whole life, never let go: as it ends, the thread may still be in a call)
     worker = cast[ptr Thread[void]](allocShared0(sizeof(Thread[void])))
-    started = false             # (the drawing thread's)
+    started, locksMade = false  # (the drawing thread's)
 
   proc offLoop() {.thread.} =
     while true:
@@ -69,10 +70,15 @@ proc offFrame*(work: sink OffWork; name = "") =
   ## its span in the frame report ("system: notify"), timed on that thread.
   when compileOption("threads"):
     if not started:
-      started = true
-      initLock(lock)
-      initCond(cond)
-      createThread(worker[], offLoop)
+      if not locksMade:
+        initLock(lock)
+        initCond(cond)
+        locksMade = true
+      started = startThread(worker[], offLoop)
+      if not started:                 # (0.99.59: no thread to be had: here, now)
+        try: work()
+        except CatchableError: discard
+        return
     var gone: seq[OffWork]
     withLock lock:
       sh.queue.add (name, work)

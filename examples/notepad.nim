@@ -57,7 +57,7 @@ proc replaceSelection(s: string) =
 
 proc saveTo(p: string): bool =
   try:
-    writeFile(p, text)
+    writeWhole(p, text)
     path = p
     saved = text
     status = "Saved " & p.extractFilename

@@ -9,7 +9,7 @@
 ## `setSubpixelText`, `showFrameTimes`, `showPresses`, `showInspector`, `setAccessTree`,
 ## `startTrace`, `setSpellCheck`, `setSecretsFolder`, `setPhoneCaption`, `chooseClassicFrame`,
 ## `setUiFont`, `setKnobs`, `setMemoryParts`, `setWebShareProcess`, `setDialogPages`,
-## `setVulkanVideo`, `setDmabufVideo`, `setD3dBuiltShaders`) are named in `retroSwitches` beside
+## `setVulkanVideo`, `setDmabufVideo`, `setD3dBuiltShaders`, `setFineScroll`) are named in `retroSwitches` beside
 ## theirs.
 ##
 ## .. code-block:: nim
@@ -38,6 +38,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_TOUCH", "setTouchUi", "the window opens"),
   ("RETRO_CONTROLS", "setControlsFor", "the window opens"),
   ("RETRO_SCROLL", "setScrollAs", "at once"),
+  ("RETRO_FINE_SCROLL", "setFineScroll", "at once"),
   ("RETRO_THEME", "setThemeAtStart", "the window opens"),
   ("RETRO_LOOK", "setLookAtStart", "the window opens"),
   ("RETRO_ACCENT", "setAccentAtStart", "the window opens"),
@@ -209,7 +210,8 @@ proc setGlPrograms*(on: bool) = onOff("RETRO_GL_PROGRAMS", on, "0", "")
   ## them, one refused is linked again).
 proc setVulkanIncremental*(on: bool) = onOff("RETRO_VULKAN_INCREMENTAL", on, "0", "")
   ## (0.99.24) What changed told to the system with each frame Vulkan shows
-  ## (VK_KHR_incremental_present, where the device has it: on, the default) -- it composes only that.
+  ## (VK_KHR_incremental_present, where the device has it: on, the default) -- it composes only that. (0.99.59: never on
+  ## Android, whose Vulkan passes the places on upside down.)
 proc setVulkanPreRotation*(on: bool) = onOff("RETRO_VULKAN_PREROTATE", on, "0", "")
   ## (0.99.25) Vulkan's frames drawn turned on the window's images where the screen is held other
   ## than its own way -- Android's pre-rotation (on: the default) --, so the system turns no frame;

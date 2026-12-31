@@ -10,7 +10,7 @@
 
 import std/[strutils, parsexml, streams, tables, math, os]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
-import zip
+import zip, docfs
 
 type
   XlsxError* = object of CatchableError
@@ -429,4 +429,4 @@ proc writeXlsx*(path: string; sheets: openArray[XlsxSheet]) =
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
   z.addFile("xl/workbook.xml", book)
   z.addFile("xl/_rels/workbook.xml.rels", rels)
-  writeFile(path, z.finish())
+  writeWhole(path, z.finish())

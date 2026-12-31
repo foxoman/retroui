@@ -369,11 +369,12 @@ proc notePage(id: int) =
 
 proc searchPage() =
   discard searchBar(query, "Tasks and notes")
-  if query.isEmptyOrWhitespace:
+  let words = withWord(query)              # (with the word a phone's keyboard still holds)
+  if words.isEmptyOrWhitespace:
     emptyState(nfSearch, "Search", detail = "Your tasks and notes, by their words.")
     return
-  searchTasksInto(foundTasks, query)
-  searchNotesInto(foundNotes, query)
+  searchTasksInto(foundTasks, words)
+  searchNotesInto(foundNotes, words)
   if foundTasks.len == 0 and foundNotes.len == 0:
     emptyState(nfSearch, "Nothing found")
     return

@@ -20,6 +20,7 @@
 ##   d.exportPicture("poster.jpg", ExportOptions(format: efJpeg, quality: 90, scale: 0.5))
 
 import std/[os, strutils, math, tables, algorithm, json, hashes]
+import wholefile
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import gfx, imaging, jpeg, imageformats, psd, photo, parallel, photoshapes, mediagif, iccprofile, rawphoto,
        photoimport, pdfview, photohdr, textengine, ttf, exr, gifanim, photoanim, webp, rawformats, systemimage, jxl, svgimport,
@@ -1157,7 +1158,10 @@ proc copyWhole*(source, path: string) =
   ## (`source`'s bytes as `path`; the same file: left as it is)
   if fileExists(path) and os.sameFile(source, path): return
   let tmp = path & ".part"
-  copyFile(source, tmp)
+  try: copyFully(source, tmp)
+  except IOError:
+    try: removeFile(tmp) except OSError: discard
+    raise
   moveFile(tmp, path)
 
 # ---- Photoshop documents out ---------------------------------------------------------------------------
@@ -1446,9 +1450,7 @@ proc savePsd*(d: Doc; path: string) =
   if same.len > 0 and same.splitFile.ext.toLowerAscii == path.splitFile.ext.toLowerAscii:
     copyWhole(same, path)
     return
-  let tmp = path & ".part"
-  writeFile(tmp, writePsd(psdOf(d)))
-  moveFile(tmp, path)
+  writeWhole(path, writePsd(psdOf(d)))
 
 # ---- pictures too big to edit whole ------------------------------------------------------------------
 
@@ -1966,9 +1968,7 @@ proc exportAnimation*(d: Doc; path: string; webpFrames: proc (frames: seq[tuple[
     var fr: seq[tuple[px: seq[uint32]; delayMs: int]]
     for (px, delay) in shots: fr.add (px, max(10, delay))
     data = encodeGifFrames(d.w, d.h, fr, loop = (if loop == 1: -1 else: loop))
-  let tmp = path & ".part"
-  writeFile(tmp, data)
-  moveFile(tmp, path)
+  writeWhole(path, data)
 
 proc exportPicture*(d: Doc; path: string; o: ExportOptions) =
   ## Saves the image to `path` in a format, with its options (the layers
@@ -1982,9 +1982,7 @@ proc exportPicture*(d: Doc; path: string; o: ExportOptions) =
     return
   else: discard
   let data = encodeFlat(d.flatExport(o), o)
-  let tmp = path & ".part"
-  writeFile(tmp, data)
-  moveFile(tmp, path)
+  writeWhole(path, data)
 
 # ---- pictures of documents, without opening them ---------------------------------------------------------
 

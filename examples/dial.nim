@@ -151,7 +151,7 @@ proc setAlarms(st: Saved) =
 proc save(st: Saved) =
   try:
     createDir(stateFile().parentDir)
-    writeFile(stateFile(), $toJson(st))
+    writeWhole(stateFile(), $toJson(st))
   except CatchableError: discard
   setAlarms(st)
 
@@ -732,7 +732,7 @@ proc stopLog() =
   ## The kit's text (the app's own lines at its top: `speedLogNote`, said once at the start).
   stopSpeedLog()
   logText = speedLogText()
-  try: writeFile(dataDir("dial") / "speed-log.txt", logText)      # (kept beside the state, too)
+  try: writeWhole(dataDir("dial") / "speed-log.txt", logText)      # (kept beside the state, too)
   except CatchableError: discard
 
 proc logSheet(whole, win: Rect) =

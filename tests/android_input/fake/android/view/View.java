@@ -33,6 +33,11 @@ public class View {
   public boolean explored(MotionEvent e) { return dispatchHoverEvent(e); }
   public int getSystemUiVisibility() { return 0; }
   public void setSystemUiVisibility(int f) { }
+  public static boolean windowFocus = true;     // (the window has the focus: what a test says)
+  public boolean hasWindowFocus() { return windowFocus; }
+  public void onWindowFocusChanged(boolean has) { }
+  public static java.util.ArrayDeque<Runnable> later = new java.util.ArrayDeque<Runnable>();
+  public boolean postDelayed(Runnable r, long ms) { later.add(r); return true; }
   public boolean onCheckIsTextEditor() { return false; }
   public InputConnection onCreateInputConnection(EditorInfo o) { return null; }
 }

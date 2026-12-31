@@ -10,6 +10,7 @@
 ## and the widgets.
 
 import std/[tables, sets, os, math, strutils, monotimes, times, hashes]
+import threadstart
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 from rawsort import sort
@@ -34,7 +35,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.58"
+const RetroVersion* = "0.99.59"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -882,6 +883,9 @@ type Ctx* = object
   panOwnerSeen: int              # the frame the owner was last drawn in
   rawMx, rawMy: int              # (the pointer where the system put it: before a finger's press
                                  # was moved onto the small control beside it)
+  partX, partY: float            # (0.99.59: ... and how far into that unit, 0 .. 1: a finger's way is the
+                                 # screen's own pixels, `panAxis`)
+  pressPartX, pressPartY: float  # (where it was pressed)
   snapOn: bool                   # (this finger's gesture was moved so: by snapX, snapY)
   snapX, snapY: int
   targets, targetsNow: seq[tuple[r: Rect; small: bool]]
@@ -1850,12 +1854,27 @@ proc finger*(): bool = ui.fingerDown
   ## The press now (or the last one) is a finger's on a touch screen, not a
   ## mouse's: taps open, drags scroll, a long press is a right click.
 
+const tellsKeyboard = androidApp or defined(retroAndroidMock)     # (tests/android_mock's fake Android)
+var keyboardSees* = tellsKeyboard
+  ## The system's keyboard asks what is round the caret (Android's: it puts a capital at a sentence's
+  ## start, corrects the word a tap went to). Else no box works it out.
+
+var
+  forgetIn = 0                   # (`keyboardForget`: frames' ends till the keyboard starts again on the box)
+  keyboardStarts* = 0            ## (how often it was started again: tests)
+
 proc keyboardForget*() =
   ## (0.99.44) What the system's keyboard is still composing dropped, not settled into the box
-  ## after: its text was set from outside (Android's keyboard started again on the box).
+  ## after: its text was set from outside (Android's keyboard started again on the box). (0.99.59, Qaws': it starts again
+  ## once it was told what is in the box now, a frame on. At once it read the old text, took its last word up again, and "da" typed
+  ## into a box just emptied was "dada". Call it after setting a box's text yourself; the kit's boxes see it when they have
+  ## the keys.)
   ui.composing.setLen(0)
   ui.composeCaret = 0
-  when androidApp: discard systemCall("input.reset", "")
+  if keyboardSees:
+    when tellsKeyboard: discard systemCall("input.drop", "")
+    forgetIn = 2
+    ui.redraw = true
 
 # ---- the text round the caret, for the system's keyboard (0.99.50, Naqra's 4) ----
 
@@ -1890,16 +1909,14 @@ proc textAround*(s: string; caret, anchor: int; start = 0): TextAround =
   TextAround(start: start + utf16Of(s, 0, a), before: s[lo ..< a], chosen: s[a ..< mid],
              after: s[b ..< hi])
 
-const tellsKeyboard = androidApp or defined(retroAndroidMock)     # (tests/android_mock's fake Android)
-var keyboardSees* = tellsKeyboard
-  ## The system's keyboard asks what is round the caret (Android's: it puts a capital at a sentence's
-  ## start, corrects the word a tap went to). Else no box works it out.
 var aroundTold*: TextAround      ## ... what it was told last (tests)
+var keyboardSaid* = 0            ## ... and how many times it said something, -1 while more waits (tests)
 var
   aroundNow: tuple[key: Hash; start, len, caret, anchor: int]    # (this frame's box's, 0 none)
   aroundLast: tuple[key: Hash; start, len, caret, anchor: int]
   aroundSaid = low(int)
   aroundText: TextAround
+  aroundOf: tuple[key: Hash; start, len, caret, anchor: int]     # (what `aroundText` was made of)
 
 proc noteTextAround*(s: string; caret, anchor: int; start = 0) =
   ## The text box that has the keyboard: its text (or the part round the caret, `start` letters into
@@ -1912,21 +1929,28 @@ proc noteTextAround*(s: string; caret, anchor: int; start = 0) =
   let hi = min(s.len, b + AroundBytes)
   # (nothing made, nothing counted in a frame that changed nothing)
   aroundNow = (hash(toOpenArray(s, lo, hi - 1)) !& 1, start, s.len, caret, anchor)
-  if aroundNow != aroundLast: aroundText = textAround(s, caret, anchor, start)
+  # (0.99.59: made when it is not of this text -- not when this text is not what was told last: a telling put off while
+  # more of the keyboard's words waited left its text here, and it went out for the next one. "da" typed, the box emptied:
+  # told "da", and "da" typed again was "dada")
+  if aroundNow != aroundOf:
+    aroundText = textAround(s, caret, anchor, start)
+    aroundOf = aroundNow
 
-proc tellAround() =
+proc tellAround(): bool =
   ## (the end of a frame: the keyboard told what is round the caret, when that changed -- or when it
-  ## said something meanwhile, to set right what it works out itself)
+  ## said something meanwhile, to set right what it works out itself; true when it knows it now)
   let now = aroundNow
   aroundNow.key = 0
-  if not ui.takesText: return
-  var said = 0
+  if not ui.takesText: return true
+  var said = keyboardSaid
   when tellsKeyboard:
     try: said = parseInt(systemCall("input.said", ""))
-    except ValueError: return
-    if said < 0: return          # (more of what it said waits: told after)
-  if now == aroundLast and said == aroundSaid: return
-  if now.key == 0: aroundText = TextAround()        # (a box that shows nothing: a password's, a terminal)
+    except ValueError: return false
+  if said < 0: return false      # (more of what it said waits: told after)
+  if now == aroundLast and said == aroundSaid: return true
+  if now.key == 0:                                  # (a box that shows nothing: a password's, a terminal)
+    aroundText = TextAround()
+    aroundOf = now
   aroundLast = now
   aroundSaid = said
   aroundTold = aroundText
@@ -1937,6 +1961,7 @@ proc tellAround() =
       arg.add '\t'
       for c in part: arg.add(if c == '\t': '\x01' else: c)
     discard systemCall("input.around", arg)
+  true
 
 proc hasKeys*(): bool = ui.lastId != 0 and ui.focus == ui.lastId
   ## (0.99.44) The control drawn just before has the keys -- the keyboard's focus: a `searchBar`,
@@ -3301,7 +3326,7 @@ proc framesHeld*(): bool =
   ## Nothing the app draws can be seen now -- the screen is off, its floating window hidden:
   ## the kit runs no frames for `wakeIn` meanwhile (input still comes), and an app's own work
   ## for the screen can wait too (0.87).
-  for h in holdFrameHooks:
+  for h in eachHook(holdFrameHooks):
     if h(): return true
 
 var endHooks*: seq[proc () {.nimcall.}]
@@ -3315,6 +3340,45 @@ var
   helpPress: tuple[on: bool; x, y: int]              # (... the click that asked)
   helpUp: bool                                      # (its release: taken too)
   helpCard: tuple[on: bool; text: string; at: Rect]  # (the help shown, under `at`)
+
+var fineScroll* = getEnv("RETRO_FINE_SCROLL") != "0"
+  ## (0.99.59) A view that glides, flies on or follows a finger moves by the screen's own pixels, not by the layout's
+  ## units (two to four of them on a phone). `v` is the nearest unit; what is left is `scrollFine`'s. Off:
+  ## by whole units, as before.
+
+proc setFineScroll*(on: bool) =
+  ## (0.99.59) Views moving by the screen's own pixels, or by whole units of the layout, from now on (`fineScroll`:
+  ## read it).
+  fineScroll = on
+
+var finePlaces: Table[uint32, tuple[v: int32; f: float32]]
+  ## (0.99.59: the scrollers that stand between two units: at `v`, and `f` of a unit on)
+
+proc fineAt(k: uint32; v: int): float =
+  ## (how much further than `v` scroller `k` is: -0.5 .. 0.5 of a unit; 0 once something else moved it)
+  finePlaces.withValue(k, p):
+    if p.v == int32(v): return float(p.f)
+
+proc noteFine(k: uint32; v: int; exact: float) =
+  let f = exact - float(v)
+  if not fineScroll or pxScale <= 1 or abs(f) < 0.01 or abs(f) > 0.51:
+    if finePlaces.len > 0: finePlaces.del(k)
+    return
+  if finePlaces.len > 64: finePlaces.clear()
+  finePlaces[k] = (int32(v), float32(f))
+
+proc scrollFine*(id: Id; v: int): int =
+  ## (0.99.59) How many of the screen's own pixels further on the content of scroller `id` is drawn, at `v` now
+  ## (`fineScroll`): 0 at rest on a whole unit. A view of your own that draws its content `v` units up in its clip:
+  ##
+  ## .. code-block:: nim
+  ##   pushClip(area)
+  ##   let fine = beginFine(0, scrollFine(id, v))
+  ##   ...                        # the content, `v` up
+  ##   if fine: endFine()
+  ##   popClip()
+  let f = fineAt(uint32(id), v)
+  if f == 0: 0 else: -int(round(f * float(pxScale)))
 
 proc scrollTarget*(id: Id; v: int): int =
   ## Where the scroller `id` is going (`v` itself when it is not gliding).
@@ -3355,7 +3419,7 @@ proc scrollTo*(id: Id; v: var int; target, hi: int) =
   if not moving and t == v:
     scrollAnims.del(k)
     return
-  a.fromPos = if moving: a.pos else: float(v)
+  a.fromPos = if moving: a.pos else: float(v) + fineAt(k, v)
   a.pos = a.fromPos
   a.target = float(t)
   # (a step into the glide at once: wheel notches that come every frame
@@ -3422,11 +3486,12 @@ proc wheelScroll*(id: Id; v: var int; step, hi: int) =
   let k = uint32(id)
   var a = scrollAnims.getOrDefault(k)
   if a.mode != smPad or a.shown != v:
-    a = ScrollAnim(mode: smPad, pos: float(v))
+    a = ScrollAnim(mode: smPad, pos: float(v) + fineAt(k, v))
   if ui.wheelPx != 0:
     a.pos = clamp(a.pos - ui.wheelPx, 0, float(max(0, hi)))
     a.noteFinger(-ui.wheelPx)
     v = int(round(a.pos))
+    noteFine(k, v, a.pos)
   a.shown = v
   a.lastT = ui.now
   wakeIn(WheelLatchMs + 50)              # (a last frame once they rest: nothing left moving)
@@ -3533,6 +3598,10 @@ proc scrollWheel*(id: Id; v: var int; hi: int; area: Rect; step: int;
   wheelScroll(id, v, step, hi)
   true
 
+const
+  PageIdY = Id(0x9a6e5c90'u32)     # (the window's own scrollers)
+  PageIdX = Id(0x9a6e5c91'u32)
+
 const PredictMs = 8.0
   ## (how far ahead of the finger content dragged by it is drawn: what a frame takes to reach the
   ## screen hidden -- the finger's speed lately, this many milliseconds on, 0.97)
@@ -3544,30 +3613,34 @@ var
   fingerAheadPx*: tuple[x, y: int]
     ## (0.99.26) How far ahead of where the system last said it was a finger that scrolls is taken
     ## to be this frame (`retroui/predict`): 0, 0 when it is not.
+  fingerAheadPart: tuple[x, y: float]     # (0.99.59: the same, with its fractions)
 
-proc leadOf(a: ScrollAnim; along: int): float =
+proc leadOf(a: ScrollAnim; along: float): float =
   ## (how far ahead of the finger content it drags is shown: where it will be as the frame is on the
   ## screen. 0.99.26: from the system's own times of the finger's places where it gives them --
   ## `fingerAhead`, the time the system held the touch counted too --, else the finger's speed as
   ## the frames took it, 8 ms on, as since 0.97; never more than 24 points)
   if not finger(): return 0.0
-  let lead = if fingerTimed and touchPredictOn: float(along) else: a.fingerSpeed() * PredictMs
+  let lead = if fingerTimed and touchPredictOn: along else: a.fingerSpeed() * PredictMs
   clamp(lead, -float(dp(24)), float(dp(24)))
 
-proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int; along: int) =
+proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int; along: float; part: float) =
+  ## (`part`, 0.99.59: how much further than the units say the finger has moved it, -1 .. 1 of one)
   let k = uint32(id)
+  let part = if fineScroll and pxScale > 1: part else: 0.0
   var a = scrollAnims.getOrDefault(k)
   if d != 0:
     if a.mode != smFinger:
       a = ScrollAnim(mode: smFinger)
-      a.pos = float(v)
+      a.pos = float(v) + fineAt(k, v)
       a.fromPos = float(v)             # (where the finger took it: `scrollSnap`'s paging)
     # (`pos`: where the finger has it; shown a little ahead of that, where it will be when the
     # frame is on the screen -- never past an end, and not more than 24 points ahead)
     a.pos = clamp(a.pos + float(d), 0, float(max(0, hi)))
     a.noteFinger(float(d))
-    let ahead = a.leadOf(along)
-    v = clamp(int(round(a.pos + ahead)), 0, max(0, hi))
+    let exact = clamp(a.pos + a.leadOf(along) + part, 0, float(max(0, hi)))
+    v = int(round(exact))
+    noteFine(k, v, exact)
     # (an end reached by the guess is reached: the rest of the drag goes on to the scroller round
     # it, and the content does not step back from its end when the finger slows)
     if v <= 0 or v >= hi: a.pos = float(v)
@@ -3575,13 +3648,16 @@ proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int; along: int) =
     scrollAnims[k] = a
   elif a.mode == smFinger and ui.mouseDown and not ui.released:
     # (held still: the guess ahead of it taken back as the finger's speed falls)
-    let ahead = a.leadOf(along)
-    let nv = clamp(int(round(a.pos + ahead)), 0, max(0, hi))
+    let exact = clamp(a.pos + a.leadOf(along) + part, 0, float(max(0, hi)))
+    let nv = int(round(exact))
+    let was = scrollFine(id, v)
+    noteFine(k, nv, exact)
     if nv != v:
       v = nv
       a.shown = v
       scrollAnims[k] = a
       ui.redraw = true
+    elif scrollFine(id, v) != was: ui.redraw = true
   elif a.mode == smFinger and (ui.released or not ui.mouseDown):
     # lifted: a flick goes on, from where it is shown (the guess ahead was where it was going);
     # no flick: where it is shown -- a few pixels past the finger at most, no step back
@@ -3591,7 +3667,8 @@ proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int; along: int) =
       # (0.99.4: it comes to rest on a stop of its own -- `scrollSnap`)
       let goal = clamp(snap, 0, hi)
       if smoothScrolling and goal != v:
-        a = ScrollAnim(mode: smGlide, pos: float(v), fromPos: float(v), target: float(goal), t0: ui.now,
+        let at = float(v) + fineAt(k, v)
+        a = ScrollAnim(mode: smGlide, pos: at, fromPos: at, target: float(goal), t0: ui.now,
                        dur: scrollFeel.snapMs, shown: v)
         scrollAnims[k] = a
         wakeIn(StepMs)
@@ -3602,7 +3679,7 @@ proc panAxis(id: Id; v: var int; hi: int; area: Rect; d: int; along: int) =
       a.mode = smFling
       a.vel = s
       a.lastT = ui.now
-      a.pos = float(v)
+      a.pos = float(v) + fineAt(k, v)
       a.shown = v
       scrollAnims[k] = a
       wakeIn(StepMs)
@@ -3625,8 +3702,8 @@ proc scrollPanXY*(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int
   # (the share of the gesture this one takes: `panShare`)
   let owner = uint32(if idY != 0: idY else: idX)
   let (dx, dy) = panShare(owner, area, vx, hiX, vy, hiY)
-  if hiY > 0 or scrolling(idY): panAxis(idY, vy, hiY, area, dy, -fingerAheadPx.y)
-  if hiX > 0 or scrolling(idX): panAxis(idX, vx, hiX, area, dx, -fingerAheadPx.x)
+  if hiY > 0 or scrolling(idY): panAxis(idY, vy, hiY, area, dy, -fingerAheadPart.y, ui.pressPartY - ui.partY)
+  if hiX > 0 or scrolling(idX): panAxis(idX, vx, hiX, area, dx, -fingerAheadPart.x, ui.pressPartX - ui.partX)
   dy != 0 or dx != 0
 
 proc scrollPan*(id: Id; v: var int; hi: int; area: Rect; sideways = false): bool {.discardable.} =
@@ -3680,9 +3757,11 @@ proc scrollTick*(id: Id; v: var int; hi: int): bool {.discardable.} =
       done = true
     elif abs(a.vel) < FlingMin * 0.4: done = true
   else: done = true
-  let nv = int(round(clamp(a.pos, 0, top)))
+  let exact = clamp(a.pos, 0, top)
+  let nv = int(round(exact))
   result = nv != v
   v = nv
+  noteFine(k, v, exact)
   if done:
     scrollAnims.del(k)
     ui.redraw = true                     # (scroll bars drawn before it catch up)
@@ -4632,6 +4711,67 @@ proc passClick*() =
   ## backdrop = true)`, a feed's row) takes it as its own.
   if ui.released: passedClick = (ui.frameNo, point(ui.mx, ui.my))
 
+var scrollDepth = 0               # (views that can scroll round what is drawn now: `inScroller`)
+var clippedDepth = 0
+  ## Inside panes, panels and windows that clip their content: what they
+  ## hold does not widen the window's page.
+
+var
+  pressShowMs* = 90
+    ## (0.99.59) On what lies in a view that scrolls a finger's press shows after this long (ms), as Android's
+    ## and iOS's do: a finger that comes down to scroll lights up nothing on its way. A tap shorter than that
+    ## shows it a moment as the finger lifts. 0: at once, as a mouse's, and as one on a bar or a view that does
+    ## not scroll.
+  tapShown: tuple[id: Id; till: int]   # (a quick tap's face, a moment after it)
+const TapShownMs = 70
+
+proc hintShows*(id: Id; s: string): bool {.inline.} =
+  ## (0.99.59) The hint of text box `id` is to be drawn: `s` is empty, and no word is being composed in it --
+  ## a phone's keyboard shows what is typed before it is settled, `s` still empty.
+  s.len == 0 and not (ui.focus == id and ui.composing.len > 0)
+
+var wordAt: tuple[box: pointer; id: Id; a, b, frame: int]
+  ## (the text box that has the keys: its text's place, and where a word being composed goes in)
+
+proc noteWordAt*(s: var string; id: Id; a, b: int) {.inline.} =
+  ## (a text box, each frame it has the keys: what is typed goes in place of the bytes a ..< b -- `withWord`)
+  wordAt = (cast[pointer](addr s), id, a, b, ui.frameNo)
+
+proc wordIn(s: string): string =
+  let a = clamp(wordAt.a, 0, s.len)
+  let b = clamp(wordAt.b, a, s.len)
+  s[0 ..< a] & ui.composing & s[b .. ^1]
+
+proc withWord*(s: var string): string =
+  ## (0.99.59, Qaws') `s` as it reads in its text box now: with the word a phone's keyboard still holds, underlined at the
+  ## caret, which goes into `s` itself at a space or Enter. For what an app looks up as one types:
+  ##
+  ## .. code-block:: nim
+  ##   searchBox(query)
+  ##   let words = withWord(query).toLowerAscii
+  ##
+  ## `s` the very variable given to the box; before the box or after it. Nothing held: `s`.
+  if ui.composing.len > 0 and wordAt.box == cast[pointer](addr s) and ui.frameNo - wordAt.frame <= 1: wordIn(s)
+  else: s
+
+proc withWord*(id: Id; s: string): string =
+  ## The same by the box's id (`peekId`), for a text that is no variable.
+  if ui.composing.len > 0 and wordAt.id == id and ui.focus == id and ui.frameNo - wordAt.frame <= 1: wordIn(s)
+  else: s
+
+proc inScroller*(open: bool) {.inline.} =
+  ## (0.99.59) What is drawn from here on lies in a view of yours that can scroll now (`open` true), or no
+  ## more: a finger's press on it is shown a little later (`pressShowMs`). The kit's panels, pages and
+  ## shelves say it themselves.
+  if open: inc scrollDepth
+  elif scrollDepth > 0: dec scrollDepth
+
+proc pressWaits(): bool {.inline.} =
+  ## (a press here may be the start of a scroll)
+  pressShowMs > 0 and ui.fingerDown and
+    (scrollDepth > 0 or ((ui.pageOn or ui.pageMaxX > 0) and clippedDepth == 0 and layer() == LayerBase and
+                         ui.frames.len > 0 and not ui.frames[^1].fixed))
+
 proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = false;
                whole = false; drags = false; sideways = false; holdToo = false): Hit =
   ## Mouse and focus handling shared by every clickable widget. `backdrop`: it lies under other
@@ -4711,6 +4851,20 @@ proc interact*(id: Id; r: Rect; focusable = true; enabled = true; backdrop = fal
   elif holdToo and ui.holdId == id and ui.longFired and not ui.drag.active:
     if ui.released: result.clicked = over
     else: result.down = over and ui.mouseDown
+  if ui.fingerDown and not drags and (result.down or result.clicked) and pressWaits():
+    # (0.99.59, found with Qaws: rows lit up under every finger that came to scroll)
+    let shown = ui.pressAt + pressShowMs - ui.now
+    if shown > 0:
+      if result.clicked: tapShown = (id, ui.now + TapShownMs)
+      elif ui.pressed: ui.redraw = true          # (what acts on the press has it; this frame is not shown)
+      else:
+        result.down = false
+        wakeIn(shown)
+  if tapShown.id == id:
+    if ui.now < tapShown.till and not ui.mouseDown:
+      result.down = true
+      wakeIn(tapShown.till - ui.now)
+    else: tapShown.id = Id(0)
   if keysKept > 0:
     let k = intersect(r, clipRect())
     if k.w > 0 and k.h > 0: keepersNow.add k
@@ -4967,26 +5121,28 @@ proc newline(f: ptr LFrame) =
   f.lineH = 0
   inc f.lineNo
 
-var clippedDepth = 0
-  ## Inside panes, panels and windows that clip their content: what they
-  ## hold does not widen the window's page.
+var keepStack: seq[tuple[area: Rect; mx: int]]     # (`beginKeepSides`)
 
 type LayoutMark* = object
   ## Where the layout was (`layoutMark`): what `layoutRestore` goes back to
   ## when drawing stopped half way.
-  frames, clipped: int
+  frames, clipped, scrolls, keeps: int
   draw: DrawMark
 
 proc layoutMark*(): LayoutMark =
   ## Where layout and drawing are now: `layoutRestore` goes back to it (a
   ## panel that failed half way leaves no open rows or clips behind).
-  LayoutMark(frames: ui.frames.len, clipped: clippedDepth, draw: drawMark())
+  LayoutMark(frames: ui.frames.len, clipped: clippedDepth, scrolls: scrollDepth, keeps: keepStack.len, draw: drawMark())
 
 proc layoutRestore*(m: LayoutMark) =
   ## The frames, clips and layers begun since `m` let go (after a fault in
   ## what drew them).
   if ui.frames.len > m.frames: ui.frames.setLen(m.frames)
   clippedDepth = m.clipped
+  scrollDepth = m.scrolls
+  if keepStack.len > m.keeps:
+    ui.mx = keepStack[m.keeps].mx
+    keepStack.setLen(m.keeps)
   drawRestore(m.draw)
 
 # ---- faults --------------------------------------------------------------------------------------------
@@ -6235,8 +6391,6 @@ proc shortcutText*(s: string): string =
   else:
     s
 
-var keepStack: seq[tuple[area: Rect; mx: int]]
-
 proc beginKeepSides*(area: Rect) =
   ## In a right-to-left interface, what is drawn from here to
   ## `endKeepSides` keeps its left and right -- a picture and what is drawn
@@ -6570,6 +6724,12 @@ proc pointerPath*(): lent seq[PointerPlace] =
     pathNow.add PointerPlace(x: ui.mx.float, y: ui.my.float, pressure: ui.pressure.float32, tilt: ui.tilt.float32,
                           azimuth: ui.azimuth.float32)
   pathNow
+
+proc partsFrom(e: Event) {.inline.} =
+  ## (how far into its unit the pointer is, as the units are drawn: right to left, from the other side)
+  let x = float(e.x - (e.x div zoom) * zoom) / float(zoom)
+  ui.partX = if ui.rtl: 1 - x else: x
+  ui.partY = float(e.y - (e.y div zoom) * zoom) / float(zoom)
 
 proc penFrom(e: Event) {.inline.} =
   ## (how a pen is held, from a pointer event; a mouse or a finger: pressed
@@ -7190,6 +7350,7 @@ proc applyEvent(e: Event): bool =
     ui.my = e.y div zoom
     ui.rawMx = ui.mx
     ui.rawMy = ui.my
+    partsFrom(e)
     penFrom(e)
     ui.mouseMoved = true
     if ui.mouseDown or ui.rmouseDown: pathAdd(e)
@@ -7198,7 +7359,7 @@ proc applyEvent(e: Event): bool =
       let nowUs = getMonoTime().ticks div 1000
       fingerTimed = e.moveUs > 0 and nowUs - e.moveUs in 0'i64 .. 2_000_000'i64
       let us = if fingerTimed: e.moveUs else: nowUs
-      fingerTrail.add(us, float(ui.rawMx), float(ui.rawMy))
+      fingerTrail.add(us, float(ui.rawMx) + ui.partX, float(ui.rawMy) + ui.partY)
     pointerIsFinger = e.fromFinger or (ui.touch and not e.fromMouse)
     # moving with no button down: a mouse or a pen, not a finger
     if not ui.mouseDown and (e.fromMouse or not ui.touch) and not e.fromFinger: ui.hovering = true
@@ -7208,7 +7369,7 @@ proc applyEvent(e: Event): bool =
     ui.keysHeld = {}                 # (let go of elsewhere: no word of it comes here)
     ui.textOff = false
     if e.kind == WindowFocusGainedEvent:
-      for hook in backHooks: hook()
+      for hook in eachHook(backHooks): hook()
   of MouseWheelEvent:
     if e.hasMods: ui.mods = e.mods
     ui.wheel += e.y
@@ -7264,12 +7425,12 @@ proc applyEvent(e: Event): bool =
     ui.keysHeld = {}
     when androidApp: retroHangPaused(1)  # (0.99.38: not watched while away)
     guardAway()                          # (0.99.9: the GPU's start held, whatever comes next)
-    for hook in pauseHooks: hook()
+    for hook in eachHook(pauseHooks): hook()
   of AppResumeEvent:
     ui.paused = false
     ui.force = true
     when androidApp: retroHangPaused(0)
-    for hook in backHooks: hook()
+    for hook in eachHook(backHooks): hook()
   of WindowHiddenEvent:
     ui.hidden = true
     ui.keysHeld = {}
@@ -7291,6 +7452,8 @@ proc applyEvent(e: Event): bool =
     ui.my = e.y div zoom
     ui.rawMx = ui.mx
     ui.rawMy = ui.my
+    partsFrom(e)
+    (ui.pressPartX, ui.pressPartY) = (ui.partX, ui.partY)
     penFrom(e)
     ui.mouseMoved = true
     ui.active31 = true
@@ -7347,6 +7510,7 @@ proc applyEvent(e: Event): bool =
     ui.my = e.y div zoom
     ui.rawMx = ui.mx
     ui.rawMy = ui.my
+    partsFrom(e)
     penFrom(e)
     fingerTrail.clear()
     if e.button == LeftButton and helpUp:
@@ -7853,7 +8017,7 @@ proc busyPump(boxShown: bool) =
     of AppPauseEvent:
       ui.paused = true
       when androidApp: retroHangPaused(1)
-      for hook in pauseHooks: hook()
+      for hook in eachHook(pauseHooks): hook()
       deferred.add e
     of AppResumeEvent:
       ui.paused = false
@@ -7871,9 +8035,13 @@ var busyPicture*: Bitmap
   ## A picture the busy box shows above its bar while it is set (the file
   ## being opened, as it will look: seen while it loads); nil: none.
 
+var busyBoxDraws*: proc (elapsed: int; cancel: var Rect): bool {.nimcall.}
+  ## (0.99.59, `retroui/widgets`') The busy box as the look draws it; false: this look has none of its own.
+
 proc drawBusyBox(elapsed: int) =
   ## The box: what is being done, an hourglass, a bar going along (or
   ## filling), Cancel; `busyPicture` above them.
+  if busyBoxDraws != nil and busyBoxDraws(elapsed, busyCancelRect): return
   let th = ui.theme
   let pic = busyPicture
   let picH = if pic != nil and pic.w > 0 and pic.h > 0: min(dp(180), ui.h div 3) else: 0
@@ -7949,6 +8117,7 @@ proc busyTickNow() =
   busyPump(boxShown = busyLastDraw > 0 and busyLastDraw >= ui.now)
   let since = t - ui.now
   if since < 250 or ui.paused or not ui.running: return
+  if busyBoxShows == bbNever or (busyBoxShows == bbNamed and busyDepth == 0): return
   if t - busyLastDraw < 90: return
   busyLastDraw = t
   drawBusyBox(since)
@@ -7968,6 +8137,9 @@ type CaptionAlign* = enum
   caLeft       ## at the left, after the control-menu box (and the icon)
 
 var
+  windowIconLater*: tuple[png: string; read: proc (png: string; sizes: openArray[int]): seq[uint32] {.nimcall.}]
+    ## (0.99.59) The app's icon where no window takes one from the program -- Windows' and a Mac's come with the
+    ## program, a phone and a page have none --: made when a title bar shows it (`captionIcon`), not at each start.
   captionIcon* = false
     ## The title bar the app draws (the 3.1 frame's, a phone's) shows the
     ## app's icon (`windowIcon`, `app`'s `icon`) before the title.
@@ -8633,8 +8805,11 @@ proc noteFrame(presented: bool) =
         profAddSpan(name, ms)
   if typeset.facesMadeNow.len > 0:
     # (0.99.36: a font first used in it -- unpacked and read --, named as the kit's)
+    # (0.99.59: taken out first: to name a font may read it again -- let go of meanwhile, a build with none of its own --,
+    # which adds to the list; those are the next frame's)
+    let made = move typeset.facesMadeNow
     if profOn:
-      for (id, us) in typeset.facesMadeNow:
+      for (id, us) in made:
         if us >= 1000:
           if typeset.isSystemFallback(id):
             # (0.99.40: a letter no other font had, its font found among the system's and mapped)
@@ -8643,7 +8818,6 @@ proc noteFrame(presented: bool) =
           else:
             profAddSpan("text: the font " & typeset.fontName(id) & (if typeset.isBold(id): " Bold" else: "") &
                         (if typeset.isItalic(id): " Italic" else: "") & " unpacked and read, first used", us / 1000)
-    typeset.facesMadeNow.setLen(0)
   if profOn:
     # (0.99.7: what went on while it was drawn -- the report counts frames apart by it)
     profState = if ui.mouseDown: fdFinger elif pageMoving(): fdGlide
@@ -8728,8 +8902,8 @@ proc trimAtRest() =
   profiled("rest: the kit's caches let go of"): trimDrawingAtRest(restDeep)
   if restHooks.len > 0 or restLastHooks.len > 0:
     profiled("rest: the app's own (onRest)"):
-      for p in restHooks: p()
-      for p in restLastHooks: p()
+      for p in eachHook(restHooks): p()
+      for p in eachHook(restLastHooks): p()
 
 proc restAway() =
   ## (0.99.51, Qaws': the app paused, its window hidden: what it lets go of at rest let go of there too, each part
@@ -8780,9 +8954,14 @@ type FrameVerdict* = enum
 const RefreshRates = [24, 30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240]
 
 var gapsBuf: seq[float32]   # (0.99.20: the gaps sorted into a kept list -- asked each frame)
+var gapsSortedAt = 0        # (shownGapN when they were)
 
 proc sortGaps() =
-  ## (the frames' gaps sorted into `gapsBuf`, in place: no copy, no sort's room each frame)
+  ## (the frames' gaps sorted into `gapsBuf`, in place: no copy, no sort's room each frame. 0.99.59: with
+  ## every eighth new one -- at each frame it was 35 microseconds, twice and more: 6 % of a busy window's
+  ## work for a number that does not change)
+  if gapsBuf.len >= 24 and shownGapN >= gapsSortedAt and shownGapN - gapsSortedAt < 8: return
+  gapsSortedAt = shownGapN
   let n = min(shownGapN, shownGaps.len)
   gapsBuf.setLen(n)
   for i in 0 ..< n:
@@ -8818,7 +8997,7 @@ proc frameVerdict*(): FrameVerdict =
   sortGaps()
   for g in gapsBuf:
     if g > turn * 1.5: inc long
-  let n = min(shownGapN, shownGaps.len)
+  let n = gapsBuf.len
   if long * 50 <= n: fvSmooth elif long * 4 <= n: fvDropping else: fvSlow
 
 proc firstFrameMs*(): int = firstShownMs
@@ -9002,7 +9181,7 @@ when compileOption("threads"):
           quit(4)
   var smokeWatcher: Thread[void]
   when not defined(retroTiny):       # (no test runs of a tiny program)
-    if smoke.secs > 0: createThread(smokeWatcher, smokeWatch)
+    if smoke.secs > 0: discard startThread(smokeWatcher, smokeWatch)
 
 proc smokeAliveNow() {.inline.} =
   when compileOption("threads"):
@@ -9217,6 +9396,7 @@ proc fingerAhead() =
   ## (`panAxis`, `leadOf`) -- a drag, a stroke on a canvas, a slider have the finger's own place
   ## (`ui.mx`, `ui.my`).
   fingerAheadPx = (0, 0)
+  fingerAheadPart = (0.0, 0.0)
   if touchPredictOn and fingerTimed and ui.fingerDown and ui.mouseDown and not ui.pressed and not ui.released:
     var hz = 0
     when androidApp: hz = int(uirelaysVsyncHz())
@@ -9234,7 +9414,9 @@ proc fingerAhead() =
       if present > now and hz > 0:
         aheadUs = clamp((present - now) div 1000, 1000'i64, 3_000_000'i64 div hz)
     let p = fingerTrail.predict(getMonoTime().ticks div 1000, aheadUs)
-    if p.ok: fingerAheadPx = (int(round(p.x)) - ui.rawMx, int(round(p.y)) - ui.rawMy)
+    if p.ok:
+      fingerAheadPart = (p.x - float(ui.rawMx) - ui.partX, p.y - float(ui.rawMy) - ui.partY)
+      fingerAheadPx = (int(round(fingerAheadPart.x)), int(round(fingerAheadPart.y)))
 
 proc framePacingNow*(on: bool) =
   ## (0.99.27, Android) Frames paced to the display's beat while something moves, on or off from now
@@ -9245,7 +9427,9 @@ proc setTouchPrediction*(on: bool) =
   ## (0.99.26) A view a finger scrolls drawn where the finger will be as the frame shows (on: the
   ## default); off, where the system last said it was. $RETRO_TOUCH_PREDICT=0 too.
   touchPredictOn = on
-  if not on: fingerAheadPx = (0, 0)
+  if not on:
+    fingerAheadPx = (0, 0)
+    fingerAheadPart = (0.0, 0.0)
 
 proc snapPress() =
   ## (a finger's press on none of last frame's controls, but within reach of a small one -- grown
@@ -9629,13 +9813,13 @@ proc frameSetup(main: bool) =
   if main:
     if profOn:
       # (0.99.36: each timed -- one of a millisecond or more named in the frame's set-up)
-      for hook in beginFrameHooks:
+      for hook in eachHook(beginFrameHooks):
         let t0 = getMonoTime()
         hook()
         let ms = float((getMonoTime() - t0).inMicroseconds) / 1000
         if ms >= 1: profAddSpan("frame: set up: " & frameHookName(hook), ms, 2)
     else:
-      for hook in beginFrameHooks: hook()
+      for hook in eachHook(beginFrameHooks): hook()
   # a press for a `fileDragSource` is this frame's or none; a drag of the
   # toolkit's that left the window with files for other programs is the
   # system's from here (`startDrag`'s `files`)
@@ -9662,10 +9846,14 @@ proc frameSetup(main: bool) =
   let y0 = topY - ui.pageY
   ui.contentRight = 0
   clippedDepth = 0
+  scrollDepth = 0
   ui.frames.add LFrame(kind: lkCol, x: left - ui.pageX, y: y0, dy: ui.pageY,
                        w: max(10, ui.w - ui.safe.left - ui.safe.right - 2*Pad - barW),
                        cx: left - ui.pageX, cy: y0, bottom: y0)
-  if ui.pageOn or ui.pageMaxX > 0: pushClip(ui.pageView)
+  if ui.pageOn or ui.pageMaxX > 0:
+    pushClip(ui.pageView)
+    # (0.99.59: between two units while it moves; ended with the page's clip, `resetClip`)
+    discard beginFine(scrollFine(PageIdX, ui.pageX), scrollFine(PageIdY, ui.pageY))
   if ui.fingerDown and ui.mouseDown and not ui.longFired and not ui.panning and
      not ui.dragsActive and ui.dragBy == 0:
     wakeIn(ui.pressAt + 501 - ui.now)
@@ -9767,7 +9955,7 @@ proc beginFrame*(): bool =
     if not endHooksRan:
       endHooksRan = true
       guardAway()                        # (the GPU's start held: the app ends as it should)
-      for hook in endHooks: hook()
+      for hook in eachHook(endHooks): hook()
     return false
   applyIconStyle()
   frameReset()
@@ -10535,8 +10723,9 @@ proc endPage() =
   ui.pageView = view
   var y = ui.pageY
   var x = ui.pageX
-  const pageIdY = Id(0x9a6e5c90'u32)
-  const pageIdX = Id(0x9a6e5c91'u32)
+  const pageIdY = PageIdY
+  const pageIdX = PageIdX
+  let fineWas = (scrollFine(pageIdX, x), scrollFine(pageIdY, y))
   let hiY = if ui.pageOn: ui.pageMax else: 0
   if y > 0 and scrollTopAt >= ui.frameNo - 1: scrollTo(pageIdY, y, 0, hiY)   # (`askScrollTop`)
   if (ui.pageOn or ui.pageMaxX > 0) and ui.inputLayer == LayerBase and ui.popup == 0:
@@ -10598,6 +10787,7 @@ proc endPage() =
     ui.pageY = y
     ui.pageX = x
     ui.redraw = true
+  elif fineWas != (scrollFine(PageIdX, x), scrollFine(PageIdY, y)): ui.redraw = true
 
 proc drawDragGhost() =
   ## What is dragged, at the pointer: a glyph, a label, "+" when it copies.
@@ -10719,7 +10909,7 @@ proc frameFinish(main: bool) =
   ## close asked; `main`: the program's own window)
   if main:
     if coverPending.len > 0: coverReport()
-    for hook in endFrameHooks: hook()
+    for hook in eachHook(endFrameHooks): hook()
     # (0.99.3: each system view over the app's drawing -- its place cut clear at the end of its
     # layer, under what the layers above draw)
     for (l, r) in overNow: holeAtEnd(l, r)
@@ -10928,7 +11118,14 @@ proc frameFinish(main: bool) =
   ui.prevKeyboard = ui.keyboard
   ui.prevKeyboardEnter = ui.keyboardEnter
   ui.prevKeyboardCaps = ui.keyboardCaps
-  if keyboardSees: tellAround()
+  if keyboardSees:
+    let told = tellAround()
+    if forgetIn > 0:
+      if forgetIn > 1 or told: dec forgetIn
+      if forgetIn > 0: ui.redraw = true
+      else:
+        inc keyboardStarts
+        when tellsKeyboard: discard systemCall("input.reset", "")
   ui.prevEditsText = ui.editsText
   ui.prevBottom = ui.bottom
   if (ui.frameNo and 1023) == 0:
@@ -11517,9 +11714,9 @@ proc stopApp*() =
     let code = smokeReport(closed = true)
     if code != 0:
       hangStopping(code)
-      for h in stopAppHooks: h()
+      for h in eachHook(stopAppHooks): h()
       shutdown()
       quit(code)
   hangStopping()
-  for h in stopAppHooks: h()
+  for h in eachHook(stopAppHooks): h()
   shutdown()

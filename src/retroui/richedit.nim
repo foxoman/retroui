@@ -2190,7 +2190,8 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
     drawPara(d, pi, ox, y0 + d.tops[pi], inner, nums[pi], sa, sb, focused, enabled,
              spellOn, typingAt)
     inc pi
-  if placeholder.len > 0 and d.paras.len == 1 and paraLen(d.paras[0]) == 0:
+  if placeholder.len > 0 and d.paras.len == 1 and paraLen(d.paras[0]) == 0 and
+     not (focused and ui.composing.len > 0):         # (0.99.59: a word being composed is there already)
     let l = d.lays[0]
     let tw = textWidth(placeholder)
     let px = if l.rtl or textIsRtl(placeholder): ox + l.textR - tw else: ox + l.textL

@@ -5,6 +5,7 @@
 import std/os
 import retroui
 import retroui/uirelays/drivers/android_driver
+import retroui/mapfile
 
 # The fake Android's relays, in place of the desktop driver's.
 initAndroidDriver()
@@ -25,6 +26,33 @@ proc rates() =
   doAssert of1(6.94, 6.95, 6.93, 6.94, 6.94, 6.95, 6.94, 6.94) == 144
 rates()
 echo "the rates are the screen's"
+
+# (0.99.59: a file of the package's: where it lies when it is stored as it is, copied out once when it is not. The
+# app's folder is there once an activity is)
+var copied {.importc: "mockCopied", nodecl, volatile.}: cint
+var assetsOpen {.importc: "mockAssetsOpen", nodecl, volatile.}: cint
+{.emit: "extern volatile int mockCopied, mockAssetsOpen;".}
+proc assets() =
+  const folder = "/tmp/retro-mock-data/cache/assets"
+  removeDir(folder)
+  createDir(folder)
+  writeFile(folder / "sets_notes.txt.00aa", "an older version's")
+  writeFile(folder / "sets_notes.txt.other.00aa", "another file's")
+  for (name, size, copies) in [("kept.pack", 9000, 0), ("sets/notes.txt", 150000, 1), ("sets/notes.txt", 150000, 1)]:
+    var m = mapAsset(name)
+    doAssert m.ok and m.len == size, name & ": " & m.error
+    for i in 0 ..< m.len: doAssert m[i] == chr(ord('a') + i mod 23), name & " at " & $i
+    m.close()
+    doAssert not m.ok and copied == copies, name & " read out " & $copied & " times"
+  doAssert not fileExists(folder / "sets_notes.txt.00aa") and fileExists(folder / "sets_notes.txt.other.00aa")
+  var e = mapAsset("empty.txt")
+  doAssert e.ok and e.len == 0
+  e.close()
+  doAssert mapAsset("none.txt").error == "none.txt: no such asset"
+  doAssert assetsOpen == 0, "each let go of"
+if copied == 0:
+  assets()
+  echo "the assets are read"
 let viewNow = getEnv("MOCK_VIEW") == "1"
 
 var takesBack {.importc: "mockTakesBack", nodecl, volatile.}: cint

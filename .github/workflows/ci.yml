@@ -48,7 +48,7 @@ jobs:
         # kept right after the tests -- actions/cache kept it only when the
         # whole job passed, and none had for three releases: 0.2% hits)
         id: ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ~/.cache/ccache
           key: ccache-tests-${{ matrix.nim }}-p${{ matrix.part }}-${{ github.sha }}
@@ -118,7 +118,7 @@ jobs:
           ccache -s | head -6
       - name: Keep the C built for the next run (ccache), whatever the tests said
         if: always() && steps.ccache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ~/.cache/ccache
           key: ccache-tests-${{ matrix.nim }}-p${{ matrix.part }}-${{ github.sha }}

@@ -879,7 +879,7 @@ proc outline*(f: PdfFile): seq[PdfOutlineItem] =
       at = o.get("Next")
       if at.kind != pkRef: return
   if top.get("First").kind == pkRef: walk(top.get("First"), 0)
-  items
+  move items
 
 include pdfreadfonts
 include pdfreadpaint

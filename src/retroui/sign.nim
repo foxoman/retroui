@@ -13,6 +13,7 @@
 ## `openssl pkcs12 -in my.pfx -clcerts -nokeys -out cert.pem`.
 
 import std/[strutils, base64, os, sequtils, sysrand]
+import wholefile
 import rsa
 from codec import unbase64
 
@@ -521,6 +522,6 @@ proc devKey*(dir: string; subject = "CN=Retro Nim UI developer"): tuple[key: Rsa
   let k = newRsaKey(2048)
   let c = selfSignedCert(k, subject, 10, codeSigning = true)
   createDir(dir)
-  writeFile(kp, k.pem)
-  writeFile(cp, strOf(c))
+  writeWhole(kp, k.pem)
+  writeWhole(cp, strOf(c))
   (k, c)

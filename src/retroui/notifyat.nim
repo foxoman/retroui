@@ -25,6 +25,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[times, strutils, os, locks]
+import wholefile
 import core, notify, glue, offframe
 import uirelays/services
 when defined(windows): import wintoast
@@ -90,7 +91,7 @@ proc writeNow() =
   offOrNow("system: notifyAt's file", proc () {.gcsafe.} =
     try:
       createDir(path.parentDir)
-      writeFile(path, s)
+      writeWhole(path, s)
     except IOError, OSError: discard)
 
 proc save() =
@@ -150,7 +151,7 @@ proc droidFlush() {.nimcall.} =
   offOrNow("system: notifyAt's file", proc () {.gcsafe.} =
     try:
       createDir(path.parentDir)
-      writeFile(path, s)
+      writeWhole(path, s)
     except IOError, OSError: discard)
 
 proc droidSet(tag: string) =

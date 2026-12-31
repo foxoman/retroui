@@ -405,6 +405,9 @@ proc drawMesh*(dst: var seq[uint32]; dw, dh: int; src: Img; cols, rows: int; pos
   ## `src` drawn over `dst` (`dw` x `dh`) on a grid of (`cols` + 1) x
   ## (`rows` + 1) points: `tex` where each point is in `src` (pixels), `pos`
   ## where it goes. Each cell is two triangles, read between `src`'s pixels.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let pos {.cursor.} = pos
+  let tex {.cursor.} = tex
   let n = (cols + 1) * (rows + 1)
   if pos.len < n or tex.len < n or src.w == 0 or dw == 0: return
   var tris: seq[array[3, int]]

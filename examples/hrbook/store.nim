@@ -6,7 +6,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[json, os, times, tables, strutils, algorithm, sets]
-import retroui/vault
+import retroui/[vault, wholefile]
 import model
 
 type
@@ -43,9 +43,7 @@ proc dataFile*(dir: string): string = dir / DataName
 proc hasData*(dir: string): bool = fileExists(dataFile(dir))
 
 proc writeSafely(path, data: string) =
-  let tmp = path & ".part"
-  writeFile(tmp, data)
-  moveFile(tmp, path)
+  writeWhole(path, data)
 
 proc keepCopy(s: var Store) =
   ## The file as it was, kept as hrbook.data.1 .. .3 (at most every 10
@@ -54,8 +52,8 @@ proc keepCopy(s: var Store) =
   if not fileExists(p) or nowT() - s.lastCopy < 600: return
   for i in countdown(Copies - 1, 1):
     let a = p & "." & $i
-    if fileExists(a): copyFile(a, p & "." & $(i + 1))
-  copyFile(p, p & ".1")
+    if fileExists(a): copyFully(a, p & "." & $(i + 1))
+  copyFully(p, p & ".1")
   s.lastCopy = nowT()
 
 proc save*(s: var Store; b: var Book) =

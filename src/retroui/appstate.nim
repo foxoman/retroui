@@ -23,6 +23,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[tables, os, exitprocs]
+import wholefile
 import uirelays/services
 import core, nif
 
@@ -59,8 +60,7 @@ proc writeStates*() =
     try:
       createDir(stateDir())
       let p = statePath(name)
-      writeFile(p & ".new", t)
-      moveFile(p & ".new", p)
+      writeWhole(p, t, sync = false)
       written[name] = t
     except CatchableError: discard
 

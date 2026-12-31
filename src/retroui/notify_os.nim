@@ -2,10 +2,12 @@
 # documentation)
 
 import std/[os, strutils, locks, typedthreads, times]
+import threadstart
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/target   # (androidApp: an APK, not a program in Termux -- iOS too: 0.99.15)
+when not defined(windows) and not defined(macosx): import uirelays/there
 when not defined(ios):
   import std/tables
   when androidApp:
@@ -267,9 +269,7 @@ when not defined(windows) and not defined(ios):
 
   proc submit(j: sink Job) =
     initQueue()
-    if not workerMade:
-      workerMade = true
-      createThread(worker, work)
+    if not workerMade: workerMade = startThread(worker, work)   # (none now: with the next one)
     withLock lock:
       inc pending
       jobs.add j
@@ -290,7 +290,7 @@ when not defined(windows) and not defined(ios):
         (inTermux() and findExe("termux-notification").len > 0) or
           (findExe("gdbus").len > 0 or findExe("notify-send").len > 0) and
           (getEnv("DBUS_SESSION_BUS_ADDRESS").len > 0 or
-           (getEnv("XDG_RUNTIME_DIR").len > 0 and fileExists(getEnv("XDG_RUNTIME_DIR") / "bus")))
+           (getEnv("XDG_RUNTIME_DIR").len > 0 and isThere(getEnv("XDG_RUNTIME_DIR") / "bus")))
     routeOk
 
 # ---- Linux, BSD: buttons, through the kit's own D-Bus connection (0.99.8) ----------------------------------
@@ -644,9 +644,8 @@ when defined(windows):
       h = trayWnd
     if not workerMade:
       # (the thread's window takes what waits once it is made)
-      workerMade = true
-      addExitProc(trayCleanup)
-      createThread(worker, trayLoop)
+      workerMade = startThread(worker, trayLoop)     # (none now: with the next one)
+      if workerMade: addExitProc(trayCleanup)
     elif h != nil:
       discard PostMessageW(h, WmJobs, 0, 0)
 

@@ -147,7 +147,7 @@ proc keepSaved() =
   for t in saved: a.add %*{"id": t.id, "uri": t.uri, "title": t.title, "artist": t.artist, "cover": t.cover}
   try:
     createDir(dataDir(AppKey))
-    writeFile(savedPath(), $a)
+    writeWhole(savedPath(), $a)
   except CatchableError: discard
 
 # ---- requests ------------------------------------------------------------------------------------

@@ -14,6 +14,7 @@
 ##   useThumbCache(thumbCacheFolder("Retro Files"), 96 * 1024 * 1024)
 
 import std/[os, times, strutils, algorithm, locks]
+import wholefile
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import gfx, imaging, jpeg
 when androidApp or defined(ios):
@@ -173,9 +174,7 @@ proc keepThumb*(path: string; side: int; b: Bitmap) =
     let data = if opaque: encodeJpeg(b, 84, chroma420 = true) else: encodePng(b, level = 2)
     let f = base & (if opaque: ".jpg" else: ".png")
     createDir(f.parentDir)
-    let tmp = f & ".part" & $getThreadId()
-    writeFile(tmp, data)
-    moveFile(tmp, f)                        # (whole, or not at all)
+    writeWhole(f, data, sync = false)       # (whole, or not at all)
     var trim = false
     var target = 0'i64
     withLock lock:

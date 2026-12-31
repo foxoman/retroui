@@ -100,13 +100,12 @@ what it needs (see "What the app declares").
 | Call | Linux, BSD | Windows | macOS | Android app | iOS | Web page |
 |---|---|---|---|---|---|---|
 | `notify`, `clearNotification` | ✓ D-Bus (GNOME, KDE, dunst...) | ✓ a toast | ✓ Notification Center | ✓ *permission* | ✓ *asks* | ✓ *asks* |
-| a notification's buttons (`notificationActions`) | ✓ D-Bus, while the app runs (0.99.8) | – | – | ✓ | – | – |
 | `homeWidget` | – | – | – | ✓ *`--widget`* | – | – |
 | `installApk` | – | – | – | ✓ *permission* | – | – |
 | `setBadge` | ✓ the dock (KDE, Dash to Dock, Plank) | ✓ *0.99.47: a red count on the taskbar button* | ✓ the Dock | ✓ launchers | ✓ the icon | ✓ installed app |
-| `iconProgress` *(0.99.47)* | ✓ the dock (KDE, Dash to Dock, Plank) | ✓ the taskbar button | ✓ the Dock ("42%") | – *`notify`'s `progress`* | – | – |
+| `iconProgress` *(0.99.47)* | ✓ the dock (KDE, Dash to Dock, Plank) | ✓ the taskbar button | ✓ the Dock ("42%") | – *`notify`'s `progress`* | – | ✓ *0.99.59: a ring on the tab's icon* |
 | `systemHas`, `systemAllowed`, `askSystem` *(0.99.47)* | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `share` (text, link, files) | – | ✓ share sheet *(10, 11)* | ✓ share menu | ✓ share sheet | ✓ share sheet | ✓ Web Share *(not Firefox desktop)* |
+| `share` (text, link, files) | ✓ *0.99.59: the kit's own sheet* | ✓ share sheet *(10, 11)*, else the kit's own | ✓ share menu | ✓ share sheet *(0.99.59: several files, the words beside them)* | ✓ share sheet | ✓ Web Share; *0.99.59: the kit's own sheet in Firefox* |
 | `haptic` | – | – | ✓ trackpads | ✓ | ✓ | ✓ phones |
 | `vibrate` | – | – | – | ✓ *permission* | ✓ | ✓ phones |
 | `location` | ✓ GeoClue *(Termux: ✓)* | ✓ the location service | ✓ *Info.plist* | ✓ *permission* | ✓ *Info.plist* | ✓ *https, asks* |
@@ -126,7 +125,7 @@ what it needs (see "What the app declares").
 | `beepSystem` | ✓ X11 bell | ✓ | ✓ | ✓ | ✓ | ✓ a tone |
 | `openSettings` | ✓ | ✓ | ✓ | ✓ | ✓ | – |
 | camera, microphone (`retroui/capture`) | ✓ V4L2, PulseAudio | ✓ Media Foundation | ✓ AVFoundation | ✓ *permission* | ✓ *Info.plist* | ✓ *https, asks* |
-| the camera's zoom, flash, focus, exposure; full-size photos (`cameraCaps`) | – | – | ✓ *0.99.11: the torch, focus* | ✓ Camera2 | ✓ *0.99.11: no photo's size* | – |
+| the camera's zoom, flash, focus, exposure; full-size photos (`cameraCaps`) | ✓ *0.99.59: a webcam's zoom, exposure, lamp* | ✓ *0.99.59: a webcam's zoom, exposure* | ✓ *0.99.11: the torch, focus* | ✓ Camera2 | ✓ *0.99.11: no photo's size* | ✓ *0.99.59: Chrome, Edge* |
 | media keys (`retroui/mediasession`) | ✓ MPRIS | ✓ SMTC | ✓ Now Playing | ✓ MediaSession | ✓ | ✓ Media Session |
 | a sound playing on in the background (`audioView`) | ✓ | ✓ | ✓ | ✓ *a foreground service* | ✓ *UIBackgroundModes* | ✓ while the tab is open |
 | an icon in the tray (`retroui/tray`) | ✓ StatusNotifierItem *(KDE, XFCE, Cinnamon; GNOME with AppIndicator)* | ✓ the notification area | ✓ the menu bar | – | – | – |
@@ -140,10 +139,10 @@ what it needs (see "What the app declares").
 | a command as the administrator (`retroui/admin`) | ✓ polkit's pkexec | ✓ UAC | ✓ the password dialog | – | – | – |
 | pictures on the clipboard (`copyPicture`, `pastePicture`) | ✓ X11, Wayland, GTK 4 | ✓ DIB and PNG | ✓ PNG, TIFF | ✓ *0.99.11: PNG* | ✓ *0.99.11: PNG* | ✓ copy; *0.99.11:* paste *(a picture pasted into the page)* |
 | shortcuts of the whole desktop (`globalHotkey`) | ✓ X11; Wayland *0.99.11: the shortcuts portal* | ✓ | ✓ | – | – | – |
-| notifications at a time with the app closed (`notifyAt`) | ✓ *0.99.11: a systemd timer, notify-send* | ✓ *0.99.11: toasts' schedule* | ✓ *0.99.11: the notification center, or launchd* | ✓ the alarm clock | ✓ *0.99.11* | – |
-| notifications' buttons (`notify(actions)`) | ✓ | ✓ *0.99.11: toasts; 0.99.12: with the app closed too, started for them* | ✓ *0.99.11: an app in a bundle; 0.99.12: a bare program through a helper bundle* | ✓ | ✓ *0.99.11* | – |
+| notifications at a time with the app closed (`notifyAt`) | ✓ *0.99.11: a systemd timer, notify-send* | ✓ *0.99.11: toasts' schedule* | ✓ *0.99.11: the notification center, or launchd* | ✓ the alarm clock | ✓ *0.99.11* | – *while the page is open* |
+| notifications' buttons (`notify(actions)`) | ✓ | ✓ *0.99.11: toasts; 0.99.12: with the app closed too, started for them* | ✓ *0.99.11: an app in a bundle; 0.99.12: a bare program through a helper bundle* | ✓ | ✓ *0.99.11* | ✓ *0.99.59: through the page's service worker, the page opened for one when it was closed; Chrome, Edge* |
 | other apps' media sessions (`mediaSessions`) | ✓ MPRIS | ✓ *0.99.11* | – | ✓ *Notification access* | – | – |
-| time zones (`retroui/timezones`) | ✓ zoneinfo | ✓ *0.99.11: ICU* | ✓ zoneinfo | ✓ | ✓ zoneinfo | – |
+| time zones (`retroui/timezones`) | ✓ zoneinfo | ✓ *0.99.11: ICU* | ✓ zoneinfo | ✓ | ✓ zoneinfo | ✓ *0.99.59: the browser's own* |
 | a video drawn as the kit's picture (`drawVideoTexture`) | ✓ *0.99.11: GStreamer; 0.99.22: VA-API's dma-bufs through EGL, `setDmabufVideo`* | ✓ *0.99.11: Media Foundation* | ✓ *0.99.11: AVFoundation* | ✓ *the GPU's texture; 0.99.12: Vulkan's, `setVulkanVideo`* | ✓ *0.99.11* | ✓ *0.99.11* |
 | a folder watched (`watchFolder`) | ✓ | ✓ | ✓ | ✓ the app's files | ✓ the app's files | – |
 | installed for the user alone (`retroui/install`) | ✓ ~/.local | ✓ %LOCALAPPDATA%, Start menu, Settings | ✓ ~/Applications | – | – | – |
@@ -418,8 +417,7 @@ if not share(text = "The report", files = ["/home/me/report.pdf"], title = "Repo
   revealFile("/home/me/report.pdf")   # no share sheet: show it in the file manager
 ```
 
-The other way, the app in the other apps' share sheets (Android: the APK
-made with `retroapk --share-target:text/plain,image/*`):
+The other way, the app in the other apps' share sheets:
 
 ```nim
 let came = sharedIn()                 # each frame: what came since, taken
@@ -429,11 +427,20 @@ for k, f in came.files:
   adoptSystemFile(f, came.origins[k]) # "Open with" that allows it: changes written back
 ```
 
-`retroapk --opens:TYPES` puts the app in a file manager's "Open with" for
-those kinds (`application/octet-stream` for files the system has no kind
-for, as IDML often is); the file comes through `sharedIn` the same way.
+The app says what it takes as it is packaged: `--share-target:TYPES` for words, links and files, `--opens:TYPES` for a file
+manager's "Open with". TYPES are MIME types (`application/pdf`), families of them (`image/*`), `application/octet-stream` for
+files the system has no kind for (as IDML often is), and, but for `retroapk`, endings of the app's own (`.rnote`, 0.99.59).
 
-A desktop app gets files on its command line instead (`appArguments`).
+| | in the share sheet | "Open with" | what came |
+|---|---|---|---|
+| Android | ✓ `retroapk --share-target` | ✓ `retroapk --opens` | `sharedIn` |
+| iOS | files ("Open in ..."), `retroios --opens` *0.99.59* | ✓ the same | `sharedIn` |
+| Web page | ✓ `retrokit web --share-target` *0.99.59: installed, Chrome on Android, Edge* | ✓ `--opens` *0.99.59: installed, Chrome, Edge* | `sharedIn` |
+| Linux | – | ✓ `retrokit linux --opens` *0.99.59*, `registerFileTypes` | `openedFiles` |
+| Windows | – | ✓ `retrokit msix --opens` *0.99.59*, `registerFileTypes` | `openedFiles` |
+| macOS | – | ✓ `retrokit mac --opens` *0.99.59* | `openedFiles` |
+
+(`openedFiles` is `retroui/shell`'s: the files a desktop app was started with, and the Finder's while it runs.)
 
 ## A tap felt, a buzz
 
@@ -501,7 +508,7 @@ app "Shop", 420, 300:
   of laOk: showCards = true              # (each frame until it is asked again)
   of laUnavailable: askPin = true        # no screen lock here: the app's own PIN
   else: discard
-  let m = motion()                       # startMotion() once; m.ok false on desktops
+  let m = motion()                       # startMotion() once; m.ok false where there is no such sensor
   if shaken(): undoAsked = true
   if button("Picture in &Picture") and not pictureInPicture(): toast("Not on this device")
 ```
@@ -511,15 +518,25 @@ and `pipChanged()` whether it went in or came out since it was last asked. Ask t
 on Android (0.99.18) the answer is kept until Android says the small window came or went, so
 neither is a call into Java in the frame (each was 0.7 to 2.7 ms of a player's frames).
 
-| | Linux | Windows | macOS | Android | iOS |
-|---|---|---|---|---|---|
-| `takeLink` | ✓ (`registerLinks`) | ✓ (`registerLinks`) | ✓ (`RETRO_LINKS`) | ✓ (`--links`) | ✓ (`--links`) |
-| `singleInstance`, `bringForward` | ✓ (X11; Wayland with the launcher's token: `activateApp`) | ✓ | ✓ | – (one copy always) | – |
-| `askUnlock` | – | ✓ (0.99.11: Windows Hello) | ✓ (Touch ID, the password) | ✓ (the biometric sheet from Android 9, the screen lock before) | ✓ (Face ID, Touch ID, the code) |
-| `motion`, `shaken` | – | – | – | ✓ | ✓ |
-| `pictureInPicture` | ✓ (0.99.11: X11, the window small in a corner; back exactly where it was, 0.99.12) | ✓ (0.99.11) | ✓ (0.99.11) | ✓ (Android 7+) | ✓ (0.99.12: iOS 15+, the app's frames in the system's small window) |
-| `dragToApps`, `droppedFromApps` | ✓ (0.99.11: `dragToApps`, files) | ✓ (0.99.11: `dragToApps`, files) | ✓ (0.99.11: `dragToApps`, files) | ✓ (Android 7+) | ✓ (0.99.12: the system's long press lifts what `dragToApps` offers) |
-| `storeStart`, `storeBuy` | – | – | – | ✓ (Play Billing) | ✓ (StoreKit) |
+| | Linux | Windows | macOS | Android | iOS | Web page |
+|---|---|---|---|---|---|---|
+| `takeLink` | ✓ (`registerLinks`) | ✓ (`registerLinks`) | ✓ (`RETRO_LINKS`) | ✓ (`--links`) | ✓ (`--links`) | – (its address: `pageLink`) |
+| `singleInstance`, `bringForward` | ✓ (X11; Wayland with the launcher's token: `activateApp`) | ✓ | ✓ | – (one copy always) | – | – |
+| `askUnlock` | ✓ (0.99.59: the desktop's own window, polkit; an app from its package) | ✓ (0.99.11: Windows Hello) | ✓ (Touch ID, the password) | ✓ (the biometric sheet from Android 9, the screen lock before) | ✓ (Face ID, Touch ID, the code) | ✓ (0.99.59: the device's own, by a passkey; https) |
+| `motion`, `shaken` | ✓ (0.99.59: a tablet's or laptop's accelerometer) | ✓ (0.99.59: the same) | – (Macs have none an app may read) | ✓ | ✓ | ✓ (0.99.59: a phone's; iOS asks) |
+| `pictureInPicture` | ✓ (0.99.11: X11, the window small in a corner; back exactly where it was, 0.99.12) | ✓ (0.99.11) | ✓ (0.99.11) | ✓ (Android 7+) | ✓ (0.99.12: iOS 15+, the app's frames in the system's small window) | ✓ (0.99.59: Chrome, Edge, Safari: its frames in the browser's small window) |
+| `dragToApps`, `droppedFromApps` | ✓ (0.99.11: `dragToApps`, files) | ✓ (0.99.11: `dragToApps`, files) | ✓ (0.99.11: `dragToApps`, files) | ✓ (Android 7+) | ✓ (0.99.12: the system's long press lifts what `dragToApps` offers) | files dropped on the page |
+| `storeStart`, `storeBuy` | – | – | – | ✓ (Play Billing) | ✓ (StoreKit) | – |
+
+**Who is there, on Linux** (0.99.59): `askUnlock` asks polkit, the part of a desktop that
+asks for the user's password or fingerprint, in its own window: the app never sees either, only
+the answer. polkit asks for an action it knows, so it works for an app installed by its package:
+`retrokit linux` puts the action (`org.retroui.<program>.unlock`, asked every time) in the .deb,
+the .rpm and the PKGBUILD of a program that calls `askUnlock`, by itself. A program run without
+its package, or a session with no such window, says so (`canUnlock` false, `laUnavailable`):
+offer the app's own password there. In a page the browser asks for the device's unlock over a
+passkey of the page's, made the first time: over https, and from a click. It guards what is on
+the screen; what must be secret from the browser's owner is not in a page.
 
 **Frames, heat and memory** (0.97): the kit asks for each of its own frames when the display
 has one while something moves -- Android's Choreographer, with 120 Hz asked for then and the
@@ -751,7 +768,7 @@ is a JPEG at the sensor's whole size, two fingers on the view zoom and a
 tap focuses there; the app sets the rest:
 
 ```nim
-let caps = cameraCaps()                       # what this camera has (all 0 elsewhere)
+let caps = cameraCaps()                       # what this camera has (zoomMax 1, false: none)
 if caps.zoomMax > 1: cameraZoom("", 2.0)      # under 1: the wide lens, where there is one
 if caps.flash: cameraFlash("", cflAuto)       # cflOff, cflAuto, cflOn, cflTorch
 cameraExposure("", -0.7)                      # EV, in caps.exposureMin .. exposureMax
@@ -1001,7 +1018,7 @@ if screenLocked() or not screenOn(): return   # nobody sees it now
 | `volume`, `setVolume` | ✓ music | ✓ read only | ✓ | ✓ the speakers | ✓ PipeWire, PulseAudio |
 | `nfcState` | ✓ | ✓ can read | – | – | – |
 | `bluetoothState` | ✓ | ✓ once allowed | ✓ | ✓ a radio | ✓ rfkill |
-| `startSensor`, `sensor` | ✓ | ✓ pressure, steps, compass, nearness | – | – | – |
+| `startSensor`, `sensor` | ✓ | ✓ pressure, steps, compass, nearness | – | ✓ light, pressure, compass (0.99.59) | ✓ light, nearness, pressure, temperature, compass (0.99.59) |
 | `screenOn`, `screenLocked` | ✓ | ✓ | ✓ | ✓ | ✓ logind |
 | `powerSaving` | ✓ | ✓ | ✓ | ✓ battery saver | ✓ power-profiles |
 
@@ -1024,7 +1041,7 @@ if powerChanged() and onBattery(): toast("On its battery now")
 
 | | Linux | Windows | macOS |
 |---|---|---|---|
-| `registerFileTypes` | ✓ a desktop entry, xdg-mime | ✓ the user's classes | – (the bundle's Info.plist) |
+| `registerFileTypes` | ✓ a desktop entry, xdg-mime | ✓ the user's classes | – (`retrokit mac --opens`, 0.99.59) |
 | `openedFiles` | ✓ | ✓ | ✓ the Finder's too |
 | `addRecentFile`, `recentFiles` | ✓ recently-used.xbel | ✓ Recent items | ✓ Open Recent |
 | `setDockMenu`, `dockMenuPicked` | ✓ the launcher's actions | ✓ the jump list's tasks | ✓ the Dock's menu |

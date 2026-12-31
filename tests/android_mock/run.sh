@@ -46,6 +46,7 @@ export XDG_CACHE_HOME="$work/cache-home"
 RETRO_GPU=0 "$work/app" 2>&1 | tee "$work/out.txt"
 grep -q "android mock tests passed" "$work/out.txt"
 grep -q "the rates are the screen's" "$work/out.txt"
+grep -q "the assets are read" "$work/out.txt"
 # (0.99.51) a view laid under the picture: remembered, and the next run's window see-through from its first image
 if find "$XDG_CACHE_HOME" -name views-under | grep -q .; then echo "FAIL: no view was laid, and one is remembered"; exit 1; fi
 MOCK_VIEW=1 RETRO_GPU=0 "$work/app" > "$work/view.txt" 2>&1

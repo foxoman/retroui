@@ -19,7 +19,7 @@
 ## local machine), then open the .msix or run `Add-AppxPackage`.
 
 import std/[strutils, base64]
-import rsa, sign, codec, appicon, imaging
+import rsa, sign, codec, appicon, imaging, opentypes
 
 type
   MsixApp* = object
@@ -36,6 +36,7 @@ type
     minWindows*: string      ## lowest Windows: 10.0.17763.0 (default, 1809)
     files*: seq[(string, string)]  ## the program and every file it needs: (path, bytes)
     capabilities*: seq[string]     ## more: internetClient, webcam, microphone...
+    opens*: seq[OpenKind]    ## (0.99.59) the kinds of file it opens (`openKinds`)
 
   MsixError* = object of CatchableError
 
@@ -71,6 +72,8 @@ proc manifestOf*(a: MsixApp): string =
   for c in a.capabilities:
     if c != "runFullTrust": caps = "    <Capability Name=\"" & xmlEsc(c) & "\"/>\n" & caps
   let desc = if a.description.len > 0: a.description else: a.displayName
+  var ext = a.opens.msixAssociation(a.name)
+  if ext.len > 0: ext = "      <Extensions>" & ext & "</Extensions>\n"
   """<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -92,14 +95,14 @@ proc manifestOf*(a: MsixApp): string =
     <Application Id="App" Executable="$8" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="$5" Description="$9" BackgroundColor="$10"
         Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png"/>
-    </Application>
+$12    </Application>
   </Applications>
   <Capabilities>
 $11  </Capabilities>
 </Package>
 """ % [xmlEsc(a.name), xmlEsc(a.publisher), a.version, arch, xmlEsc(a.displayName),
        xmlEsc(a.publisherName), minWin, xmlEsc(winPath(a.exe)), xmlEsc(desc),
-       (if a.background.len > 0: a.background else: "transparent"), caps]
+       (if a.background.len > 0: a.background else: "transparent"), caps, ext]
 
 proc check(a: MsixApp) =
   if a.name.len < 3 or a.name.len > 50: bad("the name must be 3 to 50 letters (Company.App)")

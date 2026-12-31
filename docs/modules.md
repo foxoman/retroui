@@ -68,6 +68,8 @@ Each module's own page, with every name in it, is in
 | `flows`, `flowkit` | steps that wait -- a question, a file, a job -- written one after another |
 | `signals` | values worked out again when what they read changes |
 | `background` •, `offframe`, `busy` •, `parallel` | worker threads by hand; calls into the system off the frame; all the cores |
+| `opentypes` | the kinds of file an app opens, as each system's packages say it (`--opens`) |
+| `threadstart` | a thread started, or an answer that the system gives none (`startThread`): never an app that ends for it |
 | `downloads`, `fetch` | downloads that go on after the app is closed; one file |
 
 ## What the app remembers
@@ -87,9 +89,9 @@ Each module's own page, with every name in it, is in
 | Module | What is in it |
 |---|---|
 | `systemall` | all of the below that apps use most, in one import ([system.md](system.md)) |
-| `system`, `notify`, `notifyat` | notifications, sharing, the place, speech, the device |
+| `system`, `notify`, `notifyat`, `sharesheet` | notifications, sharing -- the kit's own sheet where the system has none --, the place, speech, the device |
 | `allow`, `personal` | what the user allows; their contacts, calendar, photos |
-| `device`, `hardware` | links, one copy, unlocking, motion, purchases; the torch, brightness, volume, sensors |
+| `device`, `hardware` | links, one copy, unlocking, motion, purchases; the torch, brightness, volume, sensors (`iio`: Linux's, from the kernel) |
 | `tray`, `shell`, `macmenu` • | the tray's icon; file types, recent files, the Dock; a Mac's menu bar |
 | `service`, `bgcheck` | work that goes on with the app away; a check now and then, the app closed |
 | `ime` | an app that is a keyboard (Android) |
@@ -109,7 +111,8 @@ Each module's own page, with every name in it, is in
 | `docfs` •, `systemfiles` • | other apps' documents (Android); the system's own picker |
 | `zip` •, `tar`, `lzma` | archives |
 | `xlsx`, `datamerge` | Excel workbooks; a document for each row of a table |
-| `mapfile`, `textfile` • | big files read where they lie |
+| `mapfile`, `textfile` • | big files read where they lie, and the files an app brings with it (`mapAsset`) |
+| `wholefile` | a file written whole or not at all, copies and moves that say when a disk is full (`writeWhole`, `moveFully`) |
 | `digest` | checksums |
 
 ## The network, the web, mail

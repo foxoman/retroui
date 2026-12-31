@@ -21,7 +21,7 @@
 import std/[os, strutils, json, times, tables, sets, algorithm, sequtils, unicode, hashes, math, atomics]
 import retroui, retroui/[db, http, oauth, secrets, mime, richedit, spell, pdfview, mailimport, notify,
                      bgcheck]
-import retroui/[mailsetup, netconn, mailauth, mailsafety, domains, aiconnect, aichat, assistant, modelstore, jobs, meaning]
+import retroui/[mailsetup, netconn, mailauth, mailsafety, domains, aiconnect, aichat, assistant, modelstore, jobs, meaning, threadstart]
 import mail/[store, api, sync, graph, gmail, appids, rules, forward, importer, calendar, imapsync, othersync]
 import mail/assist as mailAssist
 
@@ -261,6 +261,7 @@ proc mainWindow() =
 
 var started = false
 var mailOpen = false       ## (the store opened and the threads going: once the keyring answered)
+var mailStuck = ""         ## (why it could not be opened, "" while nothing stands in the way)
 var fetchIn, fetchOut: Channel[string]
 
 var panesMoved = false
@@ -311,11 +312,11 @@ proc startup() =
   if plainKept: keyDone.store(true)
   else:
     keyAskedAt = ui.now
-    createThread(keyThread, keyMain, storeEncrypt)
+    if not startThread(keyThread, keyMain, storeEncrypt): keyMain(storeEncrypt)
 
 proc openMail() =
-  ## (the keyring has answered: the store opened, the threads started)
-  mailOpen = true
+  ## (the keyring has answered: the store opened, the threads started; raises what stands in the way --
+  ## no room left on the disk --, asked again by the user's Try Again)
   # the store encrypted (or not) as Options say, before anything opens it;
   # one whose key is gone set aside, and the mail downloaded again
   try: secureStore(storeEncrypt)
@@ -324,6 +325,9 @@ proc openMail() =
                 (if storeEncrypt: "encrypted" else: "decrypted") & " (" & e.msg & "); it is kept as it was."
   store0 = try: openStore()
            except DbError as e:
+             # (only a store that is broken, or of another key, is set aside: not one that cannot be
+             # opened now -- the disk full, a folder closed to the app)
+             if (e.code and 0xFF) notin [11, 26]: raise
              let p = mailDir() / "mail.db"
              let aside = p & ".unreadable-" & now().format("yyyyMMdd-HHmmss")
              for ext in ["", "-wal", "-shm"]:
@@ -331,16 +335,19 @@ proc openMail() =
              storeNote = "The mail kept on this device could not be opened (" & e.msg & "). It was set " &
                          "aside, and your accounts need adding again; their mail is downloaded again."
              openStore()
-  link.cmds.open()
-  link.events.open()
-  link.dbPath = mailDir() / "mail.db"
-  createThread(syncThread, syncMain, addr link)
+  if fetchLink == nil:
+    link.cmds.open()
+    link.events.open()
+    link.dbPath = mailDir() / "mail.db"
+    fetchIn.open()
+    fetchOut.open()
+    fetchLink = addr fetchIn
+    fetchDone = addr fetchOut
+  if not syncThread.running and not startThread(syncThread, syncMain, addr link) or
+     not startThread(fetchThread, fetchMain, (addr fetchIn, addr fetchOut)):
+    store0.close()
+    raise newException(IOError, "the system gives no thread now")
   link.cmds.send(SyncCmd(kind: scSettings, count: prefInt("interval", 1)))
-  fetchIn.open()
-  fetchOut.open()
-  fetchLink = addr fetchIn
-  fetchDone = addr fetchOut
-  createThread(fetchThread, fetchMain, (addr fetchIn, addr fetchOut))
   if store0.signatures().len == 0:
     discard store0.saveSignature(0, "Simple", "<p>--<br>Sent with Retro Mail</p>")
   reload()
@@ -463,8 +470,17 @@ proc mailFrame() =
 when not declared(mailUnderTest):   # (tests/test_mailassist.nim takes the app's procs, not its window)
   app appName, 1280, 800:
     if not started: startup()
-    if not mailOpen and keyDone.load: openMail()
+    if not mailOpen and keyDone.load and mailStuck.len == 0:
+      try:
+        openMail()
+        mailOpen = true
+      except CatchableError as e: mailStuck = e.msg.splitLines[0]
     if mailOpen: mailFrame()
+    elif mailStuck.len > 0:
+      emptyState(pxMail, "The mail on this device cannot be opened now", h = max(dp(120), fillH() - dp(60)),
+                 detail = mailStuck)
+      centered:
+        if button("Try Again", pxRefresh, isDefault = true): mailStuck = ""
     else: keyringWait()
 
   if mailOpen:

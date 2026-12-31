@@ -35,5 +35,22 @@ check e.ok and e.len == 0 and countIn(e.bytes, 'x') == 0, "an empty file: ok, no
 e.close()
 let none = mapFile(dir / "missing")
 check not none.ok and none.error.len > 0, "no such file: why"
+# a file the app brings with it (0.99.59)
+let was = getCurrentDir()
+createDir(dir / "assets" / "sets")
+writeFile(dir / "assets" / "sets" / "one.pack", "12345")
+setCurrentDir(dir)
+check assetFile("sets/one.pack") == "assets" / "sets/one.pack", "an asset, in the folder the app is written in"
+var a = mapAsset("sets/one.pack")
+check a.ok and a.text(1 .. 3) == "234", "mapped"
+a.close()
+a.close()
+check not a.ok, "let go, twice harmless"
+setCurrentDir(was)
+let nothing = mapAsset("sets/none.pack")
+check not nothing.ok and nothing.error == "sets/none.pack: no such asset", "none: said"
+writeFile(getAppDir() / "retro-mapfile-beside.txt", "x")
+check assetFile("retro-mapfile-beside.txt") == getAppDir() / "retro-mapfile-beside.txt", "beside the program"
+removeFile(getAppDir() / "retro-mapfile-beside.txt")
 removeDir(dir)
 echo "mapfile: ", passed, " checks passed"

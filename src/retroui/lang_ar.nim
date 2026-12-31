@@ -630,6 +630,9 @@ const toolkitArabic* = [
   ("This page is on the web", "هذه الصفحة على الويب"),
   ("It opens in your browser. (Inside the app on Android.)", "تُفتح في متصفحك. (داخل التطبيق على Android.)"),
   ("Open in your browser", "فتح في المتصفح"),
+  ("Open With Another App", "فتح بتطبيق آخر"),
+  ("Show in Folder", "إظهار في المجلد"),
+  ("The mail app did not open.", "لم يُفتح تطبيق البريد."),
   # src/retroui/mapview.nim
   ("Zoom in (+)", "تكبير (+)"),
   ("Zoom out (-)", "تصغير (-)"),

@@ -18,6 +18,7 @@
 ## ```
 
 import std/[os, times, strutils, algorithm, monotimes, hashes]
+import threadstart
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import gfx, icons, business, zip, tar, docfs, core, digest, busy
 import std/tables
@@ -387,7 +388,7 @@ proc writeTagList() =
     s.add names.join(",") & "\t" & p & "\n"
   try:
     createDir(tagListPath().parentDir)
-    writeFile(tagListPath(), s)
+    writeWhole(tagListPath(), s)
   except CatchableError: discard
 
 proc listedTags*(path: string): set[FileTag] =
@@ -1045,8 +1046,7 @@ proc moveToTrash*(path: string): string =
         writeFile(trash / "info" / name & ".trashinfo",
                   "[Trash Info]\nPath=" & encodePath(absolutePath(path)) &
                   "\nDeletionDate=" & now().format("yyyy-MM-dd'T'HH:mm:ss") & "\n")
-      if dirExists(path) and not symlinkExists(path): moveDir(path, trash / "files" / name)
-      else: moveFile(path, trash / "files" / name)
+      moveFully(path, trash / "files" / name)
       ""
     except CatchableError as e:
       "Cannot move " & path.extractFilename & " to the trash: " & e.msg
@@ -1116,7 +1116,7 @@ proc restore*(it: TrashItem): string =
     let dir = it.original.parentDir
     if not dirExists(dir): createDir(dir)
     let target = dir / uniqueName(dir, it.original.extractFilename)
-    if it.isDir: moveDir(it.path, target) else: moveFile(it.path, target)
+    moveFully(it.path, target)
     if fileExists(it.info): removeFile(it.info)
     ""
   except CatchableError as e:
@@ -1453,6 +1453,7 @@ proc copyChunks(j: FileJob; s: Step; deadline: MonoTime): bool =
     if j.verify and n > 0: j.copying.sum.update(cast[ptr UncheckedArray[byte]](addr buf[0]), n)
     j.doneBytes += n
     if n < buf.len:
+      flushFully(j.copying.g)                 # (the last words too: a full disk says it here)
       j.closeCopy(false)
       try:
         setLastModificationTime(s.dst, getLastModificationTime(s.src))
@@ -1494,7 +1495,10 @@ when compileOption("threads") and not defined(wasm):
           if n > 0 and g.writeBuffer(addr buf[0], n) != n:
             raise newException(IOError, "the disk is full")
           if n < buf.len: break
-      finally: g.close()
+      except CatchableError:
+        g.close()
+        raise
+      closeFully(g)
     finally: f.close()
     try:
       setLastModificationTime(dst, getLastModificationTime(src))
@@ -1569,7 +1573,10 @@ proc startBatch(j: FileJob): bool =
         inc n
     b.n = n
     b.workers = clamp(countProcessors(), 2, 8)
-    for w in 0 ..< b.workers: createThread(b.ths[w], smallWork, b)
+    var started = 0
+    while started < b.workers and startThread(b.ths[started], smallWork, b): inc started
+    b.workers = started
+    if started == 0: smallWork(b)                # (0.99.59: no thread to be had: here, now)
     j.batch = b
     j.batchAt = j.at
     j.batchEnd = k
@@ -1630,7 +1637,7 @@ proc startJournal(j: FileJob) =
   try:
     createDir(journalDir())
     j.journalPath = journalDir() / ($getTime().toUnix & "-" & $(cast[uint](j) mod 1_000_000) & ".job")
-    writeFile(j.journalPath, s)
+    writeWhole(j.journalPath, s)
   except CatchableError: j.journalPath = ""
 
 proc endJournal(j: FileJob) =

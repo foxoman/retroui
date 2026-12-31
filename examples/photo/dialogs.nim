@@ -181,7 +181,7 @@ proc writeDoc(dw: DocWin; path: string; quality = 85) =
       case ext
       of ".rpd", ".rp3": d.saveRpd(path)
       of ".psd", ".psb": d.savePsd(path)
-      of ".svg": writeFile(path, d.svgOf())     # (its shapes as paths, its type as text, the rest pictures)
+      of ".svg": writeWhole(path, d.svgOf())     # (its shapes as paths, its type as text, the rest pictures)
       else:
         var o = defaultExport(fmt)
         o.quality = quality

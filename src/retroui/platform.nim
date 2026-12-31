@@ -3,6 +3,8 @@
 
 from rawsort import sort
 import std/[os, tables, strutils, math]
+import wholefile
+import threadstart
 when (defined(macosx) or defined(ios)) and not defined(retroFake):
   from std/unicode import Rune, toUTF8   # (Core Text's cascade: the letter as UTF-8)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
@@ -89,8 +91,7 @@ proc saveSettings*(app: string; s: Settings): bool {.discardable.} =
   let f = settingsFiles(app).file
   try:
     createDir(f.parentDir)
-    writeFile(f & ".tmp", text)
-    moveFile(f & ".tmp", f)
+    writeWhole(f, text, sync = false)        # (0.99.59: a small file on a full disk came out empty, and no error)
     result = true
   except IOError, OSError:
     result = false
@@ -336,12 +337,13 @@ when not (defined(emscripten) or defined(js) or defined(wasm) or defined(windows
   when compileOption("threads"):
     var fontsLooked: Thread[string]
     proc lookAgain(kept: string) {.thread.} =
-      ## (beside the app's frames: the desktop's font looked up again, for the next start)
+      ## (beside the app's frames: the desktop's font looked up again, for the next start. A moment after
+      ## this one, 0.99.59: its programs took the processor from the first frame)
+      os.sleep(1500)
       let f = desktopFontFiles()
       try:
-        writeFile(kept & ".part", [f.regular, f.bold, f.italic, f.boldItalic,
-                                   (if f.variable: "1" else: "0")].join("\n"))
-        moveFile(kept & ".part", kept)
+        writeWhole(kept, [f.regular, f.bold, f.italic, f.boldItalic,
+                                   (if f.variable: "1" else: "0")].join("\n"), sync = false)
         # (fonts made TrueType whole by the kit before 0.99.51, up to tens of MB each: read by nobody now)
         var old: seq[string]
         for k, p in walkDir(kept.parentDir):
@@ -360,7 +362,7 @@ when not (defined(emscripten) or defined(js) or defined(wasm) or defined(windows
         let l = (try: readFile(kept) except IOError: "").split('\n')
         if l.len == 5 and l[0].len > 0 and fileExists(l[0]):
           result = (l[0], l[1], l[2], l[3], l[4] == "1")
-          if not fontsLooked.running: createThread(fontsLooked, lookAgain, kept)
+          if not fontsLooked.running: discard startThread(fontsLooked, lookAgain, kept)
           return
       result = desktopFontFiles()
       if kept.len > 0 and result.regular.len > 0:

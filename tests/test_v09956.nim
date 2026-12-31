@@ -7,7 +7,7 @@
 
 import std/os
 import retroui
-import retroui/[frameprof, gpubackend]
+import retroui/[frameprof]
 import retroui/uirelays/[eglload, screen]
 import harness
 

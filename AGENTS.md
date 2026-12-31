@@ -1991,6 +1991,56 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.59 taught** (keep to it):
+  - **A parameter read by an inner proc or a closure is copied whole at every call** (docs/nim-bugs.md, 14). A proc given a picture, a file or a
+    list that hands a closure to `parallelRows`, or has a proc inside that reads it, begins with `let src {.cursor.} = src` -- when the closure ends before the
+    proc does, and only then. `python3 tools/closurecopies.py` reads the generated C; the nightly runs it. A result built in a variable a closure
+    writes leaves with `move o`.
+  - **No `createThread` in the kit or its examples**: `startThread` (`retroui/threadstart`), and what to do when it says false. A thread never
+    started is not joined (`joinStarted`). `noThreads` makes a test of it.
+  - A file of the user's is written with `writeWhole`, never with `writeFile`: a full disk empties it. **Nim's `writeFile`, `copyFile`, `close`,
+    `flushFile` and `moveFile` to another disk say nothing when the last words do not get there** (docs/nim-bugs.md, 15): `writeWhole` (`sync = false` for
+    settings and caches: no wait for the disk on the window's thread), `writeFully`, `copyFully`, `closeFully`, `moveFully` (`retroui/wholefile`). A test of it: `RLIMIT_FSIZE` of 0,
+    SIGXFSZ ignored (`tests/test_v09959.nim`).
+  - **The system fails, and the app is still there**: `FAULT_SEEDS="1 2 3" sh tools/faults.sh APP` after a change to what an app does as it
+    starts. A folder made at the start is made in a `try`.
+  - What a driver or the kernel fills in is a Nim object with the C compiler's layout (`{.bycopy.}`), never read at a number: on a 32-bit Intel a `uint64`
+    stands at a multiple of 4. `tests/test_v09959.nim` holds Vulkan's limits to the header's places.
+  - Android's `showSoftInput` answers whether anything came of it; so does most of its input method calls. One asked before the window has the focus
+    is lost.
+  - Android 8 with a password set starts twice: the first time with an empty /data, for the password (`vold.decrypt` says
+    `trigger_restart_min_framework`). `settings put global require_password_to_decrypt 0` before the password is set.
+  - The kinds of file an app opens are `opentypes.nim`'s, for every packager: a kind Apple or Windows has a name for goes in its one table. Files
+    come as `sharedIn` on phones and in a page, as `openedFiles` on a desktop.
+  - Work of the start that nothing on the first frame needs comes after it (`needInputMethod` in the X11 driver, the desktop's font looked up
+    again): `strace -f -ttt` of `examples/hello.nim` shows what stands before the first `shmat`.
+  - **Nothing may tick in the middle of a drawing pass**: `busyStill()` at its start (`present`, `pictureOf`, `pictureOnGpu`,
+    `framePicture`, `overlayNow`). The busy box is a frame of its own, and an event may take the pixels a pass draws in away. Work done for a letter -- its
+    picture, its font -- is in `busyQuiet`.
+  - **What is drawn in a view that scrolls is put on by the kit** (`Cmd.fine`, `resolveFine`): a new kind of command is seen to in `fineMove`,
+    `fineBox`, `rasterAt` and `quad`, or is one of the kinds that make their view go by whole units (`endFine`). What stays in its place in a view is
+    drawn in `staysPut`. `tests/test_finescroll.nim` compares each.
+  - A pressed face goes by `hit.down`, what acts on a press by `ui.pressed`: in a view that scrolls a finger's `down` is shown after `pressShowMs`. A new view
+    that scrolls says `inScroller`.
+  - Android's keyboard is started again on a box (`keyboardForget`) only once it was told what is in it now (`tellAround`), a frame later: started before, it
+    reads the old text and takes its last word up again.
+  - Mesa's processor-drawn Vulkan that crashes in code with no name: first with `MESA_SHADER_CACHE_DISABLE=true`. A folder of shaders kept over many
+    runs gave back ones that did not fit; `tests/run32.sh` has a folder of its own.
+  - Words drawn a piece at a time -- a digit each -- go across a right-to-left interface each by itself, and read backwards: place the pieces from the other
+    end where `mirrorsNow()`. A code, a time, a phone number are written from their left in Arabic too; a date's wheels are not. Look at a new control with
+    `setRightToLeft(true)` before you call it done.
+  - What is kept for later is remade when it is not of what is asked now -- not when what is asked is not what was sent last: a sending put off in
+    between leaves another's there (the keyboard told "da" of an empty box). And a fix for a phone's keyboard is tried on a phone's keyboard.
+  - A list that what runs in its loop may add to -- hooks, the fonts first used -- is gone through with `eachHook`, or moved out first: Nim's `for` ends
+    the app when a list's length changes under it.
+  - `isThere(path)` (`uirelays/there`) for a socket or a device: `fileExists` is false for both.
+  - A text box's hint is drawn when `hintShows(id, s)`, not when `s` is empty: a word may be composed in it.
+  - **A Vulkan pass is pushed its whole block**, 128 bytes: what is not pushed keeps the last pass's numbers, or what the chip had.
+    `test_vkpasses` compares a frame of several panes upright and not. What Android's Vulkan is told of a frame's changed part it hands on upside
+    down (`SetSwapchainSurfaceDamage` in its swapchain.cpp): `vk.incremental` stays off there.
+  - A picture read between its pixels by the GPU is sent with `edgeColors`: 0x00000000 is black to it.
+  - polkit shows only what follows an `&amp;` in a policy's text: words in its place.
+  - A browser's motion events are listened to at once, then asked for: Chrome has `requestPermission` too now, and refuses it outside a tap.
 - **What 0.99.58 taught** (keep to it):
   - **An app that is a keyboard is an app**: what an app gets -- screen readers, a turn, a restart -- its service gets too, each half
     (`RetroActivity`, `RetroIme`) with its native in `android_glue.c` and its fake in `tests/android_mock`.

@@ -18,20 +18,21 @@
 ## | `volume`, `setVolume` | ✓ music | ✓ read | ✓ | ✓ | ✓ PipeWire, PulseAudio |
 ## | `nfcState` | ✓ | ✓ can read | – | – | – |
 ## | `bluetoothState` | ✓ | ✓ once allowed | ✓ | ✓ a radio | ✓ rfkill |
-## | `startSensor`, `sensor` | ✓ | ✓ pressure, steps, compass, nearness | – | – | – |
+## | `startSensor`, `sensor` | ✓ | ✓ pressure, steps, compass, nearness | – | ✓ light, pressure, compass | ✓ light, nearness, pressure, temperature, compass |
 ## | `screenOn`, `screenLocked` | ✓ | ✓ | ✓ | ✓ | ✓ logind |
 ## | `powerSaving` | ✓ | ✓ | ✓ | ✓ battery saver | ✓ power-profiles |
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, osproc, times, streams]
+import uirelays/target
+const linuxDesk = not (androidApp or defined(ios) or defined(macosx) or defined(windows) or defined(wasm))
 when not (defined(wasm) or defined(windows) or defined(ios)):
   import std/locks
-  import offframe
   from uirelays import interruptWaitEvent
+when not (defined(wasm) or defined(ios)): import offframe
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
-import uirelays/target
-when not (defined(windows) or (defined(macosx) and not defined(ios))): import std/math
+when not (defined(macosx) and not defined(ios)): import std/math
 when not (androidApp or defined(ios) or defined(macosx) or defined(windows) or defined(wasm)):
   import std/sequtils
 const noWindow = when defined(windows): {poDaemon} else: {}
@@ -475,6 +476,86 @@ proc bluetoothState*(): HwState =
 
 var sensorsOn: set[SensorKind]
 
+when defined(windows):
+  # (0.99.59: a tablet's or laptop's own, Windows' runtime's: the light, the air's pressure, the compass)
+  import wincom
+  const winSensors = [
+    skLight: ("Windows.Devices.Sensors.LightSensor", guid"45db8c84-c3a8-471e-9a53-6457fad87c0e"),
+    skProximity: ("", guid"00000000-0000-0000-0000-000000000000"),
+    skPressure: ("Windows.Devices.Sensors.Barometer", guid"286b270a-02e3-4f86-84fc-fdd892b5940f"),
+    skCompass: ("Windows.Devices.Sensors.Compass", guid"9abc97df-56ec-4c25-b54d-40a68bb5b269"),
+    skSteps: ("", guid"00000000-0000-0000-0000-000000000000"),
+    skTemperature: ("", guid"00000000-0000-0000-0000-000000000000")]
+  var winSensor: array[SensorKind, Com]
+
+  proc findSensor(kind: SensorKind): bool =
+    if winSensor[kind] != nil: return true
+    let (name, iid) = winSensors[kind]
+    var statics: Com
+    if name.len == 0 or not winrtFactory(name, iid, statics): return false
+    discard statics.call(6, proc (this: Com; r: ptr Com): HRESULT {.stdcall, gcsafe.})(statics, addr winSensor[kind])
+    statics.release()
+    winSensor[kind] != nil
+
+  proc readSensor(kind: SensorKind): float =
+    result = NaN
+    var r: Com
+    let s = winSensor[kind]
+    if s == nil or not succeeded(s.call(6, proc (this: Com; r: ptr Com): HRESULT {.stdcall, gcsafe.})(s, addr r)) or
+       r == nil: return
+    if kind == skLight:
+      var v: float32
+      if succeeded(r.call(7, proc (this: Com; v: ptr float32): HRESULT {.stdcall, gcsafe.})(r, addr v)): result = float(v)
+    else:
+      var v: float
+      if succeeded(r.call(7, proc (this: Com; v: ptr float): HRESULT {.stdcall, gcsafe.})(r, addr v)): result = v
+    r.release()
+
+when linuxDesk:
+  # (0.99.59: the kernel's own, `retroui/iio`)
+  import iio
+  var
+    oneOf: array[SensorKind, IioOne]
+    north: IioAxes
+
+  proc findSensor(kind: SensorKind): bool =
+    if kind == skCompass:
+      if not north.there: north = findAxes("magn")
+      return north.there
+    if not oneOf[kind].there:
+      oneOf[kind] = case kind
+        of skLight: findOne(["illuminance", "illuminance0", "intensity_both"])
+        of skProximity: findOne(["proximity", "proximity0", "distance"])
+        of skPressure: findOne(["pressure"])
+        of skTemperature: findOne(["ambienttemp", "temp_ambient", "temp"])
+        else: IioOne()
+    oneOf[kind].there
+
+  proc readSensor(kind: SensorKind): float =
+    if kind == skCompass:
+      # (held flat: the angle of the earth's field round the screen)
+      var v: array[3, float]
+      if not north.read(v) or (v[0] == 0 and v[1] == 0): return NaN
+      return floorMod(arctan2(-v[0], v[1]) * 180 / PI, 360.0)
+    result = oneOf[kind].read
+    case kind
+    of skPressure: result *= 10                      # (kilopascals)
+    of skTemperature: result /= 1000                 # (thousandths of a degree)
+    else: discard
+
+when defined(windows) or linuxDesk:
+  # (read on the kit's thread for calls into the system: some take milliseconds to answer)
+  var
+    sensorKept: array[SensorKind, KeptAsk]
+    sensorSaid: array[SensorKind, string]
+  proc sensorAsk[kind: static SensorKind](): string {.nimcall, gcsafe.} =
+    {.cast(gcsafe).}:
+      let v = readSensor(kind)
+      if v.isNaN: "" else: formatFloat(v, ffDecimal, 2)
+  const sensorAsks: array[SensorKind, proc (): string {.nimcall, gcsafe.}] = [
+    skLight: sensorAsk[skLight], skProximity: sensorAsk[skProximity], skPressure: sensorAsk[skPressure],
+    skCompass: sensorAsk[skCompass], skSteps: sensorAsk[skSteps], skTemperature: sensorAsk[skTemperature]]
+
 when defined(ios):
   # (CoreMotion: the air's pressure and the steps come to a handler on its own queue -- a block
   # with nothing captured --, the compass is read from the device's motion; the nearness is
@@ -527,6 +608,7 @@ proc canSensor*(kind: SensorKind): bool =
         objcSend(void, d, "setProximityMonitoringEnabled:", false)
       of skLight, skTemperature: result = false        # (none an app may read)
     except CatchableError: result = false
+  elif defined(windows) or linuxDesk: findSensor(kind)
   else: false
 
 proc startSensor*(kind: SensorKind): bool {.discardable.} =
@@ -565,6 +647,9 @@ proc startSensor*(kind: SensorKind): bool {.discardable.} =
       sensorsOn.incl kind
       result = true
     except CatchableError: result = false
+  elif defined(windows) or linuxDesk:
+    result = findSensor(kind)
+    if result: sensorsOn.incl kind
   else: false
 
 proc stopSensor*(kind: SensorKind) =
@@ -605,6 +690,9 @@ proc sensor*(kind: SensorKind): float =
         result = if objcSend(bool, device(), "proximityState"): 0.0 else: 5.0
       of skLight, skTemperature: discard
     except CatchableError: result = NaN
+  elif defined(windows) or linuxDesk:
+    discard keptAsk(addr sensorKept[kind], 200, sensorAsks[kind], sensorSaid[kind], name = "system: sensor")
+    if sensorSaid[kind].len > 0: result = (try: parseFloat(sensorSaid[kind]) except ValueError: NaN)
 
 # ---- the screen on, locked; saving power -------------------------------------------------------------------
 

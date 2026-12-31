@@ -105,7 +105,7 @@ proc saveOnline*() =
                 "country": st.country, "bitrate": st.bitrate}
   try:
     createDir(dataDir("RetroMusic"))
-    writeFile(keepPath(), $(%*{"yt": lists, "stations": favs, "audius": audiusHandle, "piped": pipedOwn,
+    writeWhole(keepPath(), $(%*{"yt": lists, "stations": favs, "audius": audiusHandle, "piped": pipedOwn,
                                "server": server.url, "serverUser": server.user}))
   except CatchableError: discard
   discard saveSecret("RetroMusic", "server-password", server.password)

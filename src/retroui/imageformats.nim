@@ -343,7 +343,7 @@ proc encodeGif*(w, h: int; q: Quantized): string =
     at += k
   o.add '\0'
   o.add ';'
-  o
+  move o
 
 # ---- TGA --------------------------------------------------------------------------------------
 
@@ -1065,12 +1065,14 @@ proc encodeTiff*(b: Bitmap; compression = tcLzw; alpha = true; gray = false; dpi
       le16(v and 0xFFFF); le16(v shr 16)
     else: le32(v)
   le32(0)
-  o
+  move o
 
 proc tiffImageSource*(data: string): tuple[layers: string; littleEndian: bool; photometric: int] =
   ## What a TIFF's first directory keeps in tag 37724 (ImageSourceData:
   ## Photoshop's layers; "" none), whether the file is in Intel order, and
   ## its photometric interpretation (1 gray, 2 RGB, 5 CMYK...).
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   result.photometric = 2
   if data.len < 8 or data[0 .. 1] notin ["II", "MM"]: return
   let le = data[0] == 'I'

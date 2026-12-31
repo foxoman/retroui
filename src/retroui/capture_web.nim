@@ -8,6 +8,8 @@ proc rwCameraFrame(id: cint; px: pointer; w, h: cint): cint {.importc: "rw_camer
 
 type WebCam = ref object of RootObj
   id: cint
+  caps: CameraCaps
+  capsAt: float
 
 proc webJson(s: string): string =
   result = "\""
@@ -61,6 +63,34 @@ proc sysClose(c: CamState) =
 
 proc sysPlace(c: CamState; r: Rect; covered: bool) = discard
 proc sysPhoto(c: CamState; path: string): bool = false
+
+# (0.99.59: the zoom, the torch, focus at a point, brighter and darker, a photo at the camera's whole
+# size -- where the browser lets a page: Chrome and Edge, a phone's camera above all)
+proc sysCaps(c: CamState): CameraCaps =
+  if c.sys == nil: return
+  let d = WebCam(c.sys)
+  if epochTime() - d.capsAt > 1.0:
+    d.capsAt = epochTime()
+    let p = systemCall("camera.caps", $d.id).split('\t')
+    if p.len >= 9:
+      try:
+        d.caps = CameraCaps(zoomMin: parseFloat(p[0]), zoomMax: parseFloat(p[1]), flash: p[2] == "1",
+                            focus: p[3] == "1", exposureMin: parseFloat(p[4]), exposureMax: parseFloat(p[5]),
+                            exposureStep: parseFloat(p[6]), photoW: parseInt(p[7]), photoH: parseInt(p[8]))
+      except ValueError: discard
+  d.caps
+
+proc sysSet(c: CamState; what, value: string): bool =
+  c.sys != nil and systemCall("camera.set", $WebCam(c.sys).id & "\t" & what & "\t" & value) == "1"
+
+proc sysStill(c: CamState; path: string): bool =
+  c.sys != nil and systemCall("camera.photo", $WebCam(c.sys).id & "\t" & absolutePath(path)) == "1"
+
+proc sysStillDone(c: CamState): string =
+  if c.sys == nil: return
+  result = systemCall("camera.photoDone", $WebCam(c.sys).id)
+  if result == "\0": result = ""
+  elif result == absolutePath(c.stillPath): result = c.stillPath
 
 # ---- the microphone: 16-bit WAV, written to the file when it stops ----
 

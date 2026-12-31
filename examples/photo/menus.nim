@@ -285,7 +285,7 @@ proc colorSettingsDialog() =
       let data = readFile(cmykProfilePath)
       if useCmykProfile(data):
         createDir(cmykProfileFile().parentDir)
-        writeFile(cmykProfileFile(), data)
+        writeWhole(cmykProfileFile(), data)
         status = "CMYK: " & inkProfileName()
       else: status = cmykProfilePath.extractFilename & " is not a CMYK printing profile"
     except CatchableError:

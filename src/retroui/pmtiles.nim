@@ -15,6 +15,7 @@
 ## from gzip when it was packed; Brotli and Zstandard are not read).
 
 import std/[strutils, tables, json]
+import wholefile
 import http, codec, db
 
 type
@@ -114,6 +115,8 @@ proc unpack(c: PmCompression; data: string): string =
   else: ""
 
 proc readDirectory(data: string): seq[PmEntry] =
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let data {.cursor.} = data
   var at = 0
   proc v(): uint64 =
     var shift = 0
@@ -329,7 +332,7 @@ proc writePmtiles*(path: string; tiles: openArray[(int, int, int, string)]; tile
   put32(119, 0)
   put32(123, 0)
   try:
-    writeFile(path, head & dir & metadata & data)
+    writeWhole(path, head & dir & metadata & data)
     true
   except IOError, OSError:
     false

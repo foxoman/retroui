@@ -151,7 +151,8 @@ proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled
 ```
 
 A row of a `tableGroup` with a switch at its end (Wi-Fi, Airplane Mode): a click or a tap
-on the row or the switch flips it, Space too. True when `v` changed.
+on the row or the switch flips it, Space too. True when `v` changed. (0.99.59) Words too long for
+the row go on in a second line and a third, the row as tall as they need: none under the switch.
 
 ## navBar
 
@@ -1032,7 +1033,8 @@ proc tableSwitch*(title: string; v: var bool; glyph = ""; subtitle = ""; enabled
 ```
 
 A row of a `tableGroup` with a switch at its end (Wi-Fi, Airplane Mode): a click or a tap
-on the row or the switch flips it, Space too. True when `v` changed.
+on the row or the switch flips it, Space too. True when `v` changed. (0.99.59) Words too long for
+the row go on in a second line and a third, the row as tall as they need: none under the switch.
 
 ```nim
 proc tableButton*(title: string; destructive = false; enabled = true): bool

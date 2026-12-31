@@ -226,6 +226,8 @@ proc levelSize(n, l, up: int): int =
 
 proc tileCount(h: Header): tuple[level0, all: int] =
   ## Tiles of the full-size level, and of every level.
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let h {.cursor.} = h
   let w = h.dx1 - h.dx0 + 1
   let hh = h.dy1 - h.dy0 + 1
   proc tiles(lw, lh: int): int = ((lw + h.tileW - 1) div h.tileW) * ((lh + h.tileH - 1) div h.tileH)

@@ -14,6 +14,7 @@
 ## ```
 
 import std/[json, os, strutils]
+import wholefile
 import photo, photofx, photodevelop, gfx, imaging, jpeg
 
 type
@@ -248,7 +249,7 @@ proc savePresetFile*(path: string; ps: openArray[AdjPreset]) =
   ## Presets written to a file (".radj": JSON).
   var arr = newJArray()
   for p in ps: arr.add p.toJson
-  writeFile(path, pretty(%*{"format": "Retro Photo Adjustment Presets", "version": 1, "presets": arr}))
+  writeWhole(path, pretty(%*{"format": "Retro Photo Adjustment Presets", "version": 1, "presets": arr}))
 
 proc loadPresetFile*(path: string): seq[AdjPreset] =
   ## The presets in a file (`savePresetFile`); raises `IOError` when it is
@@ -273,4 +274,4 @@ proc applyPresetToFile*(path, outPath: string; p: AdjPreset; quality = 92) =
              of ".bmp": encodeBmp(o.px, o.w, o.h)
              else: encodePng(o)
   if data.len == 0: raise newException(IOError, "cannot write " & outPath.extractFilename)
-  writeFile(outPath, data)
+  writeWhole(outPath, data)

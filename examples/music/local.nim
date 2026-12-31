@@ -171,9 +171,9 @@ proc saveLibrary*() =
               "lyricShift": lyricShift, "lyricSize": lyricSize}
   try:
     createDir(appDir())
-    writeFile(appDir() / "library.json", $a)
-    writeFile(appDir() / "playlists.json", $ls)
-    writeFile(appDir() / "player.json", $st)
+    writeWhole(appDir() / "library.json", $a)
+    writeWhole(appDir() / "playlists.json", $ls)
+    writeWhole(appDir() / "player.json", $st)
   except CatchableError: discard
   dirty = false
   savedAt = epochTime()
@@ -466,7 +466,7 @@ proc artPath(s: Song): string =
     let f = appDir() / ("art" & (if t.pictureMime == "image/png": ".png" else: ".jpg"))
     try:
       createDir(appDir())
-      writeFile(f, t.picture)
+      writeWhole(f, t.picture)
       artFile = f
     except CatchableError: discard
   artFile
@@ -835,7 +835,7 @@ proc localParent*(page: string): string =
   else: ""
 
 proc filtered(idx: seq[int]): seq[int] =
-  let f = libFilter.strip.toLowerAscii
+  let f = withWord(libFilter).strip.toLowerAscii
   if f.len == 0: return idx
   for i in idx:
     let s = songs[i]
@@ -1628,7 +1628,7 @@ proc exportLibrary*(path: string): string =
     ls.add %*{"name": l.name, "songs": items}
   let j = %*{"kind": "Retro Music library", "version": 1, "songs": a, "playlists": ls}
   try:
-    writeFile(path, j.pretty)
+    writeWhole(path, j.pretty)
     "Kept in " & path.extractFilename & ": " & $a.len & " songs, " & $ls.len & " playlists."
   except CatchableError as e: "Could not write " & path.extractFilename & ": " & e.msg
 

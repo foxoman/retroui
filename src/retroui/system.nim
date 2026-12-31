@@ -45,6 +45,7 @@ when not (defined(wasm) or androidApp):
   import std/streams
 import uirelays/services
 import native, notify
+when not (androidApp or defined(ios) or defined(macosx)): import sharesheet
 from core import ui, smokeOn
 when androidApp: import offframe, std/atomics
 
@@ -400,23 +401,32 @@ when defined(windows):
         return false
     vcall(interop, 4, proc (s: WObj; w: pointer): int32 {.stdcall.})(interop, hwnd) == 0
 
+proc revealFile*(path: string): bool {.discardable.}
+
 proc share*(text = ""; url = ""; files: openArray[string] = []; title = ""): bool {.discardable.} =
   ## Offers `text`, a link (`url`) or `files` to the user's other apps:
   ## the share sheet of Android, iOS and Windows 10 and 11, macOS's share
   ## menu, the browser's (Web Share: phones, Safari, Chrome and Edge on
-  ## Windows and macOS). False where the system has none (Linux desktops,
-  ## Firefox): the app then offers Copy (`putClipboardText`) or Save As
-  ## instead.
+  ## Windows and macOS). Where the system has none (Linux's desktops, Firefox:
+  ## 0.99.59) the kit's own sheet over the app's window: Copy, by email, in
+  ## another app, shown in their folder. False with nothing to share, or a
+  ## file that is not there. On Android all the `files` go (0.99.59; the first
+  ## alone before), the words beside them.
   if text.len == 0 and url.len == 0 and files.len == 0: return false
+  when not (androidApp or defined(ios) or defined(macosx)):
+    template ours(): bool = openShareSheet(title, text, url, files, proc (path: string): bool {.nimcall.} = revealFile(path))
   when defined(wasm):
     var fs = ""
     for f in files: fs.add (if fs.len > 0: "," else: "") & jsonText(f)
     systemCall("share", "{\"title\":" & jsonText(title) & ",\"text\":" & jsonText(text) &
-               ",\"url\":" & jsonText(url) & ",\"files\":[" & fs & "]}") == "1"
+               ",\"url\":" & jsonText(url) & ",\"files\":[" & fs & "]}") == "1" or ours()
   elif androidApp:
-    if files.len > 0: return shareFile(files[0])
-    if not javaAvailable(): return false
+    if not javaAvailable(): return files.len > 0 and shareFile(files[0])
     let body = if url.len > 0 and text.len > 0: text & "\n" & url elif url.len > 0: url else: text
+    if files.len > 0:
+      var paths = ""
+      for f in files: paths.add (if paths.len > 0: "\n" else: "") & absolutePath(f)
+      return javaStatic("org.retro.RetroSystem", "shareFiles", jactivity(), title, body, paths) == "1"
     javaStatic("org.retro.RetroSystem", "shareText", jactivity(), title, body) == "1"
   elif defined(ios) or defined(macosx):
     try:
@@ -458,9 +468,11 @@ proc share*(text = ""; url = ""; files: openArray[string] = []; title = ""): boo
           result = true
     except CatchableError: result = false
   elif defined(windows):
-    windowsShare(title, text, url, files)
-  else:
-    false
+    windowsShare(title, text, url, files) or ours()
+  else: ours()
+
+when defined(ios):
+  proc uirelays_take_file(): cstring {.importc, cdecl.}
 
 type SharedIn* = object
   ## What another app shared with this one (`sharedIn`).
@@ -475,13 +487,22 @@ proc sharedIn*(): SharedIn =
   ## asked, taken: in an Android app made with `retroapk --share-target`
   ## (it is then in the other apps' share sheet), a text or a link, and
   ## files copied into the app's cache; with `retroapk --opens`, the file
-  ## a file manager's "Open with" gave too. Nothing elsewhere: a desktop app
-  ## gets files on its command line (`appArguments`). Cheap: ask it each
-  ## frame.
-  when androidApp:
-    # (0.99.16: Java asked only when it said something was shared -- not every frame)
-    var asked {.global.}: JavaAsked
-    if not askJava(asked): return
+  ## a file manager's "Open with" gave too. (0.99.59) An iPhone's app made with
+  ## `retroios --opens`: the files another app opened in it. An installed web app
+  ## (`retrokit web --share-target`, `--opens`): the same as on Android, in Chrome and Edge.
+  ## A desktop app is given files as it is opened: `openedFiles` (`retroui/shell`). Cheap:
+  ## ask it each frame.
+  when defined(ios):
+    while true:
+      let f = $uirelays_take_file()
+      if f.len == 0: break
+      result.files.add f
+      result.origins.add ""
+  elif androidApp or defined(wasm):
+    when androidApp:
+      # (0.99.16: Java asked only when it said something was shared -- not every frame)
+      var asked {.global.}: JavaAsked
+      if not askJava(asked): return
     let r = systemCall("sharedIn", "")
     if r.len == 0: return
     for e in r.split('\x01'):

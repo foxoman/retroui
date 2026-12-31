@@ -1694,4 +1694,4 @@ proc encodeJpeg*(b: Bitmap; quality = 85; chroma420 = false; dpi = 0): string =
     my0 += rows
   o.add "\xFF\xD9"
   if onUiThread(): busyFraction = -1
-  o
+  move o

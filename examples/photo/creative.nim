@@ -373,7 +373,7 @@ proc saveRecipe(r: Recipe) =
         if line.strip.len > 0 and parseRecipe(line).name != r.name: lines.add line
     lines.add recipeText(r)
     createDir(myRecipesFile().parentDir)
-    writeFile(myRecipesFile(), lines.join("\n") & "\n")
+    writeWhole(myRecipesFile(), lines.join("\n") & "\n")
     status = tr("Recipe saved: ") & r.name
   except CatchableError as e:
     status = tr("Could not save the recipe: ") & e.msg

@@ -611,6 +611,8 @@ proc parseT1(data: string): (T1, bool) =
 
 proc t1Glyph(t: T1; name: string; adv: var float; depth = 0): CffPath =
   ## (a glyph's outline from its Type 1 charstring, and its advance)
+  # (0.99.59: a cursor -- the closures under here kept a copy of it all, made at every call)
+  let t {.cursor.} = t
   if depth > 2 or name notin t.charStrings: return
   var stack, ps: seq[float]
   var x, y, sbx = 0.0
@@ -787,7 +789,7 @@ proc t1Glyph(t: T1; name: string; adv: var float; depth = 0): CffPath =
   run(t.charStrings[name], 0)
   if open: path.add ('h', 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
   adv = width
-  path
+  move path
 
 var aglTable {.threadvar.}: Table[string, int]   # (fonts are read on several threads)
 

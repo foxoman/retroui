@@ -13,7 +13,7 @@ runs:
   using: composite
   steps:
     - id: kept
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v5
       with:
         path: ~/.retro-nim
         key: retro-nim-${{ inputs.nim-version }}-${{ runner.os }}-${{ runner.arch }}-1
@@ -21,7 +21,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/install.sh" "${{ inputs.nim-version }}"
     # (kept at once, not at the job's end: a job that fails later keeps it too)
     - if: steps.kept.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v5
       continue-on-error: true            # (two jobs at once: the first one's is kept)
       with:
         path: ~/.retro-nim

@@ -403,7 +403,7 @@ proc scriptDialogs() =
     var p = scriptPath
     if p.splitFile.ext.len == 0: p.add ".js"
     try:
-      writeFile(p, scriptSrc)
+      writeWhole(p, scriptSrc)
       status = "Saved " & p.extractFilename
     except IOError, OSError: status = "Could not save " & p.extractFilename
   if not scriptOpen: return

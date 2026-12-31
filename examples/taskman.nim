@@ -185,7 +185,7 @@ proc refreshShown(s: Sample) =
   ## same process (an id is used again: with its start time).
   shown.setLen(0)
   if s == nil: return
-  let q = if query.len == 0: "" else: query.strip.toLowerAscii   # (nothing made: no search)
+  let q = if query.len == 0 and ui.composing.len == 0: "" else: withWord(query).strip.toLowerAscii   # (nothing made: no search)
   for i, p in s.processes.mpairs:
     if q.len == 0 or q in p.name.toLowerAscii or q in $p.pid or q in p.user.toLowerAscii or
        q in p.command.toLowerAscii:

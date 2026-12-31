@@ -6,6 +6,7 @@
 ## states, and label / value lists.
 
 import std/[strutils, math, tables, hashes, json, os]
+import wholefile
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import core, widgets, business, platform, nerdicons, pixelicons, lru
 import uirelays/input
@@ -72,7 +73,8 @@ proc styledText*(s: string; st: TextStyle; color = Color()) =
 proc searchBox*(s: var string; placeholder = "Search"; w = 0;
                 enabled = true): bool {.discardable.} =
   ## A text box with a magnifier and a clear button; true when the text
-  ## changed. Esc clears it. (On a phone its keyboard's Enter says Search.)
+  ## changed. Esc clears it. (On a phone its keyboard's Enter says Search. 0.99.59: true too when the word its keyboard still
+  ## holds did: look for `withWord(s)`, as one types.)
   if not ui.nextKeyboard.set: textKeyboard(kbText, keSearch)
   let r = place(if w > 0: w else: 0, EditH, fill = w <= 0)
   let id = idOf(s, "search")
@@ -82,7 +84,8 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
   let isz = if gl: max(dp(10), FontH * 4 div 5) else: 0
   let ip = if gl: max(dp(3), (r.h - isz) div 2) else: 0
   let iw = if gl: ip + isz + dp(6) else: r.h
-  let cw = if s.len > 0: r.h else: 0
+  # (0.99.59: the button there for a word a phone's keyboard still holds, and while it is pressed)
+  let cw = if s.len > 0 or (ui.focus == id and ui.composing.len > 0) or ui.active == id + 5: r.h else: 0
   if gl:
     # (Glass, Harmony: a text box's capsule -- `fieldFace`, its ring outside it while it has the
     # keys; Gloss: a capsule cut into its bar, as phones had it then)
@@ -115,9 +118,15 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
            else: rect(r.x + iw - 4, r.y, r.w - iw + 4 - cw, r.h)
   if accessOn: accessNameOr(tr(placeholder))
   result = editAt(id, s, er, false, false, enabled, frameless = true)
+  let word = if ui.focus == id and ui.composing.len > 0: cast[int](hash(ui.composing) or 1) else: 0
+  if state(id + 6).aux != word:
+    var kept = state(id + 6)
+    kept.aux = word
+    state(id + 6) = kept
+    result = true
   if not gl: fieldFrame(r, enabled)
   elif glossLook() and not fieldStyle.styleOn: glossTopShade(inset(r, 1), float(r.h) / 2 - 1, [87, 41, 15])
-  if s.len == 0:
+  if hintShows(id, s):
     pushClip(inset(er, 1))
     # (as it is when nothing translates: `tr` gives a copy of a text that is not a literal)
     if translating(): text(er.x + 3, r.y + (r.h - FontH) div 2, tr(placeholder), hintInk())
@@ -133,6 +142,7 @@ proc searchBox*(s: var string; placeholder = "Search"; w = 0;
     if hit.clicked or (ui.focus == id and keyHit(KeyEsc)):
       s = ""
       ui.focus = id
+      keyboardForget()
       result = true
 
 # ---- a field with its label and caption; a one-time code's boxes (0.93) ---------------------------
@@ -243,7 +253,7 @@ proc inputField*(label: string; s: var string; caption = ""; icon = ""; error = 
   if accessOn: accessNameOr(tr(label) & (if required: ", " & tr("required") else: ""))
   if password: textKeyboard(kbPassword)
   result = editAt(id, s, er, false, password and not shown, enabled, frameless = true)
-  if hint.len > 0 and s.len == 0:
+  if hint.len > 0 and hintShows(id, s):
     pushClip(er)
     text(tx, fr.y + (fr.h - FontH) div 2, tr(hint), hintInk())
     popClip()
@@ -323,7 +333,8 @@ proc codeInput*(s: var string; digits = 6; numeric = true; enabled = true;
   if s != sBefore or not codeTyped.hasKey(id): codeTyped[id] = ui.now
   let typedAt = codeTyped[id]
   for i in 0 ..< digits:
-    let b = rect(r.x + i * (bw + gap), r.y, bw, bh)
+    # (0.99.59: from the left in a right-to-left interface too, as a code is written)
+    let b = rect(r.x + (if mirrorsNow(): digits - 1 - i else: i) * (bw + gap), r.y, bw, bh)
     let cur = focused and (i == t.len or (t.len == digits and i == digits - 1))
     let rad = if glassLook() and not glossLook(): float(min(dp(12), bw div 3)) elif glassLook(): float(dp(6)) else: 0.0
     if glossLook(): fieldFace(b, ui.theme.field, enabled, cur)
@@ -2184,11 +2195,22 @@ proc restoreCustomColors*(s: Settings) =
 proc timePicker*(h, m: var int; enabled = true): bool {.discardable.} =
   ## Hours (0..23) and minutes as two spin boxes.
   row:
+    # (0.99.59: a time is read from its left in a right-to-left interface too: the hours in the farther cell -- first
+    # all the same, for Tab and a screen reader)
+    let turned = mirrorsNow()
+    let one = dp(64) + Gap
+    let colon = textWidth(":") + Gap
+    if turned:
+      keepOneLine()
+      space(one + colon)
     accessName(tr("Hours"))
     if spin(h, 0, 23, w = dp(64), enabled = enabled): result = true
+    if turned: space(-one - colon)
     label ":"
+    if turned: space(-one - colon)
     accessName(tr("Minutes"))
     if spin(m, 0, 59, w = dp(64), enabled = enabled): result = true
+    if turned: space(one + colon)
 
 # ---- the line viewer ------------------------------------------------------------------------
 
@@ -3329,7 +3351,7 @@ proc parseScheme*(text: string; s: var SchemeColors; name: var string): string =
 proc saveScheme*(path: string; s: SchemeColors; name = ""): bool =
   ## (0.99.35) `s` written to `path` as a theme file; false when it could not be.
   try:
-    writeFile(path, schemeJson(s, name))
+    writeWhole(path, schemeJson(s, name))
     true
   except IOError, OSError: false
 

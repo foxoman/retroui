@@ -488,7 +488,7 @@ proc previewDialog() =
         let p = getTempDir() / "retro-mail" / $previewAtt & ".pdf"
         try:
           createDir(p.parentDir)
-          writeFile(p, data)
+          writeWhole(p, data)
           previewPdf = openPdfView(p)
         except CatchableError: previewPdf = nil
       if previewPdf == nil: paragraph "This PDF could not be read here: Open shows it in its program."

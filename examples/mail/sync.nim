@@ -7,7 +7,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[json, strutils, times, tables, os, hashes, sets, sequtils, uri, locks, algorithm, atomics]
-import retroui/[db, http, oauth, secrets, mime, imap, netconn, mailauth]
+import retroui/[db, http, oauth, secrets, mime, imap, netconn, mailauth, threadstart, wholefile]
 import api, store, graph, gmail, appids, sigfind, invites, autoreply, assist, rules, forward, importer,
        calendar, imapsync, othersync, searchquery
 
@@ -177,7 +177,7 @@ proc addUnannounced(count: int; latest: string) =
     var n = 0
     try: n = parseJson(readFile(unannouncedPath())){"count"}.getInt
     except CatchableError: discard
-    try: writeFile(unannouncedPath(), $(%*{"count": n + count, "latest": latest}))
+    try: writeWhole(unannouncedPath(), $(%*{"count": n + count, "latest": latest}))
     except CatchableError: discard
 
 proc takeUnannounced*(): tuple[count: int; latest: string] =
@@ -296,8 +296,9 @@ proc watchAll(w: var Worker) =
       have.add acc.id
       if acc.id notin w.watches:
         let p = cast[ptr Watch](allocShared0(sizeof(Watch)))
-        w.watches[acc.id] = p
-        createThread(p.th, watchMain, (w.link, acc.id, w.link.dbPath, addr p.stop))
+        # (no thread to be had now: asked again at the next turn, the account looked at by the clock)
+        if startThread(p.th, watchMain, (w.link, acc.id, w.link.dbPath, addr p.stop)): w.watches[acc.id] = p
+        else: deallocShared(p)
     for id in toSeq(w.watches.keys):
       if id notin have:
         w.watches[id].stop.store(true)      # (it ends by itself; its few bytes stay)
@@ -1211,7 +1212,7 @@ proc rawOf(w: var Worker; c: SyncCmd) =
       of 2: mailDir() / "outbox" / ("source-" & $m.id & ".eml")
       else: mailDir() / "outbox" / "fwd" / ("fwd-" & $m.id & "-" & $int(epochTime() * 1000) & ".eml")
     createDir(path.parentDir)
-    writeFile(path, data)
+    writeWhole(path, data)
     w.send(SyncEvent(kind: seRaw, id: c.id, count: c.count, text: path))
   except CatchableError as e:
     w.send(SyncEvent(kind: seRaw, id: c.id, count: c.count, text: $(%*{"error": e.msg})))

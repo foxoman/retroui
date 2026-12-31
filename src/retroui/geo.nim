@@ -27,6 +27,7 @@
 ## positive, WGS 84 (GPS) -- except where it says GCJ-02 (`wgsToGcj`).
 
 import std/[json, math, strutils, uri]
+import threadstart
 import http
 
 type
@@ -984,8 +985,7 @@ when compileOption("threads"):
       geoStarted = true
       initLock(geoLock)
       initCond(geoReady)
-      geoThreads.setLen(2)
-      for t in geoThreads.mitems: createThread(t, geoWorker)
+    discard startThreads(geoThreads, 2, geoWorker)
     acquire(geoLock)
     geoTodo.add j
     signal(geoReady)

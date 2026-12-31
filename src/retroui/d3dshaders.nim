@@ -21,6 +21,7 @@ when defined(windows):
   import gpubackend, gpushaders, d3dbuilt
   import uirelays/screen
   import uirelays/drivers/winimport
+  import threadstart
 
   proc D3DCompile(src: pointer; len: csize_t; name: cstring; defines, incl: pointer; entry, target: cstring;
                   flags1, flags2: uint32; code, errors: ptr pointer): int32
@@ -186,8 +187,8 @@ when defined(windows):
         start = true
     if start:
       if workerMade: joinThread(worker)  # (the last one ended: nothing left to it)
-      workerMade = true
-      createThread(worker, work)
+      workerMade = startThread(worker, work)
+      if not workerMade: work()          # (0.99.59: no thread: here, now)
 
   proc stuckPath(): string =
     if gpuCacheFolder.len == 0: "" else: gpuCacheFolder / "d3d-stuck.txt"

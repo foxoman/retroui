@@ -587,6 +587,7 @@ module retroui/business
 module retroui/busy
   proc beginBusy(label: string; cancel = false)
   proc busyCheck()
+  proc busyIsStill(): bool
   proc busyNow(): int64
   proc busyTick()
   proc busyTickCheck()
@@ -594,12 +595,16 @@ module retroui/busy
   proc handOver()
   proc markUiThread()
   proc onUiThread(): bool
+  proc setBusyBoxShows(how: BusyBoxShows)
   proc setStrict(on: bool)
   proc strictSay(what: string; detail: string; file: string; line: int)
   template busy(label: string; body: untyped)
   template busyQuiet(body: untyped)
+  template busyStill()
   template strictIo(what: string; detail = "")
+  type BusyBoxShows enum: bbAlways bbNamed bbNever
   type BusyCancelled
+  var busyBoxShows
   var busyCancelAsked
   var busyCancelDepth
   var busyDepth
@@ -1186,6 +1191,7 @@ module retroui/core
   proc helpMode(): bool
   proc helpText(text: string)
   proc hingeAngle(): float
+  proc hintShows(id: Id; s: string): bool
   proc hitOnTop(id: Id; r: Rect)
   proc holdTyped()
   proc hover(r: Rect): bool
@@ -1196,6 +1202,7 @@ module retroui/core
   proc idOfLabel(kind: string; label: string; more = ""): Id
   proc idScope(): uint32
   proc inColumn(): bool
+  proc inScroller(open: bool)
   proc inTitlePlace(y: int): bool
   proc inWindow(): bool
   proc inputToGlassStats(): tuple[n: int, median, p95, most: float]
@@ -1279,6 +1286,7 @@ module retroui/core
   proc noteTextCaret(r: Rect)
   proc noteTipHelp(text: string)
   proc noteWheel(id: Id; sideways = false)
+  proc noteWordAt(s: var string; id: Id; a: int; b: int)
   proc onRest(p: proc () {.nimcall.}; last = false)
   proc onScreen(r: Rect): bool
   proc openLink(url: string): bool
@@ -1326,6 +1334,7 @@ module retroui/core
   proc screenRefreshHz(): int
   proc scrollBy(id: Id; v: var int; delta: int; hi: int)
   proc scrollCaught(): bool
+  proc scrollFine(id: Id; v: int): int
   proc scrollPan(id: Id; v: var int; hi: int; area: Rect; sideways = false): bool
   proc scrollPanXY(idY: Id; vy: var int; hiY: int; idX: Id; vx: var int; hiX: int; area: Rect): bool
   proc scrollShift(id: Id; dy: int)
@@ -1344,6 +1353,7 @@ module retroui/core
   proc setBaseTextSize(em: float)
   proc setClassicFrame(on: bool)
   proc setControlSizes(c: ControlSizes)
+  proc setFineScroll(on: bool)
   proc setFootGap(at: int; add: int)
   proc setIconStyle(s: IconStyle)
   proc setMetrics(m: Metrics)
@@ -1446,6 +1456,8 @@ module retroui/core
   proc windowDeviceSize(): tuple[w, h: int]
   proc windowFrame(): WindowFrame
   proc windowsAvailable(): bool
+  proc withWord(id: Id; s: string): string
+  proc withWord(s: var string): string
   proc zoomLevel(): int
   template CardPad(): int
   template CtrlH(): int
@@ -1556,6 +1568,7 @@ module retroui/core
   var autoFocus
   var backHooks
   var beginFrameHooks
+  var busyBoxDraws
   var busyPicture
   var captionAlign
   var captionButtons
@@ -1567,6 +1580,7 @@ module retroui/core
   var endHooks
   var eventTap
   var fadeScrolling
+  var fineScroll
   var fingerAheadPx
   var fingerDragOut
   var fingersSeen
@@ -1591,7 +1605,9 @@ module retroui/core
   var idlePollers
   var inBarNow
   var inputAs
+  var keyboardSaid
   var keyboardSees
+  var keyboardStarts
   var lastPresentMs
   var lastPress
   var lateStart
@@ -1610,6 +1626,7 @@ module retroui/core
   var pauseHooks
   var placeGlide
   var pointerIsFinger
+  var pressShowMs
   var pressWarnings
   var redrawSite
   var reportedVersion
@@ -1643,6 +1660,7 @@ module retroui/core
   var webSchemes
   var whyFrames
   var windowIcon
+  var windowIconLater
   var windowPlaceKept
 
 module retroui/cr3
@@ -2754,6 +2772,7 @@ module retroui/gfx
   const PixIconFirst
   const builtinUiFonts
   const emojiInkColor
+  iterator eachHook(hooks: seq[T]): T
   iterator shownWords(): tuple[r, clip: Rect, st: TextStyle, s: string]
   proc add(m: var LineMeter; s: openArray[char])
   proc addPageReader(exts: openArray[string]; read: PageReader)
@@ -2765,6 +2784,7 @@ module retroui/gfx
   proc backdropBlur(r: Rect; radius = 16; tint = Color(); corner = 0.0; lens = 0; squircle = false; dispersion = 0.0)
   proc beginDraw(w: int; h: int; clear: Color)
   proc beginFade(alpha: int; r = Rect())
+  proc beginFine(dx: int; dy: int): bool
   proc beginMask(r: Rect; corner: float; squircle = false)
   proc beginNoMirror(area: Rect)
   proc beginRecording(): RecordMark
@@ -2807,6 +2827,7 @@ module retroui/gfx
   proc emNow(st: TextStyle): float32
   proc emojiCut(w: int; h: int; px: openArray[uint32]): EmojiPixels
   proc endFade()
+  proc endFine(): bool
   proc endMask()
   proc endNoMirror()
   proc endRecording(m: RecordMark): Recording
@@ -2814,6 +2835,7 @@ module retroui/gfx
   proc fill(r: Rect; c: Color)
   proc fill(x: int; y: int; w: int; h: int; c: Color)
   proc fillContours(contours: openArray[seq[(float, float)]]; c: Color; ox = 0.0; oy = 0.0; k = 1.0)
+  proc fineOn(): bool
   proc flatUnder(r: Rect; c: var Color; before = -1; holes = false): bool
   proc fontsAheadWaiting(): int
   proc fontsSerial(): uint64
@@ -2890,8 +2912,9 @@ module retroui/gfx
   proc marchingAnts(area: Rect; segs: openArray[array[4, int32]]; phase: int)
   proc materialPane(r: Rect; corner: float; squircle: bool; body: Color; bodyAlpha: float; band: float; accent: Color; glow: float; glowReach: float; rim: array[5, float]; rimWidth: float; edge: float; grainLow: int; grainHigh: int; bodyLuma: int; designScale: float)
   proc minusRect(parts: var seq[Rect]; from0: int; cv: Rect)
+  proc mirrorsNow(): bool
   proc newBitmap(w: int; h: int; fill = 0'u32): Bitmap
-  proc noteScrolled(area: Rect; offset: int; mark: int; flat: bool; viewClip = Rect())
+  proc noteScrolled(area: Rect; offset: int; mark: int; flat: bool; viewClip = Rect(); fineDy = 0)
   proc noteState(v: uint64)
   proc onScreenRect(r: Rect): Rect
   proc overlayNow(r: Rect; body: proc ())
@@ -2922,6 +2945,7 @@ module retroui/gfx
   proc promiseFill(i: int; under: Rect; c: Color)
   proc pushClip(r: Rect)
   proc pushLayer(n: int)
+  proc putFineBy(k: int): int
   proc readFramePicture()
   proc readScreenPixel(x: int; y: int)
   proc redrawTimed(now: int): bool
@@ -2940,6 +2964,7 @@ module retroui/gfx
   proc screenPixelRead(): tuple[done: bool, color: uint32]
   proc screenWaitMs(): float
   proc setColorEmoji(on: bool)
+  proc setEmojiPainter(painter: proc (cluster: string; size: int): EmojiPixels {.nimcall.})
   proc setGpuApis(apis: openArray[GpuApi])
   proc setGpuMode(m: GpuMode)
   proc setGround(clear: Color)
@@ -2970,6 +2995,7 @@ module retroui/gfx
   proc subpixelNow(): bool
   proc subpixelText(): bool
   proc swapFrameState(s: var FrameState)
+  proc systemEmoji(cluster: string; size: int): EmojiPixels
   proc systemFontRead(): bool
   proc systemSubpixelText(): bool
   proc tallLines(): bool
@@ -3005,6 +3031,7 @@ module retroui/gfx
   template masked(r: Rect; corner: float; body: untyped)
   template offscreen(r: Rect; body: untyped): Bitmap
   template roundedOnce(r: Rect; corner: float; key: string; version: int; body: untyped)
+  template staysPut(body: untyped)
   template unmirrored(area: Rect; body: untyped)
   template withTextStyle(st: TextStyle; body: untyped)
   type Align enum: alLeft alCenter alRight
@@ -3756,6 +3783,17 @@ module retroui/idml
   proc saveDocIdml(d: Doc; path: string)
   type IdmlError
 
+module retroui/iio
+  proc findAxes(kind: string): IioAxes
+  proc findOne(names: openArray[string]): IioOne
+  proc read(a: IioAxes; into: var array[3, float]): bool
+  proc read(o: IioOne): float
+  proc there(a: IioAxes): bool
+  proc there(o: IioOne): bool
+  type IioAxes
+  type IioOne
+  var iioDir
+
 module retroui/imageformats
   proc decodeTga(data: string): Bitmap
   proc decodeTiff(data: string; cmyk: ptr seq[uint8] = nil): Bitmap
@@ -4338,11 +4376,13 @@ module retroui/mailsetup
 module retroui/mapfile
   iterator lineSpans(m: MappedFile): Slice[int]
   proc `[]`(m: MappedFile; i: int): char
+  proc assetFile(name: string): string
   proc close(m: var MappedFile)
   proc dataPtr(m: MappedFile): ptr UncheckedArray[char]
   proc find(m: MappedFile; c: char; start = 0): int
   proc find(m: MappedFile; s: string; start = 0): int
   proc len(m: MappedFile): int
+  proc mapAsset(name: string): MappedFile
   proc mapFile(path: string): MappedFile
   proc startsWith(m: MappedFile; at: int; s: string): bool
   proc text(m: MappedFile; s: Slice[int]): string
@@ -5490,6 +5530,15 @@ module retroui/onnx
   type OnnxTensor fields: name dims kind floats ints
   type OnnxType enum: otUndefined otFloat otUint8 otInt8 otUint16 otInt16 otInt32 otInt64 otString otBool otFloat16 otDouble otUint32 otUint64 otComplex64 otComplex128 otBfloat16
   type OnnxValue fields: name kind dims
+
+module retroui/opentypes
+  proc desktopMimes(kinds: openArray[OpenKind]): string
+  proc macDocTypes(kinds: openArray[OpenKind]; name: string): string
+  proc mimePackage(kinds: openArray[OpenKind]; name: string): string
+  proc msixAssociation(kinds: openArray[OpenKind]; id: string): string
+  proc openKinds(list: string; id: string): seq[OpenKind]
+  proc webOpens(opens: openArray[OpenKind]; shares: string; id: string): string
+  type OpenKind fields: mime exts uti own
 
 module retroui/otherpresets
   proc presetKind(path: string; data: string): string
@@ -8351,6 +8400,12 @@ module retroui/sha2
   type Sha256
   type Sha256Digest
 
+module retroui/sharesheet
+  proc mailAddress(title: string; text: string; url: string): string
+  proc openShareSheet(title: string; text: string; url: string; files: openArray[string]; reveal: proc (path: string): bool {.nimcall.}): bool
+  proc shareDeeds(text: string; url: string; files: openArray[string]): seq[ShareDeed]
+  type ShareDeed enum: sdCopy sdMail sdOpen sdShow sdSave
+
 module retroui/shell
   proc addRecentFile(path: string; most = 10)
   proc canDockMenu(): bool
@@ -9156,6 +9211,13 @@ module retroui/threadrow
   proc threadLines(depths: openArray[int]): seq[uint32]
   type ThreadHit fields: fold held r
 
+module retroui/threadstart
+  proc joinStarted(t: var Thread[A])
+  proc startThread(t: var Thread[A]; work: proc (arg: A) {.thread, nimcall.}; arg: A): bool
+  proc startThread(t: var Thread[void]; work: proc () {.thread, nimcall.}): bool
+  proc startThreads(ts: var seq[Thread[void]]; most: int; work: proc () {.thread, nimcall.}): int
+  var noThreads
+
 module retroui/threed
   proc defaultThreeD(k: ThreeDKind): ThreeD
   proc threeDParts(s: ShapeData): seq[ShapeData]
@@ -9864,6 +9926,9 @@ module retroui/uirelays/target
   const androidApp
   const androidShell
 
+module retroui/uirelays/there
+  proc isThere(path: string): bool
+
 module retroui/uirelays/waitinterrupt
   proc raiseInterrupt(): bool
   proc takeInterrupt(): bool
@@ -10235,6 +10300,16 @@ module retroui/webread
   proc text(r: WebRead): string
   proc webRead(url: string; script = "document.documentElement.outerHTML"; ready = ""; timeoutSec = 30; desktop = false): WebRead
   type WebRead fields: ok value error
+
+module retroui/wholefile
+  proc closeFully(f: File)
+  proc copyFully(source: string; dest: string)
+  proc flushFully(f: File)
+  proc moveFully(source: string; dest: string)
+  proc writeFully(path: string; data: openArray[byte])
+  proc writeFully(path: string; data: string)
+  proc writeWhole(path: string; data: openArray[byte]; sync = true)
+  proc writeWhole(path: string; data: string; sync = true)
 
 module retroui/widgets
   const CaretBlinkFor

@@ -170,7 +170,7 @@ proc imageTraceDialog() =
     if p.splitFile.ext.toLowerAscii != ".svg": p.add ".svg"
     try:
       let r = itNow()
-      writeFile(p, tracedSvg(r))
+      writeWhole(p, tracedSvg(r))
       rememberFile(p)
       status = "Saved " & p.extractFilename & " (" & $r.shapes.len & " shapes, " & $r.points & " points)"
     except CatchableError:

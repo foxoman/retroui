@@ -63,6 +63,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, json, tables, strutils, hashes, algorithm]
+import wholefile
 import std/unicode except strip
 import gfx, imaging, jpeg, photo, photofx, photopdf, photowarp, pdf, textengine, zip
 
@@ -1184,7 +1185,7 @@ proc duplicatePage*(b: Book; i: int): BookPage =
   result.overrides = pg.overrides
   result.hideMaster = pg.hideMaster
   result.file = b.folder / ("p" & $result.id & ".rpd")
-  copyFile(pg.file, result.file)
+  copyFully(pg.file, result.file)
   result.dirty = false
   b.pages.insert(result, i + 1)
   b.modified = true
@@ -1659,9 +1660,7 @@ proc saveBook*(b: Book; path: string; keep: openArray[int] = []) =
     for (n, v) in b.tocStyles: ts.add %*{"name": n, "settings": v}
     j["tocStyles"] = ts
   z.addFile("book.json", $j)
-  let tmp = path & ".part"
-  writeFile(tmp, z.finish())
-  moveFile(tmp, path)
+  writeWhole(path, z.finish())
   b.path = path
   b.name = path.splitFile.name
   b.modified = false

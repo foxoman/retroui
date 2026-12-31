@@ -35,7 +35,7 @@ proc svgDialogs() =
       var p = svgSave.path
       if p.splitFile.ext.toLowerAscii != ".svg": p.add ".svg"
       try:
-        writeFile(p, d.svgOf(outlines = svgOutlines))
+        writeWhole(p, d.svgOf(outlines = svgOutlines))
         let lost = d.svgLosses
         let own = d.svgOwn
         status = "Saved " & p.extractFilename & ": shapes as paths, type as " &

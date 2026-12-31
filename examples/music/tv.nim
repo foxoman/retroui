@@ -118,7 +118,7 @@ proc saveTv*() =
   for c in tvFavs: favs.add %*{"name": c.name, "logo": c.logo, "country": c.country, "url": c.url}
   try:
     createDir(dataDir("RetroMusic"))
-    writeFile(keepPath(), $(%*{"favs": favs}))
+    writeWhole(keepPath(), $(%*{"favs": favs}))
   except CatchableError: discard
 
 proc loadTv*() =
@@ -198,8 +198,9 @@ proc tvScreen*() =
   ## TV's pages: your channels and the countries, or a country's channels; the search over all.
   askTv()
   discard searchBar(tvWords, "Channels, countries")
-  if tvWords.strip.len > 0:
-    let found = findChannels(tvChannels, tvWords)
+  let words = withWord(tvWords)
+  if words.strip.len > 0:
+    let found = findChannels(tvChannels, words)
     if found.len == 0:
       emptyState(nfVideo, if tvState == 1: "Looking..." else: "No channel matches",
                  detail = "A channel's name or its country.")

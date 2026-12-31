@@ -12,6 +12,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, math]
+import wholefile
 import gfx, pdf, photo, photofiles, photosvg, photopdf, photocc
 
 type
@@ -201,7 +202,7 @@ proc exportForScreens*(d: Doc; items: seq[ScreenItem]; o: ScreenExport; dir: str
       let vd = d.itemDoc(it, 1.0)
       if sfSvg in o.formats:
         let p = target(if o.folderPerFormat: "svg" else: "", base & ".svg")
-        writeFile(p, vd.svgOf())
+        writeWhole(p, vd.svgOf())
         result.add p
       if sfPdf in o.formats:
         let p = target(if o.folderPerFormat: "pdf" else: "", base & ".pdf")

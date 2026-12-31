@@ -11,6 +11,7 @@
 ##   extractZip("notes.zip", "out")
 
 import std/[os, times, strutils, locks]
+import wholefile
 import codec
 
 export codec.Bytes, codec.toBytes
@@ -235,7 +236,7 @@ proc extractEntry*(archive: string; e: ZipEntry; dest: string) =
     createDir(target)
   else:
     createDir(target.parentDir)
-    writeFile(target, readEntry(archive, e))
+    writeFully(target, readEntry(archive, e))
     try: setLastModificationTime(target, e.time) except OSError: discard
 
 proc extractZip*(archive, dest: string) =
@@ -309,4 +310,4 @@ proc zipFolder*(folder, archive: string) =
     let rel = p.relativePath(base).replace('\\', '/')
     if dirExists(p): z.addDir(rel, getLastModificationTime(p))
     else: z.addFile(rel, readFile(p), getLastModificationTime(p))
-  writeFile(archive, z.finish())
+  writeWhole(archive, z.finish())

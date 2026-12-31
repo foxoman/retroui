@@ -17,6 +17,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, monotimes, times]
+import threadstart
 import sha2
 
 when compileOption("threads") and not defined(wasm):
@@ -433,8 +434,8 @@ proc newFileHashJob*(path: string; kinds: set[HashKind] = {hkSha256}): FileHashJ
   putC(result.sh.path, path)
   result.sh.kinds = kinds
   when compileOption("threads") and not defined(wasm):
-    createThread(result.th, hashWork, result.sh)
-    result.started = true
+    result.started = startThread(result.th, hashWork, result.sh)
+    if not result.started: hashWork(result.sh)          # (0.99.59: no thread: here, now)
 
 proc wrapUp(j: FileHashJob) =
   when compileOption("threads") and not defined(wasm):

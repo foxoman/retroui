@@ -133,7 +133,7 @@ proc searchPage() =
   searchBar(query, "Search the list")
   scopeBar(["All", "To Buy", "Bought"], scope)
   pageColumn("groceries:search") do ():
-    let q = query.strip.toLowerAscii
+    let q = withWord(query).strip.toLowerAscii
     var found = 0
     tableGroup(if q.len == 0: "" else: "Found"):
       for it in items:

@@ -46,6 +46,8 @@ proc readElfSymbols*(data: string): ElfSymbols =
   ## The functions of an ELF file (little-endian; 64 bits, or 32 since 0.99.18 -- a 32-bit
   ## program, ARM's and x86's old ABIs): from its symbol table, else the dynamic one (what a
   ## stripped library still has).
+  # (0.99.59: a cursor -- the closures under here kept a copy of the whole program)
+  let data {.cursor.} = data
   if data.len < 52 or data[0 .. 3] != "\x7fELF":
     result.error = "not an ELF file"
     return
