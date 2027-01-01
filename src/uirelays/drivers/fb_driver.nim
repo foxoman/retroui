@@ -36,7 +36,7 @@
 ## the kernel writes them).
 
 import std/[posix, os, strutils, math, exitprocs]
-import ../[coords, input, screen, waitinterrupt, there]
+import ../[coords, input, screen, waitinterrupt, there, exits]
 import pixbuf, ftfonts, xkbload, keysyms, cursorart, wakepipe, gpuread
 
 # ---- the kernel's interfaces ----------------------------------------------------------

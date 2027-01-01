@@ -24,7 +24,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[posix, os, strutils, base64, exitprocs, termios, dynlib]
-import ../[coords, input, screen, waitinterrupt]
+import ../[coords, input, screen, waitinterrupt, exits]
 import pixbuf, ftfonts, wakepipe
 
 type
