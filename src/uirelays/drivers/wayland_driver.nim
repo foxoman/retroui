@@ -36,7 +36,7 @@
 
 import std/[posix, os, strutils, tables]
 import ../[coords, input, screen, services, access, atspi, waitinterrupt, pixelutils]
-import wlwire, pixbuf, ftfonts, xkbload, keysyms, cursorart, wakepipe, gpuread
+import wlwire, pixbuf, ftfonts, xkbload, keysyms, cursorart, wakepipe, gpuread, cliphtml
 
 type
   ObjKind = enum
@@ -150,6 +150,7 @@ var
   # the clipboard and drops
   ownSource: uint32               ## our selection's wl_data_source (0: not ours)
   clipText: string
+  clipMarkup: string           # (0.99.62: the HTML beside it)
   clipPng: string                 ## a picture put on the clipboard ("" none: the text)
   offerMimes: Table[uint32, seq[string]]
   selectionOffer: uint32
@@ -662,6 +663,7 @@ proc keyPress(code: int; down, repeat: bool) =
   if sym == 0xffe1 or sym == 0xffe2: shiftDown = down
   var e = input.Event(kind: if down: KeyDownEvent else: KeyUpEvent, hasMods: true)
   e.key = keyOfCode(code, sym)
+  e.modKey = modOfSym(sym.uint)
   e.mods = modsAfter(sym, down)
   pushEvent(e, win)
   if down: pushText(text, win)
@@ -718,6 +720,7 @@ proc ownSelection(mimes: openArray[string]): bool =
 proc wlPutClipboardText(text: string) =
   clipText = text
   clipPng = ""
+  clipMarkup = ""
   discard ownSelection(["text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"])
 
 proc wlGetClipboardImage(): ClipImage =
@@ -730,7 +733,19 @@ proc wlPutClipboardImage(png: string; w, h: int; px: seq[uint32]): bool =
   if png.len == 0: return false
   clipPng = png
   clipText = ""
+  clipMarkup = ""
   ownSelection(["image/png"])
+
+proc wlGetClipboardHtml(): string =
+  if ownSource != 0: return clipMarkup
+  if conn == nil or selectionOffer == 0 or "text/html" notin offerMimes.getOrDefault(selectionOffer): return ""
+  htmlText(receive(selectionOffer, "text/html"))
+
+proc wlPutClipboardHtml(html, text: string): bool =
+  clipText = text
+  clipPng = ""
+  clipMarkup = html
+  ownSelection(["text/html", "text/plain;charset=utf-8", "text/plain", "UTF8_STRING", "TEXT", "STRING"])
 
 proc fileUris(list: string): seq[string] =
   ## The files of a text/uri-list.
@@ -1134,12 +1149,12 @@ proc dataDeviceEvent(m: var WlMsg) =
 proc dataSourceEvent(m: var WlMsg) =
   case m.op
   of 1:                                                       # send
-    discard m.str
+    let asked = m.str
     let fd = m.fd
     if fd >= 0 and m.obj != ownSource:
       discard posix.close(fd)                                 # (a selection that is not ours now)
     elif fd >= 0:
-      let data = if clipPng.len > 0: clipPng else: clipText
+      let data = if clipPng.len > 0: clipPng elif asked == "text/html": clipMarkup else: clipText
       var at = 0
       while at < data.len:
         let n = posix.write(fd, unsafeAddr data[at], data.len - at)
@@ -1892,4 +1907,5 @@ proc initWaylandDriver*() =
                             getTicks: wlTicks, sleep: wlDelay, shutdown: wlShutdown)
   openWakePipe()
   clipboardRelays = ClipboardRelays(getText: wlGetClipboardText, putText: wlPutClipboardText,
-                                    getImage: wlGetClipboardImage, putImage: wlPutClipboardImage)
+                                    getImage: wlGetClipboardImage, putImage: wlPutClipboardImage,
+                                    getHtml: wlGetClipboardHtml, putHtml: wlPutClipboardHtml)

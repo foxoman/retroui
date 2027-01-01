@@ -4,7 +4,7 @@
 
 import ../coords, ../input, ../screen, ../eglload, ../services, ../target, ../access, ../atspi,
        ../waitinterrupt
-import penaxes, cursorart, keysyms
+import penaxes, cursorart, keysyms, cliphtml
 export cursorart.classicCursorArt
 from ../pixelutils import resizedRGBA
 import std/[strutils, os, dynlib, unicode, monotimes]
@@ -830,6 +830,8 @@ var
   gClipboardText: string
   gClipboardPng: string     ## a picture put on the clipboard ("" none: the text)
   gImagePng: Atom           ## "image/png"
+  gTextHtml: Atom           ## "text/html"
+  gClipboardHtml: string    ## (0.99.62) the HTML beside the text
   gClipProperty: Atom
   gIncr: Atom          # a selection that comes in parts
   gUiScale: int = 100
@@ -1178,6 +1180,10 @@ proc handleSelectionRequest(req: XSelectionRequestEvent) =
     ev.xselection.property = req.property
   elif gClipboardPng.len > 0:
     ev.xselection.property = None
+  elif req.target == gTextHtml and gClipboardHtml.len > 0:
+    discard XChangeProperty(gDisplay, req.requestor, req.property,
+      gTextHtml, 8, PropModeReplace, cast[pointer](cstr(gClipboardHtml)), gClipboardHtml.len.cint)
+    ev.xselection.property = req.property
   elif req.target == gUtf8String:
     discard XChangeProperty(gDisplay, req.requestor, req.property,
       gUtf8String, 8, PropModeReplace,
@@ -1190,10 +1196,10 @@ proc handleSelectionRequest(req: XSelectionRequestEvent) =
       XA_STRING, 8, PropModeReplace, cast[pointer](cstr(latin)), latin.len.cint)
     ev.xselection.property = req.property
   elif req.target == gTargets:
-    var targets = [gUtf8String, XA_STRING, gTargets]
+    var targets = [gUtf8String, XA_STRING, gTargets, gTextHtml]
     discard XChangeProperty(gDisplay, req.requestor, req.property,
       XA_ATOM, 32, PropModeReplace,
-      addr targets[0], 3)
+      addr targets[0], if gClipboardHtml.len > 0: 4 else: 3)
     ev.xselection.property = req.property
   else:
     ev.xselection.property = None
@@ -2404,6 +2410,7 @@ proc processXEvent(xev: XEvent) =
     if hasKey:
       var e = input.Event(kind: KeyDownEvent, hasMods: true)
       e.key = keyOf(xev.xkey, ks)
+      e.modKey = modOfSym(ks.uint)
       e.mods = modsAfter(xev.xkey.state, ks, true)
       pushEvent(e)
     # Text input (if printable), one event per codepoint
@@ -2424,6 +2431,7 @@ proc processXEvent(xev: XEvent) =
     discard XLookupString(unsafeAddr xev.xkey, nil, 0, addr ks, nil)
     var e = input.Event(kind: KeyUpEvent, hasMods: true)
     e.key = keyOf(xev.xkey, ks)
+    e.modKey = modOfSym(ks.uint)
     e.mods = modsAfter(xev.xkey.state, ks, false)
     pushEvent(e)
 
@@ -3148,6 +3156,7 @@ proc x11CreateWindow(layout: var ScreenLayout; icon: pointer; iconLen: int) =
   gClipProperty = XInternAtom(gDisplay, "NIMEDIT_CLIP", 0)
   gIncr = XInternAtom(gDisplay, "INCR", 0)
   gImagePng = XInternAtom(gDisplay, "image/png", 0)
+  gTextHtml = XInternAtom(gDisplay, "text/html", 0)
 
   # Files dropped from a file manager (see "XDND")
   internXdnd()
@@ -4301,6 +4310,7 @@ proc x11GetClipboardText(): string =
 proc x11PutClipboardText(text: string) =
   gClipboardText = text
   gClipboardPng = ""
+  gClipboardHtml = ""
   discard XSetSelectionOwner(gDisplay, gClipboard, gWindow, CurrentTime)
 
 proc x11GetClipboardImage(): ClipImage =
@@ -4313,7 +4323,18 @@ proc x11PutClipboardImage(png: string; w, h: int; px: seq[uint32]): bool =
   if gDisplay == nil or gWindow == None or png.len == 0: return false
   gClipboardPng = png
   gClipboardText = ""
+  gClipboardHtml = ""
   discard XSetSelectionOwner(gDisplay, gClipboard, gWindow, CurrentTime)
+  true
+
+proc x11GetClipboardHtml(): string =
+  var kind: Atom
+  htmlText(fetchClip([gTextHtml], kind))
+
+proc x11PutClipboardHtml(html, text: string): bool =
+  if gDisplay == nil or gWindow == None: return false
+  x11PutClipboardText(text)
+  gClipboardHtml = html
   true
 
 proc x11GetTicks(): int =
@@ -4673,6 +4694,13 @@ proc initX11Driver*() =
     saveState: x11SaveState, restoreState: x11RestoreState,
     setClipRect: x11SetClipRect, setCursor: x11SetCursor,
     setWindowTitle: x11SetWindowTitle, setTransparent: x11SetTransparent,
+    setWindowSize: proc (w, h: int): bool {.nimcall.} =
+      if gDisplay == nil or gWindow == None or w < 1 or h < 1 or w > 32767 or h > 32767: return false
+      if gMaximized: x11SetMaximized(false)
+      let r = windowRect()
+      discard XMoveResizeWindow(gDisplay, gWindow, r.x.cint, r.y.cint, w.cuint, h.cuint)
+      discard XFlush(gDisplay)
+      true,
     setAbove: x11SetAbove, waitVblank: x11WaitVblank,
     nativeWindow: proc (): tuple[kind: string; a, b: pointer] =
       if gWindow == 0: ("", nil, nil) else: ("x11", gDisplay, cast[pointer](gWindow)))
@@ -4706,7 +4734,8 @@ proc initX11Driver*() =
   openWakePipe()
   clipboardRelays = ClipboardRelays(
     getText: x11GetClipboardText, putText: x11PutClipboardText,
-    getImage: x11GetClipboardImage, putImage: x11PutClipboardImage)
+    getImage: x11GetClipboardImage, putImage: x11PutClipboardImage,
+    getHtml: x11GetClipboardHtml, putHtml: x11PutClipboardHtml)
   globalKeyRelays = GlobalKeyRelays(register: x11RegisterGlobalKey,
                                     unregister: x11UnregisterGlobalKey)
 

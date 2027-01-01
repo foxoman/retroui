@@ -4,7 +4,7 @@
 
 import ../coords, ../input, ../screen, ../services, ../access, ../waitinterrupt
 import winimport   # (Windows' functions in the import table: winapi)
-import penaxes
+import penaxes, cliphtml
 import std/[widestrs, strutils, os, dynlib, unicode]
 
 {.passL: "-lgdi32 -luser32 -lkernel32".}
@@ -448,6 +448,8 @@ proc DispatchMessageW(lpMsg: ptr MSG): LRESULT
   {.stdcall, winapi: "user32", importc.}
 proc GetClientRect(hWnd: HWND; lpRect: ptr WINAPIRECT): BOOL
   {.stdcall, winapi: "user32", importc.}
+proc GetWindowRect(hWnd: HWND; lpRect: ptr WINAPIRECT): BOOL
+  {.stdcall, winapi: "user32", importc.}
 proc InvalidateRect(hWnd: HWND; lpRect: ptr WINAPIRECT; bErase: BOOL): BOOL
   {.stdcall, winapi: "user32", importc.}
 proc BeginPaint(hWnd: HWND; lpPaint: ptr PAINTSTRUCT): HDC
@@ -466,6 +468,8 @@ proc LoadIconW(hInstance: HINSTANCE; lpIconName: ptr uint16): HICON
   {.stdcall, winapi: "user32", importc.}
 proc SetCursorWin(hCursor: HCURSOR): HCURSOR
   {.stdcall, winapi: "user32", importc: "SetCursor".}
+proc GetMessageTime(): int32
+  {.stdcall, winapi: "user32", importc.}
 proc GetKeyState(nVirtKey: int32): int16
   {.stdcall, winapi: "user32", importc.}
 proc SetCapture(hWnd: HWND): HWND
@@ -878,6 +882,23 @@ proc translateVK(vk: WPARAM): input.KeyCode =
   of 0xC0'u32: KeyBackquote
   of VK_OEM_PLUS: KeyEqual
   else: KeyNone
+
+proc modKeyOf(wp: WPARAM; lp: LPARAM): ModKey =
+  ## (0.99.62) A modifier's own key: left or right by its scan code (right Shift 0x36) or its
+  ## extended bit. The Ctrl that Windows makes before AltGr is none of the keyboard's: not told.
+  let right = (lp.int shr 24 and 1) != 0
+  case wp.uint32
+  of VK_SHIFT: (if (lp.int shr 16 and 0xFF) == 0x36: modShiftRight else: modShift)
+  of VK_CONTROL:
+    if not right:
+      var next: MSG
+      if PeekMessageW(addr next, nil, WM_KEYDOWN, WM_SYSKEYUP, 0) != 0 and next.wParam.uint32 == VK_MENU and
+         (next.lParam.int shr 24 and 1) != 0 and next.time == cast[DWORD](GetMessageTime()): return modNone
+    if right: modCtrlRight else: modCtrl
+  of VK_MENU: (if right: modAltRight else: modAlt)
+  of 0x5B: modGui
+  of 0x5C: modGuiRight
+  else: modNone
 
 proc getModifiers(): set[Modifier] =
   result = {}
@@ -1504,6 +1525,7 @@ proc wndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT {.stdcall.}
     # goes to Windows, which closes the window.
     var e = input.Event(kind: KeyDownEvent)
     e.key = translateVK(wp)
+    e.modKey = modKeyOf(wp, lp)
     e.mods = getModifiers()
     pushEvent(e)
     if msg == WM_SYSKEYDOWN and wp.uint32 == 0x73'u32: discard
@@ -1512,6 +1534,7 @@ proc wndProc(hwnd: HWND; msg: UINT; wp: WPARAM; lp: LPARAM): LRESULT {.stdcall.}
   of WM_KEYUP, WM_SYSKEYUP:
     var e = input.Event(kind: KeyUpEvent)
     e.key = translateVK(wp)
+    e.modKey = modKeyOf(wp, lp)
     e.mods = getModifiers()
     pushEvent(e)
     if msg == WM_SYSKEYUP and wp.uint32 == 0x73'u32: discard
@@ -2846,6 +2869,37 @@ proc winPutClipboardText(text: string) =
       discard SetClipboardData(CF_UNICODETEXT, cast[HANDLE](hMem))
   discard CloseClipboard()
 
+var cfHtml: UINT  # (0.99.62: "HTML Format", what the browsers and Office give and take)
+
+proc winPutClipboardHtml(html, text: string): bool =
+  winPutClipboardText(text)
+  if cfHtml == 0: cfHtml = RegisterClipboardFormatW(newWideCString("HTML Format"))
+  if cfHtml == 0 or OpenClipboard(gHwnd) == 0: return false
+  let data = cfHtmlOf(html)                          # (beside the text: not emptied)
+  let hMem = GlobalAlloc(GMEM_MOVEABLE, uint(data.len + 1))
+  if hMem != nil:
+    let p = GlobalLock(hMem)
+    if p != nil:
+      copyMem(p, cstring(data), data.len + 1)
+      discard GlobalUnlock(hMem)
+      result = SetClipboardData(cfHtml, cast[HANDLE](hMem)) != nil
+  discard CloseClipboard()
+
+proc winGetClipboardHtml(): string =
+  result = ""
+  if cfHtml == 0: cfHtml = RegisterClipboardFormatW(newWideCString("HTML Format"))
+  if cfHtml == 0 or OpenClipboard(gHwnd) == 0: return
+  let hData = GetClipboardData(cfHtml)
+  if hData != nil:
+    let n = int(GlobalSize(cast[HGLOBAL](hData)))
+    let p = GlobalLock(cast[HGLOBAL](hData))
+    if p != nil and n > 0:
+      var s = newString(n)
+      copyMem(addr s[0], p, n)
+      discard GlobalUnlock(cast[HGLOBAL](hData))
+      result = htmlOfCf(s)
+  discard CloseClipboard()
+
 var cfPng: UINT   # (the "PNG" format the browsers, Office and Paint.NET read)
 
 proc winPutClipboardImage(png: string; w, h: int; px: seq[uint32]): bool =
@@ -3037,6 +3091,12 @@ proc initWinapiDriver*() =
     nativeWindow: proc (): tuple[kind: string; a, b: pointer] =
       if gHwnd == nil: ("", nil, nil) else: ("win32", cast[pointer](gHinstance), cast[pointer](gHwnd)),
     setWindowTitle: winSetWindowTitle,
+    setWindowSize: proc (w, h: int): bool {.nimcall.} =
+      # (what its frame takes round the picture, beside it)
+      var wr, cr: WINAPIRECT
+      if gHwnd == nil or GetWindowRect(gHwnd, addr wr) == 0 or GetClientRect(gHwnd, addr cr) == 0: return false
+      SetWindowPos(gHwnd, nil, 0, 0, int32(w) + (wr.right - wr.left) - (cr.right - cr.left),
+                   int32(h) + (wr.bottom - wr.top) - (cr.bottom - cr.top), 0x2 or 0x4 or 0x10) != 0,     # NOMOVE, NOZORDER, NOACTIVATE
     setTransparent: proc (on: bool): bool =
       # (a layered window: drawn whole with its alpha, `winRefresh`; by the CPU)
       if gHwnd == nil or gGpu and on: return false
@@ -3073,7 +3133,8 @@ proc initWinapiDriver*() =
     gWakeEvent = CreateEventW(nil, 0, 0, nil)
   clipboardRelays = ClipboardRelays(
     getText: winGetClipboardText, putText: winPutClipboardText,
-    getImage: winGetClipboardImage, putImage: winPutClipboardImage)
+    getImage: winGetClipboardImage, putImage: winPutClipboardImage,
+    getHtml: winGetClipboardHtml, putHtml: winPutClipboardHtml)
   globalKeyRelays = GlobalKeyRelays(register: winRegisterGlobalKey,
                                     unregister: winUnregisterGlobalKey)
 

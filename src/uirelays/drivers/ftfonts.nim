@@ -89,6 +89,7 @@ var
   fcPatternAddCharSet: proc (pat: pointer; obj: cstring; cs: pointer): cint {.cdecl, gcsafe.}
   slots: seq[FontSlot]
   faces: Table[(string, int), FtFace]          ## (file, index): opened once
+  matched: Table[(string, FontStyles), (string, int)]     ## the file (and the face in it) for a name and a look
   fallbackFile: Table[(int, FontStyles), (string, int)]  ## a block of 128 code points: the file for it
   ftTarget*: proc (): ptr PixBuf {.nimcall.}
     ## Where `drawText` draws: the driver's buffer now.
@@ -184,7 +185,11 @@ proc ftOpenFont*(path: string; size: int; style: FontStyles; metrics: var FontMe
   var file = ""
   var index = 0
   if path.len > 0 and fileExists(path): file = path
-  else: (file, index) = matchFile(patternOf(path, size, style))
+  else:
+    # (which file it is asked of fontconfig once: a text that grows asks for a font at each size on its way)
+    let key = (path, style)
+    if key notin matched: matched[key] = matchFile(patternOf(path, size, style))
+    (file, index) = matched[key]
   let f = faceOf(file, index)
   if f == nil: return Font(0)
   discard ftSetPixelSizes(f, 0, cuint(size))
@@ -192,7 +197,12 @@ proc ftOpenFont*(path: string; size: int; style: FontStyles; metrics: var FontMe
   metrics.ascent = int((s.ascender + 63) div 64)
   metrics.descent = int((-s.descender + 63) div 64)
   metrics.lineHeight = max(int((s.height + 63) div 64), metrics.ascent + metrics.descent)
-  slots.add FontSlot(face: f, size: size, style: style, metrics: metrics, open: true)
+  let slot = FontSlot(face: f, size: size, style: style, metrics: metrics, open: true)
+  for i in 0 ..< slots.len:
+    if not slots[i].open:               # (one let go of: its place)
+      slots[i] = slot
+      return Font(i + 1)
+  slots.add slot
   Font(slots.len)
 
 proc slotOf(f: Font): ptr FontSlot =

@@ -78,6 +78,7 @@ var
   lastCursor = -1
   lastClick: tuple[t, x, y, n: int; b: MouseButton]
   fonts: seq[tuple[h: cint; m: FontMetrics]]
+  fontsAsked: seq[(int, FontStyles, bool)]     # (each one's size, look, and whether it is monospaced)
   clipboardText: string
   padAcc: array[2, float]      ## (a touch pad's parts of a notch, kept)
 
@@ -152,6 +153,19 @@ proc webSetCursor(c: CursorKind) =
   if ord(c) != lastCursor:
     lastCursor = ord(c)
     rwCursor(cint(ord(c)))
+
+proc modOfCode(code: string): ModKey =
+  ## (0.99.62) KeyboardEvent.code of a modifier's own key.
+  case code
+  of "ShiftLeft": modShift
+  of "ShiftRight": modShiftRight
+  of "ControlLeft": modCtrl
+  of "ControlRight": modCtrlRight
+  of "AltLeft": modAlt
+  of "AltRight": modAltRight
+  of "MetaLeft", "OSLeft": modGui
+  of "MetaRight", "OSRight": modGuiRight
+  else: modNone
 
 proc keyOfCode(code: string): KeyCode =
   ## KeyboardEvent.code (the key's place, whatever the layout) as our key.
@@ -291,7 +305,7 @@ proc translate(w: WebEvent) =
     queue.add e
   of weKeyDown, weKeyUp:
     queue.add input.Event(kind: if w.kind == weKeyDown: KeyDownEvent else: KeyUpEvent,
-                          key: keyOfCode(textOf(w)), hasMods: true, mods: mods)
+                          key: keyOfCode(textOf(w)), modKey: modOfCode(textOf(w)), hasMods: true, mods: mods)
   of weText:
     pushText(takeText(w))
   of weCompose:
@@ -382,6 +396,10 @@ proc webRestore() = pb.noClip()
 
 proc webOpenFont(path: string; size: int; style: FontStyles; metrics: var FontMetrics): Font =
   let mono = path.len == 0 or "mono" in path or "courier" in path or "consol" in path
+  for i, a in fontsAsked:               # (the page keeps every one it made: one of each)
+    if a == (size, style, mono):
+      metrics = fonts[i].m
+      return Font(i + 1)
   let h = rwFontOpen(cint(size), cint(FontStyle.bold in style), cint(FontStyle.italics in style),
                      cint(mono))
   if h <= 0: return Font(0)
@@ -389,6 +407,7 @@ proc webOpenFont(path: string; size: int; style: FontStyles; metrics: var FontMe
   rwFontMetrics(h, addr m)
   metrics = FontMetrics(ascent: m[0], descent: m[1], lineHeight: m[2])
   fonts.add (h, metrics)
+  fontsAsked.add (size, style, mono)
   Font(fonts.len)
 
 proc fontOf(f: Font): int =

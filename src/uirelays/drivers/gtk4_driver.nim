@@ -39,7 +39,7 @@ static inline int nimedit_display_is_wayland(void) {
 import std/[dynlib, math, os, strutils]
 import std/unicode except strip   # (its strip cuts a letter ending in byte 0x85 or 0xA0)
 import ../coords, ../input, ../screen, ../services, ../waitinterrupt
-import penaxes, gpuread
+import penaxes, gpuread, keysyms
 
 const
   gtkCflags {.strdefine.} = staticExec("pkg-config --cflags gtk4 pangocairo pangoft2 fontconfig glib-2.0 2>/dev/null").strip
@@ -456,17 +456,31 @@ proc onDraw(area: ptr GtkDrawingArea; cr: ptr cairo_t; width, height: gint;
   cairo_paint(crp)
   cairo_restore(crp)
 
+proc heldAfter(k: ModKey; down: bool) =
+  ## (GTK says the modifiers as they were before a key; for a modifier's own, what they are after it)
+  let m = case k
+          of modShift, modShiftRight: ShiftPressed
+          of modCtrl, modCtrlRight: CtrlPressed
+          of modAlt: AltPressed
+          of modGui, modGuiRight: GuiPressed
+          of modNone, modAltRight: return
+  if down: modState.incl m else: modState.excl m
+
 proc onKeyPressed(ctrl: pointer; keyval, keycode: guint; state: guint;
     data: pointer): gboolean {.cdecl.} =
   modState = gdkModsToSet(state)
-  var ev = Event(kind: KeyDownEvent, key: translateKeyval(keyval), mods: modState)
+  let modKey = modOfSym(keyval.uint)
+  heldAfter(modKey, true)
+  var ev = Event(kind: KeyDownEvent, key: translateKeyval(keyval), modKey: modKey, mods: modState)
   pushEvent ev
   G_FALSE
 
 proc onKeyReleased(ctrl: pointer; keyval, keycode: guint; state: guint;
     data: pointer): gboolean {.cdecl.} =
   modState = gdkModsToSet(state)
-  var ev = Event(kind: KeyUpEvent, key: translateKeyval(keyval), mods: modState)
+  let modKey = modOfSym(keyval.uint)
+  heldAfter(modKey, false)
+  var ev = Event(kind: KeyUpEvent, key: translateKeyval(keyval), modKey: modKey, mods: modState)
   pushEvent ev
   G_FALSE
 

@@ -410,6 +410,19 @@ proc sdlGetClipboardText(): string =
 proc sdlPutClipboardText(text: string) =
   discard sdl2.setClipboardText(cstring(text))
 
+proc modKeyOf(sc: Scancode): ModKey =
+  ## (0.99.62) A modifier's own key (SDL's scan codes are USB's).
+  case ord(sc)
+  of 224: modCtrl
+  of 225: modShift
+  of 226: modAlt
+  of 227: modGui
+  of 228: modCtrlRight
+  of 229: modShiftRight
+  of 230: modAltRight
+  of 231: modGuiRight
+  else: modNone
+
 proc translateScancode(sc: Scancode): KeyCode =
   case sc
   of SDL_SCANCODE_A: KeyA
@@ -575,10 +588,12 @@ proc sdlTranslate(sdlEvent: var sdl2.Event; e: var input.Event) =
   of KeyDown:
     e.kind = KeyDownEvent
     e.key = translateScancode(sdlEvent.key.keysym.scancode)
+    e.modKey = modKeyOf(sdlEvent.key.keysym.scancode)
     e.mods = translateMods(sdlEvent.key.keysym.modstate)
   of KeyUp:
     e.kind = KeyUpEvent
     e.key = translateScancode(sdlEvent.key.keysym.scancode)
+    e.modKey = modKeyOf(sdlEvent.key.keysym.scancode)
     e.mods = translateMods(sdlEvent.key.keysym.modstate)
   of TextInput:
     # (all of it: an input method gives a word at once)

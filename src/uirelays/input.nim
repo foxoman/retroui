@@ -75,6 +75,13 @@ type
     AltPressed,     ## Alt (Option on macOS; AltGr is not Alt and not Ctrl)
     GuiPressed      ## the Windows or Super key -- on macOS Control
 
+  ModKey* = enum
+    ## (0.99.62) A modifier's own key: which one went down or came up (`Event.modKey`; its `key` is
+    ## `KeyNone` and `mods` what is held after it).
+    modNone, modShift, modShiftRight, modCtrl, modCtrlRight, modAlt,
+    modAltRight      ## the right Alt: AltGr on the layouts that have one
+    modGui, modGuiRight   ## the Windows or Super key -- on macOS Control, as `GuiPressed` is
+
   MouseButton* = enum
     LeftButton, RightButton, MiddleButton,
     BackButton,     ## side button X1 (back)
@@ -102,6 +109,7 @@ type
   Event* = object
     kind*: EventKind
     key*: KeyCode
+    modKey*: ModKey        ## KeyDownEvent, KeyUpEvent: the modifier's key it was, with `key` `KeyNone`
     mods*: set[Modifier]
     hasMods*: bool         ## `mods` is set for this event (some drivers set
                            ## it for keys only)
@@ -153,6 +161,8 @@ type
                            ## MouseWheelEvent: `gsEnd` when the fingers left
                            ## the touch pad and the system does not go on by
                            ## itself (Wayland, X11): a flick is the program's
+    fingers*: array[4, float32]   ## GestureEvent: where the two fingers are: x, y of the one that came down first,
+                           ## x, y of the other (`x`, `y` is their middle)
     files*: seq[string]    ## FileDropEvent: the files' paths (UTF-8); empty,
                            ## and nothing allocated, for every other kind
     composing*: string     ## TextEditingEvent: the text being composed (UTF-8);
@@ -182,6 +192,10 @@ type
       ## puts a picture on the clipboard -- given both as a PNG file's bytes
       ## and as `w` x `h` pixels (ARGB, rows from the top), for the driver to
       ## take the one its system wants; false where it takes none
+    getHtml*: proc (): string {.nimcall.}
+      ## (0.99.62) the HTML on the clipboard ("" none)
+    putHtml*: proc (html, text: string): bool {.nimcall.}
+      ## (0.99.62) puts HTML on the clipboard, and `text` beside it for what takes no HTML; false where it cannot
 
   ClipImage* = object
     ## A picture from the clipboard (`getClipboardImage`).
@@ -291,6 +305,15 @@ proc putClipboardImage*(png: string; w, h: int; px: seq[uint32]): bool =
   ## Puts a picture on the system clipboard (a PNG file's bytes and the same
   ## picture's pixels, ARGB, rows from the top); false where it cannot.
   clipboardRelays.putImage != nil and clipboardRelays.putImage(png, w, h, px)
+proc getClipboardHtml*(): string =
+  ## (0.99.62) The HTML on the system clipboard, in UTF-8, as the program that copied it gave it: a piece of a page or a
+  ## whole one ("": none, only text, or a driver without it). Another program's: cleaned before it is shown as a page.
+  if clipboardRelays.getHtml != nil: clipboardRelays.getHtml() else: ""
+proc putClipboardHtml*(html, text: string): bool {.discardable.} =
+  ## (0.99.62) Puts `html` on the system clipboard -- a word processor, a mail, a page paste it with its looks -- and `text`,
+  ## the same in plain letters, for what takes no HTML. False where the system's clipboard takes none: `text` is on it then.
+  result = clipboardRelays.putHtml != nil and clipboardRelays.putHtml(html, text)
+  if not result: clipboardRelays.putText(text)
 proc getTicks*(): int = inputRelays.getTicks()
   ## Milliseconds from a fixed start; never goes back.
 proc sleep*(ms: int) = inputRelays.sleep(ms)
