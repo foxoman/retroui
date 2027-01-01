@@ -239,14 +239,19 @@ for a in $ARCHES; do
   mkdir -p "$L" "$O/crt" "$O/rt" "$O/stubsrc"
   echo "$(abi_of $a): crt objects"
   CF=(--target=$T --sysroot="$S" -fPIC -O2 -I"$B" -I"$B/arch-common/bionic")
+  # (0.99.61, from Daftar: every object of an app's library says its branches land where they may -- BTI, ARMv8.5 --, or
+  # Android turns the check on for none of it; and return addresses signed. On an older processor both are nothing)
+  BP=(); BPS=()
+  [ $a = arm64 ] && { BP=(-mbranch-protection=standard); BPS=(-mbranch-protection=standard -mmark-bti-property); }
+  CF+=(${BP[@]+"${BP[@]}"})
   AC=$B/arch-common/bionic
   "$CLANG" "${CF[@]}" -c "$AC/crtbegin_so.c" -o "$O/crt/crtbegin_so1.o"
-  "$CLANG" "${CF[@]}" -D__ASSEMBLY__ -DPLATFORM_SDK_VERSION=$API -c "$AC/crtbrand.S" -o "$O/crt/crtbrand.o"
-  "$CLANG" "${CF[@]}" -D__ASSEMBLY__ -c "$AC/crtend_so.S" -o "$L/crtend_so.o"
+  "$CLANG" "${CF[@]}" ${BPS[@]+"${BPS[@]}"} -D__ASSEMBLY__ -DPLATFORM_SDK_VERSION=$API -c "$AC/crtbrand.S" -o "$O/crt/crtbrand.o"
+  "$CLANG" "${CF[@]}" ${BPS[@]+"${BPS[@]}"} -D__ASSEMBLY__ -c "$AC/crtend_so.S" -o "$L/crtend_so.o"
   "$LLD" -r "$O/crt/crtbegin_so1.o" "$O/crt/crtbrand.o" -o "$L/crtbegin_so.o"
   "$CLANG" "${CF[@]}" -c "$AC/crtbegin.c" -o "$O/crt/crtbegin_dynamic1.o"
   "$LLD" -r "$O/crt/crtbegin_dynamic1.o" "$O/crt/crtbrand.o" -o "$L/crtbegin_dynamic.o"
-  "$CLANG" "${CF[@]}" -D__ASSEMBLY__ -c "$AC/crtend.S" -o "$L/crtend_android.o"
+  "$CLANG" "${CF[@]}" ${BPS[@]+"${BPS[@]}"} -D__ASSEMBLY__ -c "$AC/crtend.S" -o "$L/crtend_android.o"
 
   echo "$(abi_of $a): stub libraries"
   for m in "$B/libc.map.txt libc.so" "$SRC/bionic/libm/libm.map.txt libm.so" \
@@ -273,7 +278,7 @@ for a in $ARCHES; do
   # folder the sources are in -- the same archive wherever --src is)
   RF=(--target=$T --sysroot="$S" -fPIC -O2 -fno-builtin -fvisibility=hidden
       -fomit-frame-pointer -DVISIBILITY_HIDDEN -I"$RT" -w -ffile-prefix-map="$SRC/"=)
-  [ $a = arm64 ] && RF+=(-DHAS_ASM_LSE)
+  [ $a = arm64 ] && RF+=(-DHAS_ASM_LSE "${BP[@]}")
   probe() { printf '%s\n' "$1" | "$CLANG" "${RF[@]}" -std=c11 -x c -c - -o /dev/null 2>/dev/null; }
   probe '_Float16 foo(_Float16 x) { return x; }' && RF+=(-DCOMPILER_RT_HAS_FLOAT16)
   srcs=($(cmake_list GENERIC_SOURCES) emutls.c enable_execute_stack.c eprintf.c
@@ -301,7 +306,7 @@ for a in $ARCHES; do
     obj=$O/rt/$(echo "${s%.*}" | tr / _).o
     case $s in
       *.c) spawn "$CLANG" "${RF[@]}" -std=c11 -c "$RT/$s" -o "$obj" ;;
-      *) spawn "$CLANG" "${RF[@]}" -D__ASSEMBLY__ -c "$RT/$s" -o "$obj" ;;
+      *) spawn "$CLANG" "${RF[@]}" ${BPS[@]+"${BPS[@]}"} -D__ASSEMBLY__ -c "$RT/$s" -o "$obj" ;;
     esac
   done
   if [ $a = arm64 ]; then
@@ -311,7 +316,7 @@ for a in $ARCHES; do
       for size in 1 2 4 8 16; do
         [ $pat != cas ] && [ $size = 16 ] && continue
         for model in 1 2 3 4 5; do
-          spawn "$CLANG" "${RF[@]}" -D__ASSEMBLY__ -DL_$pat -DSIZE=$size -DMODEL=$model \
+          spawn "$CLANG" "${RF[@]}" ${BPS[@]+"${BPS[@]}"} -D__ASSEMBLY__ -DL_$pat -DSIZE=$size -DMODEL=$model \
             -c "$RT/aarch64/lse.S" -o "$O/rt/outline_atomic_${pat}${size}_${model}.o"
         done
       done

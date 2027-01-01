@@ -265,14 +265,21 @@ type Voice = object
   vol: float32
   loop: bool
 
+type Shared = object
+  voices: seq[Voice]           # guarded by mixLock
+  device: string               # what opened ("" none yet, "none" none there)
+# (0.99.61: never freed: a sound that plays as the program ends is mixed after Nim has destroyed the program's globals --
+# these are not among them)
+let sh = cast[ptr Shared](allocShared0(sizeof(Shared)))
+template voices: untyped = sh.voices
+template deviceName: untyped = sh.device
+
 var
   mixLock: Lock
   mixCond: Cond
-  voices: seq[Voice]           # guarded by mixLock
   nextVoice = 1
   masterVol = 1.0'f32
   mixerStarted = false
-  deviceName = ""              # what opened ("" none yet, "none" none there)
 
 initLock(mixLock)
 initCond(mixCond)
@@ -611,6 +618,7 @@ proc mixerLoop() {.thread.} =
 
 when compileOption("threads"):
   var mixer: Thread[void]
+var mixerWanted = false        # (asked for, and the system gave no thread)
 
 proc startMixer() =
   if not mixerStarted:
@@ -619,7 +627,10 @@ proc startMixer() =
       rwAudioStart(OutRate, OutChannels)
       deviceName = "webaudio"
     elif compileOption("threads"):
-      mixerStarted = startThread(mixer, mixerLoop)     # (none now: asked again with the next sound)
+      # (0.99.61: a key's sound does not wait for it; none now: asked again with the next sound, and while this one
+      # is asked of: `mixing`)
+      mixerStarted = startThread(mixer, mixerLoop, wait = false)
+      mixerWanted = not mixerStarted
     else:
       mixerStarted = true
       deviceName = "none"
@@ -655,6 +666,8 @@ proc unmixAll*() =
 
 proc mixing*(id: int): bool =
   ## The voice `id` is still playing.
+  if mixerWanted:
+    {.cast(gcsafe).}: startMixer()
   withLock mixLock:
     for v in voices:
       if v.id == id: return true

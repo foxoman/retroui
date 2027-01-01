@@ -397,3 +397,29 @@ proc readApk*(path: string): ApkInfo =
     result = apkFrom(manifest, table, names, read)
   except CatchableError as e:
     result.error = e.msg
+
+proc landingsMarked*(elf: string): bool =
+  ## (0.99.61) An arm64 library (its bytes) says that every branch in it lands where a function or a place meant for it
+  ## begins (BTI, in its GNU property): Android turns the processor's check of it on for such a library alone.
+  if elf.len < 64 or not elf.startsWith("\x7fELF\2\1") or elf.u16(18) != 183: return false
+  let phOff = elf.i32(32)
+  let (phSize, phCount) = (elf.u16(54), elf.u16(56))
+  if phOff < 0: return false
+  for k in 0 ..< phCount:
+    let p = phOff + k * phSize
+    if elf.u32(p) != 4: continue                       # (PT_NOTE)
+    var at = elf.i32(p + 8)
+    let stop = min(elf.len, at + max(0, elf.i32(p + 32)))
+    while at >= 0 and at + 12 <= stop:
+      let (nameLen, descLen) = (elf.i32(at), elf.i32(at + 4))
+      if nameLen < 0 or descLen < 0: break
+      let desc = at + 12 + (nameLen + 3) div 4 * 4
+      if elf.u32(at + 8) == 5 and elf.continuesWith("GNU\0", at + 12):      # (NT_GNU_PROPERTY_TYPE_0)
+        var q = desc
+        while q + 12 <= min(stop, desc + descLen):
+          let size = elf.i32(q + 4)
+          if size < 0: break
+          if elf.u32(q) == 0xc0000000'u32: return (elf.u32(q + 8) and 1) != 0     # (AArch64's features: BTI the first)
+          q += 8 + (size + 7) div 8 * 8
+      let align = if elf.i32(p + 48) == 8: 8 else: 4
+      at = desc + (descLen + align - 1) div align * align

@@ -53,7 +53,9 @@ Window "Text"
   Password field "Password:" [protected]
   Check box "Agree" [checked]
   Button "Send" [default]
-``` Its first find was in the kit itself: on X11 every frame shown
+```
+
+The inspector's first find was in the kit itself: on X11 every frame shown
 woke the program for a second frame (the server's answer to the copy of
 the picture), so each caret blink and each timer cost two frames. Now one.
 
@@ -97,11 +99,14 @@ double), `move`, `scroll`, `drag` (pressed on a control or at x, y, moved a
 frame at a time to X2, Y2, let go: a stroke on a canvas, a slider's knob),
 `press`, `focus` and `set` (as a screen reader does them), `key`, `type`,
 `wait` (frames, milliseconds, or until a control is there or gone), `quit`
-(the close box). A name with no `--role` finds the control, not the label
+(the close box); and what the app costs (0.99.61): `frames 60` (that many drawn
+anew with nothing changed: a frame's milliseconds in the mean, the longest one's, how many showed something
+new), `report` (the frame report so far) and `memory` (where the program's memory
+is), as text or into a file named after them. A name with no `--role` finds the control, not the label
 that names it (`set "Name:" Ada` is the box); with a modal dialog open, its
 controls are found first (its "Next >", not the one behind it); a control
 scrolled out of its pane's view is scrolled to before it is clicked, as a
-screen reader asks; a shortcut's Ctrl, Shift or Alt is let go after it, as
+screen reader asks, one under the on-screen keyboard is brought above it (0.99.61); a shortcut's Ctrl, Shift or Alt is let go after it, as
 a hand does; `"node": ID` finds a node by the id `tree` gave it. `info` answers with
 the window, the control with the focus and the ids of what it is in.
 An action is answered once the app has taken it and drawn the frames

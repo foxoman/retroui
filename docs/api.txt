@@ -187,6 +187,7 @@ module retroui/anyapi
 module retroui/apkinfo
   proc apkFrom(manifest: string; table: string; entries: openArray[string] = []; readFile: proc (name: string): string = nil): ApkInfo
   proc apkSizeReport(apk: string; libraries: openArray[string] = []; most = 15): string
+  proc landingsMarked(elf: string): bool
   proc readApk(path: string): ApkInfo
   proc xmlElements(x: string): seq[tuple[name: string, depth: int, attrs: seq[ tuple[name: string, resId: uint32, kind: uint8, data: uint32, str: string]]]]
   type ApkInfo fields: ok error package label versionName versionCode minSdk targetSdk permissions abis activities services icon
@@ -1411,6 +1412,7 @@ module retroui/core
   proc showsHover(h: Hit): bool
   proc sideways(): bool
   proc simulateFold(spec: string)
+  proc simulateKeyboard(height: int)
   proc sizeClass(): SizeClass
   proc sizeGrip(): Rect
   proc sizesFromEnv(): string
@@ -2860,7 +2862,7 @@ module retroui/gfx
   proc drawingMemory(): seq[tuple[what: string, bytes: int64]]
   proc drawingTextures(): seq[tuple[what: string, n: int]]
   proc drawnWithGpu(): bool
-  proc dropDrawingCaches()
+  proc dropDrawingCaches(keptToo = true)
   proc dropFrame()
   proc emNow(st: TextStyle): float32
   proc emojiCut(w: int; h: int; px: openArray[uint32]): EmojiPixels
@@ -2903,10 +2905,13 @@ module retroui/gfx
   proc gpuHolds(b: Bitmap): bool
   proc gpuImage(key: uint64; w: int; h: int; px: ptr UncheckedArray[uint32]; changed: Rect; whole = false)
   proc gpuInkImage(key: uint64; w: int; h: int; tip: openArray[uint8]; tw: int; th: int; quads: openArray[float32]; color: uint32; clear = true): bool
+  proc gpuKeep(b: Bitmap; on = true)
+  proc gpuKept(b: Bitmap): bool
   proc gpuLetGo(b: Bitmap)
   proc gpuMaxTextureSize(): int
   proc gpuMode(): GpuMode
   proc gpuPassesArrived(): bool
+  proc gpuPictureBytes(): tuple[all, kept: int]
   proc gpuReadsEtc2(): bool
   proc gpuShaders(): string
   proc gpuShowBackendTexture(key: uint64; tex: Tex; w: int; h: int)
@@ -2964,7 +2969,7 @@ module retroui/gfx
   proc patchRoundRect(i: int; r: Rect; radius: float; c: Color; width = 0.0; smooth = smoothCorners)
   proc patchSoftRect(i: int; r: Rect; radius: float; blur: float; c: Color)
   proc pictureOf(r: Rect; body: proc (); back = Color()): Bitmap
-  proc pictureOnGpu(body: proc (); into: Bitmap = nil): Bitmap
+  proc pictureOnGpu(body: proc (); into: Bitmap = nil; area = Rect(); scale = 1.0): Bitmap
   proc pictureReaderFor(path: string): PictureReader
   proc pieSlice(cx: float; cy: float; r: float; a0: float; a1: float; c: Color)
   proc pixelIconAt(r: Rect; glyph: string; disabled = false)
@@ -3116,6 +3121,7 @@ module retroui/gfx
   var gpuPathsCovered
   var gpuPathsKept
   var gpuPictureAside
+  var gpuPicturePart
   var gpuReadBacks
   var gpuRendererRelays
   var gpuScreenAges
@@ -3652,6 +3658,7 @@ module retroui/htmlview
   proc webCapabilities(engineName = ""): set[WebCapability]
   proc webClearData()
   proc webClose(key = "")
+  proc webDefaultAgent(): string
   proc webDesktopMode(key: string; on: bool)
   proc webEmit(key: string; event: string; value: JsonNode = newJNull())
   proc webEngineNames(): seq[string]
@@ -3695,7 +3702,7 @@ module retroui/htmlview
   type WebCall fields: key name args
   type WebEngine enum: weAuto weSystem weKit
   type WebEngineProcs fields: available show hide close suspend nav run allow take snap permit mute autoplay focus shutdown frames frame picture input restore find setting rules inject caps place sleep alone cut told
-  type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen ready favicon security windows windowKeys menu findCurrent findTotal alone
+  type WebEvent fields: url title progress loading canGoBack canGoForward link opened back native messages results blocked asked downloads kept fullscreen ready favicon security windows windowKeys menu findCurrent findTotal alone hidden
   type WebHandler
   type WebResult fields: id value error
   var useSystemWebView
@@ -8729,6 +8736,7 @@ module retroui/switches
   proc setHangWatch(on: bool)
   proc setIdCheck(how: string)
   proc setInstancing(on: bool)
+  proc setKeyboardAtStart(height: int)
   proc setLateStart(on: bool)
   proc setLookAtStart(look: string)
   proc setLowLatency(on: bool)
@@ -9260,9 +9268,9 @@ module retroui/threadrow
 
 module retroui/threadstart
   proc joinStarted(t: var Thread[A])
-  proc startThread(t: var Thread[A]; work: proc (arg: A) {.thread, nimcall.}; arg: A): bool
-  proc startThread(t: var Thread[void]; work: proc () {.thread, nimcall.}): bool
-  proc startThreads(ts: var seq[Thread[void]]; most: int; work: proc () {.thread, nimcall.}): int
+  proc startThread(t: var Thread[A]; work: proc (arg: A) {.thread, nimcall.}; arg: A; wait = true): bool
+  proc startThread(t: var Thread[void]; work: proc () {.thread, nimcall.}; wait = true): bool
+  proc startThreads(ts: var seq[Thread[void]]; most: int; work: proc () {.thread, nimcall.}; wait = false): int
   var noThreads
 
 module retroui/threed
@@ -9931,6 +9939,7 @@ module retroui/uirelays/services
   proc minimizeApp(): bool
   proc openFile(path: string): bool
   proc openUrl(url: string): bool
+  proc ownDataDir(): string
   proc places(): seq[tuple[name, path: string]]
   proc platformName(): string
   proc privateTempDir(name: string): string
@@ -10285,6 +10294,7 @@ module retroui/webnative
   proc webAppKeysNow(): seq[tuple[key: KeyCode, mods: set[Modifier]]]
   proc webAppKeysVersion(): int
   proc webInputScript(e: WebInput): string
+  proc webNativeAgent(): string
   proc webNativeAllow(key: string; hosts: seq[string])
   proc webNativeAppFolder(folder: string)
   proc webNativeAppFolderNow(): string
@@ -10305,8 +10315,9 @@ module retroui/webnative
   proc webNativeNav(key: string; what: WebNav)
   proc webNativePermit(key: string; allowed: set[WebPermission])
   proc webNativePicture(key: string; into: var Bitmap): bool
-  proc webNativeRead(url: string; script: string; ready: string; timeoutMs: int): tuple[answer, error: string]
+  proc webNativeRead(url: string; script: string; ready: string; timeoutMs: int; agent = ""): tuple[answer, error: string]
   proc webNativeRun(key: string; js: string)
+  proc webNativeSetting(key: string; name: string; value: string)
   proc webNativeShow(key: string; r: Rect; url: string; zoom: float)
   proc webNativeShutdown()
   proc webNativeSleep(key: string)
@@ -10346,7 +10357,7 @@ module retroui/webp
 
 module retroui/webread
   proc text(r: WebRead): string
-  proc webRead(url: string; script = "document.documentElement.outerHTML"; ready = ""; timeoutSec = 30; desktop = false): WebRead
+  proc webRead(url: string; script = "document.documentElement.outerHTML"; ready = ""; timeoutSec = 30; desktop = false; agent = ""): WebRead
   type WebRead fields: ok value error
 
 module retroui/wholefile

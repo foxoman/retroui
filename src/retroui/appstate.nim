@@ -39,15 +39,23 @@ var
   kept: OrderedTable[string, proc (): string {.closure.}]   # (each state: makes its NIF)
   written: Table[string, string]                              # (... the NIF written last)
   stateFolder* = ""
-    ## Where the states are written ("": the app's own data folder, its `state` folder).
+    ## Where the states are written ("": the app's own data folder, its `state` folder -- `ownDataDir`).
   hooked: bool
   ending: bool       # (0.99.43: the states written as the app ends -- not as it is paused)
 
 proc stateDir(): string =
-  if stateFolder.len > 0: stateFolder else: dataDir("") / "state"
+  # (0.99.61: on a computer `dataDir("")` is the folder of all apps: two with a state of one name had one file for both)
+  if stateFolder.len > 0: stateFolder else: ownDataDir() / "state"
 
 proc statePath*(name: string): string = stateDir() / (name & ".nif")
   ## The file the state `name` is kept in.
+
+proc stateAsKept(name: string): string =
+  ## (the file to read: the one before 0.99.61 where there is none yet)
+  result = statePath(name)
+  if stateFolder.len == 0 and not fileExists(result):
+    let before = dataDir("") / "state" / (name & ".nif")
+    if fileExists(before): return before
 
 proc writeStates*() =
   ## Writes every kept state that changed since it was written last (the kit does it as the app
@@ -91,9 +99,10 @@ proc restoreState*[T](name: string; default: T): T =
   ## `default` the first time, or when it can't be read -- and in a test's run (`setTestMode`,
   ## `RETRO_TEST=1`: 0.99.32), which neither reads nor writes one.
   if testMode(): return default
-  result = loadNif(statePath(name), T, default)
+  let file = stateAsKept(name)
+  result = loadNif(file, T, default)
   try:
-    if fileExists(statePath(name)): written[name] = readFile(statePath(name))
+    if file == statePath(name) and fileExists(file): written[name] = readFile(file)
   except CatchableError: discard
 
 type

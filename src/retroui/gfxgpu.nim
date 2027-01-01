@@ -60,6 +60,8 @@ type
     etc2: int8                 ## (0.99.22) held as ETC2 on the GPU: 1 opaque (half a byte a pixel),
                                ## 2 with alpha (a byte)
     soft: bool                 ## (0.99.59) drawn between its pixels: its clear ones along what shows have that's color
+    straight: bool             ## (0.99.61) `pictureOnGpu`'s, drawn into it at once (its colours read the other way round)
+    small: bool                ## ... made smaller than it is drawn: read between its pixels, larger too
     changes: int               ## (0.99.21) its changes sent while it is in a page: past a few, a
                                ## texture of its own
 
@@ -130,6 +132,7 @@ var
                                ## cannot be drawn again, `gpuOverlay`)
   lastMark = 0                 ## ... as it was when the last frame shown was drawn
   texCache: Table[pointer, TexEntry]
+  keptPics: Table[pointer, Bitmap]      ## (0.99.61: `gpuKeep`'s: held by the app's word, drawn or not)
   picPages: seq[Atlas]         ## (0.99.21) pages of small pictures: `TexTile.page`
   pageLive: seq[int]           ## ... the pictures in each (none: its texture given back)
   verts: seq[Vtx]
@@ -536,6 +539,7 @@ proc dropGpuState() =
   colorAtlas = Atlas()
   inc atlasMark
   texCache.clear()
+  keptPics.clear()             # (0.99.61: gone with the GPU: `gpuHolds` says so)
   picPages.setLen(0)
   pageLive.setLen(0)
   tempTextures.setLen(0)
@@ -590,7 +594,7 @@ proc gpuTrimAtRest(deep = true) =
   if not gpuOn or gpuGen < 0 or not be.ready(): return
   var gone: seq[pointer]
   for k, e in texCache.mpairs:          # (not `pairs`: each entry's tiles copied, 0.99.22)
-    if e.used < gpuFrame and not e.outside: gone.add k
+    if e.used < gpuFrame and not e.outside and not (keptPics.len > 0 and k in keptPics): gone.add k
   for k in gone:
     for t in texCache[k].tiles: freeTile(t)
     texCache.del k
@@ -618,7 +622,7 @@ proc gpuTrimAtRest(deep = true) =
     else: inc i
   be.trim()
 
-proc trimGpuCaches() =
+proc trimGpuCaches(keptToo = true) =
   ## (short of memory, or in the background: the pictures' textures, the blurs' and the kept
   ## frame given back to the GPU's memory -- made again when they are next drawn; the program,
   ## the buffers and the atlases kept. Only where the device can be used now: Android's goes
@@ -626,11 +630,21 @@ proc trimGpuCaches() =
   guardAway()
   guardCheck()
   if not gpuOn or gpuGen < 0 or not be.ready(): return
-  for e in texCache.values:
+  # (0.99.61: what the app keeps, `gpuKeep`, only where `keptToo`: the device still short of memory after the rest)
+  var stay: Table[pointer, TexEntry]
+  for k, e in texCache.mpairs:
+    if not keptToo and k in keptPics and e.tiles.len > 0 and e.tiles[0].page < 0:
+      stay[k] = move e
+      continue
     if not e.outside:
       for t in e.tiles:
         if t.page < 0 and t.tex != Tex(0): be.freeTexture(t.tex)
-  texCache.clear()
+  texCache = move stay
+  if texCache.len < keptPics.len:
+    var out0: seq[pointer]
+    for k in keptPics.keys:
+      if k notin texCache: out0.add k
+    for k in out0: keptPics.del k
   freePages()
   for k in blurKept.mvalues:
     if k.tex != 0:
@@ -781,6 +795,9 @@ var shadeNow: tuple[on: bool; y0, y1: float32; c0, c1: uint32; fade: bool; a0, a
 var fineNow: tuple[on: bool; x, y: int32]
   ## (0.99.59: a command of a view between two units drawn: every quad of it so far on, `gpuCmd`)
 
+var tileOn: tuple[on: bool; x, y: int32]
+  ## (0.99.61: a part of the window drawn into a texture of its own, `drawTile`: every quad so far on, a view's too)
+
 proc onScreenNow(r: Rect): Rect {.inline.} =
   ## (`r` of the command drawn now, where it is on the screen)
   if fineNow.on: rect(r.x + fineNow.x, r.y + fineNow.y, r.w, r.h) else: r
@@ -802,8 +819,12 @@ proc quad(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mo
   if mode == ModePath:
     sh[0] += dx
     sh[1] += dy
+  # (0.99.61: a shaded shape's top and foot go with it too -- its shades were those of the place it was moved from)
+  let shades = (shadeNow.y0, shadeNow.y1)
+  if shadeNow.on: (shadeNow.y0, shadeNow.y1) = (shades[0] + dy, shades[1] + dy)
   quadAt(x0 + dx, y0 + dy, x1 + dx, y1 + dy, u0 + du, v0 + dv, u1 + du, v1 + dv, col, alpha, mode, onScreenNow(clip),
          p1, p2, p3, tex, linear, lcd, sh)
+  (shadeNow.y0, shadeNow.y1) = shades
 
 proc quadAt(x0, y0, x1, y1, u0, v0, u1, v1: float32; col: uint32; alpha: uint8; mode: uint8;
             clip: Rect; p1, p2, p3: uint8; tex: Tex; linear: bool; lcd: uint32; shape: array[4, float32]) =
@@ -2266,11 +2287,43 @@ proc gpuHolds*(b: Bitmap): bool =
   ## `b`'s pixels are on the GPU, whole (`releasePixels` may let go of the CPU's copy).
   gpuOn and b != nil and onGpuNow(b)
 
+proc gpuKeep*(b: Bitmap; on = true) =
+  ## (0.99.61) `b` stays on the GPU though it is not drawn -- the page after this one, made ahead with
+  ## `pictureOnGpu` -- until `gpuKeep(b, false)` or `gpuLetGo(b)`: without it, a picture not drawn for some 120 frames is
+  ## given back. It counts in `gpuTextureBudget`, and goes after all others, the one drawn longest ago first: when
+  ## the kept alone are more than the budget, when the device stays short of memory, or with the GPU itself. `gpuHolds(b)`
+  ## is false then: make it again. The kit holds `b` as long; for a picture the GPU has (nothing happens to another).
+  if b == nil: return
+  let key = cast[pointer](b)
+  if not on: keptPics.del key
+  elif gpuHolds(b): keptPics[key] = b
+
+proc texBytes(e: var TexEntry): int =
+  for t in e.tiles:
+    result += (case e.etc2
+               of 1: t.w * t.h div 2
+               of 2: t.w * t.h
+               else: t.w * t.h * (if e.packed: 2 else: 4))
+
+proc gpuPictureBytes*(): tuple[all, kept: int] =
+  ## (0.99.61) What the pictures' textures take on the GPU, bytes -- `gpuTextureBudget` is their most --, and how much of
+  ## it are the ones the app keeps (`gpuKeep`).
+  for k, e in texCache.mpairs:
+    if e.outside: continue
+    let n = texBytes(e)
+    result.all += n
+    if keptPics.len > 0 and k in keptPics: result.kept += n
+
+proc gpuKept*(b: Bitmap): bool =
+  ## (0.99.61) `b` is there, and stays there undrawn (`gpuKeep`).
+  b != nil and cast[pointer](b) in keptPics and gpuHolds(b)
+
 proc gpuLetGo*(b: Bitmap) =
   ## (0.99.52) `b`'s textures given back now, not once it was not drawn for a while: a picture of the
   ## window's size (`pictureOnGpu`) done with. Drawn again, it is sent again -- one the GPU held alone is gone.
   if b == nil: return
   let key = cast[pointer](b)
+  keptPics.del key
   texCache.withValue(key, e):
     if not e.outside:
       for t in e.tiles: freeTile(t)
@@ -2288,6 +2341,11 @@ proc releasePixels*(b: Bitmap) =
     e.whole = b.whole
   b.px = @[]
   b.packed = @[]
+
+proc madeSmall(key: pointer; asItIs: bool): bool {.noinline.} =
+  ## (0.99.61: a `pictureOnGpu` smaller than the window, drawn at another size than its own)
+  if asItIs: return
+  texCache.withValue(key, e): result = e.small
 
 proc gpuBitmap(c: Cmd; clip: Rect) =
   let b = frameBitmaps[c.a]
@@ -2310,7 +2368,7 @@ proc gpuBitmap(c: Cmd; clip: Rect) =
     if not known: heldPics.add (key, b.w * b.h)
     if profOn: profCount("GPU uploads held for the next frame", 1)
     return
-  let linear = not (dw >= float32(b.w) and dh >= float32(b.h))
+  let linear = not (dw >= float32(b.w) and dh >= float32(b.h)) or madeSmall(key, dw == float32(b.w) and dh == float32(b.h))
   let e = syncBitmap(b, between = linear)
   let kx = dw / float32(b.w)
   let ky = dh / float32(b.h)
@@ -2937,7 +2995,7 @@ proc gpuCmdHere(c: Cmd; screen: Rect) =
 
 proc gpuCmd(c: Cmd) =
   if c.fine == 0 or c.kind in {ckFill, ckHole, ckBlur, ckMaskSave, ckMaskCut, ckMaterial}:
-    gpuCmdHere(c, rect(0, 0, fbW, fbH))
+    gpuCmdHere(c, bandClip)
     return
   # (0.99.59: in a view between two units: drawn where it always is, its band -- the view -- as far back, and
   # every quad of it put on: `quad`)
@@ -2946,10 +3004,12 @@ proc gpuCmd(c: Cmd) =
   let v = intersect(keep, g.view)
   if v.w <= 0 or v.h <= 0: return
   bandClip = rect(v.x - g.tx, v.y - g.ty, v.w, v.h)
-  fineNow = (true, g.tx, g.ty)
+  fineNow = (true, g.tx + tileOn.x, g.ty + tileOn.y)
   gpuCmdHere(c, bandClip)
-  fineNow = (false, 0'i32, 0'i32)
+  fineNow = tileOn
   bandClip = keep
+
+const KeptAge = 1 shl 40         ## (a kept picture's frame in the list of what goes first: after all others')
 
 proc beginGpuFrame(): bool =
   if not be.ready(): return false
@@ -3006,26 +3066,29 @@ proc endGpuFrame(changed: openArray[Rect] = []): bool =
     all.setLen(0)
     var total = 0
     for k, e in texCache.mpairs:        # (not `pairs`: each entry's tiles copied, 0.99.22)
-      var bytes = 0
-      for t in e.tiles:
-        bytes += (case e.etc2
-                  of 1: t.w * t.h div 2
-                  of 2: t.w * t.h
-                  else: t.w * t.h * (if e.packed: 2 else: 4))
-      if gpuFrame - e.used > 120 and gpuFrame mod 64 == 0: gone.add k
+      let bytes = texBytes(e)
+      # (0.99.61: one the app keeps stays, drawn or not; past the budget it goes after the others)
+      let stays = keptPics.len > 0 and k in keptPics
+      if gpuFrame - e.used > 120 and gpuFrame mod 64 == 0 and not stays: gone.add k
       else:
         total += bytes
-        all.add (e.used, bytes, k)
+        all.add ((if stays: KeptAge else: 0) + e.used, bytes, k)
     if total > gpuTextureBudget:
       sortInPlace(all, proc (x, y: (int, int, pointer)): bool {.nimcall.} = x[0] < y[0])
       for (used, bytes, k) in all:
-        if total <= gpuTextureBudget * 3 div 4 or used >= gpuFrame - 1: break
+        if total <= gpuTextureBudget * 3 div 4: break
+        if used >= KeptAge:
+          # (the kept ones: only as many as are over it)
+          if total <= gpuTextureBudget: break
+          if used - KeptAge >= gpuFrame - 1: continue
+        elif used >= gpuFrame - 1: continue
         gone.add k
         total -= bytes
     for k in gone:
       if not texCache[k].outside:
         for t in texCache[k].tiles: freeTile(t)
       texCache.del k
+      keptPics.del k
   let swapAt = getMonoTime()
   if changed.len > 0: inc gpuDamageShown
   result = be.present(changed)
@@ -3581,59 +3644,136 @@ var gpuPictureAside* = false
   ## (0.99.53, for tests) `pictureOnGpu` made by way of a texture aside, as where the GPU's API cannot read a
   ## picture's colors in another order, on one that can.
 
-proc gpuDrawnInto(b: Bitmap): bool =
-  ## (`pictureOnGpu`) What was just recorded -- the window's layers -- drawn into `b`'s own texture,
-  ## as big as the window, made here the first time; false where the GPU cannot.
+var gpuPicturePart* = 1024
+  ## (0.99.61) The side, in the window's pixels, of the parts a smaller `pictureOnGpu` is drawn in: tests make it less.
+
+proc drawTile(into: Tex; at: Rect; whole: bool) =
+  ## (0.99.61, `pictureOnGpu`) What was just recorded drawn into `into`, the part `at` of the window (device pixels):
+  ## what lies outside it is not sent. `whole`: `into` is as big as the window, nothing moved (a blur, a mask's corners
+  ## read what is round them).
+  be.target(into, true)
+  be.clip(Rect())
+  be.clear(clearColor and 0xFFFFFF'u32, 255'u8)
+  if whole:
+    bandClip = rect(0, 0, fbW, fbH)
+    for l in 0 ..< MaxLayers:
+      for c in layers[l]: gpuCmd(c)
+  else:
+    bandClip = at
+    tileOn = (true, int32(-at.x), int32(-at.y))
+    fineNow = tileOn
+    for l in 0 ..< MaxLayers:
+      for c in layers[l]:
+        if intersects(devBox(c), at): gpuCmd(c)
+    tileOn = (false, 0'i32, 0'i32)
+    fineNow = tileOn
+    bandClip = rect(0, 0, fbW, fbH)
+  flushDraw()
+
+proc gpuDrawnInto(b: Bitmap; area: Rect; scale: float): bool =
+  ## (`pictureOnGpu`) What was just recorded -- the window's layers -- drawn into `b`'s own texture: the part `area` of
+  ## the window (device pixels), `scale` of its size; made here the first time. False where the GPU cannot.
   when tinyNoGpu: return false
-  if not gpuOn or gpuGen < 0 or not gpuCaps.targets or fbW > maxTex or fbH > maxTex: return false
+  if not gpuOn or gpuGen < 0 or not gpuCaps.targets: return false
+  let w = max(1, int(round(float(area.w) * scale)))
+  let h = max(1, int(round(float(area.h) * scale)))
+  if w > maxTex or h > maxTex: return false
   if not be.ready() or be.generation() != gpuGen or maskAtlas.tex == Tex(0): return false
+  # (a blur, a mask's corners read what was drawn round them: the window drawn whole then, and this part of it taken)
+  let even = 2 * max(1, pxScale)
+  var barrier = false
+  for l in 0 ..< MaxLayers:
+    for c in layers[l]:
+      if c.kind in {ckBlur, ckMaskSave, ckMaskCut, ckMaterial}: barrier = true
+      # (3.1's checked pattern is counted from the window's corner: a part that begins on its other square has it turned
+      # round -- the window whole then too)
+      elif c.kind == ckDots and scale == 1 and (area.x mod even != 0 or area.y mod even != 0): barrier = true
+  let full = area == rect(0, 0, fbW, fbH)
+  let whole = barrier or full
+  let straight = scale == 1 and (full or not barrier)         # (a pixel for a pixel: drawn into its texture at once)
+  if whole and (fbW > maxTex or fbH > maxTex): return false
   let key = cast[pointer](b)
   var t = Tex(0)
-  if onGpuNow(b) and b.w == fbW and b.h == fbH and texCache[key].tiles.len == 1 and texCache[key].tiles[0].fromFoot:
+  if onGpuNow(b) and b.w == w and b.h == h and texCache[key].tiles.len == 1 and texCache[key].tiles[0].fromFoot and
+     texCache[key].straight == straight:
     t = texCache[key].tiles[0].tex
   else:
     gpuLetGo(b)
-    t = newTex(fbW, fbH, tkTarget, nil)
+    t = newTex(w, h, tkTarget, nil)
     if t == Tex(0): return false
   # (0.99.53: the renderer writes red first, a picture is read blue first. OpenGL and Vulkan are told to read this
   # one so; where there is no such thing -- Metal, Direct3D, WebGPU, WebGL, OpenGL ES 2 -- it is drawn into a texture
   # aside, and that one drawn as a picture into `t`: the two change places on the way, no shader of its own)
-  let aside = be.asPicture == nil or gpuPictureAside or not be.asPicture(t)
-  let into = if aside: fxTexture(fbW, fbH, tkTarget) else: t
-  if into == Tex(0):
+  let aside = not straight or be.asPicture == nil or gpuPictureAside or not be.asPicture(t)
+  # (0.99.61, from Daftar: 23 MB a page of a tablet's window. A smaller one is drawn in parts of about a thousand
+  # pixels into one texture of that size, each made small into its place at once: no texture of the window's size, and
+  # every line and letter counted in -- drawn at half its size, a line a pixel wide would be there or not)
+  let taps = max(1, int(ceil(0.5 / scale - 0.001)))          # (how often each way it is read for one pixel: bilinear reads two)
+  let dw = if not aside or whole: w else: min(w, max(16, int(float(gpuPicturePart) * scale)))
+  let dh = if not aside or whole: h else: min(h, max(16, int(float(gpuPicturePart) * scale)))
+  let tw = if whole: fbW elif scale == 1: dw else: int(ceil(float(dw) / scale)) + 5 + even
+  let th = if whole: fbH elif scale == 1: dh else: int(ceil(float(dh) / scale)) + 5 + even
+  let part = if aside: fxTexture(tw, th, tkTarget) else: t
+  if part == Tex(0):
     be.freeTexture(t)
+    texCache.del key
     return false
   let wasDirect = directPart
   directPart = true                      # (not the screen's frame: `gpuOverlay` draws none of it again)
   verts.setLen(0)
   insts.setLen(0)
   batches.setLen(0)
-  bandClip = rect(0, 0, fbW, fbH)
   partScissor = Rect()
-  be.target(into, true)
-  be.clip(Rect())
-  be.clear(clearColor and 0xFFFFFF'u32, 255'u8)
-  for l in 0 ..< MaxLayers:
-    for c in layers[l]: gpuCmd(c)
-  flushDraw()
-  if aside:
+  if not aside: drawTile(t, area, full)
+  else:
     be.target(t, true)
     be.clip(Rect())
     be.clear(0'u32, 255'u8)
-    quad(0, 0, float32(fbW), float32(fbH), 0, 1, 1, 0, 0'u32, 255, ModeBitmap, bandClip, tex = into)
-    flushDraw()
-    fxGiveBack(into, fbW, fbH, tkTarget)
+    let keepScissor = partScissor
+    for py in countup(0, h - 1, dh):
+      for px in countup(0, w - 1, dw):
+        let pw = min(dw, w - px)
+        let ph = min(dh, h - py)
+        # (this part of the picture, in the window: with a pixel or two round it, which its edges read)
+        let x0 = float(area.x) + float(px) / scale
+        let y0 = float(area.y) + float(py) / scale
+        let at = if whole: rect(0, 0, fbW, fbH)
+                 elif scale == 1: rect(area.x + px, area.y + py, tw, th)
+                 else: rect(floorDiv(int(floor(x0)) - 2, even) * even, floorDiv(int(floor(y0)) - 2, even) * even, tw, th)
+        if not whole or (px == 0 and py == 0): drawTile(part, at, whole)
+        be.target(t, true)
+        be.clip(Rect())
+        bandClip = rect(0, 0, w, h)
+        let step = 1.0 / (scale * float(taps))
+        var n = 0
+        for ty in 0 ..< taps:
+          for tx in 0 ..< taps:
+            let ox = (float(tx) + 0.5) * step - 0.5 / scale
+            let oy = (float(ty) + 0.5) * step - 0.5 / scale
+            let u0 = float32((x0 - float(at.x) + ox) / float(tw))
+            let u1 = float32((x0 - float(at.x) + ox + float(pw) / scale) / float(tw))
+            let v0 = float32(1 - (y0 - float(at.y) + oy) / float(th))
+            let v1 = float32(1 - (y0 - float(at.y) + oy + float(ph) / scale) / float(th))
+            # (each reading a share of those so far: their mean)
+            inc n
+            quad(float32(px), float32(py), float32(px + pw), float32(py + ph), u0, v0, u1, v1, 0'u32,
+                 uint8((255 + n div 2) div n), ModeBitmap, bandClip, tex = part, linear = scale != 1)
+        flushDraw()
+        bandClip = rect(0, 0, fbW, fbH)
+    partScissor = keepScissor
+    fxGiveBack(part, tw, th, tkTarget)
   be.target(Tex(0), true)
   directPart = wasDirect
-  b.w = fbW
-  b.h = fbH
+  b.w = w
+  b.h = h
   b.px = @[]
   b.opaque = true
   b.stamp = uint64(atomicInc(bitmapStamps))
   b.whole = b.stamp
-  var tile = ownTile(t, 0, 0, fbW, fbH)
+  var tile = ownTile(t, 0, 0, w, h)
   tile.fromFoot = true
-  texCache[key] = TexEntry(tiles: @[tile], w: fbW, h: fbH, whole: b.whole, stamp: b.stamp, used: gpuFrame)
+  texCache[key] = TexEntry(tiles: @[tile], w: w, h: h, whole: b.whole, stamp: b.stamp, used: gpuFrame,
+                           straight: straight, small: scale != 1)
   true
 
 proc gpuSelfTest(): bool =

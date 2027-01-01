@@ -2,11 +2,15 @@ package org.retro;
 
 import android.app.Activity;
 import android.content.Context;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.ResultReceiver;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.ExtractedText;
@@ -226,6 +230,7 @@ public class RetroInput extends View {
 
     @Override
     public boolean commitText(CharSequence text, int cursor) {
+      settled = true;
       dropRegion();
       composing = "";
       try {
@@ -257,6 +262,7 @@ public class RetroInput extends View {
 
     @Override
     public boolean setComposingText(CharSequence text, int cursor) {
+      settled = true;
       dropRegion();
       composing = text == null ? "" : text.toString();
       try { RetroActivity.nativeCompose(composing, composing.length()); } catch (Throwable t) { return false; }
@@ -421,8 +427,57 @@ public class RetroInput extends View {
     final RetroInput v = view;
     InputMethodManager imm = (InputMethodManager) v.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
     if (imm == null) return;
-    if (imm.showSoftInput(v, 0) && v.hasWindowFocus()) { pending = false; return; }
+    if (imm.showSoftInput(v, 0, new Answer(asked)) && v.hasWindowFocus()) {
+      pending = false;
+      look(asked, 3);
+      return;
+    }
     if (left > 0) v.postDelayed(new Runnable() { public void run() { bring(left - 1); } }, 80);
+  }
+
+  // (0.99.61) A yes is not yet a keyboard: Android loses an ask while the keyboard's own service is only
+  // coming -- it was just chosen, or ended meanwhile: "Ignoring onBind" --, says yes all the same, and the field had
+  // none until it was left and opened again. So it is looked, a few times after a yes, whether one is on
+  // the screen (or has written, or said it stays away: a computer's keys are there); where none is, it is asked
+  // for anew. Seen once, no more: what the user puts away stays away.
+  private static int asked;                    // (which ask: an older one's look is nothing)
+  private static volatile boolean settled;     // (it came, or will not)
+
+  /** What the keyboard says to an ask. Before Android 11 that alone tells whether it is on the screen. */
+  private static final class Answer extends ResultReceiver {
+    private final int to;
+    Answer(int to) { super(null); this.to = to; }
+    @Override
+    protected void onReceiveResult(int code, Bundle more) {
+      if (Build.VERSION.SDK_INT < 30 && to == asked) settled = true;
+    }
+  }
+
+  private static boolean onScreen(View v) {
+    if (Build.VERSION.SDK_INT < 30) return false;
+    WindowInsets in = v.getRootWindowInsets();
+    return in != null && in.isVisible(WindowInsets.Type.ime());
+  }
+
+  /** The window's insets changed: is the keyboard among them. */
+  static void insetsCame(View v) {
+    if (!settled && view != null && !pending && onScreen(v)) settled = true;
+  }
+
+  private static void look(final int ask, final int times) {
+    view.postDelayed(new Runnable() {
+      public void run() {
+        RetroInput v = view;
+        if (ask != asked || settled || v == null) return;
+        if (onScreen(v)) { settled = true; return; }
+        if (!v.hasWindowFocus()) { pending = true; return; }       // (asked again as the focus comes back)
+        InputMethodManager imm = (InputMethodManager) v.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm == null) return;
+        if (v.composing.length() == 0) imm.restartInput(v);
+        imm.showSoftInput(v, 0, new Answer(ask));
+        if (times > 1) look(ask, times - 1);
+      }
+    }, 700);
   }
 
   @Override
@@ -443,9 +498,12 @@ public class RetroInput extends View {
       view.requestFocus();
       imm.restartInput(view);
       pending = true;
+      asked++;
+      settled = false;
       bring(12);
     } else {
       pending = false;
+      asked++;
       if (view.composing.length() > 0) {
         // (what was being composed stays: settled)
         String s = view.composing;

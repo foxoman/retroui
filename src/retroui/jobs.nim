@@ -269,7 +269,7 @@ when compileOption("threads"):
   proc moreWorkers() =
     ## (0.99.59: the workers there are not yet, as many as the system gives; none: asked again while
     ## jobs wait)
-    while workersUp < workerCount and startThread(workers[workersUp], work): inc workersUp
+    while workersUp < workerCount and startThread(workers[workersUp], work, wait = false): inc workersUp
 
 proc checkJobs() {.nimcall.} =
   ## (each frame: the jobs that ended let go, their `onDone` run; more

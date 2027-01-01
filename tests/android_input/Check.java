@@ -147,7 +147,8 @@ public class Check {
     RetroInput.view.onWindowFocusChanged(true);
     check(imm.shows == came + 1, "the window has the focus: it comes");
     RetroInput.view.onWindowFocusChanged(true);
-    check(imm.shows == came + 1 && android.view.View.later.isEmpty(), "... once");
+    while (android.view.View.later.size() > 0) android.view.View.later.poll().run();
+    check(imm.shows == came + 1, "... once");
     RetroInput.show(app, false);
     imm.refuses = true;
     RetroInput.show(app, true);
@@ -161,6 +162,45 @@ public class Check {
     while (android.view.View.later.size() > 0) android.view.View.later.poll().run();
     RetroInput.view.onWindowFocusChanged(true);
     check(imm.shows == came + 2, "hidden meanwhile: not asked again");
+
+    // (0.99.61) Android says yes and loses the ask -- the keyboard was just chosen --: asked again until it is seen
+    imm.loses = true;
+    RetroInput.show(app, true);
+    came = imm.shows;
+    int began = imm.restarts;
+    android.view.View.later.poll().run();
+    check(imm.shows == came + 1 && imm.restarts == began + 1, "a yes, and no keyboard on the screen: asked for anew");
+    imm.loses = false;
+    android.view.View.later.poll().run();
+    check(imm.shows == came + 2 && android.view.View.insets.keyboard, "... until it is there");
+    RetroInput.insetsCame(RetroInput.view);
+    android.view.View.insets.keyboard = false;                  // (put away by the user, by Back)
+    while (android.view.View.later.size() > 0) android.view.View.later.poll().run();
+    check(imm.shows == came + 2, "... and put away then, it stays away");
+    RetroInput.show(app, false);
+    imm.loses = true;
+    RetroInput.show(app, true);
+    came = imm.shows;
+    while (android.view.View.later.size() > 0) android.view.View.later.poll().run();
+    check(imm.shows == came + 3, "never seen: asked for three times more, then left");
+    RetroInput.show(app, false);
+    RetroInput.show(app, true);
+    came = imm.shows;
+    ((RetroInput.Connection) RetroInput.view.onCreateInputConnection(new EditorInfo())).commitText("a", 1);
+    while (android.view.View.later.size() > 0) android.view.View.later.poll().run();
+    check(imm.shows == came, "one that writes is there, wherever it is drawn");
+    RetroInput.show(app, false);
+    android.os.Build.VERSION.SDK_INT = 26;
+    RetroInput.show(app, true);
+    came = imm.shows;
+    imm.answers = 2;
+    android.view.View.later.poll().run();
+    while (android.view.View.later.size() > 0) android.view.View.later.poll().run();
+    check(imm.shows == came + 1, "before Android 11 the keyboard's own answer says that it came");
+    imm.answers = -1;
+    imm.loses = false;
+    android.os.Build.VERSION.SDK_INT = 34;
+    RetroInput.show(app, false);
     System.out.println("android input tests passed (" + passed + ")");
   }
 }

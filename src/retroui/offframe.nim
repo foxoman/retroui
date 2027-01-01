@@ -74,7 +74,7 @@ proc offFrame*(work: sink OffWork; name = "") =
         initLock(lock)
         initCond(cond)
         locksMade = true
-      started = startThread(worker[], offLoop)
+      started = startThread(worker[], offLoop, wait = false)
       if not started:                 # (0.99.59: no thread to be had: here, now)
         try: work()
         except CatchableError: discard

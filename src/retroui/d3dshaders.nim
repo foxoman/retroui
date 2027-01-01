@@ -138,7 +138,11 @@ when defined(windows):
     hlsl, target, dxbc, why: string
     taken, done, killed: bool
   var jobLock: Lock
-  var jobs: seq[D3dJob]                 # (guarded by jobLock; let go of once the start is done)
+  type Shared = object
+    jobs: seq[D3dJob]                   # (guarded by jobLock; let go of once the start is done)
+  # (0.99.61: never freed by Nim: the thread may be in one as the program ends, its globals destroyed)
+  let sh = cast[ptr Shared](allocShared0(sizeof(Shared)))
+  template jobs: untyped = sh.jobs
   var worker: Thread[void]
   var workerRuns, workerMade, stuck = false
   initLock(jobLock)
@@ -187,7 +191,7 @@ when defined(windows):
         start = true
     if start:
       if workerMade: joinThread(worker)  # (the last one ended: nothing left to it)
-      workerMade = startThread(worker, work)
+      workerMade = startThread(worker, work, wait = false)
       if not workerMade: work()          # (0.99.59: no thread: here, now)
 
   proc stuckPath(): string =

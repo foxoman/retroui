@@ -267,7 +267,7 @@ proc scanFontsSoon*() =
     if scanned or scanSoon != 0: return
     scanSoonDirs = systemFontDirs() & extraDirs
     scanSoon = 1
-    if not startThread(scanThread, scanWork, scanSoonDirs): scanSoon = 0    # (when it is needed, then)
+    if not startThread(scanThread, scanWork, scanSoonDirs, wait = false): scanSoon = 0    # (when it is needed, then)
 
 var
   instCache: Table[string, seq[tuple[name: string; coords: seq[(string, float)]]]]

@@ -1,6 +1,6 @@
 # Work off the frame: jobs, queries, the system's calls
 
-(Retro Nim UI 0.99.60 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.61 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 The frame never waits: what is slow -- the network, a big file, a call into the system that
 waits for another thread -- runs elsewhere and comes back in a later frame.
@@ -95,7 +95,8 @@ waits for another thread -- runs elsewhere and comes back in a later frame.
   `value.status`; `httpUpload(meth, url, path, onSent = ...)` inside a job of your own.
 - **A page whose scripts make it, read with no window (0.99.43, Android; 0.99.44 Linux, WebKitGTK
   -- test it on the desktop):** `import retroui/webread` -- `webRead(url, script, ready = "...")`
-  in a job or a background check (it waits: never in the frame).
+  in a job or a background check (it waits: never in the frame). (0.99.61) `agent = "MyApp/1.0 (+https://example.com)"`:
+  who reads, said to the site. No disguise: a site that turns automatic readers away is asked, or left alone.
 - **Network:** `import retroui/http` -- `httpRequest("GET", url)` from any
   thread (status, headers, body; `error` when no answer came). `import
   retroui/netconn` -- a connection with the system's TLS: `netOpen(host,

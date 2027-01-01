@@ -34,4 +34,8 @@ if [ -n "$jar" ] && [ -f "$jar" ]; then
   javac -source 8 -target 8 -nowarn -bootclasspath "$jar" -classpath "$work/sdk/stubs" -d "$work/sdk" "$tools"/*.java 2>/dev/null
   javac -nowarn -classpath "$work/out:$work/sdk" -d "$work/sdk/link" "$here/CheckLink.java"
   java -cp "$work/sdk/link:$work/out:$work/sdk:$work/sdk/stubs:$jar" org.retro.CheckLink
+  # (0.99.61: what a screen reader is told was typed)
+  mkdir -p "$work/sdk/access"
+  javac -encoding UTF-8 -nowarn -classpath "$work/sdk:$work/sdk/stubs:$jar" -d "$work/sdk/access" "$here/CheckAccess.java"
+  java -cp "$work/sdk/access:$work/sdk:$work/sdk/stubs:$jar" org.retro.CheckAccess
 else echo "no android.jar: a link's check skipped"; fi

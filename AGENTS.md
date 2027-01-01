@@ -1991,6 +1991,31 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.61 taught** (keep to it):
+  - **Yes is not done.** Android's `showSoftInput` says true and drops the keyboard when the keyboard app is being changed just then ("Ignoring onBind"
+    in its log). What is asked of the system is looked for afterwards (`RetroInput.look`), asked again a few times, then left.
+  - **A test that fails now and then on GitHub alone is read in its own log first** (`gh api repos/foxoman/retroui/actions/jobs/ID/logs`): what the system
+    wrote there names the cause, and running the test again does not.
+  - A setting of an engine's view is kept and sent when the view is made, sent again only when it changes. `webUserAgent` in every frame loaded the page in
+    every frame.
+  - **`webRead` has no disguise.** The kit gives a reader with nobody at the screen a name of its own (`agent`), never a person's browser's, and no brand's
+    name (Chromium's web view says Chromium). `webDesktopMode` is for the person who looks at the page.
+  - What is drawn into a texture smaller than the window goes part by part (`drawTile`), each part's corner on the pattern's grid (`2 * pxScale`: 3.1's dots
+    count from the window's corner); what reads round itself -- a blur, a mask -- is drawn whole aside. The OpenGL programs are told the target's size
+    (`glSayScale`), not the frame's. A new kind of drawing that reads the pixels round it goes into `gpuDrawnInto`'s list.
+  - **What moves a shape moves all of it**: `quad` moved a shape by a fraction of a pixel and left where its shades begin (`y0`, `y1`) behind.
+  - One object without the mark takes the landings (BTI) from the whole library: assembly and C built apart take `-mbranch-protection=standard`
+    (`BP` in `tools/android/mksysroot.sh`). `landingsMarked` reads it, `tests/test_apkclang.nim` holds it. To try it with no such phone:
+    `qemu-aarch64 -cpu max`, a program linked `-z force-bti`.
+  - A hot loop with a small array on its stack pays for the stack protector at each call: the rare case that needs the array goes in a proc of its own
+    (`longCode` in codec.nim), and the loop is faster for it.
+  - `startThread` in what draws, plays or takes input says `wait = false`.
+  - **An uncaught exception leaves Nim in its error mode**: exit procs run in it do half of what they say. `uirelays/exits` ends the mode; a program that
+    takes a driver without `services` imports it. `dataDir("")` is an app's own folder on a phone alone: `ownDataDir()` everywhere.
+  - A check that compares two moments (the card's picture, then the processor's) takes the first once more after the second: what came from a thread
+    between them is no fault.
+  - A screen reader is told a change, not the state: what was there (`beforeText`), where it changed, how long. Runes are the kit's, UTF-16 is Java's:
+    `charsOf` between them.
 - **What 0.99.60 taught** (keep to it):
   - **A fault hidden for long is one of a kind nothing looks for.** Mending the one is half of it: write what finds its kind over the whole kit.
     `tests/test_scenes.nim` (random pictures: part == whole, card == processor, right to left == the mirror), `SHOTS_PARTS`, `SHOTS_BOTH` and
@@ -3239,7 +3264,9 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
 - **Voice:** comments, docs and messages in the repository speak as the
   developer, Sultan Al Isaiee, to his users and developers: plain, short
   sentences. Never as an assistant or a test machine ("tested here", "on
-  this machine", "I could not").
+  this machine", "I could not"). (0.99.61) The same for every app made with the
+  kit, its comments, changelog, commit messages and log lines: rule 13 of the skill. Keep the
+  rule there when the skill is rewritten.
 - **Doc comments:** every exported proc, template, macro, type, field and
   constant has one (what it does, parameters and defaults, what it
   returns). `nimble docs` must build without warnings. A new control goes

@@ -8,7 +8,7 @@ description: Build desktop and mobile apps with Retro Nim UI (the retroui Nim pa
 Retro Nim UI is a Windows 3.1 style UI toolkit for Nim by Sultan Al Isaiee (@foxoman). It is
 immediate mode, needs nothing installed beside it (its own fonts, icons, PDF writer, image
 decoders), and builds the same app for Windows, macOS, Linux and BSD, Android, iOS and the web.
-This skill is for 0.99.60: `tools/skillnames.py` checks each name in it against the kit. This file has the rules, a first app and three recipes; the
+This skill is for 0.99.61: `tools/skillnames.py` checks each name in it against the kit. This file has the rules, a first app and three recipes; the
 `references/` files have the rest -- the table below says which to read.
 
 ## Read the latest docs first
@@ -30,10 +30,10 @@ retrokit new myapp --kind:business     # kinds: hello, form, business, files, ch
 cd myapp && nimble run
 ```
 
-Nim 2.4.4 or newer (2.2 no more) and a C compiler. Build with `-d:release -d:useMalloc`. The person
+Nim 2.4.4 or newer and a C compiler. Build with `-d:release -d:useMalloc`. The person
 may design windows in Retro Designer (`retrokit designer app.nim`, docs/designer.md): write apps
 it can read -- `app` blocks or procs that draw controls, values written in the calls, an event's
-code under its control, `var` lines at the top -- and never write a file it holds (`.NAME.lock`).
+code under its control, `var` lines at the top -- never write a file it holds (`.NAME.lock`).
 
 ## The rules
 
@@ -89,6 +89,9 @@ code under its control, `var` lines at the top -- and never write a file it hold
     Changed inside, Nim stops the `for` ("the length of the seq changed while iterating over
     it") and the rows after it take each other's ids. A `countdown` loop that deletes the row
     it is on is the one exception.
+13. **The app speaks as its developer.** Comments, changelog, commit messages, log lines: the
+    developer's own voice, plain -- what the code does and why. Never an assistant's ("I've added",
+    "as you asked", "the user wants"), and nothing about the chat it was made in.
 
 ## The shape of every app
 
@@ -241,5 +244,5 @@ it into an MIT app); `nowplaying` -- media sessions, the floating window, glass 
 `retrokit check app.nim` first: sizes, names, words cut or pale, on a desktop and a phone. Then run it and look at it, in every look it runs in, light and dark (on a headless Linux under
 `Xvfb`). Try the text at 200 % (`setTextScale(200)`), a phone's size (`RETRO_SIZE=420x840
 RETRO_TOUCH=1 ./app`), a tablet (`RETRO_TOUCH=1`), a script (`RETRO_SCRIPT="click:Add;type:Milk;key:enter"`), the kit's
-headless harness (`tests/harness.nim`: `fakeDriver`, `run`, `click`, `px`). Then put it to the
+headless harness (`tests/harness.nim`: `fakeDriver`, `run`, `click`, `px`). A phone's keyboard: `RETRO_KEYBOARD=300`. Then the
 design check of docs/hig.md ("Before you keep a choice").

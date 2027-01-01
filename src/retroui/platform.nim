@@ -19,7 +19,7 @@ from typeset import SystemFontHit, systemFontFor
 when defined(windows): import uirelays/drivers/winimport
 import fontdirs
 
-export services.dataDir, services.openUrl, services.platformName,
+export services.dataDir, services.ownDataDir, services.openUrl, services.platformName,
        services.openFile, services.shareFile, services.places,
        services.storageAccess, services.requestStorageAccess,
        services.minimizeApp, services.maximizeWindow, services.windowMaximized,
@@ -362,7 +362,7 @@ when not (defined(emscripten) or defined(js) or defined(wasm) or defined(windows
         let l = (try: readFile(kept) except IOError: "").split('\n')
         if l.len == 5 and l[0].len > 0 and fileExists(l[0]):
           result = (l[0], l[1], l[2], l[3], l[4] == "1")
-          if not fontsLooked.running: discard startThread(fontsLooked, lookAgain, kept)
+          if not fontsLooked.running: discard startThread(fontsLooked, lookAgain, kept, wait = false)
           return
       result = desktopFontFiles()
       if kept.len > 0 and result.regular.len > 0:

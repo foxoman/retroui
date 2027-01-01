@@ -82,12 +82,26 @@ const Guid3 = WvGuid(d1: 0xA0D6DF20'u32, d2: 0x3B92, d3: 0x416D,
 const Guid8 = WvGuid(d1: 0xE9632730'u32, d2: 0x6E1E, d3: 0x43AB,
                      d4: [0xB7'u8, 0xB8, 0x7B, 0x2C, 0x9E, 0x62, 0xE0, 0x94])   # ICoreWebView2_8
 
+const GuidSettings2 = WvGuid(d1: 0xEE9A0F68'u32, d2: 0xF46C, d3: 0x4E32,
+                             d4: [0xAC'u8, 0x23, 0xEF, 0x8C, 0xAC, 0x22, 0x4D, 0x2A])   # ICoreWebView2Settings2
+
 template call(o: Com; slot: int; T: typedesc): untyped =
   ## The method in `slot` of COM object `o`, as a proc of type `T`.
   cast[T](o.vtbl[slot])
 
 proc release(o: Com) =
   if o != nil: discard o.call(2, proc (this: Com): uint32 {.stdcall.})(o)
+
+var wvAgents: Table[string, string]       # (0.99.61: what each page's view calls itself, the app's `webUserAgent`)
+
+proc nameIt(settings: Com; agent: string) =
+  ## (a view's settings given the name it calls itself: put_UserAgent, WebView2 1.0.864 and later)
+  var iid = GuidSettings2
+  var s2: Com
+  if settings.call(0, proc (this: Com; iid: ptr WvGuid; r: ptr Com): HRESULT {.stdcall.})(settings, addr iid, addr s2) >= 0 and
+     s2 != nil:
+    discard s2.call(22, proc (this: Com; name: WideCString): HRESULT {.stdcall.})(s2, newWideCString(agent))
+    s2.release()
 
 proc wstr(p: WideCString): string =
   ## A string WebView2 gave (freed here).
@@ -309,6 +323,8 @@ proc onController(view: int; err: HRESULT; c: Com) =
   if settings != nil:
     discard settings.call(12, proc (this: Com; on: WBOOL): HRESULT {.stdcall.})(
       settings, WBOOL(webToolsWanted()))
+    # (0.99.61: the name the app gave it, `webUserAgent`, before its first request)
+    if wvAgents.hasKey(v.key): settings.nameIt(wvAgents[v.key])
     settings.release()
   # `retro.post(text)` in every page, before its own scripts
   discard wv.call(27, proc (this: Com; js: WideCString; h: pointer): HRESULT {.stdcall.})(
@@ -629,6 +645,21 @@ proc webNativeAutoplay*(key: string; on: bool) =
   if on and flag notin args: args = (args & " " & flag).strip
   elif not on: args = args.replace(flag, "").strip
   putEnv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args)
+
+proc webNativeSetting*(key, name, value: string) =
+  ## (0.99.61) A page's own setting (`webSetting`): "ua", what its view calls itself ("" its own name again: from the
+  ## next one made), loaded again where it is open. (WebView2 asks as a computer already.)
+  if name != "ua": return
+  if value.len > 0: wvAgents[key] = value else: wvAgents.del key
+  let i = viewIndex(key)
+  if i < 0 or wvViews[i].webview == nil or value.len == 0: return
+  let wv = wvViews[i].webview
+  var settings: Com
+  discard wv.call(3, proc (this: Com; o: ptr Com): HRESULT {.stdcall.})(wv, addr settings)
+  if settings == nil: return
+  settings.nameIt(value)
+  settings.release()
+  webNativeNav(key, wnReload)
 
 proc webNativeFocus*(key: string) =
   ## The keyboard to the page, as a press in it gives it (its controller's MoveFocus).

@@ -25,6 +25,7 @@ import java.util.List;
 public class RetroAccess {
   static final class Node {
     int id, parent, role, states, x, y, w, h, pos, count, caret;
+    int selA, selB;                     // (0.99.61) what is chosen; as the caret, in the chars Java counts in
     double lo, hi, now, step;
     String name, value, help;
     String[] actions = new String[0];   // (0.99.43) its own actions, by name
@@ -149,9 +150,24 @@ public class RetroAccess {
         if (f[18].length() > 0) n.actions = f[18].split("\u001d", -1);
         n.testId = f[19];
       }
+      // (told in characters: a smile is one of them, two of Java's)
+      n.caret = charsOf(n.value, n.caret);
+      n.selA = n.selB = n.caret;
+      if (f.length > 21) {
+        n.selA = charsOf(n.value, Integer.parseInt(f[20]));
+        n.selB = charsOf(n.value, Integer.parseInt(f[21]));
+      }
       out.add(n);
     }
     return out.toArray(new Node[0]);
+  }
+
+  private static int charsOf(String s, int characters) {
+    if (characters <= 0) return 0;
+    if (characters >= s.length()) return s.length();
+    int at = 0;
+    for (int k = 0; k < characters && at < s.length(); k++) at += Character.charCount(s.codePointAt(at));
+    return at;
   }
 
   static int indexOf(int vid) {
@@ -195,22 +211,87 @@ public class RetroAccess {
     for (Node n : ns) {
       Node o = was.get(n.id);
       if (o == null) continue;
-      if (!o.value.equals(n.value) && n.role != R_PASSWORD) send(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED, n.id);
-      else if (o.now != n.now || o.states != n.states || !o.name.equals(n.name))
-        send(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, n.id);
+      // (0.99.61, from Naqra: a text box alone was written in -- a button's or a slider's new value was heard as
+      // text typed --, and what was typed or taken out is said; a password's changes are nobody's to hear)
+      boolean text = n.role == R_FIELD || n.role == R_AREA, other = !o.value.equals(n.value);
+      if (text && other) sendTyped(o, n);
+      if (text && (o.selA != n.selA || o.selB != n.selB || o.caret != n.caret)) sendCaret(n);
+      if (n.role == R_PASSWORD) other = false;
+      boolean state = !text && other || o.now != n.now || o.states != n.states, name = !o.name.equals(n.name);
+      if (state || name) sendChanged(n.id, state, name || other && n.role == R_COMBO);
     }
     int nowFocus = f >= 0 && f < ns.length ? ns[f].id : 0;
     if (nowFocus != oldFocus && nowFocus != 0) send(AccessibilityEvent.TYPE_VIEW_FOCUSED, nowFocus);
   }
 
-  static void send(int type, int vid) {
-    if (host == null) return;
-    ViewParent p = host.getParent();
+  static void send(int type, int vid) { post(event(type, vid)); }
+
+  /** (0.99.61) What in a control changed: its state (on, 50 %) or its name. A reader on it says that alone. */
+  static void sendChanged(int vid, boolean state, boolean name) {
+    AccessibilityEvent e = event(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, vid);
+    if (e == null) return;
+    int what = 0;
+    if (state && Build.VERSION.SDK_INT >= 30) what |= AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION;
+    if (name) what |= AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT;
+    if (what != 0) e.setContentChangeTypes(what);
+    post(e);
+  }
+
+  /** (0.99.61) From `a` to `b`: where they part, how many chars went there and how many came. One of several like it --
+   *  the third l of "llll" -- is the one the caret is behind. No letter of two chars is cut. */
+  static int[] change(String a, String b, int caret) {
+    int la = a.length(), lb = b.length(), most = Math.min(la, lb), p = 0, s = 0;
+    while (p < most && a.charAt(p) == b.charAt(p)) p++;
+    if (p > 0 && Character.isHighSurrogate(a.charAt(p - 1))) p--;
+    while (s < most && a.charAt(la - 1 - s) == b.charAt(lb - 1 - s)) s++;
+    if (s > 0 && Character.isLowSurrogate(a.charAt(la - s))) s--;
+    if (p + s >= most) {
+      int came = Math.max(0, lb - la);
+      return new int[]{Math.max(most - s, Math.min(p, caret - came)), Math.max(0, la - lb), came};
+    }
+    return new int[]{p, la - p - s, lb - p - s};
+  }
+
+  // (an event goes to the reader whole: of a long text what is round the place is enough)
+  private static final int ROUND = 2000;
+  private static String part(String s, int from, int to) {
+    return s.substring(Math.min(from, s.length()), Math.min(to, s.length()));
+  }
+
+  static void sendTyped(Node o, Node n) {
+    AccessibilityEvent e = event(AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED, n.id);
+    if (e == null) return;
+    int[] c = change(o.value, n.value, n.caret);
+    int first = Math.max(0, c[0] - ROUND);
+    e.getText().clear();
+    e.getText().add(part(n.value, first, c[0] + c[2] + ROUND));
+    e.setBeforeText(part(o.value, first, c[0] + c[1] + ROUND));
+    e.setFromIndex(c[0] - first);
+    e.setRemovedCount(c[1]);
+    e.setAddedCount(c[2]);
+    post(e);
+  }
+
+  static void sendCaret(Node n) {
+    AccessibilityEvent e = event(AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED, n.id);
+    if (e == null) return;
+    int first = Math.max(0, n.selA - ROUND);
+    String t = part(n.value, first, n.selB + ROUND);
+    e.getText().clear();
+    e.getText().add(t);
+    e.setFromIndex(n.selA - first);
+    e.setToIndex(n.selB - first);
+    e.setItemCount(t.length());
+    post(e);
+  }
+
+  static AccessibilityEvent event(int type, int vid) {
+    if (host == null) return null;
     // (0.99.19) accessibility off by now -- a reader of the window (uiautomator) done with it:
     // Android throws, and the app stopped with it
     AccessibilityManager am =
         (AccessibilityManager) host.getContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
-    if (p == null || am == null || !am.isEnabled()) return;
+    if (host.getParent() == null || am == null || !am.isEnabled()) return null;
     AccessibilityEvent e = AccessibilityEvent.obtain(type);
     e.setPackageName(host.getContext().getPackageName());
     if (vid == View.NO_ID) e.setSource(host);
@@ -226,6 +307,12 @@ public class RetroAccess {
           e.setContentChangeTypes(AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
       }
     }
+    return e;
+  }
+
+  static void post(AccessibilityEvent e) {
+    ViewParent p = host == null ? null : host.getParent();
+    if (e == null || p == null) return;
     try { p.requestSendAccessibilityEvent(host, e); } catch (IllegalStateException x) { }   // (off meanwhile)
   }
 
@@ -380,11 +467,19 @@ public class RetroAccess {
         info.setMultiLine((n.states & S_MULTILINE) != 0);
         if (Build.VERSION.SDK_INT >= 21 && (n.states & S_READONLY) == 0)
           info.addAction(AccessibilityNodeInfo.ACTION_SET_TEXT);
+        if (n.role != R_PASSWORD) info.setTextSelection(n.selA, n.selB);     // (0.99.61: where one writes)
       } else if (n.role == R_COMBO) {
         info.setText(t);
         info.setContentDescription(n.name.length() > 0 ? n.name + ", " + n.value : n.value);
       } else {
         info.setText(t);
+        // (0.99.61, from Naqra: what it holds -- a button's "On", a slider's "50 %" -- said after its name; before
+        // Android 11 as AndroidX says it, and TalkBack reads it)
+        if (n.value.length() > 0 && !n.value.equals(n.name)) {
+          if (Build.VERSION.SDK_INT >= 30) info.setStateDescription(n.value);
+          else info.getExtras().putCharSequence(
+              "androidx.view.accessibility.AccessibilityNodeInfoCompat.STATE_DESCRIPTION_KEY", n.value);
+        }
       }
       int[] loc = new int[2];
       host.getLocationOnScreen(loc);

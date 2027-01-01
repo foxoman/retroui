@@ -76,7 +76,8 @@ static int fails(int kind, const char *what) {
 }
 
 static int spared(const char *p) {       /* what the window stands on, and what is no file of the app's */
-  return !p || !strncmp(p, "/proc/", 6) || !strncmp(p, "/sys/", 5) || !strncmp(p, "/dev/", 5) || strstr(p, ".Xauthority") ||
+  return !p || !strncmp(p, "/proc/", 6) || !strncmp(p, "/sys/", 5) || !strncmp(p, "/dev/", 5) || strstr(p, "Xauthority") ||    /* (xvfb-run's has no dot) */
+         strstr(p, "/share/mime") ||            /* (GTK ends the program itself when it cannot tell a PNG) */
          strstr(p, ".so");
 }
 

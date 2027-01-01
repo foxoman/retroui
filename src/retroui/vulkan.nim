@@ -880,7 +880,7 @@ proc vulkanStartEarly*() =
       vkEarlyGlobs = driverGlobs()
       if vkEarlyGlobs.len > 0: putEnv("VK_LOADER_DRIVERS_SELECT", vkEarlyGlobs)
     vkEarlyRunning.store(true)
-    if not startThread(vkEarlyThread, earlyOpen, vkEarlyGlobs):
+    if not startThread(vkEarlyThread, earlyOpen, vkEarlyGlobs, wait = false):
       # (0.99.59: no thread: made when first asked)
       vkEarlyRunning.store(false)
       vkEarlyStarted = false

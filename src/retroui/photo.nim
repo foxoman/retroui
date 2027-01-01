@@ -4874,7 +4874,7 @@ proc spillStep(s: var Step) =
         initLock(spillLock)
         initCond(spillCond)
         spillLocks = true
-      spillStarted = startThread(spillThread, spillWriter)
+      spillStarted = startThread(spillThread, spillWriter, wait = false)
       if not spillStarted: return            # (the history stays in memory, asked again at the next step)
     if spillTail - spillHead >= spillQueue.len - 1: return
     inc spillCount

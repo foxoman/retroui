@@ -389,6 +389,7 @@ proc askRules() =
            nsString("retro-blocked"), nsString(contentRules(b.hosts, b.patterns, b.spared)), addr rulesBlock)
 
 var wkAutoplay: seq[string]   # (the views whose pages play without a tap: made so)
+var wkAgents: Table[string, string]   # (0.99.61: what each view calls itself, the app's `webUserAgent`)
 
 # (0.99.48: a page's view that lets a press through where the app's menu lies over it)
 type CGPointC {.bycopy.} = object
@@ -466,6 +467,7 @@ proc makeView(host: ObjcId; frame: CGRect; key: string): ObjcId =
     objcSend(void, result, "addObserver:forKeyPath:options:context:", wkHandler, nsString(kp), 1,
              pointer(nil))
   # (Safari's Web Inspector reaches it only when asked for: macOS 13.3, iOS 16.4)
+  if wkAgents.hasKey(key): objcSend(void, result, "setCustomUserAgent:", nsString(wkAgents[key]))     # (0.99.61)
   if webToolsWanted() and respondsTo(result, "setInspectable:"):
     objcSend(void, result, "setInspectable:", true)
   objcSend(void, host, "addSubview:", result)
@@ -564,6 +566,17 @@ proc webNativeAutoplay*(key: string; on: bool) =
   elif not on:
     let k = wkAutoplay.find(key)
     if k >= 0: wkAutoplay.del k
+
+proc webNativeSetting*(key, name, value: string) =
+  ## (0.99.61) A page's own setting (`webSetting`): "ua", what its view calls itself ("" its own name), loaded again
+  ## where it is open. (WKWebView on a Mac asks as a computer already.)
+  if name != "ua": return
+  if value.len > 0: wkAgents[key] = value else: wkAgents.del key
+  let i = indexOf(key)
+  if i < 0 or wkViews[i].view == nil: return
+  autoreleasePool:
+    objcSend(void, wkViews[i].view, "setCustomUserAgent:", if value.len > 0: nsString(value) else: ObjcId(nil))
+    discard objcSend(ObjcId, wkViews[i].view, "reload")
 
 proc webNativeFocus*(key: string) =
   ## The keyboard to the page, as a press in it gives it.

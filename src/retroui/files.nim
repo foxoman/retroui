@@ -1574,7 +1574,8 @@ proc startBatch(j: FileJob): bool =
     b.n = n
     b.workers = clamp(countProcessors(), 2, 8)
     var started = 0
-    while started < b.workers and startThread(b.ths[started], smallWork, b): inc started
+    # (none at all is worth waiting for: the copying would be done here)
+    while started < b.workers and startThread(b.ths[started], smallWork, b, wait = started == 0): inc started
     b.workers = started
     if started == 0: smallWork(b)                # (0.99.59: no thread to be had: here, now)
     j.batch = b

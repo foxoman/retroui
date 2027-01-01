@@ -746,24 +746,24 @@ proc take(br: var BitReader; data: openArray[byte]; n: int): int {.inline.} =
   br.buf = br.buf shr n
   br.bits -= n
 
-proc decode(br: var BitReader; data: openArray[byte]; h: Huffman): int {.inline.} =
-  if br.bits < 16: br.fill(data)
-  let f = h.fast[int(br.buf and ((1'u64 shl FastBits) - 1))]
-  if f != 0:
-    let n = int(f shr 9)
-    br.buf = br.buf shr n
-    br.bits -= n
-    return int(f and 511)
-  # a long code: compare the bits (most significant first) with each length
-  let k = reverseBits(int(br.buf and 0xFFFF), 16)
+proc longCode(h: Huffman; buf: uint64): tuple[value, bits: int] {.noinline.} =
+  ## (a code longer than `FastBits`: its bits, most significant first, compared with each length. Apart, 0.99.61: what
+  ## is asked of every letter is small then, and in its loop)
+  let k = reverseBits(int(buf and 0xFFFF), 16)
   var s = FastBits + 1
   while s < 16 and k >= h.maxCode[s]: inc s
   if s >= 16: fail("bad Huffman code")
   let b = (k shr (16 - s)) - h.firstCode[s] + h.firstSymbol[s]
   if b < 0 or b >= 288 or int(h.size[b]) != s: fail("bad Huffman code")
-  br.buf = br.buf shr s
-  br.bits -= s
-  int(h.value[b])
+  (int(h.value[b]), s)
+
+proc decode(br: var BitReader; data: openArray[byte]; h: Huffman): int {.inline.} =
+  if br.bits < 16: br.fill(data)
+  let f = h.fast[int(br.buf and ((1'u64 shl FastBits) - 1))]
+  let (value, n) = if f != 0: (int(f and 511), int(f shr 9)) else: longCode(h, br.buf)
+  br.buf = br.buf shr n
+  br.bits -= n
+  value
 
 proc inflate*(data: openArray[byte]; start = 0;
               consumed: ptr int = nil; maxOut = high(int)): Bytes =
@@ -967,20 +967,10 @@ proc take(z: var Inflater; n: int): int {.inline.} =
 proc decode(z: var Inflater; h: Huffman): int {.inline.} =
   if z.bits < 16: z.fillBits()
   let f = h.fast[int(z.buf and ((1'u64 shl FastBits) - 1))]
-  if f != 0:
-    let n = int(f shr 9)
-    z.buf = z.buf shr n
-    z.bits -= n
-    return int(f and 511)
-  let k = reverseBits(int(z.buf and 0xFFFF), 16)
-  var s = FastBits + 1
-  while s < 16 and k >= h.maxCode[s]: inc s
-  if s >= 16: fail("bad Huffman code")
-  let b = (k shr (16 - s)) - h.firstCode[s] + h.firstSymbol[s]
-  if b < 0 or b >= 288 or int(h.size[b]) != s: fail("bad Huffman code")
-  z.buf = z.buf shr s
-  z.bits -= s
-  int(h.value[b])
+  let (value, n) = if f != 0: (int(f and 511), int(f shr 9)) else: longCode(h, z.buf)
+  z.buf = z.buf shr n
+  z.bits -= n
+  value
 
 proc blockHeader(z: var Inflater) =
   ## A block's first bits: stored, or its codes.

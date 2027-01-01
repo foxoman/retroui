@@ -503,7 +503,9 @@ proc vdReadable(t: int): int =
 var vdSetsNow, vdSetsLast: int   # (0.99.15: the sets the frame took -- `vulkanFacts`)
 
 proc vdSet(texs: array[3, int]; linear: array[3, bool]): VkObj =
-  ## (a draw's set: its three textures and their samplers)
+  ## (a draw's set: its three textures and their samplers; 0: none to be had, nothing is drawn)
+  for t in texs:
+    if t <= 0 or t > gTexes.len or gTexes[t - 1].view == 0: return 0     # (0.99.61: no memory, for the stand-in neither)
   var ainfo = VkDescriptorSetAllocateInfo(sType: StDescriptorSetAllocateInfo, descriptorPool: vdPools[gSlot],
                                           descriptorSetCount: 1, pSetLayouts: addr vdSetLayout)
   if vk.f.allocateDescriptorSets(vk.dev, addr ainfo, addr result) != 0: return 0
@@ -846,7 +848,7 @@ proc vdSoonStart() =
   # them here)
   # (0.99.59: and where the system gives no thread)
   when compileOption("threads"):
-    vdSoonThreaded = startThread(vdSoonThread, vdSoonWork)
+    vdSoonThreaded = startThread(vdSoonThread, vdSoonWork, wait = false)
     if not vdSoonThreaded: vdSoonWork()
   else: vdSoonWork()
 

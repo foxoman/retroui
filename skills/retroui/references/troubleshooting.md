@@ -1,6 +1,6 @@
 # Check your work, find what is wrong
 
-(Retro Nim UI 0.99.60 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.61 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Looking at what you made, testing without a screen, driving the app by its controls' names,
 and the mistakes that come up most.
@@ -65,7 +65,7 @@ and the mistakes that come up most.
 - **Use it from outside, by its controls' names:** `RETRO_DRIVE=7000 ./app
   &`, then `retrokit drive 7000 tree`, `click "Save"`, `click 120,40`,
   `type "Ada"`, `key ctrl+s`, `set "Name:" Ada`, `wait "Saved" --timeout
-  3000`, `quit` -- each answered once the app has done it (exit 1 when it
+  3000`, `frames 60`, `report`, `memory` (0.99.61), `quit` -- each answered once the app has done it (exit 1 when it
   could not). From Nim: `retroui/driveclient` (`driveConnect`, `ask`,
   `request`). In a headless test of your own, `accessKeep = true` and
   `findNode(accessLast, "OK", {arButton})` / `nodeRect` find a control by
@@ -86,7 +86,9 @@ and the mistakes that come up most.
   a step fails); `RETRO_PLAY=...` plays them in the window (a demo film). Steps
   also `click:@X,Y`, `drag:NAME>@X,Y`, `wait:SECONDS` (as they pass),
   `scroll:SECONDS[:NAME]` (a finger's swipes), `report:FILE` (the frame report):
-  a self test on a phone in one line (0.99.9).
+  a self test on a phone in one line (0.99.9). A space at a step's end or start is `\ ` (0.99.61: `type:two\ `).
+- A phone's keyboard on a computer (0.99.61): `RETRO_KEYBOARD=300 ./app` (with `RETRO_TOUCH=1`), `simulateKeyboard(300)` in a test: up while a
+  text box has the focus, plain keys drawn; `keyboardUp`, `keyboardRect`, pages and sheets go by it.
 
 - An app an agent works (`retroui/drive`, `retrokit mcp`, an assistant): mark what it must not do
   alone with `agentConfirm("Deletes the message")` before the control (or `agentAsks(what):` round

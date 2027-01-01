@@ -203,6 +203,9 @@ is in `docs/uirelays-pr.md`.
 - Android (0.99.57): a Back left to Android is not the app's as well (`nativeBackLeft`); a finger's hover -- a screen reader's
   exploring -- goes on to the window's views.
 - Android (0.99.58): a keyboard's service is told what a screen reader does with its keys too (`nativeAccess`).
+- Android (0.99.61): the tree given to a screen reader carries a text box's caret and what is chosen in it.
+- `exits.nim` (0.99.61): a program that ends by an exception runs all of its exit procs, whole: Nim runs them in its error mode
+  (docs/nim-bugs.md, 16), and a terminal was left as the app had it. `services.nim`: `ownDataDir`, this program's folder with no name given.
 - X11 (0.99.59): the input method is opened by the first key, or in the first quiet moment after a frame with a text box -- not as the
   window is made: it reads the locale's whole Compose table (`needInputMethod`).
 - iOS (0.99.59): a file another app opened or shared with this one is taken over into the app's own folder as it comes

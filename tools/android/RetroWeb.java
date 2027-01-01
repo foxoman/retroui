@@ -85,6 +85,7 @@ public final class RetroWeb {
     volatile String[] hosts = new String[0];
     volatile String permit = "";       // what the page may use: "camera,microphone,location"
     String start = "";                 // the app's script for each page ("web.script")
+    final Object[] ownName = new Object[2];   // (0.99.61: what its requests said of it before `webUserAgent`)
     volatile int kept;                 // requests the block list refused since the last info
     volatile boolean full;             // its video (or other element) full screen
     final ArrayList<String> notes = new ArrayList<String>();   // "m" text, "b" address,
@@ -593,13 +594,9 @@ public final class RetroWeb {
     String ua = m.get("ua");
     boolean desktop = "1".equals(m.get("desktop"));
     try {
-      String agent = ua != null && ua.length() > 0 ? ua : null;
-      if (agent == null && desktop) {
-        // (the system's name for itself, its phone's words taken out: a computer's pages)
-        agent = WebSettings.getDefaultUserAgent(w.act).replace("; wv", "").replace(" Mobile", "")
-                  .replaceAll("\\(Linux; Android [^)]*\\)", "(X11; Linux x86_64)");
-      }
-      s.setUserAgentString(agent);
+      String agent = ua != null && ua.length() > 0 ? ua
+          : desktop ? RetroWebName.desktop(WebSettings.getDefaultUserAgent(w.act)) : null;
+      RetroWebName.put(w.act, s, agent, w.ownName);
       s.setUseWideViewPort(true);
       s.setLoadWithOverviewMode(true);
     } catch (Throwable t) { }
@@ -1336,6 +1333,10 @@ public final class RetroWeb {
       for (String r : j.toString().split("\u0002")) if (r.length() > 0) l.add(r.split("\u0003", -1));
       injections = l.toArray(new String[0][]);
       return "1";
+    }
+    if (what.equals("agent")) {
+      // (0.99.61) the web view's own name, no page opened for it
+      try { return WebSettings.getDefaultUserAgent(act); } catch (Throwable t) { return ""; }
     }
     if (what.equals("caps")) {
       // (0.99.32) what Android's WebView does here (no cookies apart: they are the app's)

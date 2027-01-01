@@ -40,6 +40,7 @@ var
   glTargetTex: Tex                ## what is drawn into (0: the screen)
   glTargetFrame = true            ## ... it is the frame (its alpha kept unless see-through)
   glTargetW, glTargetH: int
+  glScaledW, glScaledH: int       ## (0.99.61) the size the programs were last told
   glClipR: Rect                   ## (the part drawn: w = 0 none)
   glTexSize: Table[uint32, (int, int, TexKind)]
   glFbos: Table[uint32, GLuint]   ## a target texture's framebuffer
@@ -414,6 +415,19 @@ proc glSetTarget(t: Tex; frame: bool) =
   glMaskAlpha()
   glScissor()
 
+proc glSayScale() =
+  ## (0.99.61) The size of what is drawn into, told to the programs of the frame's rectangles where it changed: the
+  ## frame's own was, and a picture of another size (`pictureOnGpu`'s) had all in its corner. `glProg` in use, and left so.
+  if glTargetW == glScaledW and glTargetH == glScaledH: return
+  glScaledW = glTargetW
+  glScaledH = glTargetH
+  let (sx, sy) = (2'f32 / float32(max(1, glTargetW)), 2'f32 / float32(max(1, glTargetH)))
+  gl.uniform2f(glScaleLoc, sx, sy)
+  if glInstProg != 0:
+    gl.useProgram(glInstProg)
+    gl.uniform2f(glInstScaleLoc, sx, sy)
+    gl.useProgram(glProg)
+
 # ---- the backend's procs ----------------------------------------------------------------------------
 
 when androidApp:
@@ -543,11 +557,8 @@ proc glBegin(w, h: int; seeThrough: bool): bool {.nimcall.} =
   glBlendOver()
   glClipR = Rect()
   glSetTarget(Tex(0), true)
-  gl.uniform2f(glScaleLoc, 2'f32 / float32(w), 2'f32 / float32(h))
-  if glInstProg != 0:
-    gl.useProgram(glInstProg)
-    gl.uniform2f(glInstScaleLoc, 2'f32 / float32(w), 2'f32 / float32(h))
-    gl.useProgram(glProg)
+  glScaledW = 0
+  glSayScale()
   glMaskNow = 0
   glColorNow = 0
   true
@@ -689,6 +700,7 @@ proc glDrawAll(v: openArray[Vtx]; r: openArray[Inst]; b: openArray[Batch]; mask,
   glCalls = 0
   if v.len == 0 and r.len == 0: return
   gl.useProgram(glProg)
+  glSayScale()
   if GLuint(mask) != glMaskNow:
     gl.activeTexture(GL_TEXTURE0)
     gl.bindTexture(GL_TEXTURE_2D, GLuint(mask))

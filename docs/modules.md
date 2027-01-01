@@ -69,7 +69,7 @@ Each module's own page, with every name in it, is in
 | `signals` | values worked out again when what they read changes |
 | `background` •, `offframe`, `busy` •, `parallel` | worker threads by hand; calls into the system off the frame; all the cores |
 | `opentypes` | the kinds of file an app opens, as each system's packages say it (`--opens`) |
-| `threadstart` | a thread started, or an answer that the system gives none (`startThread`): never an app that ends for it |
+| `threadstart` | a thread started, or an answer that the system gives none (`startThread`; `wait = false`: at once, where a frame waits): never an app that ends for it |
 | `downloads`, `fetch` | downloads that go on after the app is closed; one file |
 
 ## What the app remembers

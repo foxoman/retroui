@@ -290,6 +290,68 @@ let apartBy = parseInt(getEnv("SCENES_BY", "48"))        # (the graphics card's:
 let apartMost = parseInt(getEnv("SCENES_MOST", "60"))   # ... in this many pixels, soft edges)
 var gpuMode = gmCpu
 
+var pictured = 0
+proc inPictures(where: string): bool =
+  ## (0.99.61, `pictureOnGpu`) What lies over the panels, made into a picture of a part of the window: its pixels are the
+  ## window's there; at half its size each is the mean of the four it stands for. In parts of some hundred pixels.
+  let was = view
+  defer: view = was
+  view = proc () =
+    fill(rect(0, 0, uw, uh), scene.ground)
+    drawAll(scene.ops)
+  let page = view
+  proc frame(): seq[uint32] =
+    ticks -= 32
+    invalidate()
+    run(1)
+    shown()
+  let live = frame()
+  # (even places: a half's four pixels are the window's own)
+  let area = rect(any(0, uw div 4) * 2, any(0, uh div 4) * 2, any(8, uw div 5) * 2, any(8, uh div 5) * 2)
+  gpuPicturePart = any(60, 400)
+  defer: gpuPicturePart = 1024
+  for half in [false, true]:
+    let b = pictureOnGpu(page, area = area, scale = (if half: 0.5 else: 1.0))
+    if b == nil:
+      fail where & ": no picture of " & $area & (if half: " at half its size" else: "")
+      return false
+    view = proc () =
+      fill(rect(0, 0, uw, uh), color(0, 0, 0))
+      # (its pixels one for one: drawn in units, a half of an odd scale is none)
+      drawBitmap(rect(0, 0, area.w, area.h), b)
+    let got = frame()
+    let s = max(1, pxScale)
+    let (ax, bx) = (onScreenRect(area).x * s, onScreenRect(rect(0, 0, area.w, area.h)).x * s)
+    var n, worst, all = 0
+    var sums: seq[array[3, int]]          # (blocks of eight by eight: each one's colours, there and here, summed up)
+    let bw = area.w * s div 8 + 1
+    sums.setLen(bw * (area.h * s div 8 + 1))
+    for y in 0 ..< area.h * s:
+      for x in 0 ..< area.w * s:
+        let i = (area.y * s + y) * W + ax + x
+        if bx + x >= W or y >= H or ax + x >= W or i >= live.len: continue
+        var d = 0
+        for c, sh in [0, 8, 16]:
+          let e = int((got[y * W + bx + x] shr sh) and 255) - int((live[i] shr sh) and 255)
+          d = max(d, abs(e))
+          sums[y div 8 * bw + x div 8][c] += e
+        inc all
+        worst = max(worst, d)
+        if d > off + 4: inc n
+    gpuLetGo(b)
+    # (made small and shown large again: soft, but the same picture on the whole)
+    var sum = 0
+    for b in sums: sum += max(abs(b[0]), max(abs(b[1]), abs(b[2])))
+    if (not half and n > 0) or (half and sum > all * 5):
+      dump("picture", got)
+      dump("live", live)
+      fail where & ": " & (if half: "at half its size " else: "") & "the picture of " & $area & " is not the window's there: " &
+           (if half: $(sum div max(1, all)) & " shades apart in the mean" else: $n & " pixels, by " & $worst)
+      return false
+    view = page
+  inc pictured
+  true
+
 proc play(seed, stepCount: int; name: string) =
   rnd = initRand(seed)
   photo = newBitmap(48, 48)
@@ -344,6 +406,7 @@ proc play(seed, stepCount: int; name: string) =
         fail where & ": the graphics card's differs from the processor's, " & $e.n & " pixels, the first at " &
              $(e.first mod W) & "," & $(e.first div W)
         return
+      if step mod 10 == 0 and not inPictures(where): return
     inc steps
     last = change()
     run(1)
@@ -454,4 +517,4 @@ for way in ways:
 if failed > 0:
   echo "test_scenes: ", failed, " histories failed"
   quit 1
-echo "test_scenes: ", steps, " frames, each the frame drawn whole", (if canGpu: "; the graphics card's (" & gpuDescription() & ") as the processor's" else: "")
+echo "test_scenes: ", steps, " frames, each the frame drawn whole", (if canGpu: "; the graphics card's (" & gpuDescription() & ") as the processor's; " & $pictured & " of them made into pictures" else: "")

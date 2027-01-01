@@ -122,4 +122,134 @@ for aside in [false, true]:
   invalidate()
   run()
   check (gpuSnapshot()[W * H div 2] and 0xFFFFFF) == 0, "drawn no more"
+
+# ---- a part of the window, and smaller (0.99.61, from Daftar) -----------------------------------------------------
+hue = 0
+shown = 0
+invalidate()
+run()
+let whole = gpuSnapshot()
+proc shot(b: Bitmap): seq[uint32] =
+  ## (its pixels: drawn a pixel for a pixel at the window's corner)
+  let was = view
+  view = proc () =
+    fill(rect(0, 0, W, H), color(0, 0, 0))
+    drawBitmap(rect(0, 0, b.w, b.h), b)
+  invalidate()
+  run()
+  let f = gpuSnapshot()
+  view = was
+  for y in 0 ..< b.h:
+    for x in 0 ..< b.w: result.add f[y * W + x]
+proc mean(at: Rect; w, h: int): seq[uint32] =
+  ## (the live frame's part `at` made `w` x `h`: each pixel the mean of what it stands for)
+  for y in 0 ..< h:
+    for x in 0 ..< w:
+      let (x0, x1) = (at.x.float + x.float * at.w.float / w.float, at.x.float + (x + 1).float * at.w.float / w.float)
+      let (y0, y1) = (at.y.float + y.float * at.h.float / h.float, at.y.float + (y + 1).float * at.h.float / h.float)
+      var c: array[3, float]
+      var all = 0.0
+      for py in int(y0) ..< min(H, int(ceil(y1 - 1e-6))):
+        for px in int(x0) ..< min(W, int(ceil(x1 - 1e-6))):
+          let part = (min(x1, px.float + 1) - max(x0, px.float)) * (min(y1, py.float + 1) - max(y0, py.float))
+          for k in 0 .. 2: c[k] += part * float((whole[py * W + px] shr (k * 8)) and 255)
+          all += part
+      var v = 0'u32
+      for k in 0 .. 2: v = v or uint32(clamp(int(c[k] / all + 0.5), 0, 255)) shl (k * 8)
+      result.add v
+proc parted(a, b: seq[uint32]; most: int): int =
+  for i in 0 ..< a.len:
+    for s in [0, 8, 16]:
+      if abs(int((a[i] shr s) and 255) - int((b[i] shr s) and 255)) > most:
+        inc result
+        break
+for (aside, part) in [(false, 1024), (true, 1024), (false, 130), (true, 130)]:
+  gpuPictureAside = aside
+  gpuPicturePart = part
+  echo (if aside: "a texture aside" else: "straight"), ", parts of ", part, " pixels:"
+  let area = rect(130, 30, 250, 260)
+  let some = pictureOnGpu(scene, area = area)
+  check some != nil and some.w == area.w * pxScale and some.h == area.h * pxScale, "a part of the window: as big as it"
+  let there = shot(some)
+  var off = 0
+  for y in 0 ..< some.h:
+    for x in 0 ..< some.w:
+      let (a, b) = (there[y * some.w + x], whole[(area.y + y) * W + area.x + x])
+      var d = 0
+      for s in [0, 8, 16]: d = max(d, abs(int((a shr s) and 255) - int((b shr s) and 255)))
+      if d > max(near, 1): inc off
+  check off == 0, "... its pixels the window's there (" & $off & " apart)"
+  gpuLetGo(some)
+  for scale in [0.5, 0.75, 0.3, 0.25]:
+    let before = gpuPictureBytes().all
+    let small = pictureOnGpu(scene, scale = scale)
+    check small != nil and small.w == int(round(W.float * scale)) and small.h == int(round(H.float * scale)), "at " & $scale & ": its size"
+    let took = gpuPictureBytes().all - before
+    if scale == 0.5: check took * 4 == W * H * 4, "... a quarter of the memory (" & $(took div 1024) & " KB)"
+    let n = parted(shot(small), mean(rect(0, 0, W, H), small.w, small.h), (if scale in [0.5, 0.25]: max(3, near + 1) else: 60))
+    check n * 1000 <= small.w * small.h, "... each pixel the mean of what it stands for (" & $n & " of " & $(small.w * small.h) & " further)"
+    gpuLetGo(small)
+  let both = pictureOnGpu(scene, area = area, scale = 0.5)
+  check both.w == area.w div 2 and both.h == area.h div 2 and
+        parted(shot(both), mean(area, both.w, both.h), max(3, near + 1)) * 1000 <= both.w * both.h, "a part, at half its size"
+  gpuLetGo(both)
+  # (a rounded clip and a blur read what is round them)
+  proc cut() =
+    scene()
+    masked(rect(60, 60, 300, 200), 24): fill(rect(40, 40, 400, 300), color(90, 30, 140))
+  view = cut
+  invalidate()
+  run()
+  let live2 = gpuSnapshot()
+  let clipped = pictureOnGpu(cut, area = area)
+  let got = shot(clipped)
+  off = 0
+  for y in 0 ..< clipped.h:
+    for x in 0 ..< clipped.w:
+      for s in [0, 8, 16]:
+        if abs(int((got[y * clipped.w + x] shr s) and 255) - int((live2[(area.y + y) * W + area.x + x] shr s) and 255)) > max(near, 1):
+          inc off
+          break
+  check off == 0, "a rounded clip in it (" & $off & " apart)"
+  gpuLetGo(clipped)
+  view = proc () = scene()
+gpuPictureAside = false
+gpuPicturePart = 1024
+
+# ---- kept without being drawn -------------------------------------------------------------------------------------
+block:
+  let ahead = pictureOnGpu(scene, scale = 0.5)
+  let other = pictureOnGpu(scene, scale = 0.5)
+  gpuKeep(ahead)
+  check gpuKept(ahead) and not gpuKept(other), "one kept, one not"
+  for _ in 0 ..< 200:
+    invalidate()
+    run()
+  check gpuHolds(ahead) and not gpuHolds(other), "200 frames undrawn: the kept one is there, the other given back"
+  check gpuPictureBytes().kept == ahead.w * ahead.h * 4, "... and counted"
+  gpuTextureBudget = ahead.w * ahead.h * 4 * 5 div 2
+  let a = pictureOnGpu(scene, scale = 0.5)
+  let b = pictureOnGpu(scene, scale = 0.5)
+  gpuKeep(a)
+  for _ in 0 ..< 40:
+    invalidate()
+    run()
+  check gpuHolds(ahead) and gpuHolds(a) and not gpuHolds(b), "over the budget: the others go first"
+  let c = pictureOnGpu(scene, scale = 0.5)
+  gpuKeep(c)
+  for _ in 0 ..< 40:
+    invalidate()
+    run()
+  check not gpuHolds(ahead) and gpuHolds(a) and gpuHolds(c), "... the kept alone over it: the oldest of them"
+  dropDrawingCaches(keptToo = false)
+  check gpuHolds(a) and gpuHolds(c), "memory short, all else let go of: they stay"
+  dropDrawingCaches()
+  check not gpuHolds(a) and not gpuHolds(c) and not gpuKept(a), "... still short: they go, and it says so"
+  let d = pictureOnGpu(scene)
+  gpuKeep(d)
+  gpuKeep(d, false)
+  for _ in 0 ..< 200:
+    invalidate()
+    run()
+  check not gpuHolds(d), "kept no more: given back as any"
 echo "test_gpupicture ok (", passed, " checks)"

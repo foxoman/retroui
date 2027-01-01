@@ -51,7 +51,7 @@ for app in $apps; do
     #  looked at between frames, some four a second)
     [ $code -eq 2 ] && grep -q "BUSY while untouched" "$out/$app-$seed.txt" && code=0
     if [ $code -ne 0 ] || [ "$said" -gt 0 ]; then
-      echo "FAIL $app (seed $seed, exit $code): $(grep -E "Error: unhandled|SIG" "$out/$app-$seed.txt" | tail -1 | cut -c1-200)"
+      echo "FAIL $app (seed $seed, exit $code): $(grep -E "Error: unhandled|SIG|FAULT: |Cannot open" "$out/$app-$seed.txt" | tail -1 | cut -c1-300)"
       failed="$failed $app-$seed"
     else
       echo "ok   $app (seed $seed, $(wc -l < "$out/$app-$seed.log") faults)"

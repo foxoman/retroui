@@ -36,6 +36,8 @@ public class View {
   public static boolean windowFocus = true;     // (the window has the focus: what a test says)
   public boolean hasWindowFocus() { return windowFocus; }
   public void onWindowFocusChanged(boolean has) { }
+  public static final WindowInsets insets = new WindowInsets();
+  public WindowInsets getRootWindowInsets() { return insets; }
   public static java.util.ArrayDeque<Runnable> later = new java.util.ArrayDeque<Runnable>();
   public boolean postDelayed(Runnable r, long ms) { later.add(r); return true; }
   public boolean onCheckIsTextEditor() { return false; }

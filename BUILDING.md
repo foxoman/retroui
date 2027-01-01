@@ -852,6 +852,13 @@ An app that runs a command (`std/osproc`: `execCmdEx`, `startProcess`, the kit's
 builds as it is (0.99.32): `retroapk` passes `-d:useFork` itself -- Android before 9, the API the
 APKs are made for, has no `posix_spawn` -- so no `.nims` beside the app is needed for it.
 
+**Guards in a release** (0.99.61): the native code of a release APK is compiled with `-fstack-protector-strong`, for arm64 with
+`-mbranch-protection=standard` too (return addresses signed, landing places marked). The library says so to Android when all
+in it is marked -- Nim's, the kit's C, and the start files and compiler-rt of `tools/android/sysroot.tar.gz`, which
+`tools/android/mksysroot.sh` builds so --; a library of someone else's linked in without the marks turns the landings off, and
+`retroapk` says it. `--no-harden`: without; `--tiny` has none unless `--harden`. What it costs: 30 KB, a quarter of a percent of
+the instructions of whole frames. With an NDK the same flags go to its clang.
+
 **Files the app brings with it** (0.99.59): `--files:DIR` puts them in the package, `mapAsset("words.db")`
 (`retroui/mapfile`) reads one on every system: `retrokit linux`, `mac`, `msix`, `web` and `retroios` take the same option.
 `--store:"*.pack"` keeps some as they are, for `mapAsset` to read in the package itself, nothing unpacked: for what is
@@ -1806,6 +1813,9 @@ steps before it are done:
 RETRO_SCRIPT="wait:3;memory:at-rest.txt;quit" xvfb-run -a ./hello
 ```
 
+A running app says it over its port (0.99.61): `RETRO_DRIVE=7000 ./hello &`, then `retrokit drive 7000 memory`, `report`,
+`frames 60`. A space at a step's end is `\ `: `type:two words\ `.
+
 No dialog open at rest (0.99.23): `nodialog` fails, naming it, when a dialog or a sheet is open --
 an app's dialog once opened at every start, which no other step saw; `tools/restallocs.sh` holds
 its examples to it:
@@ -1904,6 +1914,7 @@ starts.
 | `RETRO_ACCENT=e89b3c` | (0.99.44) the Web look made from that one color (`useWebAccent`; `setAccentAtStart`); (0.99.46) the Lumen look's accent (`useLumenAccent`) |
 | `RETRO_DESIGN=DESIGN.md` | (0.99.44) the Web look in a DESIGN.md's colors and corners -- awesome-design-md's (`useDesignMd`) |
 | `RETRO_FOLD=book:600` | (0.99.44) a foldable's fold across the window: `book:X`, `tabletop:Y`, `flat:X`; `:20` after it a hinge's width (`foldState`, `simulateFold`; `setFoldAtStart`) |
+| `RETRO_KEYBOARD=300` | (0.99.61) an on-screen keyboard tried on any screen, that many logical pixels high, up while a text box has the focus: the page, the sheets, `keyboardUp` go by it (`simulateKeyboard`; `setKeyboardAtStart`) |
 | `RETRO_FONT_LOOKUP=1` | (0.99.44) the desktop's font looked up as the app starts, not taken from the font cache (`setFontLookup`) |
 | `RETRO_TEXT=sharp` / `sharp-bgr` | letters drawn in the screen's color strips (`setSubpixelText`) |
 | `RETRO_WINDOW=1` | on a screen with no window manager (Termux:X11): the app as a window of its own size, on a desktop the kit draws |

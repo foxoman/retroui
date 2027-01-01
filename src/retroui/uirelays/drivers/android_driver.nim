@@ -135,6 +135,11 @@ proc androidAccessUpdate(nodes: openArray[AccessNode]; focus: int) =
     s.add '\x1f'
     s.add flat(n.testId)
     s.add '\x1f'
+    # (0.99.61: what is chosen in a text)
+    s.add $n.selA
+    s.add '\x1f'
+    s.add $n.selB
+    s.add '\x1f'
     s.add '\x1e'
   discard systemRelays.call("access.update", s & "\t" & $focus)
 

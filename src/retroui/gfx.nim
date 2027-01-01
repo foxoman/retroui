@@ -3439,7 +3439,7 @@ proc drawBitmapMesh*(b: Bitmap; cols, rows: int; pos: openArray[(float, float)];
   ## (0.99.31) `b` drawn over a grid of `cols` x `rows` cells whose corners are `pos` -- (cols + 1)
   ## x (rows + 1) points, logical pixels, row by row --: each cell two triangles of the picture,
   ## so it bends, curls, wraps round a cylinder or leans in perspective as the points do.
-  ## `tex`: where each corner is in the picture, in its pixels (none: an even grid over all of
+  ## `tex`: where each corner is in the picture, in its own pixels, `b.w` x `b.h` (none: an even grid over all of
   ## it; past its edges nothing is drawn). `tints`: each corner's colors and alpha times its own
   ## (0xAARRGGBB; white as they are), mixed across the cells -- a shade where it bends away, a
   ## fade at an end. One command, one draw on the GPU; the CPU draws the same pixels (each whose
@@ -7085,7 +7085,7 @@ when compileOption("threads") and not defined(wasm):
     presCond: Cond
     presBusy: bool                 # (guarded by presLock)
     presJob: seq[Rect]             # (written by the program's thread only while not busy)
-    presMade: bool
+    presMade, presRuns: bool       # (the lock made; the thread there)
     presThread: Thread[void]
     presFrames*: int               # (frames put by the thread: tests)
 
@@ -7106,7 +7106,7 @@ when compileOption("threads") and not defined(wasm):
   proc presentWait*() =
     ## (0.99.1) Waits for the last frame to be put on the screen by the compositor thread (at once
     ## when there is none at work): before its pixels are drawn on again.
-    if not presMade: return
+    if not presRuns: return
     acquire(presLock)
     while presBusy: wait(presCond, presLock)
     release(presLock)
@@ -7118,8 +7118,10 @@ when compileOption("threads") and not defined(wasm):
       presMade = true
       initLock(presLock)
       initCond(presCond)
-      if not startThread(presThread, presentLoop): presentThreadOn = false     # (none: here, as before)
-      if not presentThreadOn: return false
+    if not presRuns:
+      # (none now: here, as before; asked again with a later frame, not waited for. 0.99.61)
+      presRuns = startThread(presThread, presentLoop, wait = false)
+      if not presRuns: return false
     presentWait()
     presJob.setLen 0
     presJob.add runs
@@ -7955,17 +7957,26 @@ proc present*(devW, devH: int; force: bool): bool =
 
 var pictureBuf: seq[uint32]          ## (`pictureOf`'s pixels, kept for the next)
 
-proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap =
+proc pictureOnGpu*(body: proc (); into: Bitmap = nil; area = Rect(); scale = 1.0): Bitmap =
   ## (0.99.52) What `body` draws -- where it would be in the window, all of it -- made by the GPU into a
   ## picture of the window, device pixels, held by the GPU alone: no pixel made by the processor, none
-  ## sent. Drawn like any other bitmap (`drawBitmap`, `drawBitmapMesh`: `tex` in device pixels): a page
+  ## sent. Drawn like any other bitmap (`drawBitmap`, `drawBitmapMesh`): a page
   ## that curls as it turns, a view that shrinks into its card, a still page drawn as one picture while
   ## something moves over it. Any app, wherever the GPU draws (0.99.53: Metal, Direct3D, WebGPU, WebGL and OpenGL
   ## ES 2 too). nil while the processor draws -- `pictureOf` then --, and in the first frame after the window's size
   ## changed. `into`: one made before, drawn again in its place, its texture used again.
   ##
+  ## `area` (0.99.61): only that part of the window (logical pixels; none given: all of it), the picture as big as it.
+  ## `scale`: the picture that much of its size, 0.1 to 1 -- at 0.5 a quarter of the memory: a page behind another, one
+  ## that moves, a cover. It is drawn small part by part, no texture of the window's size made on the way, and every
+  ## line and letter of it counts; drawn larger again it is read smoothly. Its pixels are its own: `b.w` x `b.h`,
+  ## `area` times the screen's pixels a unit times `scale` -- what `drawBitmapMesh`'s `tex` counts in. (A blur or a rounded
+  ## clip in `body` needs what is round it: the window is drawn whole aside for a moment then.)
+  ##
   ## It is gone when the GPU's memory is short, the GPU was lost, or it was not drawn for some 120
-  ## frames: `gpuHolds(b)` says; make it again then. Done with one, `gpuLetGo(b)`.
+  ## frames (`gpuKeep(b)` keeps it all the same): `gpuHolds(b)` says; make it again then. Done with one, `gpuLetGo(b)`.
+  let part = if area.w > 0 and area.h > 0: intersect(area, screenRect) else: screenRect
+  if part.w <= 0 or part.h <= 0: return nil
   if not gpuOn or fbW <= 0 or fbH <= 0 or transparentFrame: return nil
   # (a window just turned or sized: the GPU's frame is of the size before till one was shown -- not now)
   if abs(fbW - screenRect.w * pxScale) >= max(1, pxScale) or abs(fbH - screenRect.h * pxScale) >= max(1, pxScale): return nil
@@ -7986,7 +7997,7 @@ proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap =
   let sHash = frameHash
   let sFine = holdFine()
   curLayer = 0
-  curClip = screenRect
+  curClip = screenRect          # (all of it recorded: a blur in `area` reads what is round it)
   clipStack.setLen(0)
   layerStack.setLen(0)
   maskOpen.setLen(0)
@@ -7994,7 +8005,11 @@ proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap =
     body()
     let b = if into != nil: into else: Bitmap()
     busyStill()
-    if gpuDrawnInto(b): result = b
+    # (right to left it lies across the window, as all that is drawn)
+    let at = onScreenRect(part)
+    let dev = if part == screenRect: rect(0, 0, fbW, fbH)
+              else: intersect(rect(at.x * pxScale, at.y * pxScale, at.w * pxScale, at.h * pxScale), rect(0, 0, fbW, fbH))
+    if dev.w > 0 and dev.h > 0 and gpuDrawnInto(b, dev, clamp(scale, 0.1, 1.0)): result = b
   finally:
     for l in 0 ..< MaxLayers: layers[l] = move(saved[l])
     arena.setLen(aLen)
@@ -8177,12 +8192,12 @@ proc forgetRoundedOnce*() =
   ## (0.99.35) `roundedOnce`'s pictures let go of: made again as they are drawn.
   roundedKept.clear()
 
-proc dropDrawingCaches*() =
+proc dropDrawingCaches*(keptToo = true) =
   ## What drawing keeps to be fast and can make again -- rendered glyphs,
   ## magnified icons, the system's text as pictures, buffers of the last
   ## frames; with the GPU its textures of pictures, its blurs' and the kept
   ## frame (0.89) -- let go of (the device short of memory, the app in the
-  ## background). Between frames only.
+  ## background). Between frames only. `keptToo` (0.99.61): the pictures the app keeps on the GPU, `gpuKeep`, too.
   forgetGlyphs()
   frameMasks = @[]
   frameMaskN = 0
@@ -8208,7 +8223,7 @@ proc dropDrawingCaches*() =
   pathCover = default(Mask)
   roundBuf = @[]
   bitmapCols = @[]
-  trimGpuCaches()             # (and the GPU's: the pictures' textures, the blurs', the kept frame)
+  trimGpuCaches(keptToo)      # (and the GPU's: the pictures' textures, the blurs', the kept frame)
 
 proc stampOf*(b: Bitmap): uint64 =
   ## A number that changes whenever `changed(b)` is called (0 for nil):

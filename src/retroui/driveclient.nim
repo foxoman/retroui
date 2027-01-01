@@ -108,6 +108,8 @@ proc request*(words: openArray[string]): JsonNode =
   ##   `--steps N` moves, 12 if not said; `--finger`, `--right`)
   ## - `set NAME VALUE`, `key ctrl+s`, `type TEXT`
   ## - `wait MS`, `wait --frames N`, `wait NAME [--gone] [--timeout MS]`
+  ## - `frames N` (0.99.61: N frames drawn, what each took), `report [FILE]`, `memory [FILE]` (the
+  ##   frame report, the program's memory: printed, or written here)
   ## - `shot FILE` (the window's picture as a PNG; `--max N` its longest side)
   ##
   ## and after a name `--role R` (button, textField, menuItem...), `--nth N`.
@@ -175,8 +177,10 @@ proc request*(words: openArray[string]): JsonNode =
           result["toX"] = %parseInt(p[0].strip)
           result["toY"] = %parseInt(p[1].strip)
         except ValueError: raise newException(ValueError, "drag to X,Y: " & free[1])
-  of "shot":
+  of "shot", "report", "memory":
     if free.len > 0: result["file"] = %free[0]
+  of "frames":
+    if free.len > 0: result["count"] = %(try: parseInt(free[0]) except ValueError: 60)
   else:
     if free.len > 0: result["name"] = %free[0]
 

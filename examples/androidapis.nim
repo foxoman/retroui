@@ -128,11 +128,13 @@ app "Android APIs", 420, 760, look = "apis":
     header()
     if bigButton("Pick a File"): pickOpen = true
     if fileDialog(pickOpen, pickedPath, fmOpen):
-      say "picked " & pickedPath & " (" & $getFileSize(pickedPath) & " bytes)"
+      say "picked " & pickedPath & (try: " (" & $getFileSize(pickedPath) & " bytes)" except OSError: "")
     let mine = dataDir("") / "note.txt"
     if bigButton("Write a File of the App's Own", btGray):
-      writeFile(mine, "written " & $now())
-      say "wrote " & mine
+      try:
+        writeWhole(mine, "written " & $now())
+        say "wrote " & mine
+      except IOError as e: say "not written: " & e.msg
     if fileExists(mine) and bigButton("Open It with Another App", btGray): discard openFile(mine)
     logView()
   of pCamera:
@@ -244,7 +246,9 @@ app "Android APIs", 420, 760, look = "apis":
     roundRect(card, float(dp(12)), accentColor())
     text(card.x + dp(16), card.y + dp(24), "note.txt -- hold and drag me", color(255, 255, 255))
     let mine = noteFile()
-    if not fileExists(mine): writeFile(mine, "A note from Android APIs")
+    if not fileExists(mine):
+      try: writeWhole(mine, "A note from Android APIs")
+      except IOError as e: say "no note to drag: " & e.msg
     # (a proc of its own: a closure written here would make the app block's room every frame)
     if fileDragSource(card, noteFiles): say "dragged out"
     logView()

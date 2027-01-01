@@ -353,6 +353,8 @@ window (`isIme()`) and opens from its icon as its settings page. What a keyboard
 - **What the box wants.** `imeField()` says its kind, its button, whether it corrects; `.name` (0.99.54) that a person's
   name is wanted: a capital at each word, nothing corrected, nothing learned.
 - **Android 8 and later.** `--ime` sets it by itself: Android 7 never shows a keyboard drawn this way.
+- **What a box says to a screen reader** (0.99.61): in any app of the kit's, each letter typed or deleted, a word at its
+  end, the caret moved, words chosen; nothing of a password. Nothing to call.
 - **A screen reader reads the keys** (0.99.58). TalkBack says the key under the finger and types the one the finger is
   lifted from (or a double tap does, as its user chose). `button` is told by itself; a key you draw needs one line,
   each frame it is there:

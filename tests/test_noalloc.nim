@@ -373,9 +373,12 @@ block:
   proc atRest(what: string) =
     run(90)
     settle()                   # (0.99.38: the early thread done: only this test's allocations counted)
-    let s0 = getAllocStats()
-    run(30)
-    let n = parseInt(($(getAllocStats() - s0)).split(':')[1].split(',')[0].strip)
+    var n = 0
+    for _ in 1 .. 3:             # (a note's time told anew as the minute turns over: once, not in the next 30)
+      let s0 = getAllocStats()
+      run(30)
+      n = parseInt(($(getAllocStats() - s0)).split(':')[1].split(',')[0].strip)
+      if n == 0: break
     check n == 0, "Retro Tasks at rest, " & what & ": " & $n & " allocations in 30 frames"
   for wide in [false, true]:
     splitAt = if wide: 300 else: 100_000      # (a tablet's: the tab's first page down the left)

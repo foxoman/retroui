@@ -73,9 +73,11 @@ proc openDownloads*(name = "downloads"; unmeteredOnly = false; most = 2;
   ## The app's list of downloads called `name`, as it was left (those that were running wait to
   ## go on).
   result = Downloads(unmeteredOnly: unmeteredOnly, most: max(1, most), showProgress: showProgress)
-  result.file = dataDir("") / ".downloads" / name & ".list"
+  result.file = ownDataDir() / ".downloads" / name & ".list"
+  # (0.99.61: each app's own on a computer too; the list all shared there is read until there is one)
+  let before = dataDir("") / ".downloads" / name & ".list"
   try:
-    for line in lines(result.file):
+    for line in lines(if fileExists(result.file) or not fileExists(before): result.file else: before):
       let f = line.split('\t')
       if f.len < 7: continue
       result.items.add DownloadItem(id: f[0], url: f[1], dest: f[2], title: f[3],

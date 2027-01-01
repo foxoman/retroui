@@ -290,7 +290,7 @@ when defined(windows):
       withLock trayLock:
         shared = (png, tip, menu)
     if not winStarted:
-      winStarted = startThread(winThread, winLoop)
+      winStarted = startThread(winThread, winLoop, wait = false)
       return winStarted
     var h: pointer
     withLock trayLock: h = winWnd

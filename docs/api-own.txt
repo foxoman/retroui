@@ -1449,6 +1449,7 @@ retroui/webnative setWebAppKeys
 retroui/webnative webAppKeyAt
 retroui/webnative webAppKeyOf
 retroui/webnative webAppKeysNow
+retroui/webnative webNativeAgent
 retroui/webnative webNativeAllow
 retroui/webnative webNativeAppFolder
 retroui/webnative webNativeAppUrl
@@ -1469,6 +1470,7 @@ retroui/webnative webNativePermit
 retroui/webnative webNativePicture
 retroui/webnative webNativeRead
 retroui/webnative webNativeRun
+retroui/webnative webNativeSetting
 retroui/webnative webNativeShow
 retroui/webnative webNativeShutdown
 retroui/webnative webNativeSleep

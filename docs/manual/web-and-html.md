@@ -187,8 +187,15 @@ if ev.menu.shown: link = ev.menu.link        # a long press or a right click on 
 webFind("tab1", "nim")                       # ev.findCurrent of ev.findTotal
 webRules([WebRule(pattern: "ads.example", action: wrBlock)])   # each request, every page
 webDesktopMode("tab1", true)                 # a computer's pages; webProfile("tab2", "work")
+webUserAgent("tab1", "MyBrowser/2 " & webDefaultAgent())   # a name of your own beside the engine's (0.99.61)
 if wcProfiles in webCapabilities(): discard  # what the engine here can do
 ```
+
+A setting is made before a page's first `webView` or later, in every frame or once: it is sent when it changes, on
+every system's engine (0.99.61). `ev.hidden` says that nothing of a page is on the screen -- scrolled away, under a
+dialog --; a script run in one then (`webRun`) is answered all the same. `webRead` (`retroui/webread`) reads a page
+with no window: its `agent` is the place for your app's name and an address where you are found. It reads as
+itself: a site that turns automatic readers away is one to ask, not to get round.
 
 A window a page opens can be the page the engine has made for it, which knows the page that opened it:
 sign-in windows need that. `webEvents` is for the pages that are not drawn this frame, and a page's video can

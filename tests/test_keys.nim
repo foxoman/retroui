@@ -356,7 +356,7 @@ block zoomAboutMouse:
   view = proc () =
     imageView(b, zoom, height = 200, w = 300)
     r = ui.lastRect
-  run()
+  run(3)                  # (the folder before read to its end meanwhile asks for a frame more: the first is laid out, not shown)
   let mx = r.x + 200
   let my = r.y + 120
   let before = px(mx, my)

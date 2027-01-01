@@ -131,6 +131,7 @@ public class RetroActivity extends NativeActivity {
             cutoutInsets(in, windowInsets);
             RetroFold.holesOf(in);
             sendInsets();
+            RetroInput.insetsCame(v);
             return v.onApplyWindowInsets(in);
           }
         });

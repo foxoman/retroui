@@ -1,6 +1,6 @@
 # Animation and games
 
-(Retro Nim UI 0.99.60 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.61 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Things that move by themselves: a value eased to its target, a spring, a timer, sprites at a
 fixed step. Frames come only while something moves.
@@ -69,7 +69,9 @@ fixed step. Frames come only while something moves.
   picture by the GPU and held by it alone -- the page that curls over the mesh, `tex` in device pixels. `nil` where
   the processor draws, or in the first frame of a new window size: `pictureOf(r, body)` then. Made once as the turn
   begins, again when `gpuHolds(b)` says it is gone (some 120 frames undrawn); `into = b` draws it again in its place,
-  `gpuLetGo(b)` gives it back.
+  `gpuLetGo(b)` gives it back. (0.99.61) `area = r`: that part of the window only; `scale = 0.5`: half its size, a quarter
+  of the memory -- for a page that moves, one behind, a cover; `tex` in the picture's own pixels then (`b.w` x `b.h`).
+  `gpuKeep(b)`: made ahead, it stays though it is not drawn, until `gpuKeep(b, false)`; what they take: `gpuPictureBytes()`.
 
 ## New in 0.99.15
 

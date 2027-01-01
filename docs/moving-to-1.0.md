@@ -69,6 +69,9 @@ These still build on 0.99, with a warning, and go in 1.0:
 | 0.99.60 | right to left, `nodeRect`, `nodeAt` and the driving port give places as they are on the screen; before, the other side's | drop what turned them over |
 | 0.99.60 | right to left, the shelves, the side menu, the pages and what `visibleCells` says stand on their own side; before, some on the other | drop what turned them over |
 | 0.99.60 | a picture drawn smaller by the processor is smooth, as the graphics card's was | nothing |
+| 0.99.61 | on a computer `keepState` and `openDownloads` keep in a folder of the app's own, `ownDataDir()`; before, in the one all apps have theirs in | nothing: what was kept is found |
+| 0.99.61 | after an exception nobody caught the state is kept and every exit proc runs | nothing |
+| 0.99.61 | a page with a name of its own (`webUserAgent`, `webDesktopMode`) no longer names the app's package to sites | nothing |
 
 ## If something does not build
 

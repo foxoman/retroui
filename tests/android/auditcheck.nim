@@ -4,6 +4,9 @@
 ##
 ##   webview    a page's field tapped and typed into: the letters reach the page (it posts them),
 ##              and Android's WebView told the app the page changed (`systemRelays.webChanged`)
+##   names      (0.99.61, from Rate Monitor) a page scrolled off the screen that a script is run in, with
+##              `webDesktopMode`: it loads and answers all the same, and its requests -- a small server of the
+##              app's own hears them -- have a computer's name, nothing of the app's package or of a web view
 ##   back       Back pressed over a dialog: the dialog closes, the app stays (Android 16: Back
 ##              through its listener, not a key)
 ##   text       Android's font size set larger: the kit's text grows -- less than the setting from
@@ -24,17 +27,18 @@
 ## Its lines -- PASS, FAIL, SKIP, INFO -- go to results.txt in its data folder; phase.txt says what it
 ## shows now, and it waits for ack-PHASE there before going on.
 ##
-##   retroapk tests/android/auditcheck.nim --debuggable --abi:x86_64 -o:build/auditcheck.apk
+##   retroapk tests/android/auditcheck.nim --debuggable --abi:x86_64 --cleartext --permission:INTERNET \
+##     -o:build/auditcheck.apk
 ##   sh tests/android/auditcheck.sh build/auditcheck.apk live/audit
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net
 
-import std/[os, strutils]
+import std/[os, strutils, net]
 import retroui
 import retroui/[htmlview, native]
 import retroui/uirelays/[services, screen]
 
-type Phase = enum phWebview = "webview", phBack = "back", phText = "text", phSideways = "sideways",
+type Phase = enum phWebview = "webview", phNames = "names", phBack = "back", phText = "text", phSideways = "sideways",
                   phMouse = "mouse", phFull = "full", phFiner = "finer", phSwipe = "swipe",
                   phAcross = "across", phHome = "home", phDone = "done"
 
@@ -104,6 +108,27 @@ const Page = "html:<html><head><meta name=viewport content='width=device-width,i
              "addEventListener('load',function(){n('loaded, focus on '+(document.activeElement||{}).tagName+', '+" &
              "innerWidth+'x'+innerHeight+' at '+devicePixelRatio)})</script></body></html>"
 
+# (0.99.61: a server of the app's own, which answers each page with what it was asked with)
+var
+  server: Socket
+  serving: Thread[Socket]
+  asked = 0
+  heard = ""
+proc serve(s: Socket) {.thread.} =
+  while true:
+    var c: Socket
+    try:
+      s.accept(c)
+      var said = ""
+      while true:
+        let l = c.recvLine(timeout = 5000)
+        if l == "\r\n" or l.len == 0: break
+        said.add l.multiReplace(("&", "&amp;"), ("<", "&lt;")) & "\n"
+      let body = "<!doctype html><title>names</title><pre id=h>" & said & "</pre>"
+      c.send("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: " & $body.len & "\r\n\r\n" & body)
+      c.close()
+    except CatchableError: discard
+
 let setCursorWas = windowRelays.setCursor
 windowRelays.setCursor = proc (c: CursorKind) =
   cursors.add c
@@ -118,6 +143,7 @@ block:
   dialogOpen = phase == phBack
 enter phase
 app "Auditcheck", 400, 600:
+  if phaseAt == 0: phaseAt = ui.now             # (begun before the window: the first frame's time)
   let since = ui.now - phaseAt
   case phase
   of phWebview:
@@ -144,8 +170,51 @@ app "Auditcheck", 400, 600:
         if told < 0: say "FAIL the WebView: the glue does not tell the app when a page changes"
         elif told > toldBefore: say "PASS the WebView told the app the page changed (" & $(told - toldBefore) & " times)"
         else: say "FAIL the WebView never told the app the page changed"
-        dialogOpen = true
-        enter phBack
+        enter phNames
+    wakeIn(200)
+  of phNames:
+    label "A page out of sight, asked."
+    if server == nil:
+      server = newSocket()
+      server.setSockOpt(OptReuseAddr, true)
+      server.bindAddr(Port(0), "127.0.0.1")
+      server.listen()
+      createThread(serving, serve, server)
+      webDesktopMode("names", true)
+    pushFrame(rect(0, -4000, 300, 5000))
+    let ev {.cursor.} = webView("http://127.0.0.1:" & $int(server.getLocalAddr()[1]) & "/", height = 200, key = "names")
+    discard popFrame()
+    if asked == 0 or since div 1000 > asked:
+      asked = max(1, since div 1000)
+      webRun("names", "(document.getElementById('h')||{}).textContent")
+    for r in ev.results:
+      if r.error.len == 0 and r.value.len > 4: heard = r.value.multiReplace(("\\n", "\n"), ("\\\"", "'"))
+    if heard.len > 0 or since > 90_000:
+      if heard.len == 0: say "FAIL a page scrolled off the screen did not answer a script in 90 seconds"
+      else:
+        say "PASS a page scrolled off the screen loads, and a script run in it answers"
+        let own = webDefaultAgent()
+        var agent, with, hints = ""
+        for l in heard.splitLines:
+          let low = l.toLowerAscii
+          if low.contains("user-agent:"): agent = l[l.find(':') + 1 .. ^1].strip
+          elif low.startsWith("x-requested-with:"): with = l[17 .. ^1].strip
+          elif low.startsWith("sec-ch-ua"): hints.add l & "; "
+        say "INFO the web view's own name: " & own
+        say "INFO its name with the desktop's pages asked for: " & agent & "; " & hints
+        if "wv" in own and agent.startsWith("Mozilla/5.0 (X11; Linux x86_64)") and "Version/4.0" notin agent and "Android" notin agent and
+           "wv" notin agent: say "PASS a computer's pages asked for with a computer's name"
+        else: say "FAIL a computer's pages: the name still says a phone's web view"
+        # (what goes beside the name: web views since 2023 or so have the calls)
+        let at = own.find("Chrome/")
+        let made = if at < 0: 0 else: (try: parseInt(own[at + 7 .. ^1].split('.')[0]) except ValueError: 0)
+        if made < 120: say "SKIP what goes beside the name: this web view (" & $made & ") is older than the calls for it"
+        elif with.len > 0 or "WebView" in hints or "Android" in hints or "?1" in hints:
+          say "FAIL beside the name the app or a web view is still told: " & with & " " & hints
+        else: say "PASS nothing beside the name tells the app's package or a web view"
+      webClose("names")
+      dialogOpen = true
+      enter phBack
     wakeIn(200)
   of phBack:
     label "Back closes the dialog, not the app."

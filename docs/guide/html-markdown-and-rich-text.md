@@ -111,7 +111,7 @@ left out.
 
 ## webView, webRun, webPost
 
-A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `registerWebEngine` (0.99.18) adds an engine of your own -- a package's CEF, WPE WebKit --, `webView(engineName = "name")` picks it. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `inFrame = true` (0.99.19) draws the page in the app's frame: the engine renders it off the screen (WebKitGTK on Linux) or under the app's picture (Android 8 and later), and the kit draws its pictures as its own -- under glass, clipped by a panel that scrolls, moved by an animation --, the presses, the wheel, the typing over it given to it; on macOS and Windows with `webFramesBySnapshot = true` (0.99.20) by the system's snapshots of it, about ten a second; where the engine cannot, the page is shown as without it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). `webEvents` (0.99.52) says what happened in a page not drawn now, a tab behind the one shown; `webVideoAlone` leaves the page's video alone in it, for a small window of the app's. The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. A browser (0.99.32): `webSuspend` lets a page go and keeps its history and place (drawn again, or `webRestore`, it wakes), `webLetGo` (0.99.51) lets every page go that is not in sight and the engine its memory (`webPagesHeld` counts those awake), `webFind` finds in it (`findCurrent` of `findTotal`), `windows` the new windows it asked for, `menu` a long press or a right click in it, `favicon` and `security`; `webRules` allows, blocks or sends elsewhere each request, `webInject` puts scripts and styles in each site's pages, `webUserAgent`, `webDesktopMode`, `webForceDark` and `webProfile` are a page's own settings (`webSetting`); `webCapabilities` says what the engine here has, `webAvailable()` (0.99.38) whether a page can be shown at all (an engine, or Android's system view); `useWebEngine` picks the engine of every page (a package's: `retro_geckoview`'s GeckoView), whose news `webInfoState` reads. The picture is the kit's own engine (the system's view is drawn by the system, not here).
+A web page in the window. With the system's engine (`engine = weSystem`; the default in an Android app) the page is the system's browser placed over the widget: scripts, forms, video, its own Back and Forward. Its scripts talk to the app: `retro.post(text)` in the page comes in `messages`, `webPost` sends a `retro` event to the page, `webRun` runs a script and its answer comes in `results`. `webAllow` keeps it to the hosts you trust, `webZoom` sizes it, `webMute` and `webAutoplay` take its sound away (its frames' too) and let its media play without a tap (`ready` says a page has loaded), `webFocus` gives its page the keyboard (a TV remote's arrows then move in it), `webStartScript` puts a script of yours in every page before its own (an ad blocker), `webBlockList` keeps the engine from fetching an ad blocker's list (`kept` counts it), `webScrollBars` draws the page's scroll bars as the kit's own beside it, `webClearData` clears the cookies and caches. `registerWebEngine` (0.99.18) adds an engine of your own -- a package's CEF, WPE WebKit --, `webView(engineName = "name")` picks it. On Android the page lies under the app's picture (0.99.3): its place left clear, the app's menus and dialogs are drawn over the live page; `under = true` puts it under the app's drawing, the app's own controls on it. `inFrame = true` (0.99.19) draws the page in the app's frame: the engine renders it off the screen (WebKitGTK on Linux) or under the app's picture (Android 8 and later), and the kit draws its pictures as its own -- under glass, clipped by a panel that scrolls, moved by an animation --, the presses, the wheel, the typing over it given to it; on macOS and Windows with `webFramesBySnapshot = true` (0.99.20) by the system's snapshots of it, about ten a second; where the engine cannot, the page is shown as without it. `fullscreen` says the engine shows a video of the page full screen; `webSnapshot` is the page's last picture (`webSnapshotNow` asks for one). `webEvents` (0.99.52) says what happened in a page not drawn now, a tab behind the one shown; `webVideoAlone` leaves the page's video alone in it, for a small window of the app's. The app's own pages call its procs: `webHandle` (or `webBind`, typed, in `retroui/webbind`) answers `retro.call(name, ...args)`, `webEmit` and `webBroadcast` send events (`retro.on`), `webTrust` lets another site's pages call too. A browser (0.99.32): `webSuspend` lets a page go and keeps its history and place (drawn again, or `webRestore`, it wakes), `webLetGo` (0.99.51) lets every page go that is not in sight and the engine its memory (`webPagesHeld` counts those awake), `webFind` finds in it (`findCurrent` of `findTotal`), `windows` the new windows it asked for, `menu` a long press or a right click in it, `favicon` and `security`; `webRules` allows, blocks or sends elsewhere each request, `webInject` puts scripts and styles in each site's pages, `webUserAgent`, `webDesktopMode`, `webForceDark` and `webProfile` are a page's own settings (`webSetting`), kept and sent before its first `webView` too, `webDefaultAgent` what the system's engine calls itself (0.99.61); `webCapabilities` says what the engine here has, `webAvailable()` (0.99.38) whether a page can be shown at all (an engine, or Android's system view); `useWebEngine` picks the engine of every page (a package's: `retro_geckoview`'s GeckoView), whose news `webInfoState` reads. The picture is the kit's own engine (the system's view is drawn by the system, not here).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -524,20 +524,25 @@ proc webSetting*(key, name, value: string)
 ```
 
 (0.99.32) A setting of the page of the `webView` with `key`, as its engine takes it (`webUserAgent`,
-`webDesktopMode`, `webForceDark`, `webProfile` are these): kept, sent each time it is made.
+`webDesktopMode`, `webForceDark`, `webProfile` are these): kept, sent each time it is made -- before its first
+`webView` too (0.99.61).
 
 ```nim
 proc webUserAgent*(key, agent: string)
 ```
 
-(0.99.32) What the page's engine calls itself to sites ("" its own).
+(0.99.32) What the page's engine calls itself to sites ("" its own); the page is loaded again. Every
+engine of the system's (0.99.61: WebKitGTK, WebView2 and WKWebView too), and GeckoView. On Android its
+requests then carry no name of the app's package, and what Chromium says of itself beside the name goes with it.
 
 ```nim
 proc webDesktopMode*(key: string; on: bool)
 ```
 
 (0.99.32) The page asks for sites as a computer does -- their whole page, not the phone's --
-and lays it out at a computer's width (the page loaded again).
+and lays it out at a computer's width (the page loaded again): a browser's "Desktop site", for who looks at the
+page. Android's WebView says the name a Chromium browser has on Linux (0.99.61: no trace left of the app's web
+view or its package) and GeckoView Firefox's; a computer's engine asks so already.
 
 ```nim
 proc webForceDark*(key: string; on: bool)
@@ -554,6 +559,14 @@ proc webProfile*(key, profile: string; private = false)
 space -- apart from the others'; `private`: none kept on the disk, gone as it closes. Before
 it is first shown. Where the engine can (`wcProfiles`, `wcPrivate`): GeckoView always,
 Android's WebView not (its cookies are the app's).
+
+```nim
+proc webDefaultAgent*(): string
+```
+
+(0.99.61) What the system's web engine calls itself -- "Mozilla/5.0 ... Chrome/143.0.7499.12 ..." --, no page
+opened for it: Android's WebView, and WebKitGTK (its engine is started). "" where only a page can
+tell (`webRun(key, "navigator.userAgent")`), or no engine is there.
 
 ```nim
 proc webRules*(rules: openArray[WebRule])

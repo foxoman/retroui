@@ -1695,12 +1695,18 @@ when compileOption("threads"):
   # (0.99.44, Ramsa TV's 3: the system's font for a letter found, mapped and read on a thread of
   # its own -- 21.5 ms of a first frame, Noto Sans Symbols' --; the letter drawn the frame after,
   # `systemLookTake` putting the face in its place between frames)
+  type SysLook = object
+    hit: SystemFontHit
+    data: FontBytes
+    face: Face
+  # (never freed: what is found as the program ends is not put where Nim has destroyed the program's globals, 0.99.61)
+  let sysLook = cast[ptr SysLook](allocShared0(sizeof(SysLook)))
+  template sysLookHit: untyped = sysLook.hit
+  template sysLookData: untyped = sysLook.data
+  template sysLookFace: untyped = sysLook.face
   var
     sysLookThread: Thread[void]
     sysLookCp = 0                       # (the letter looked for now: 0 none)
-    sysLookHit: SystemFontHit
-    sysLookData: FontBytes
-    sysLookFace: Face
     sysLookUs = 0
     sysLookDone: Atomic[bool]
     sysSkipped = false                  # (letters asked for while one was looked for: asked again)
@@ -1779,7 +1785,7 @@ proc askSystem(base: FaceId; cp: int): (FaceId, int) =
         return (base, 0)
       sysLookCp = cp
       sysLookDone.store(false)
-      if startThread(sysLookThread, sysLookWork): return (base, 0)
+      if startThread(sysLookThread, sysLookWork, wait = false): return (base, 0)
       sysLookCp = 0                          # (0.99.59: no thread: looked for here)
   let t0 = getMonoTime()
   let hit = systemFontFor(cp)

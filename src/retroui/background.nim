@@ -300,7 +300,7 @@ when compileOption("threads"):
   proc startWorkers() =
     ## (0.99.59: as many as the system gives; none at all: asked again while tasks wait)
     discard startThreads(workers, clamp(countProcessors() - 1, 1, 3), work)
-    while askerCount < 2 and startThread(askers[askerCount], askWork): inc askerCount
+    while askerCount < 2 and startThread(askers[askerCount], askWork, wait = false): inc askerCount
 
 proc start() =
   if started: return
@@ -406,7 +406,7 @@ proc takeDone() =
   when compileOption("threads"):
     if more and (workers.len == 0 or askerCount == 0): startWorkers()
     if heldUp and askerCount < MostAskers:
-      if startThread(askers[askerCount], askWork): inc askerCount
+      if startThread(askers[askerCount], askWork, wait = false): inc askerCount
       withLock lock: sh.tookAt = getTicks()         # (the next one a third of a second on)
   if more: wakeIn(15)
   if got.len == 0 and heldBack.len == 0: return

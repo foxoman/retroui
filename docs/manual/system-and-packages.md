@@ -316,6 +316,7 @@ makes the Linux packages: .deb, .rpm, Arch's PKGBUILD, a .tar.gz with
 
 ```nim
 let dir = dataDir("myapp")         # a folder the app may write to (any platform)
+let own = ownDataDir()             # the program's own with no name given (0.99.61; on a computer dataDir("") is all apps')
 var s = loadSettings("myapp")       # key = value, saved safely
 s.put("theme", 2)
 storeAppearance(s)                  # the look the user chose (restoreAppearance)

@@ -97,7 +97,7 @@ proc unpackSoon*(packed: string): int =
   when Threads:
     if start:
       if started: joinThread(worker)      # (the one before: ended, or ending now)
-      started = startThread(worker, work)
+      started = startThread(worker, work, wait = false)
       if not started: work()              # (0.99.59: no thread: here, now)
 
 proc unpackDone*(ticket: int): bool =

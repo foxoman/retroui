@@ -1,5 +1,85 @@
 # Changes
 
+## 0.99.61
+
+Four apps' lists -- Rate Monitor, Daftar, Naqra, and what their code should sound like -- and the keyboard test that failed on Android 16.
+
+**A phone's keyboard that did not come** (GitHub's Android 16 run)
+
+- Android says yes to a keyboard asked for, and drops it when the keyboard app is being changed just then: a box with the focus and no keys. The kit
+  now **looks whether it came** -- the window's own word for it from Android 11, the keyboard's answer before -- and asks again, three times at most,
+  0.7 of a second apart.
+
+**Web pages** (from Rate Monitor)
+
+- **`webDesktopMode` and `webUserAgent` do what they say.** A setting made before the page's first `webView` was lost, and the page came as a phone's;
+  WebKitGTK, WebView2 and WKWebView did not take a name at all. On Android a page with a name of its own no longer tells every site the app's package
+  (`X-Requested-With`), and what Chromium says of itself beside the name (`Sec-CH-UA`...) goes with it: a computer's page says Linux and not mobile. It is
+  Chromium by name, as it is one.
+- The same setting made in every frame loaded the page again in each. It is sent when it changes.
+- **`webRun` on a page scrolled out of sight** got no answer until it was scrolled back. The page loads and answers now, beside the window, while scripts are
+  run in it. `ev.hidden` says when nothing of a page is on the screen.
+- **`webDefaultAgent()`**: what the system's engine calls itself, with no page opened for it.
+- **`webRead(url, script, agent = "...")`**: what a reader that works by itself calls itself: the app's name, and where its maker is found. It has no
+  disguise as a person's browser: a site that turns automatic readers away is asked, not got round.
+
+**Pictures on the GPU** (from Daftar)
+
+- **`pictureOnGpu(body, area = r, scale = 0.5)`**: a part of the window, and at a part of its size: at 0.5 a quarter of the memory. It is drawn small a
+  part at a time, no texture of the window's size made on the way, each line and letter counted, by OpenGL, Vulkan, Direct3D and Metal alike.
+  `pictureOnGpu(body, into)` is what it was.
+- **`gpuKeep(b)`** keeps a picture that is not drawn yet -- the page after this one -- past the 120 frames; `gpuKept(b)` says, `gpuPictureBytes()` counts, and
+  the memory report has a line of it. Kept pictures go last when the budget or the device is short.
+- Two bytes a pixel were tried in numbers, and left out: soft shades came in steps of 8, tinted bands on a paper's color, and dots to hide them were seen as noise.
+- **A shape with a shade in a list scrolled between two pixels** took its shades from where it was moved from, by the graphics card: a row's gradient a pixel off
+  as it moved. The new pictures' test found it.
+
+**Native code with its guards** (from Daftar)
+
+- **A release APK is hardened**: the stack protector, and on arm64 signed return addresses and marked landing places (`-mbranch-protection=standard`), in Nim's
+  code, the kit's C, the start files and compiler-rt. A newer Android holds the processor to the marks where both can. About 30 KB; a quarter of a percent
+  more instructions over whole frames. An older processor passes over them. `retroapk --no-harden` builds without; `--tiny` has none unless `--harden` says so.
+- The one place it cost more, unpacking (5 %), was cut in two: pictures and zip files unpack 13 to 30 % faster than before.
+
+**For screen readers on Android** (from Naqra)
+
+- **What is typed is told as Android's own boxes tell it**: what was there before, where the change is and how long. TalkBack says the letters typed and
+  deleted, a word at its end, and no more the whole box each time. Moving the caret or choosing words says so. A password says nothing.
+- **What changed about a control that has the focus** -- ticked, busy, a slider's value -- is said by itself (`setStateDescription`).
+
+**Threads**
+
+- **`startThread(t, work, wait = false)`** asks the system once and answers at once. With no thread to be had, a start waited up to 50 ms, and where the kit draws,
+  plays sound or takes a key those were frames lost. Everything of the kit's there asks once now, and again a little later; `startThreads`, a pool's, too.
+
+**An app that ends by an error** (the nightly run found it)
+
+- After an exception nobody caught, Nim runs the work left for the exit in a state where every call that could fail comes back empty: an app with
+  `keepState` **crashed on its way out and kept nothing**, and of several exit procs the last one alone began. All of them run now, whole, the
+  app's own with the kit's: the state is kept, a terminal is put back as it was (docs/nim-bugs.md, 16).
+- Vulkan with no memory to be had, for the smallest picture neither, drew with none and crashed. Nothing is drawn then, until there is.
+- A notification taken back, or a sound that plays, in the program's last moment: the thread read a list Nim had already let go of.
+- **On a computer two apps with a state of one name had one file for both** (`keepState`, `openDownloads`): in the folder all apps have theirs in. Each has its
+  own folder now, `ownDataDir()`; what an older release kept is read until there is a new one. Phones were right.
+
+**Trying an app on a computer** (from Daftar)
+
+- **`RETRO_KEYBOARD=300`** (`simulateKeyboard(300)` in a test): an on-screen keyboard that high while a text box has the focus: `keyboardUp`, `keyboardRect`, the page
+  and the sheets go by it.
+- **A space in a script**: `RETRO_SCRIPT="type:\ two words\ "`, a backslash before one that stays.
+- **`retrokit drive PORT frames 60`**, **`report`** and **`memory`**: how long the app's frames take, its frame report, where its memory is, from a running app.
+- A control under the on-screen keyboard is brought above it before a script or the driver clicks it.
+
+**The skill**: an app made with it speaks as its developer -- comments, changelog, commit messages, log lines --, never as an assistant.
+
+**Size**: the smallest program is 336 bytes more (1,022,960); with the graphics card's drawing 7 KB (1,474,312; its budget is 1,476,000 now).
+
+What else failed in the nightly run was its own: the faults' tool refused the X server's key (the app said it found no display), a file's preview came between
+the two pictures compared, a check looked at a frame that is laid out and not shown.
+
+**The checks behind it**: `tests/test_v09961.nim` (an app ended by an error among them); `tests/test_gpupicture.nim` and `tests/test_scenes.nim` for pictures of a part at a size;
+`tests/android/accesscheck.nim` (on a device: what a screen reader hears as a box is typed in); the phone's audit asks a server what a page says of itself.
+
 ## 0.99.60
 
 Faults that stayed hidden for long were hidden for one reason: nothing looked for their kind. This release has a check for each kind, over the

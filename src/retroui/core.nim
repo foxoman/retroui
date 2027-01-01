@@ -36,7 +36,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.60"
+const RetroVersion* = "0.99.61"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -1979,11 +1979,42 @@ proc keyboardWanted*(): bool = ui.prevTakesText
   ## The focused control takes typing: the window asks for the on-screen
   ## keyboard (a phone, a tablet), and lets it go when this turns false.
 
+var keyboardTryNow = -1        # (0.99.61: a keyboard tried on a computer, how high; 0 none, -1 not asked yet)
+var layoutFoot = 0             # (what the system covers of the window's foot: `layoutSafe.bottom` without that keyboard)
+
+proc keyboardTried(): int =
+  if keyboardTryNow < 0: keyboardTryNow = try: max(0, parseInt(getEnv("RETRO_KEYBOARD").strip)) except ValueError: 0
+  keyboardTryNow
+
+proc simulateKeyboard*(height: int) =
+  ## (0.99.61) An on-screen keyboard tried where there is none: while a text box has the focus the window's bottom
+  ## `height` (logical pixels) is taken by one, as on a phone -- `keyboardUp`, `keyboardRect`, `popupFoot` say so, a
+  ## page brings its box above it, a sheet moves up --, a plain grey one drawn there that takes the presses. 0: none.
+  ## $RETRO_KEYBOARD=300 does it from outside: for a test, a preview (as $RETRO_FOLD for a fold).
+  keyboardTryNow = max(0, height)
+  ui.force = true
+  ui.redraw = true
+
+proc keyboardTryStep() =
+  ## (each frame's start: up while the focus is in a text box, as a system's)
+  when defined(retroTiny): return        # (tried in a full build)
+  let high = keyboardTried()
+  if high == 0 and ui.layoutSafe.bottom == layoutFoot: return
+  let foot = if high > 0 and ui.prevTakesText: max(layoutFoot, min(high, ui.h * 3 div 4)) else: layoutFoot
+  if foot > layoutFoot and ui.my >= ui.h - foot and (ui.pressed or ui.released):
+    # (a press on it is the keyboard's: the app hears nothing of it, as a phone's)
+    ui.pressed = false
+    ui.released = false
+  if foot == ui.layoutSafe.bottom: return
+  if foot > ui.layoutSafe.bottom: ui.focusMoved = ui.frameNo       # (the box brought into sight, as in `applyLayout`)
+  ui.layoutSafe.bottom = foot
+  ui.redraw = true
+
 proc keyboardUp*(): bool =
   ## The on-screen keyboard is up (a phone, a tablet): a text box has the focus and the bottom
   ## of the window is taken by it -- the bars along the bottom (`bottomNav`, `actionBar`) are
   ## left out meanwhile, as phone apps leave them. (0.99.53: a web page's keyboard counts too)
-  ui.touch and (ui.prevTakesText or underFocused.len > 0) and ui.layoutSafe.bottom > dp(120)
+  (ui.touch or keyboardTryNow > 0) and (ui.prevTakesText or underFocused.len > 0) and ui.layoutSafe.bottom > dp(120)
 
 proc keyboardRect*(): Rect =
   ## (0.99.9) The part of the window the on-screen keyboard covers now (with the system's bar under
@@ -6597,12 +6628,13 @@ proc applyLayout(l: ScreenLayout) =
     # (the on-screen keyboard came up under a text box with the focus: the
     # views that scroll bring it into sight above the keyboard, as Tab does)
     ui.focusMoved = ui.frameNo
-  ui.layoutSafe = (inset(l.safeTop), inset(l.safeLeft), inset(l.safeBottom),
-                   inset(l.safeRight))
+  layoutFoot = inset(l.safeBottom)
+  ui.layoutSafe = (inset(l.safeTop), inset(l.safeLeft), layoutFoot, inset(l.safeRight))
   if tvSafe:
     # (a TV: what is near its edges may be cut by the set -- Android TV's margins, 0.99.1)
     ui.layoutSafe = (max(ui.layoutSafe.top, dp(27)), max(ui.layoutSafe.left, dp(48)),
                      max(ui.layoutSafe.bottom, dp(27)), max(ui.layoutSafe.right, dp(48)))
+    layoutFoot = ui.layoutSafe.bottom
   # (and the 3.1 frame's border all round, worked out again by `beginFrame`)
   let fb = ui.frameBorder
   ui.safe = (ui.layoutSafe.top + fb, ui.layoutSafe.left + fb,
@@ -9815,6 +9847,7 @@ proc frameSetup(main: bool) =
   ui.frameBorder = if ui.ownFrame and not full and not windowMaximized() and not ui.bare:
                      dp(FrameDesignBorder) else: 0
   let fb = ui.frameBorder
+  keyboardTryStep()
   ui.safe = (ui.layoutSafe.top + fb, ui.layoutSafe.left + fb,
              ui.layoutSafe.bottom + fb, ui.layoutSafe.right + fb)
   ui.bottom = ui.h - ui.safe.bottom
@@ -10584,6 +10617,31 @@ proc helpText*(text: string) =
 proc noteTipHelp*(text: string) = noteHelp(text, false)
   ## (a tooltip offered to What's This? -- `tooltip` calls it)
 
+proc drawTriedKeyboard() =
+  ## (`simulateKeyboard`'s: plain keys, over all the app draws)
+  when defined(retroTiny): return
+  if keyboardTryNow <= 0 or ui.layoutSafe.bottom <= layoutFoot: return
+  let r = rect(0, ui.h - ui.layoutSafe.bottom, ui.w, ui.layoutSafe.bottom)
+  pushLayer(LayerTip)
+  fill(r, color(206, 209, 214))
+  let gap = dp(4)
+  let kh = max(1, (r.h - layoutFoot - gap * 5) div 4)
+  for row, n in [10, 9, 9, 3]:
+    let w = max(1, (r.w - gap * 11) div 10)
+    let y = r.y + gap + row * (kh + gap)
+    if n == 3:
+      # (its foot: a key, the space, a key)
+      let side = w * 2 + gap
+      roundRect(rect(r.x + gap, y, side, kh), float(dp(4)), color(172, 178, 186))
+      roundRect(rect(r.x + side + gap * 2, y, max(1, r.w - 2 * side - gap * 4), kh), float(dp(4)), color(252, 252, 253))
+      roundRect(rect(r.x + r.w - side - gap, y, side, kh), float(dp(4)), color(172, 178, 186))
+    else:
+      let x0 = r.x + (r.w - n * w - (n - 1) * gap) div 2
+      for i in 0 ..< n:
+        let edge = row == 2 and i in [0, n - 1]
+        roundRect(rect(x0 + i * (w + gap), y, w, kh), float(dp(4)), if edge: color(172, 178, 186) else: color(252, 252, 253))
+  popLayer()
+
 proc finishHelp() =
   ## (the click or F1 that asked for help: its card; the question mark by the pointer)
   proc pick(p: Point): int =
@@ -11155,6 +11213,7 @@ proc frameFinish(main: bool) =
     ui.shownCursor = ui.cursor
     setCursor(ui.cursor)
   finishHelp()
+  drawTriedKeyboard()
   drawTip()
   ui.prevTakesEnter = ui.takesEnter
   # (a finger that came down on nothing while a text box had the keys: the keyboard goes, as on

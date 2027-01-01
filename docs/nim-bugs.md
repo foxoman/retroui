@@ -597,6 +597,26 @@ words, and `moveFile` and `moveDir` to another disk, which are that copy and the
 Expected: `close` in `writeFile` and `copyFile` raising `IOError`, `flushFile` too. In Retro Nim UI (to 0.99.58) settings were lost on a
 full phone while `saveSettings` answered true. `retroui/wholefile` looks at the size of what was written and at what `fflush` says.
 
+## 16. After an exception nobody caught, the exit procs run in the error mode: the first, in part
+
+```nim
+import std/exitprocs
+proc words(n: int): string =
+  if n > 5: raise newException(ValueError, "no")
+  "kept " & $n
+addExitProc(proc () = echo "first: ", words(1))
+addExitProc(proc () = echo "second: ", words(2))
+discard words(9)                          # "Error: unhandled exception: no [ValueError]" -- and neither line
+```
+
+With `--exceptions:goto`, the default, `nimTestErrorFlag` says what was not caught and calls `exit` with `nimInErrorMode` still on: every
+proc that could raise comes back to a caller that leaves at once, its result not looked at. So the exit proc added last runs as far as
+its first such call, or reads through the nil it got, and `callClosures` goes to none of the others. With `setjmp` all run.
+
+Expected: `nimInErrorMode = false` before `rawQuit(1)` there. In Retro Nim UI (to 0.99.60) an app that ended so kept no state (`keepState`) and
+crashed on its way out, a terminal was left as the app had it. `retroui/uirelays/exits` ends the mode before the first of them: every
+program with the kit in it has all its exit procs run, its own too.
+
 ---
 
 The first two were found while running Retro Nim UI's tests under

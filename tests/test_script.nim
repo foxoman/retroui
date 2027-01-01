@@ -35,6 +35,7 @@ if getEnv("RETRO_SCRIPT").len > 0 or getEnv("RETRO_SNAPSHOT").len > 0:
     label("Added " & $count)
     if CtrlPressed in ui.mods and keyHit(KeyS): saved = true
     if saved: label("Saved " & name)
+    if name.startsWith(' ') and name.endsWith("  "): label("Spaces kept")
     # (a button named as the window is: clicked, not the window -- 0.99.9)
     if button("Script Test", w = dp(80)): inc count, 10
   quit 0
@@ -44,12 +45,13 @@ let dir = getTempDir() / "retro-script-test"
 removeDir(dir)
 createDir(dir)
 
-proc runWith(script, shot: string): tuple[output: string; code: int] =
+proc runWith(script, shot: string; keyboard = 0): tuple[output: string; code: int] =
   var env = newStringTable(modeCaseSensitive)
   for k, v in envPairs(): env[k] = v
   env["RETRO_SCRIPT"] = script
   env["RETRO_SNAPSHOT"] = shot
   env["RETRO_SIZE"] = "360x240"
+  if keyboard > 0: env["RETRO_KEYBOARD"] = $keyboard
   let p = startProcess(me, env = env, options = {poStdErrToStdOut})
   result.output = p.outputStream.readAll()
   result.code = p.waitForExit()
@@ -60,6 +62,16 @@ block stepsAndPicture:
                   dir / "app.png")
   doAssert r.code == 0, r.output
   doAssert fileExists(dir / "app.png") and readFile(dir / "app.png").startsWith("\x89PNG")
+
+block spacesThatStay:
+  # (0.99.61: a backslash and a space, one that stays at a step's ends)
+  let r = runWith("click:Name;type:\\ two words\\ \\ ;wait:Spaces kept", dir / "spaces.png")
+  doAssert r.code == 0, r.output
+
+block underTheKeyboard:
+  # (0.99.61: an on-screen keyboard tried: a button under it is brought above it, then clicked)
+  let r = runWith("click:Name;type:a;click:Script Test;wait:Added 10", dir / "keys.png", keyboard = 130)
+  doAssert r.code == 0, r.output
 
 block aClickAtAPoint:
   let r = runWith("click:@320,210;wait:Tapped 1;click:@10,10;click:@320,215;wait:Tapped 2", dir / "point.png")

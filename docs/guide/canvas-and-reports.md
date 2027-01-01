@@ -612,7 +612,7 @@ false: each pixel the picture's nearest -- less work for the CPU while it moves 
 
 ## drawBitmapMesh
 
-A picture drawn over a mesh (0.99.31): `drawBitmapMesh(b, cols, rows, pos, tex, tints)` -- a grid of `cols` x `rows` cells whose corners are `pos`, each cell two triangles of the picture --, so it bends, curls, wraps round a cylinder or leans in perspective as the points do; each corner's tint mixed across the cells (a shade where it bends away). One draw on the GPU, the same pixels on the CPU. `pictureOnGpu(body)` (0.99.52) makes the picture from the app's own drawing, by the GPU and held by it alone: a page that curls as it turns.
+A picture drawn over a mesh (0.99.31): `drawBitmapMesh(b, cols, rows, pos, tex, tints)` -- a grid of `cols` x `rows` cells whose corners are `pos`, each cell two triangles of the picture --, so it bends, curls, wraps round a cylinder or leans in perspective as the points do; each corner's tint mixed across the cells (a shade where it bends away). One draw on the GPU, the same pixels on the CPU. `pictureOnGpu(body)` (0.99.52) makes the picture from the app's own drawing, by the GPU and held by it alone: a page that curls as it turns; `area` a part of the window, `scale` a smaller size, a quarter of the memory at 0.5, `gpuKeep(b)` one made ahead that stays undrawn (0.99.61).
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -655,7 +655,7 @@ proc drawBitmapMesh*(b: Bitmap; cols, rows: int; pos: openArray[(float, float)];
 (0.99.31) `b` drawn over a grid of `cols` x `rows` cells whose corners are `pos` -- (cols + 1)
 x (rows + 1) points, logical pixels, row by row --: each cell two triangles of the picture,
 so it bends, curls, wraps round a cylinder or leans in perspective as the points do.
-`tex`: where each corner is in the picture, in its pixels (none: an even grid over all of
+`tex`: where each corner is in the picture, in its own pixels, `b.w` x `b.h` (none: an even grid over all of
 it; past its edges nothing is drawn). `tints`: each corner's colors and alpha times its own
 (0xAARRGGBB; white as they are), mixed across the cells -- a shade where it bends away, a
 fade at an end. One command, one draw on the GPU; the CPU draws the same pixels (each whose
@@ -671,19 +671,62 @@ drawBitmapMesh(photo, 8, 1, pos)
 ```
 
 ```nim
-proc pictureOnGpu*(body: proc (); into: Bitmap = nil): Bitmap
+proc pictureOnGpu*(body: proc (); into: Bitmap = nil; area = Rect(); scale = 1.0): Bitmap
 ```
 
 (0.99.52) What `body` draws -- where it would be in the window, all of it -- made by the GPU into a
 picture of the window, device pixels, held by the GPU alone: no pixel made by the processor, none
-sent. Drawn like any other bitmap (`drawBitmap`, `drawBitmapMesh`: `tex` in device pixels): a page
+sent. Drawn like any other bitmap (`drawBitmap`, `drawBitmapMesh`): a page
 that curls as it turns, a view that shrinks into its card, a still page drawn as one picture while
 something moves over it. Any app, wherever the GPU draws (0.99.53: Metal, Direct3D, WebGPU, WebGL and OpenGL
 ES 2 too). nil while the processor draws -- `pictureOf` then --, and in the first frame after the window's size
 changed. `into`: one made before, drawn again in its place, its texture used again.
 
+`area` (0.99.61): only that part of the window (logical pixels; none given: all of it), the picture as big as it.
+`scale`: the picture that much of its size, 0.1 to 1 -- at 0.5 a quarter of the memory: a page behind another, one
+that moves, a cover. It is drawn small part by part, no texture of the window's size made on the way, and every
+line and letter of it counts; drawn larger again it is read smoothly. Its pixels are its own: `b.w` x `b.h`,
+`area` times the screen's pixels a unit times `scale` -- what `drawBitmapMesh`'s `tex` counts in. (A blur or a rounded
+clip in `body` needs what is round it: the window is drawn whole aside for a moment then.)
+
 It is gone when the GPU's memory is short, the GPU was lost, or it was not drawn for some 120
-frames: `gpuHolds(b)` says; make it again then. Done with one, `gpuLetGo(b)`.
+frames (`gpuKeep(b)` keeps it all the same): `gpuHolds(b)` says; make it again then. Done with one, `gpuLetGo(b)`.
+
+```nim
+proc gpuHolds*(b: Bitmap): bool
+```
+
+`b`'s pixels are on the GPU, whole (`releasePixels` may let go of the CPU's copy).
+
+```nim
+proc gpuLetGo*(b: Bitmap)
+```
+
+(0.99.52) `b`'s textures given back now, not once it was not drawn for a while: a picture of the
+window's size (`pictureOnGpu`) done with. Drawn again, it is sent again -- one the GPU held alone is gone.
+
+```nim
+proc gpuKeep*(b: Bitmap; on = true)
+```
+
+(0.99.61) `b` stays on the GPU though it is not drawn -- the page after this one, made ahead with
+`pictureOnGpu` -- until `gpuKeep(b, false)` or `gpuLetGo(b)`: without it, a picture not drawn for some 120 frames is
+given back. It counts in `gpuTextureBudget`, and goes after all others, the one drawn longest ago first: when
+the kept alone are more than the budget, when the device stays short of memory, or with the GPU itself. `gpuHolds(b)`
+is false then: make it again. The kit holds `b` as long; for a picture the GPU has (nothing happens to another).
+
+```nim
+proc gpuKept*(b: Bitmap): bool
+```
+
+(0.99.61) `b` is there, and stays there undrawn (`gpuKeep`).
+
+```nim
+proc gpuPictureBytes*(): tuple[all, kept: int]
+```
+
+(0.99.61) What the pictures' textures take on the GPU, bytes -- `gpuTextureBudget` is their most --, and how much of
+it are the ones the app keeps (`gpuKeep`).
 
 ## marqueeText, marquee, drawBitmapRound, tinted
 

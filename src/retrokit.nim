@@ -1804,7 +1804,7 @@ proc driveCmd(args: seq[string]): int =
       return 2
     # (a picture is written here, not where the app runs: an app on a phone)
     var shotFile = ""
-    if req{"cmd"}.getStr == "shot" and req.hasKey("file"):
+    if req{"cmd"}.getStr in ["shot", "report", "memory"] and req.hasKey("file"):
       shotFile = req["file"].getStr
       req.delete("file")
     var r: JsonNode
@@ -1814,9 +1814,15 @@ proc driveCmd(args: seq[string]): int =
       return 1
     if shotFile.len > 0 and r{"ok"}.getBool:
       try:
-        writeFile(shotFile, base64.decode(r{"png"}.getStr))
-        r.delete("png")
-        echo shotFile, ": ", r{"w"}.getInt, " x ", r{"h"}.getInt
+        if r.hasKey("png"):
+          writeFile(shotFile, base64.decode(r{"png"}.getStr))
+          r.delete("png")
+          echo shotFile, ": ", r{"w"}.getInt, " x ", r{"h"}.getInt
+        else:
+          # (0.99.61: a report, the memory)
+          writeFile(shotFile, r{"text"}.getStr)
+          r.delete("text")
+          echo shotFile
       except CatchableError as e:
         echo "retrokit: ", shotFile, ": ", e.msg
         return 1
@@ -1829,6 +1835,10 @@ proc driveCmd(args: seq[string]): int =
         depth.add(if p >= 0 and p < depth.len: depth[p] + 1 else: 0)
         echo repeat("  ", depth[^1]), describe(n)
     elif r.hasKey("node"): echo describe(r["node"])
+    elif r.hasKey("text"): echo r["text"].getStr.strip(leading = false)
+    elif r.hasKey("most"):
+      echo r["frames"].getInt, " frames: ", r["ms"].getFloat, " ms each in the mean, ", r["most"].getFloat, " the longest, ",
+           r["changed"].getInt, " showed something new", (if r.hasKey("allocs"): ", " & $r["allocs"].getInt & " allocations at rest" else: "")
     elif r.hasKey("title"):
       echo "\"", r["title"].getStr, "\" ", r["w"].getInt, " x ", r["h"].getInt,
            " (zoom ", r["zoom"].getInt, (if r["rtl"].getBool: ", right to left" else: ""),

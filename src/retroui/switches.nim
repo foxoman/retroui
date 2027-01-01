@@ -43,6 +43,7 @@ const retroSwitches*: seq[SwitchInfo] = @[
   ("RETRO_LOOK", "setLookAtStart", "the window opens"),
   ("RETRO_ACCENT", "setAccentAtStart", "the window opens"),
   ("RETRO_FOLD", "setFoldAtStart", "the window opens"),
+  ("RETRO_KEYBOARD", "setKeyboardAtStart", "the window opens"),
   ("RETRO_FONT_LOOKUP", "setFontLookup", "the program starts"),
   ("RETRO_TEXT", "setSubpixelText", "at once"),
   ("RETRO_FONT", "setFontAtStart", "the window opens"),
@@ -159,6 +160,9 @@ proc setAccentAtStart*(hex: string) = setSwitch("RETRO_ACCENT", hex)
 proc setFoldAtStart*(spec: string) = setSwitch("RETRO_FOLD", spec)
   ## (0.99.44) A foldable's fold tried on any screen: "book:600", "book:600:20", "tabletop:400"
   ## (`simulateFold`).
+proc setKeyboardAtStart*(height: int) = setSwitch("RETRO_KEYBOARD", $height)
+  ## (0.99.61) An on-screen keyboard tried on any screen, that many logical pixels high, up while a text box has the
+  ## focus (`simulateKeyboard`).
 proc setFontLookup*(on = true) = onOff("RETRO_FONT_LOOKUP", on, "", "1")
   ## (0.99.44, Linux) The desktop's font looked up as the app starts, not taken from the kit's
   ## font cache as the last start found it.

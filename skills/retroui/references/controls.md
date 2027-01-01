@@ -1,6 +1,6 @@
 # Controls, layout, files
 
-(Retro Nim UI 0.99.60 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.61 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What to draw and where: the rules of immediate mode in full, rows and columns, the controls
 by kind (docs/controls.md has every one of them with its picture), a control of your own, a sheet
@@ -759,7 +759,9 @@ profiles apart). `useWebEngine("gecko")` with `import retro_geckoview` (packages
 makes GeckoView the engine of every page: lists, dates, sign-ins a page asks come in the kit's dialogs by
 themselves (its README: add-ons, passwords, translation, `geckoPage(key).error`). (0.99.52) `ev.windowKeys[i]`
 beside `ev.windows[i]`: draw the new tab with that key and it is the page the engine made, its opener known
-("" : a key of your own). `webEvents(key)` each frame for a tab not drawn. `webVideoAlone(key)`: its video fills
+("" : a key of your own). (0.99.61) A page's name (`webUserAgent`, `webDesktopMode`) is set before its first
+`webView` too, on every system's engine; `webDefaultAgent()` is the engine's own; `ev.hidden` says the page is not on the
+screen, and `webRun` answers there too. `webEvents(key)` each frame for a tab not drawn. `webVideoAlone(key)`: its video fills
 the page (`ev.alone` its size) -- draw that `webView` small and the video is small.
 
 **Grid sorting:** the grid does not reorder your data. Keep the order in
@@ -825,7 +827,7 @@ Rows on screen are the only ones `cell` is asked for, so a large table
 costs what its visible rows cost.
 
 - **Where to keep files:** `dataDir("myapp") / "people.csv"` -- a folder
-  only this app writes to (on Android and iOS the app's own folder); `/`
+  only this app writes to (on Android and iOS the app's own folder; `ownDataDir()`, 0.99.61, with no name to give); `/`
   for paths comes from `std/os`, which `import retroui` does not bring. A
   temporary folder: `privateTempDir("myapp")` (`import retroui/uirelays/
   services`: the user's alone), never `getTempDir() / "myapp"`.

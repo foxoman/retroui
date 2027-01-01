@@ -33,10 +33,16 @@ type
     progress: float           # (0.99: -1 none)
     ongoing, silent: bool
 
+type Shared = object
+  jobs: seq[Job]            # guarded by lock
+# (0.99.61: never freed: one asked for in the program's last moment is taken by the thread after Nim has destroyed
+# the program's globals -- the queue is not among them)
+let sh = cast[ptr Shared](allocShared0(sizeof(Shared)))
+template jobs: untyped = sh.jobs
+
 var
   lock: Lock
   cond: Cond
-  jobs: seq[Job]            # guarded by lock
   pending: int              # guarded by lock: asked and not done yet
   state: int                # guarded by lock: 0 not known, 1 it works, 2 it failed
   failedAt: float           # guarded by lock: when it failed
@@ -267,9 +273,21 @@ when not defined(windows) and not defined(ios):
         except CatchableError, Defect: ok = false
         finished(j, ok)
 
+  from core import idlePollers
+
+  proc workerPoll(): bool {.nimcall.} =
+    # (0.99.61: the thread refused as a notification was asked for: asked again between the frames, nothing waited)
+    if not workerMade: workerMade = startThread(worker, work, wait = false)
+    if workerMade:
+      let i = idlePollers.find(workerPoll)
+      if i >= 0: idlePollers.delete(i)
+      signal(cond)
+    false
+
   proc submit(j: sink Job) =
     initQueue()
-    if not workerMade: workerMade = startThread(worker, work)   # (none now: with the next one)
+    if not workerMade: workerMade = startThread(worker, work, wait = false)
+    if not workerMade and workerPoll notin idlePollers: idlePollers.add workerPoll
     withLock lock:
       inc pending
       jobs.add j
@@ -644,7 +662,7 @@ when defined(windows):
       h = trayWnd
     if not workerMade:
       # (the thread's window takes what waits once it is made)
-      workerMade = startThread(worker, trayLoop)     # (none now: with the next one)
+      workerMade = startThread(worker, trayLoop, wait = false)     # (none now: with the next one)
       if workerMade: addExitProc(trayCleanup)
     elif h != nil:
       discard PostMessageW(h, WmJobs, 0, 0)

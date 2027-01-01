@@ -17,7 +17,8 @@ import java.lang.reflect.Constructor;
  *
  *  It asks Android for touch exploration, as TalkBack does -- a finger over the screen then only looks --, and writes
  *  what it hears: SAY what is under the finger, TYPE a keyboard's key pressed as the finger is lifted (TalkBack's "lift
- *  to type"), WINDOW the words of each window every two seconds, KEY a keyboard's key and its middle on the screen. The finger is the emulator's own (`adb emu event
+ *  to type"), TYPED what came into a text and what went, CARET where it is written now, STATE what a control
+ *  holds, WINDOW the words of each window every two seconds, KEY a keyboard's key and its middle on the screen. The finger is the emulator's own (`adb emu event
  *  mouse`): what `input tap` and UiAutomation put in goes past the exploring.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net */
@@ -38,6 +39,13 @@ public final class Reader {
   static boolean key(AccessibilityNodeInfo n) {
     if (android.os.Build.VERSION.SDK_INT >= 29) return n.isTextEntryKey();
     return (n.getExtras().getInt("androidx.view.accessibility.AccessibilityNodeInfoCompat.BOOLEAN_PROPERTY_KEY") & 8) != 0;
+  }
+
+  /** (0.99.61) What a control says it holds ("On"): Android 11's own, AndroidX's before. */
+  static String state(AccessibilityNodeInfo n) {
+    CharSequence s = android.os.Build.VERSION.SDK_INT >= 30 ? n.getStateDescription()
+        : n.getExtras().getCharSequence("androidx.view.accessibility.AccessibilityNodeInfoCompat.STATE_DESCRIPTION_KEY");
+    return s == null ? "" : s.toString();
   }
 
   static int walk(AccessibilityNodeInfo n, StringBuilder b, StringBuilder keys, int deep) {
@@ -74,6 +82,20 @@ public final class Reader {
         break;
       case AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED:
         say("TEXT " + e.getText());
+        // (0.99.61: what TalkBack says of it -- the letters that came, those that went)
+        String now = e.getText().size() > 0 ? String.valueOf(e.getText().get(0)) : "", was = String.valueOf(e.getBeforeText());
+        int f = e.getFromIndex(), in = e.getAddedCount(), out = e.getRemovedCount();
+        say("TYPED +[" + (f >= 0 && in >= 0 && f + in <= now.length() ? now.substring(f, f + in) : "?") + "] -["
+            + (f >= 0 && out >= 0 && f + out <= was.length() ? was.substring(f, f + out) : "?") + "] at " + f + " in " + e.getClassName());
+        break;
+      case AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED:
+        say("CARET " + e.getFromIndex() + " " + e.getToIndex() + " of " + e.getItemCount());
+        break;
+      case AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED: {
+        AccessibilityNodeInfo n = e.getSource();
+        String s = n == null ? "" : state(n);
+        if (s.length() > 0) say("STATE " + words(n) + " = " + s + " (" + e.getContentChangeTypes() + ")");
+      }
     }
   }
 

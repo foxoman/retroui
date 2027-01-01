@@ -5,8 +5,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, strutils]
-import retroui/webread
+import std/[os, strutils, net]
+import retroui/[webread, webnative]
 
 var passed = 0
 proc check(ok: bool; what: string) =
@@ -49,4 +49,35 @@ when defined(linux) or defined(freebsd) or defined(openbsd) or defined(netbsd):
   joinThread(worker)
   check fromThread == "28.000", "read from a thread of the app's own (" & fromThread & ")"
   removeFile(page)
+  # (0.99.61, Rate Monitor's 41 and 42: the reader's own name for itself, and the engine's)
+  when compileOption("threads"):
+    let server = newSocket()
+    server.setSockOpt(OptReuseAddr, true)
+    server.bindAddr(Port(0), "127.0.0.1")
+    server.listen()
+    let port = server.getLocalAddr()[1]
+    proc serve(s: Socket) {.thread.} =
+      # (each page: the name it was asked with)
+      for _ in 0 ..< 2:
+        var c: Socket
+        s.accept(c)
+        var name = ""
+        while true:
+          let l = c.recvLine(timeout = 5000)
+          if l.toLowerAscii.startsWith("user-agent:"): name = l[11 .. ^1].strip
+          if l == "\r\n" or l.len == 0: break
+        let body = "<p id=n>" & name & "</p>"
+        c.send("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: " & $body.len & "\r\n\r\n" & body)
+        c.close()
+    var th: Thread[Socket]
+    createThread(th, serve, server)
+    let site = "http://127.0.0.1:" & $int(port) & "/"
+    const js = "document.getElementById('n').textContent"
+    let mine = webRead(site, js, agent = "Rates/1.0 (reads by itself)")
+    check mine.text == "Rates/1.0 (reads by itself)", "the name the app gives its reader, at the site (" & mine.text & mine.error & ")"
+    let own = webRead(site, js)
+    let told = webNativeAgent()
+    check own.text.startsWith("Mozilla/5.0") and own.text == told, "none given: the engine's own, as it is told without a page (" & told & ")"
+    joinThread(th)
+    server.close()
 echo "webreadgtk: ", passed, " checks passed"

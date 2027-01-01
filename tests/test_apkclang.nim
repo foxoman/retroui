@@ -6,7 +6,7 @@
 
 import std/[os, osproc, strutils]
 import ../src/retroapk {.all.}
-import retroui/zip
+import retroui/[zip, apkinfo]
 
 if clangCandidates().len == 0:
   # (the CI installs them: there a skip would hide what this is for)
@@ -48,6 +48,13 @@ doAssert held.len == 2 and held[0][0] == "assets/notes.txt" and held[0][2] < hel
 doAssert held[1][0] == "assets/sets/big.pack" and held[1][2] == held[1][1] and repeat("the same line\n", 400) in z, $held
 for abi in ["arm64-v8a", "x86_64"]:
   doAssert "lib/" & abi & "/libmain.so" in z, abi
+# (0.99.61, from Daftar) a release's native code with its guards: a stack smashed is seen; on arm64 signed return
+# addresses, and the library saying each branch lands at a marked place -- one object without the mark takes it away
+proc library(abi: string): string =
+  for e in zipEntries(apk):
+    if e.name == "lib/" & abi & "/libmain.so": return readEntry(apk, e)
+doAssert "__stack_chk_fail" in library("arm64-v8a") and "__stack_chk_fail" in library("x86_64"), "the stack protector"
+doAssert landingsMarked(library("arm64-v8a")) and not landingsMarked(library("x86_64")), "branch landings marked: " & o
 
 # (0.99.58) an app that calls EGL, OpenGL ES, OpenSL ES, AAudio, zlib, a codec...: built with what retroapk carries (min-sdk 26:
 # AAudio and the hardware buffers came with Android 8); for Android 7 AAudio is said to be wanting
@@ -89,6 +96,9 @@ when defined(linux):
     o
   let plain = built(root / "examples" / "hello.nim")
   doAssert "no NDK" in plain and "(NDK " notin plain, plain
+  doAssert not landingsMarked(library("arm64-v8a")), "--tiny: without the guards"
+  discard built(root / "examples" / "hello.nim", "--harden")
+  doAssert landingsMarked(library("arm64-v8a")), "--tiny --harden: with them"
   writeFile(dir / "wants.nim", "import retroui\n{.emit: \"\"\"#include <ndkonly/thing.h>\nint thing(void) { return THING; }\n\"\"\".}\n" &
     "proc thing(): cint {.importc, nodecl.}\napp \"Wants\", 200, 100:\n  label $thing()\n")
   let wants = built(dir / "wants.nim")

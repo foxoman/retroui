@@ -3,6 +3,25 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.61 (a page's own name, pictures of a part, guards, a keyboard tried)
+
+- **Write as the app's developer**: comments, changelog, commit messages and log lines in the developer's own voice, never an assistant's. SKILL.md, rule 13.
+- **`webDesktopMode(key)`, `webUserAgent(key, name)`** work before the page's first `webView`, on every system's engine, and with no trace of the app's package on
+  Android: drop Java or a script of your own that did it. The same call in every frame is fine. `ev.hidden`: the page is not on the screen.
+- **`webRun` on a page scrolled away** answers. Drop a scroll back that was there for it.
+- **`webDefaultAgent()`**: the system engine's name, no page opened. **`webRead(..., agent = "MyApp/1.0 (+https://...)")`**: say who reads. A site that turns
+  automatic readers away is asked for leave, or left alone.
+- **`pictureOnGpu(body, area = r, scale = 0.5)`**: a part of the window, smaller: the page behind, one that moves, a cover. `drawBitmapMesh`'s `tex` counts in
+  the picture's own pixels, `b.w` x `b.h`. **`gpuKeep(b)`** for one made ahead and not drawn yet; `gpuKeep(b, false)` or `gpuLetGo(b)` after. `gpuHolds(b)` false: make it
+  again, a kept one too.
+- **A release APK has guards** in its native code (stack protector; on arm64 signed returns and marked landings), 30 KB. Nothing to do. C of your own in it is built with
+  them; a library made elsewhere without the marks turns the landings off, no more. `--no-harden` without.
+- **A keyboard app or boxes on Android**: build again; TalkBack says what is typed, letter by letter.
+- **An app that ends by an error** keeps its `keepState` states and runs its exit procs: drop a `try` round the whole app that was there for it. On a computer
+  `keepState` and `openDownloads` have a folder of the app's own (`ownDataDir()`); `dataDir("")` is the folder of all apps there.
+- **`startThread(t, work, wait = false)`** in what draws or takes input: false at once where the system has no thread; ask again later.
+- **Try it**: `RETRO_KEYBOARD=300`, `simulateKeyboard(300)`; `type:\ x\ ` in a script; `retrokit drive PORT frames | report | memory`.
+
 ## 0.99.60 (any call of the system's by name, right to left, themes that reach further)
 
 - **Anything the kit has no call for**: `import retroui/anyapi`. `busGet`, `busCall`, `busSet`, `busListen` (Linux, D-Bus), `comObject` with `comCall`, `comGet`,

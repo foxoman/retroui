@@ -209,6 +209,12 @@ Options:
                      APK carries a small table of those names -- its
                      "stopped" screen names a crash's frames by itself)
   --no-crash-names   no such table in the APK (a few hundred KB less)
+  --no-harden        (0.99.61) a release build without its guards: the stack protector -- a
+                     buffer written past its end ends the app before anyone's address
+                     is jumped to --, and on arm64 return addresses signed and
+                     branches that land only where a function begins (ARMv8.3's and
+                     8.5's; nothing on an older processor). They are in every release
+                     build but --tiny (--harden puts them there too), 30 KB or so
   --small            (0.99.9) built for size, not speed: Nim's --opt:size, each
                      function in a section of its own and the unused ones left
                      out at the link, the same ones folded into one, no table
@@ -1849,6 +1855,17 @@ proc probe(t: Toolchain; dir, tag: string; changed: bool): string =
   writeFile(stamp, "")
   ""
 
+proc hardenFlags(t: Toolchain; abi: Abi; dir: string): seq[string] =
+  ## (0.99.61, from Daftar) The guards of a release build this compiler knows, each tried on a small file: the stack
+  ## protector; on arm64 signed return addresses and marked landing places (the linker says so in the library where every
+  ## object of it does -- Nim's, the kit's C, the start files and compiler-rt retroapk carries).
+  for flag in ["-fstack-protector-strong", "-mbranch-protection=standard"]:
+    if "branch" in flag and abi.name != "arm64-v8a": continue
+    let c = dir / "guard.c"
+    writeFile(c, "extern int g(char *);\nint f(int n) { char b[64]; b[0] = (char)n; return g(b); }\n")
+    let (_, code) = execCmdEx(quoteShellCommand([t.cc, flag, "-Werror", "-O2", "-c", c, "-o", dir / "guard.o"]))
+    if code == 0: result.add "--passC:" & flag
+
 proc firstError(output: string): string =
   ## (the line of a compiler's output that says what is wrong)
   for l in output.splitLines:
@@ -2701,6 +2718,7 @@ proc main() =
     mavenIds: seq[string]   ## (--maven: group:artifact:version, 0.99.1)
     mavenMirror = ""        ## (--maven-mirror: the folder they are fetched into, 0.99.4)
     crashNames = true       ## (--no-crash-names: no table of the functions' names in it, 0.99.4)
+    harden = -1             ## (--harden, --no-harden, 0.99.61: -1 as the build is, a release's)
     small, sizeReport = false   ## (--small, --size-report: 0.99.9)
     tiny = false            ## (--tiny, its --gpu and --looks: 0.99.48)
     tinyGpu = tgNone
@@ -2818,6 +2836,8 @@ proc main() =
       of "mavenmirror": mavenMirror = val
       of "offline": mavenOffline = true
       of "nocrashnames": crashNames = false
+      of "harden": harden = 1
+      of "noharden": harden = 0
       of "small": small = true
       of "tiny": tiny = true
       of "gpu":
@@ -2959,6 +2979,7 @@ proc main() =
       if a.name == an.strip: (abi = a; found = true)
     if not found: die "unknown ABI " & an
     var tc = compilerFor(abi, minSdk, cc, toolchain, work)
+    var guards: seq[string]
     var strip, cache = ""
     # (a release build optimized as one program, thin -- quick and light on memory -- unless the
     # call says otherwise or --no-lto: 0.97)
@@ -3006,6 +3027,10 @@ proc main() =
       # with it the app's memory would only grow -- see retroui/memwatch)
       if not nimFlags.anyIt("retroNimAlloc" in it): args.add "-d:useMalloc"
       if debuggable: args.add ["--stackTrace:on", "--lineTrace:on"]
+      guards = @[]
+      if harden == 1 or (harden < 0 and not debuggable and not tiny):
+        guards = hardenFlags(tc, abi, work)
+        args.add guards
       # (0.99.9: the kit's own packages -- packages/*/src beside a kit cloned from git -- found as an
       # app imports them, as nimble's installed ones are)
       for d in walkDirs(currentSourcePath().parentDir.parentDir / "packages" / "*" / "src"):
@@ -3058,6 +3083,9 @@ proc main() =
         die abi.name & ": libmain.so needs " & n & ", which is not part of " &
             "Android; an app cannot load it (on Termux, libraries in $PREFIX " &
             "are not visible to apps)"
+    if guards.anyIt("branch" in it) and not landingsMarked(readFile(lib)):
+      echo "  note: ", abi.name, ": the library does not say that its branches land where they may (BTI), so Android does ",
+           "not check them: an object handed to it, a .o or .a, was made without -mbranch-protection=standard"
     if (strip.len > 0 or debuggable) and crashNames:
       # (0.99.4: the functions' names, a small table in the APK -- its "stopped" screen names a
       # crash's frames by itself, nothing to look up on a computer. 0.99.38: a debuggable build's

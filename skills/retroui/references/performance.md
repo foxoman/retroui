@@ -1,6 +1,6 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.60 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.61 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
@@ -306,7 +306,8 @@ it goes in only where the atlas has room -- an atlas is never made bigger for it
 failed are counted by kind and server ("timed out, ktv.im": 5; `failKind(why, src)`), and a late
 frame drawn from memos names them: "after memo home:places, before memo prow:new". Your app's
 memory in a script: `RETRO_SCRIPT="wait:3;memory:at-rest.txt;quit"` (`memoryReport` and every
-`memoryFacts` line, the kit's fonts by face and the fonts handed over, the system's).
+`memoryFacts` line, the kit's fonts by face and the fonts handed over, the system's). From a running app (0.99.61,
+`RETRO_DRIVE=7000`): `retrokit drive 7000 memory`, `report`, and `frames 60` -- a frame's milliseconds in the mean and the longest.
 
 ## New in 0.99.17
 

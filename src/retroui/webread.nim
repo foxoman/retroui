@@ -46,10 +46,12 @@ proc text*(r: WebRead): string =
   except CatchableError: result = r.value
 
 proc webRead*(url: string; script = "document.documentElement.outerHTML"; ready = "";
-              timeoutSec = 30; desktop = false): WebRead {.gcsafe.} =
+              timeoutSec = 30; desktop = false; agent = ""): WebRead {.gcsafe.} =
   ## The page at `url` loaded with no window, then `script` (JavaScript, an expression: its value)
   ## run in it once `ready` (an expression; "" none) is true, within `timeoutSec`; `desktop`: as a
-  ## computer asks for it (its whole page). Android (an APK), Linux and BSD (WebKitGTK); it waits
+  ## computer asks for it (its whole page). `agent` (0.99.61): what the reader calls itself to the site ("" the
+  ## engine's own name) -- your app's name and an address where its maker is found is what a site's owner
+  ## likes to see of one that reads by itself. Android (an APK), Linux and BSD (WebKitGTK); it waits
   ## for the answer.
   proc answerOf(text: string): WebRead =
     # (the script's answer: {"ok": value} or {"error": "..."}, as JSON text -- itself, from
@@ -64,7 +66,7 @@ proc webRead*(url: string; script = "document.documentElement.outerHTML"; ready 
       result = WebRead(error: "its answer could not be read: " & e.msg)
   when androidApp:
     let a = url & "\t" & script.replace("\t", " ") & "\t" & ready.replace("\t", " ") & "\t" &
-            $(max(1, timeoutSec) * 1000) & "\t" & (if desktop: "1" else: "0")
+            $(max(1, timeoutSec) * 1000) & "\t" & (if desktop: "1" else: "0") & "\t" & agent.multiReplace(("\t", " "), ("\n", " "))
     var r: string
     {.cast(gcsafe).}:
       r = systemCall("webRead.read", a)
@@ -73,5 +75,5 @@ proc webRead*(url: string; script = "document.documentElement.outerHTML"; ready 
     answerOf(r[1 .. ^1])
   else:
     discard desktop                       # (a desktop's engine asks as a computer already)
-    let (answer, error) = webNativeRead(url, script, ready, max(1, timeoutSec) * 1000)
+    let (answer, error) = webNativeRead(url, script, ready, max(1, timeoutSec) * 1000, agent)
     if error.len > 0: WebRead(error: error) else: answerOf(answer)

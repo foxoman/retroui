@@ -42,6 +42,11 @@ you never need Java or Gradle. The parts that need Android's own
 classes come compiled the same way: the web view, sound and video,
 printing, and the reflection calls of `retroui/native`.
 
+**Guards in the native code** (0.99.61): a release APK is built with the stack protector, on arm64 with signed return
+addresses and marked landing places too: an overflow that rewrites where a proc returns to, or a jump into the
+middle of one, ends the app there. About 30 KB; phones too old for it pass over the marks. `--no-harden` leaves
+them out, `--tiny --harden` puts them in the smallest one.
+
 **The smallest APK:** `retroapk app.nim --tiny`: Hello in 0.7 MB (3 MB with `--small`), drawn by
 the processor, in the system's font; `--gpu`: by Vulkan too, 0.9 MB; `--looks:harmony`: only that look
 ([Sizes](speed-and-size.md)).

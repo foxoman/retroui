@@ -31,7 +31,7 @@ proc skipWebKitTeardown() {.noconv.} =
 
 type
   GtkCmdKind = enum gcCut, gcShow, gcHide, gcClose, gcNav, gcRun, gcAllow, gcQuit, gcPermit, gcClear,
-                    gcBlock, gcSnap, gcMute, gcAutoplay, gcFocus, gcFrame, gcInput, gcSleep
+                    gcBlock, gcSnap, gcMute, gcAutoplay, gcFocus, gcFrame, gcInput, gcSleep, gcAgent
   GtkCmd = object
     kind: GtkCmdKind
     key: string
@@ -68,6 +68,8 @@ var
   gtkXDpy: pointer                           # (GTK's thread only) GTK's X connection
   gtkDownloads: Table[pointer, string]       # (GTK's thread only) a download's page
   gtkPermits: Table[string, set[WebPermission]]   # (under the lock) what the app allows
+  gtkAgents: Table[string, string]           # (under the lock; 0.99.61) what each page's view calls itself
+  gtkOwnAgent: string                        # (under the lock) what WebKitGTK calls itself, once asked
   gtkFilter: pointer                         # (GTK's thread only) the block list, compiled
   gtkBlockSent = 0                           # (the app's thread) the block list given GTK
   gtkFrames: Table[string, tuple[pic: Bitmap; ver: int]]   # (under the lock, 0.99.19) a framed
@@ -139,6 +141,9 @@ var
   webkit_web_view_get_settings: proc (v: pointer): pointer {.cdecl, gcsafe.}
   webkit_settings_set_enable_developer_extras: proc (s: pointer; on: cint) {.cdecl, gcsafe.}
   webkit_settings_set_media_playback_requires_user_gesture: proc (s: pointer; on: cint) {.cdecl, gcsafe.}
+  webkit_settings_set_user_agent: proc (s: pointer; name: cstring) {.cdecl, gcsafe.}
+  webkit_settings_get_user_agent: proc (s: pointer): cstring {.cdecl, gcsafe.}
+  webkit_settings_new: proc (): pointer {.cdecl, gcsafe.}
   webkit_web_view_set_is_muted: proc (v: pointer; on: cint) {.cdecl, gcsafe.}   # (2.30 and later)
   webkit_web_view_load_uri: proc (v: pointer; uri: cstring) {.cdecl, gcsafe.}
   webkit_web_view_load_html: proc (v: pointer; html, base: cstring) {.cdecl, gcsafe.}
@@ -353,6 +358,9 @@ proc loadGtk(): bool =
   wk.get(webkit_settings_set_enable_developer_extras, "webkit_settings_set_enable_developer_extras")
   wk.get(webkit_settings_set_media_playback_requires_user_gesture,
          "webkit_settings_set_media_playback_requires_user_gesture", false)
+  wk.get(webkit_settings_set_user_agent, "webkit_settings_set_user_agent", false)
+  wk.get(webkit_settings_get_user_agent, "webkit_settings_get_user_agent", false)
+  wk.get(webkit_settings_new, "webkit_settings_new", false)
   wk.get(webkit_web_view_set_is_muted, "webkit_web_view_set_is_muted", false)
   wk.get(webkit_web_view_load_uri, "webkit_web_view_load_uri")
   wk.get(webkit_web_view_load_html, "webkit_web_view_load_html")
@@ -1061,6 +1069,11 @@ proc makeView(c: GtkCmd): GtkView =
     # (Inspect Element in the page's menu only when asked for)
     webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(v.wv),
                                                 cint(webToolsWanted()))
+    # (0.99.61, Rate Monitor's 42: the name the app gave it, `webUserAgent`, before its first request)
+    var name = ""
+    withLock gtkLock: name = gtkAgents.getOrDefault(c.key)
+    if name.len > 0 and webkit_settings_set_user_agent != nil:
+      webkit_settings_set_user_agent(webkit_web_view_get_settings(v.wv), name.cstring)
     for s in ["notify::uri", "notify::title", "notify::estimated-load-progress",
               "load-changed"]:
       connect(v.wv, s, onChange)
@@ -1213,6 +1226,20 @@ proc exec(c: GtkCmd) =
       if gtkViews.hasKey(c.key) and webkit_settings_set_media_playback_requires_user_gesture != nil:
         webkit_settings_set_media_playback_requires_user_gesture(
           webkit_web_view_get_settings(gtkViews[c.key].wv), cint(1 - c.x))
+    of gcAgent:
+      if c.key.len == 0:
+        # (its own name, asked: `webDefaultAgent`)
+        if webkit_settings_new != nil and webkit_settings_get_user_agent != nil:
+          let s = webkit_settings_new()
+          let own = $webkit_settings_get_user_agent(s)
+          g_object_unref(s)
+          withLock gtkLock: gtkOwnAgent = if own.len > 0: own else: " "
+        else:
+          withLock gtkLock: gtkOwnAgent = " "
+      elif gtkViews.hasKey(c.key) and webkit_settings_set_user_agent != nil:
+        let wv = gtkViews[c.key].wv
+        webkit_settings_set_user_agent(webkit_web_view_get_settings(wv), (if c.text.len > 0: c.text.cstring else: nil))
+        webkit_web_view_reload(wv)
     of gcFocus:
       if gtkViews.hasKey(c.key):
         let v = gtkViews[c.key]
@@ -1298,7 +1325,7 @@ proc gtkWarm() =
     return
   gtkWarmAsked = true
   putEnv("GDK_BACKEND", "x11")
-  if not startThread(gtkThread, webkitLoop):
+  if not startThread(gtkThread, webkitLoop, wait = false):
     gtkWarmAsked = false
     gtkState = 0                      # (asked again by the first page)
 
@@ -1450,7 +1477,30 @@ proc webNativeInput*(key: string; e: WebInput) =
 
 var gtkReads = 0     # (under the lock, 0.99.44) the pages `webRead` made: each one's key
 
-proc gtkRead(url, script, ready: string; timeoutMs: int): tuple[answer, error: string] =
+proc webNativeSetting*(key, name, value: string) =
+  ## (0.99.61) A page's own setting (`webSetting`): "ua", what its view calls itself ("" its own name), loaded again
+  ## where it is open. (WebKitGTK asks as a computer already: "desktop" needs nothing.)
+  if name != "ua": return
+  withLock gtkLock:
+    if value.len > 0: gtkAgents[key] = value.multiReplace(("\n", " "), ("\r", " ")) else: gtkAgents.del key
+  if gtkState == 2: send GtkCmd(kind: gcAgent, key: key, text: value.multiReplace(("\n", " "), ("\r", " ")))
+
+proc gtkAgentName(): string =
+  ## (`webDefaultAgent` here: asked of WebKitGTK on its thread, once)
+  withLock gtkLock: result = gtkOwnAgent
+  if result.len == 0:
+    if not displayKnown or not displayOn:
+      displayKnown = true
+      displayOn = getEnv("DISPLAY").len > 0 or ownXServer()
+    if not displayOn or not gtkStarted(): return ""
+    send GtkCmd(kind: gcAgent)
+    for _ in 0 ..< 600:
+      withLock gtkLock: result = gtkOwnAgent
+      if result.len > 0: break
+      sleep(5)
+  result = result.strip
+
+proc gtkRead(url, script, ready: string; timeoutMs: int; agent = ""): tuple[answer, error: string] =
   ## (0.99.44) `webRead` here: the page in an off-screen window of its own (an X server is all it
   ## needs -- the run's own Xvfb where there is none, as `webNativeFrames`'), `ready` asked every half
   ## second once it has loaded, `script` run, what it gave posted back as JSON; the page let go.
@@ -1466,6 +1516,7 @@ proc gtkRead(url, script, ready: string; timeoutMs: int): tuple[answer, error: s
     withLock gtkLock:
       inc gtkReads
       key = ReadMark & "read" & $gtkReads
+      if agent.len > 0: gtkAgents[key] = agent.multiReplace(("\n", " "), ("\r", " "))
     send GtkCmd(kind: gcFrame, key: key, w: 1280, h: 900, text: url, zoom: 1.0)
     # (as Android's: `ready` that throws is not ready; the script's value or its error as JSON)
     let js = "(function(){if(window.__retroRead)return;try{if(!(" &
@@ -1499,6 +1550,7 @@ proc gtkRead(url, script, ready: string; timeoutMs: int): tuple[answer, error: s
     withLock gtkLock:
       gtkShared.del key
       gtkFrames.del key
+      gtkAgents.del key
 
 proc webNativeSnap*(key: string) =
   ## A picture of the page as it is on the screen now (WebKit's): in a

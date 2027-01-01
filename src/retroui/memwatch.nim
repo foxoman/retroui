@@ -630,6 +630,11 @@ proc memoryFacts*(): seq[(string, string)] =
   for (what, n) in drawingTextures():
     if n > 0: texs.add (if texs.len > 0: ", " else: "") & what & " " & $n
   if texs.len > 0: result.add ("the kit's GPU textures", texs)
+  # (0.99.61: what the pictures take there, `gpuTextureBudget`'s count, and how much of it the app keeps)
+  let (picBytes, picKept) = gpuPictureBytes()
+  if picBytes > 0:
+    result.add ("pictures on the GPU", sizeText(picBytes) & " of " & sizeText(gpuTextureBudget) & " at most" &
+                (if picKept > 0: ", " & sizeText(picKept) & " kept by the app (gpuKeep)" else: ""))
   # (0.99.15: counts beside the sizes -- one that rises frame after frame is the leak)
   if gpuBackendFacts != nil:
     for f in gpuBackendFacts(): result.add f
@@ -692,6 +697,8 @@ proc trimHeapSoon*() =
   trimSoon(getMonoTime())
 
 proc tell(level: MemoryPressure) =
+  # (0.99.61: still short of it ten seconds after all else was let go of: the pictures the app keeps on the GPU too)
+  let still = level == mpCritical and told == mpCritical and (getMonoTime() - toldAt).inSeconds < 60
   told = level
   toldAt = getMonoTime()
   # (0.99.49: named in the report, by the level: "memory watched 11.4 ms" said nothing of which part)
@@ -700,7 +707,7 @@ proc tell(level: MemoryPressure) =
     for w in watchers: w(level)
     # (short of memory, or in the background: the drawing's own caches too --
     # glyphs, icons, buffers -- made again when they are needed)
-    if level == mpCritical or ui.paused or ui.hidden: dropDrawingCaches()
+    if level == mpCritical or ui.paused or ui.hidden: dropDrawingCaches(keptToo = still)
   if ui.paused or ui.hidden:
     trimHeap()                              # (what they let go of: back to the system, before it sleeps)
     trimmedAt = getMonoTime()

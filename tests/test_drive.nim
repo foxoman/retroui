@@ -55,6 +55,10 @@ block words:
   doAssert request(["set", "Name:", "Ada", "Lovelace"]) ==
            %*{"cmd": "set", "name": "Name:", "value": "Ada Lovelace"}
   doAssert request(["wait", "250"]) == %*{"cmd": "wait", "ms": 250}
+  doAssert request(["type", " two  words "])["text"].getStr == " two  words "
+  doAssert request(["frames", "20"]) == %*{"cmd": "frames", "count": 20}
+  doAssert request(["memory"]) == %*{"cmd": "memory"}
+  doAssert request(["report", "r.txt"]) == %*{"cmd": "report", "file": "r.txt"}
   doAssert request(["wait", "Saved", "--timeout=900"]) ==
            %*{"cmd": "wait", "name": "Saved", "timeout": 900}
   var k: KeyCode
@@ -70,6 +74,15 @@ block tree:
   var names: seq[string]
   for n in r["nodes"]: names.add n["name"].getStr
   doAssert "Greet" in names and "Name:" in names, $names
+  # (0.99.61, from Daftar: what a script could and the port not)
+  block:
+    let f = ask("frames", "5")
+    doAssert f["ok"].getBool and f["frames"].getInt == 5 and f["ms"].getFloat > 0 and f["most"].getFloat >= f["ms"].getFloat, $f
+    doAssert "resident" in ask("memory")["text"].getStr or "Memory" in ask("memory")["text"].getStr
+    doAssert ask("report").hasKey("text")
+    var steps: seq[string]
+    doAssert parseScript("type:\\ ;type: a b ; type:c\\ ;key:enter", steps) == ""
+    doAssert steps == @["type: ", "type: a b", "type:c ", "key:enter"], $steps
   let info = ask("info")
   doAssert info["w"].getInt == W and info["h"].getInt == H
   # a name with no role: the box the label names, not the label

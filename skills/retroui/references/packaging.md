@@ -1,6 +1,6 @@
 # Build and package
 
-(Retro Nim UI 0.99.60 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.61 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
@@ -44,6 +44,9 @@ AAB, without the NDK), iOS, a web page; signing, icons, translations.
 - `retroapk app.nim --pgo`: the app is run once on this computer (12 s; `--pgo:20`) and the APK built
   fast from what that taught; it takes Clang and a screen, or xvfb. A plain release build has the kit's own
   profile already: nothing to do (`--no-profile`: without). Not with `--tiny` or `--debuggable`.
+- (0.99.61) A release APK's native code has guards: the stack protector, on arm64 signed return addresses and marked landings (BTI), about 30 KB.
+  A `.so` or `.a` of someone else's without the marks turns the landings off for the app's library: retroapk says so. `--no-harden`:
+  without; `--tiny --harden`: with.
 - A tiny program runs threads and jobs as any other: `--tiny` is no reason to drop them.
 
 ## New in 0.99.48

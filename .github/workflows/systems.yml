@@ -29,7 +29,8 @@ name: Every system
 #            (0.99.16, tests/android/javacheck.sh): the cache folder, a sound
 #            off the frame, no Java garbage from the polls, notifyAt with the
 #            app's process killed; (0.99.56) a phone that folds, folded; (0.99.58) a keyboard app on Android 8
-#            and 16: typed on, turned, read by a screen reader, and on the lock screen after a restart
+#            and 16: typed on, turned, read by a screen reader, and on the lock screen after a restart;
+#            (0.99.61) what a screen reader hears as a box is typed in
 #
 #   First    (0.99.48, tests/first/run.sh, on Linux, Windows and macOS) a
 #            newcomer's first five minutes: nimble's install, `retrokit new`,
@@ -81,7 +82,7 @@ env:
     test_infographics test_idml test_booklists test_datamerge test_textsearch
     test_headless test_perspectivegrid test_pathbrush test_v09959 test_finescroll
     test_touchrows test_busybox test_busyshows test_mapfile
-    test_cmdhash test_scenes test_v09960 test_anyapi
+    test_cmdhash test_scenes test_v09960 test_v09961 test_anyapi
   # the live check: frames drawn by the CPU at 100 %, the browser engine
   # needed
   RETRO_GPU: cpu
@@ -559,7 +560,7 @@ jobs:
           build/retroapk tests/android/javacheck.nim --abi:x86_64 --debuggable \
             --id:org.retro.javacheck --name:Javacheck --nim:--path:src -o:build/javacheck.apk
           # (0.99.34: the Android audit's "not tried here" and the WebView's keys, in the emulator)
-          build/retroapk tests/android/auditcheck.nim --abi:x86_64 --debuggable \
+          build/retroapk tests/android/auditcheck.nim --abi:x86_64 --debuggable --cleartext --permission:INTERNET \
             --id:org.retro.auditcheck --name:Auditcheck --nim:--path:src -o:build/auditcheck.apk
           # (0.99.40: a launcher's calls -- Kaff's list -- with --home)
           build/retroapk tests/android/launchercheck.nim --abi:x86_64 --debuggable --home \
@@ -713,6 +714,9 @@ jobs:
           # (Android's libraries an app's own C may use, linked without the NDK: do they answer)
           build/retroapk tests/android/libscheck.nim --abi:x86_64 --debuggable --min-sdk:26 \
             --id:org.retro.libscheck --name:Libscheck --nim:--path:src -o:build/libscheck.apk
+          # (0.99.61: what a screen reader is told of controls that change)
+          build/retroapk tests/android/accesscheck.nim --abi:x86_64 --debuggable --min-sdk:26 \
+            --id:org.retro.accesscheck --name:Accesscheck --nim:--path:src -o:build/accesscheck.apk
           nim c -d:release --hints:off --path:src -o:build/colorcount tests/android/colorcount.nim
           sh tests/android/reader/build.sh
       - name: KVM for the emulator
@@ -725,7 +729,7 @@ jobs:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
-          script: sh tests/android/libscheck.sh; libs=$?; sh tests/android/keyscheck.sh build/keyscheck.apk live/keys && [ $libs = 0 ]
+          script: sh tests/android/libscheck.sh; libs=$?; sh tests/android/accesscheck.sh build/accesscheck.apk live/access; acc=$?; sh tests/android/keyscheck.sh build/keyscheck.apk live/keys && [ $libs = 0 ] && [ $acc = 0 ]
       - uses: actions/upload-artifact@v6
         if: always()
         with:

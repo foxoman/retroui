@@ -24,11 +24,11 @@ public class RetroWebRead {
     Context c = a != null ? a.getApplicationContext() : RetroBackground.app;
     if (c == null) return "eno Context to make a web view with";
     if (Looper.myLooper() == Looper.getMainLooper()) return "easked on the main thread, which it needs";
-    return read(c, args[0], args[1], args[2], Long.parseLong(args[3]), args[4].equals("1"));
+    return read(c, args[0], args[1], args[2], Long.parseLong(args[3]), args[4].equals("1"), args.length > 5 ? args[5] : "");
   }
 
   static String read(final Context c, final String url, final String script, final String ready,
-                     final long timeoutMs, final boolean wide) {
+                     final long timeoutMs, final boolean wide, final String agent) {
     final CountDownLatch done = new CountDownLatch(1);
     final String[] out = {null};
     final WebView[] view = {null};
@@ -51,6 +51,7 @@ public class RetroWebRead {
             s.setUseWideViewPort(true);
             s.setLoadWithOverviewMode(true);
           }
+          if (agent.length() > 0) s.setUserAgentString(agent);       // (0.99.61: the app's own name for itself)
           w.layout(0, 0, wide ? 1280 : 412, wide ? 900 : 860);   // (a size, so the page lays out)
           w.setWebViewClient(new WebViewClient() {
             boolean started;

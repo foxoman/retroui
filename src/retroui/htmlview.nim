@@ -1751,6 +1751,10 @@ type
                                    ## first), how many there are; 0 none
     alone*: tuple[w, h: int] ## (0.99.52) the size of the page's video that fills it now (`webVideoAlone`);
                              ## 0, 0: none, the page as it is
+    hidden*: bool        ## (0.99.61) nothing of it is on the screen now: scrolled away, or under a dialog where the
+                         ## engine's view lies over the window. Its page waits, one never shown is not made -- but
+                         ## scrolled away it is made, loads and answers all the same while scripts are run in it
+                         ## (`webRun`, 15 seconds after the last)
   WebEngineProcs* = object
     ## (0.99.18) An engine a `webView` is shown by, besides the kit's own: what the kit asks of it,
     ## each for the view `key` -- `registerWebEngine` names it, `webView(..., engineName =
@@ -1888,6 +1892,7 @@ type
     findCurrent, findTotal: int
     suspended: bool      ## ... let go of by `webSuspend`: brought back when shown
     settings: Table[string, string]   ## ... `webSetting`'s, sent again each time it is made
+    runAt: int                        ## (0.99.61) when a script was last run in it (0: never)
     file: tuple[path, text: string; stamp: Time]
     token: string        ## (the kit's calls carry it: not a frame's of the page)
     trusted: seq[string] ## other sites whose pages may call the app (`webTrust`)
@@ -1911,7 +1916,8 @@ proc webEngines(): var seq[tuple[name: string; e: WebEngineProcs]] =
       autoplay: webNativeAutoplay, focus: webNativeFocus, shutdown: webNativeShutdown,
       frames: webNativeFrames, frame: webNativeFrame, picture: webNativePicture, input: webNativeInput,
       told: (if webNativeTells: webNativeTold else: nil),
-      sleep: (when declared(webNativeSleep): webNativeSleep else: nil), cut: webNativeCut))
+      sleep: (when declared(webNativeSleep): webNativeSleep else: nil), cut: webNativeCut,
+      setting: (when declared(webNativeSetting): webNativeSetting else: nil)))
   webEnginesIn
 
 proc registerWebEngine*(name: string; e: WebEngineProcs) =
@@ -2454,6 +2460,7 @@ proc webRun*(key: string; js: string): int {.discardable.} =
   inc webRunIds
   result = webRunIds
   let w = webOf(key)
+  w.runAt = max(1, ui.now)
   # (its answer posted back as a note: "\1id\1" and JSON)
   let wrapped = "(function(){var r;try{var v=(0,eval)(" & jsString(js) & ");" &
     "r=JSON.stringify({ok:v===undefined?null:v});}catch(e){r=JSON.stringify({error:String(e)});}" &
@@ -2780,24 +2787,39 @@ proc useWebEngine*(name: string) =
 proc relaySet(key, name, value: string) =
   discard systemCall("web.set", key & "\t" & name & "\t" & value)
 
-proc webSetting*(key, name, value: string) =
-  ## (0.99.32) A setting of the page of the `webView` with `key`, as its engine takes it (`webUserAgent`,
-  ## `webDesktopMode`, `webForceDark`, `webProfile` are these): kept, sent each time it is made.
-  let w = webOf(key)
-  w.settings[name] = value
+proc sendSetting(w: WebState; key, name, value: string) =
   case w.mode
   of wmRelay: relaySet(key, name, value)
   of wmNative:
     if w.engOf.setting != nil: w.engOf.setting(key, name, value)
   of wmKit: discard
 
+proc webSetting*(key, name, value: string) =
+  ## (0.99.32) A setting of the page of the `webView` with `key`, as its engine takes it (`webUserAgent`,
+  ## `webDesktopMode`, `webForceDark`, `webProfile` are these): kept, sent each time it is made -- before its first
+  ## `webView` too (0.99.61).
+  let w = webOf(key)
+  if w.settings.getOrDefault(name, "\0") == value: return     # (0.99.61: said each frame, it loaded the page each frame)
+  w.settings[name] = value
+  w.sendSetting(key, name, value)
+
 proc webUserAgent*(key, agent: string) =
-  ## (0.99.32) What the page's engine calls itself to sites ("" its own).
+  ## (0.99.32) What the page's engine calls itself to sites ("" its own); the page is loaded again. Every
+  ## engine of the system's (0.99.61: WebKitGTK, WebView2 and WKWebView too), and GeckoView. On Android its
+  ## requests then carry no name of the app's package, and what Chromium says of itself beside the name goes with it.
   webSetting(key, "ua", agent)
+
+proc webDefaultAgent*(): string =
+  ## (0.99.61) What the system's web engine calls itself -- "Mozilla/5.0 ... Chrome/143.0.7499.12 ..." --, no page
+  ## opened for it: Android's WebView, and WebKitGTK (its engine is started). "" where only a page can
+  ## tell (`webRun(key, "navigator.userAgent")`), or no engine is there.
+  if useSystemWebView: systemCall("web.agent", "") else: webNativeAgent()
 
 proc webDesktopMode*(key: string; on: bool) =
   ## (0.99.32) The page asks for sites as a computer does -- their whole page, not the phone's --
-  ## and lays it out at a computer's width (the page loaded again).
+  ## and lays it out at a computer's width (the page loaded again): a browser's "Desktop site", for who looks at the
+  ## page. Android's WebView says the name a Chromium browser has on Linux (0.99.61: no trace left of the app's web
+  ## view or its package) and GeckoView Firefox's; a computer's engine asks so already.
   webSetting(key, "desktop", if on: "1" else: "0")
 
 proc webForceDark*(key: string; on: bool) =
@@ -2954,7 +2976,9 @@ proc webCapabilities*(engineName = ""): set[WebCapability] =
       if x.e.find != nil: result.incl wcFind
       if x.e.rules != nil: result.incl {wcIntercept, wcRedirect}
       if x.e.inject != nil: result.incl wcInject
-      if x.e.setting != nil: result.incl {wcUserAgent, wcDesktopMode}
+      if x.e.setting != nil:
+        result.incl wcUserAgent
+        if not (defined(ios) and x.name == "system"): result.incl wcDesktopMode
       if x.e.frames != nil and x.e.frames(): result.incl wcInFrame
       return
 
@@ -3355,6 +3379,7 @@ proc emptied(wev: var WebEvent) =
   wev.downloads.setLen(0)
   wev.kept = 0
   wev.fullscreen = false
+  wev.hidden = false
   wev.ready = false
   wev.windows.setLen(0)
   wev.windowKeys.setLen(0)
@@ -3501,6 +3526,9 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
     w.progress = if mode != wmKit: 0 else: 100
     w.snapshot = nil
     w.permitSent = false
+    # (0.99.61, Rate Monitor's 42: a setting made before the first `webView` -- its name, a computer's pages --
+    # was kept and never sent)
+    for name, value in w.settings: w.sendSetting(key, name, value)
   if url != w.asked:
     w.asked = url
     w.cur = url
@@ -3523,6 +3551,7 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
     # only the part of it on screen; hidden under the app's menus and dialogs -- or, under the
     # app's drawing, shown with them over it
     let vis = intersect(page, clipRect())
+    let away = vis.w <= 0 or vis.h <= 0
     # (0.99.3: over the app's drawing on Android, laid under its picture all the same -- its place
     # left clear, what a menu or a dialog draws over it shown: it stays, never hidden for them)
     # (0.99.52: an engine's whose view the kit lays out -- GeckoView's -- the same, and with `under` nothing drawn
@@ -3540,7 +3569,11 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
       webPlaceholder(page, w)
       if inPic: overView(keptText(key, "web:" & key), vis)
       else: viewNode(keptText(key, "web:" & key), vis)
-    var covered = vis.w <= 0 or vis.h <= 0 or (not w.under and not w.framed and (ui.inertDepth > 0 or (not inPic and
+    # (0.99.61, Rate Monitor's 38: a page scrolled away with scripts run in it -- they waited until it was seen
+    # again. Shown beside the window while they are: the engine loads and runs it as any)
+    let apart = away and not laid and not w.framed and ui.inertDepth == 0 and
+                w.runAt > 0 and ui.now - w.runAt < 15_000
+    var covered = (away and not apart) or (not w.under and not w.framed and (ui.inertDepth > 0 or (not inPic and
                   ui.dialogTop != 0 and ui.curDialog != ui.dialogTop)))
     # (0.99.48: a menu, a drop-down over it left open in its view -- the page alive round it --, with
     # the room of its shadow; the picture of the page shows at its corners. A dialog: hidden, as before)
@@ -3574,6 +3607,7 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
         else:
           w.noCut = true
           covered = holes.len > 0
+    wev.hidden = away or covered
     if covered:
       w.wasCovered = true
       if w.shown:
@@ -3591,7 +3625,8 @@ proc webViewIn(w: WebState; wev: var WebEvent; url: string; height: int; key: st
       ui.redraw = true
     else:
       let sv = if w.under or inPic: onScreenRect(vis) else: vis
-      let dr = rect(sv.x * pxScale, sv.y * pxScale, sv.w * pxScale, sv.h * pxScale)
+      let dr = if apart: rect(-page.w * pxScale - 64, 0, max(1, page.w * pxScale), max(1, page.h * pxScale))
+               else: rect(sv.x * pxScale, sv.y * pxScale, sv.w * pxScale, sv.h * pxScale)
       let zoom = if w.zoom > 0: w.zoom else: 1.0
       # (the address the app asked: a page the engine went on to is not loaded
       #  again when the view only moves)

@@ -95,7 +95,7 @@ template asked(body: untyped) =
     when compileOption("threads"):
       if deviceModelRest.load > 0 and not sitting.exchange(true):
         if sitter.running: joinThread(sitter)      # (the last one, on its way out)
-        if not startThread(sitter, sit): sitting.store(false)      # (kept loaded until the next is asked)
+        if not startThread(sitter, sit, wait = false): sitting.store(false)      # (kept loaded until the next is asked)
 
 proc deviceModelsHeld*(): int =
   ## (0.99.52) How many models are kept loaded now: 0, 1 or 2 (the one that answers, the one of meanings).

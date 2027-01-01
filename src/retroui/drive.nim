@@ -42,6 +42,14 @@
 ##             text box's text, a slider's number, a list's item)
 ## key         `key`: "Enter", "F12", "ctrl+s", "shift+Tab", "alt+f"
 ## type        `text`, as typed on a keyboard (any language)
+## frames      `count` frames drawn anew with nothing changed (0.99.61; 60), then
+##             what they were: `frames`, `ms` one took in the mean, `most` the
+##             longest, `changed` how many showed something new, `allocs` what they
+##             asked of the memory at rest (a build with `-d:nimAllocStats`)
+## report      the frame report so far as `text` (`frameReportText`, with the app's
+##             notes); `file`: written there (0.99.61)
+## memory      the program's memory as `text` (`memoryReport`, `memoryFacts`);
+##             `file`: written there (0.99.61)
 ## wait        `frames` frames, or `ms` milliseconds, or until a control
 ##             (as `find`) is there -- `gone`: true, until it is not --
 ##             at most `timeout` ms (5000)
@@ -89,7 +97,7 @@
 ## the app's notes: a script with one counts the frames from its start), `memory:FILE` (0.99.18:
 ## the program's memory, `memoryReport` and `memoryFacts`), `nodialog` (0.99.23: fails when a
 ## dialog or a sheet is open -- an app at rest at its start shows none), `quit`; "\;" a semicolon
-## in a step. The first step waits for the window's first frame on the screen; RETRO_SNAPSHOT
+## in a step, "\ " a space at its end or its start, which are passed over else (0.99.61: `type:\ ` types one). The first step waits for the window's first frame on the screen; RETRO_SNAPSHOT
 ## with no steps is that frame. A self test of an app on a phone, in one line (0.99.9):
 ##
 ## .. code-block:: sh
@@ -298,6 +306,7 @@ when not defined(wasm):
       count: int                  # frames seen
       frames: int                 # frames asked for
       allocs: int                 # (0.99.16: what those frames allocated -- -d:nimAllocStats)
+      workMs, workMost: float     # (0.99.61: what they took of the processor)
       moved, movedAllocs: int     # (0.99.31: of them, those that changed the screen, and what they made)
       untilMs: int                # (ui.now) when it is given up, or done
       target: uint32              # the control acted on: its id
@@ -535,6 +544,11 @@ when not defined(wasm):
     if r.w <= 0 or r.h <= 0 or r.x + r.w div 2 < 0 or r.y + r.h div 2 < 0 or
        r.x + r.w div 2 >= ui.w or r.y + r.h div 2 >= ui.h:
       return "\"" & n.name & "\" is out of sight (at " & $r.x & "," & $r.y & ")"
+    let keys = keyboardRect()
+    if keys.h > 0 and r.y + r.h div 2 >= keys.y:
+      # (0.99.61: under the on-screen keyboard: its page scrolled to it, as a person does; a press there is the keyboard's)
+      if not req.flag("seen"): return "\0see"
+      return "\"" & n.name & "\" is under the on-screen keyboard (at " & $r.x & "," & $r.y & ")"
     ex = n.x + n.w div 2
     ey = n.y + n.h div 2
     ""
@@ -751,9 +765,24 @@ when not defined(wasm):
         for j in 0 ..< min(4, s.len): e.text[j] = s[j]
         feedEvent e
       settle(req, 0)
-    of "wait":
-      if req.has("frames"):
-        pending = Pending(what: wFrames, req: req, frames: max(1, req.num("frames")))
+    of "report", "memory":
+      # (0.99.61, from Daftar: what a script writes to a file, asked over the port too)
+      let text = if cmd == "report": frameReportText()
+                 elif memoryReportHook != nil: memoryReportHook()
+                 else: ""
+      if cmd == "memory" and memoryReportHook == nil:
+        fail(req, "retroui/memwatch is not in this program")
+        return
+      if req.has("file"):
+        try:
+          writeFile(req.str("file"), text)
+          answer(req, "\"ok\":true")
+        except IOError, OSError: fail(req, "could not write " & req.str("file"))
+      else: answer(req, "\"ok\":true,\"text\":" & jstr(text))
+    of "wait", "frames":
+      if cmd == "frames" or req.has("frames"):
+        pending = Pending(what: wFrames, req: req, frames: max(1, req.num((if cmd == "frames": "count" else: "frames"),
+                                                                          (if cmd == "frames": 60 else: 1))))
         # (0.99.17: the frames as the user has them -- the tree for screen readers not made unless
         # one is on, RETRO_ACCESS=1; the driver made it for itself each frame: an app's
         # allocations at rest counted with it were not the user's)
@@ -807,7 +836,8 @@ when not defined(wasm):
       nextFrame()
     else:
       fail(req, "no command \"" & cmd & "\" (tree, find, focused, nodialog, info, click, move, " &
-                "scroll, drag, press, focus, set, key, type, wait, quit, shot, tools, tool)")
+                "scroll, drag, press, focus, set, key, type, wait, frames, report, memory, quit, shot, " &
+                "tools, tool)")
 
   proc pendingDone(): bool =
     ## (the command waited for is done: answered)
@@ -861,11 +891,21 @@ when not defined(wasm):
         if frameChangedScreen: pending.movedAllocs += frameAllocs
         else: pending.allocs += frameAllocs
       if pending.count >= 2 and frameChangedScreen: inc pending.moved
+      if pending.count >= 2:
+        let took = frameWork()
+        pending.workMs += took
+        pending.workMost = max(pending.workMost, took)
       if pending.count <= p.frames:
         nextFrame()
         return false
       let done {.used.} = move(pending)
       accessKeep = true
+      if done.req.str("cmd") == "frames":
+        answer(done.req, "\"ok\":true,\"frames\":" & $done.frames & ",\"ms\":" &
+               formatFloat(done.workMs / float(max(1, done.frames)), ffDecimal, 3) & ",\"most\":" &
+               formatFloat(done.workMost, ffDecimal, 3) & ",\"changed\":" & $done.moved &
+               (if frameAllocs >= 0: ",\"allocs\":" & $done.allocs else: ""))
+        return true
       if frameAllocs >= 0:
         # (built with -d:nimAllocStats: said, for a test of frames at rest -- tools/restallocs.sh)
         # (0.99.31: `done`'s count -- `p`, copied as this call began, lacked the last frame's)
@@ -985,7 +1025,8 @@ when not defined(wasm):
   # ---- a script: RETRO_SCRIPT, RETRO_SNAPSHOT, RETRO_PLAY -----------------------------------------
 
   proc parseScript*(s: string; steps: var seq[string]): string =
-    ## (a script's steps, split at ";" -- "\;" a semicolon in a step --; "" or why it is not one)
+    ## (a script's steps, split at ";" -- "\;" a semicolon in a step, "\ " a space that stays --; "" or why it is not one)
+    const Kept = '\x01'
     var cur = ""
     var i = 0
     while i < s.len:
@@ -993,12 +1034,16 @@ when not defined(wasm):
         cur.add ';'
         i += 2
         continue
+      if s[i] == '\\' and i + 1 < s.len and s[i + 1] == ' ':
+        cur.add Kept                          # (0.99.61, from Daftar: a space that stays, at an end too)
+        i += 2
+        continue
       if s[i] == ';':
-        if cur.strip.len > 0: steps.add cur.strip
+        if cur.strip.len > 0: steps.add cur.strip.replace(Kept, ' ')
         cur = ""
       else: cur.add s[i]
       inc i
-    if cur.strip.len > 0: steps.add cur.strip
+    if cur.strip.len > 0: steps.add cur.strip.replace(Kept, ' ')
     for st in steps:
       let verb = st.split(':', 1)[0].strip.toLowerAscii
       if verb notin ["click", "dblclick", "rclick", "drag", "type", "key", "wait", "shot", "quit", "focus",

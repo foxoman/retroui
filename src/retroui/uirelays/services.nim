@@ -6,7 +6,7 @@
 
 import std/[os, strutils, times, exitprocs, monotimes]
 import drivers/winimport   # (Windows' functions in the import table: winapi)
-import target
+import target, exits
 
 type
   SystemRelays* = object
@@ -419,6 +419,13 @@ var systemRelays* = SystemRelays(
 
 proc dataDir*(app: string): string = systemRelays.dataDir(app)
   ## A folder only this app writes to, created on demand.
+
+proc ownDataDir*(): string =
+  ## (0.99.61) The folder of this program, with no name to give, before its window is open too: the app's one folder on a
+  ## phone and in a page; on a computer, where `dataDir("")` is the folder all apps have theirs in, the one named as the
+  ## program's file.
+  when androidApp or defined(ios) or defined(wasm) or defined(js): dataDir("")
+  else: dataDir(splitFile(getAppFilename()).name)
 
 when defined(posix) and not defined(wasm) and not defined(js) and not androidApp:
   from std/posix import Stat, lstat, getuid, mkdir, S_ISDIR, S_ISLNK, Mode   # (cacheFolder's)
