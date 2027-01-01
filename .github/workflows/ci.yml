@@ -17,10 +17,19 @@ jobs:
 
 
       - name: Setup Nim
+        id: devel
+        continue-on-error: true
         uses: alaviss/setup-nim@0.1.1
         with:
           version: devel
           path: 'nim'
+
+      # (devel's nightly build is not there while it is made anew: its latest release then)
+      - name: Setup Nim, the release
+        if: steps.devel.outcome == 'failure'
+        uses: jiro4989/setup-nim-action@v2
+        with:
+          nim-version: stable
 
       - name: Nim version
         run: nim --version
