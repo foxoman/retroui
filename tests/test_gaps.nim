@@ -54,7 +54,8 @@ block:
   # (the end's handle dragged on, past "three": the selection goes with it)
   let footY = box.y + (box.h + lineHeight()) div 2 + 4
   down(endX + 1, footY); run()
-  let farX = box.x + 4 + textWidth("one two three") + 1
+  # (0.99.62: to the word's end, not to the middle of the space after it: that is the next letter's half)
+  let farX = box.x + 4 + textWidth("one two three") - 1
   for k in 1 .. 6:
     move(endX + 1 + (farX - endX) * k div 6, footY); run()
   up(farX, footY); run(2)

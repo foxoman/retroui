@@ -3,7 +3,8 @@
 ## compressed object streams (when qpdf is there), damaged files.
 
 import std/[os, osproc, strutils, math]
-import retroui/[gfx, pdf, pdfread]
+import retroui/[gfx, pdf, pdfread, imaging]
+import faxfiles
 
 let dir = getTempDir() / "retro-pdfread-test"
 removeDir(dir)
@@ -82,4 +83,36 @@ for n in 0 ..< 60:
     let g = openPdf(s)
     for i in 0 ..< g.pageCount: discard g.renderPage(i, 20)
   except PdfError: discard
+# (0.99.62) a scanned page: its picture packed as a fax's lines, each way, against the same lines read from a TIFF
+block:
+  let want = pictureFromBytes(faxG4)
+  doAssert want != nil and want.w == 61 and want.h == 37
+  for (file, parms) in [(faxG4, "/K -1"), (faxG3, "/K 0"), (faxG3Two, "/K 4"), (faxG4, "/K -1 /Rows 37 /BlackIs1 true")]:
+    let ends = ord(file[4]) or (ord(file[5]) shl 8)
+    let lines = file[8 ..< ends]
+    let black1 = "BlackIs1" in parms
+    let draw = "q 61 0 0 37 0 0 cm /A Do Q"
+    let objs = [
+      "<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 61 37] /Contents 4 0 R /Resources << /XObject << /A 5 0 R >> >> >>",
+      "<< /Length " & $draw.len & " >>\nstream\n" & draw & "\nendstream",
+      "<< /Type /XObject /Subtype /Image /Width 61 /Height 37 /BitsPerComponent 1 /ColorSpace /DeviceGray " &
+        "/Filter /CCITTFaxDecode /DecodeParms << /Columns 61 " & parms & " >> /Length " & $lines.len & " >>\nstream\n" &
+        lines & "\nendstream"]
+    var s = "%PDF-1.4\n"
+    var at: seq[int]
+    for i, o in objs:
+      at.add s.len
+      s.add $(i + 1) & " 0 obj\n" & o & "\nendobj\n"
+    let x = s.len
+    s.add "xref\n0 " & $(objs.len + 1) & "\n0000000000 65535 f \n"
+    for a in at: s.add align($a, 10, '0') & " 00000 n \n"
+    s.add "trailer\n<< /Size " & $(objs.len + 1) & " /Root 1 0 R >>\nstartxref\n" & $x & "\n%%EOF"
+    let b = openPdf(s).renderPage(0, dpi = 72)
+    doAssert b.w == 61 and b.h == 37
+    var off = 0
+    for i in 0 ..< 61 * 37:
+      # (these TIFFs say a fax's black is white, as some scanners' do)
+      if ((b.px[i] and 0xFF) < 128) != (((want.px[i] and 0xFF) >= 128) xor black1): inc off
+    doAssert off == 0, parms & ": " & $off & " pixels not as they were scanned"
 echo "pdf reader tests passed"

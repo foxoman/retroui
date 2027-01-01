@@ -22,7 +22,9 @@
 
 import std/[os, strutils, times]
 import wholefile
-import jobs, notify
+import jobs, notify, workservice
+from core import tr
+from files import countText, sizeText
 import ./system as rsys   # (online, metered: the kit's system module, not Nim's)
 import uirelays/services
 
@@ -52,7 +54,11 @@ type
     file: string
     running: seq[(string, Job[string])]
     dirty: bool
-    shown: string               # (what the notification last said)
+    hold: proc (key, title, text: string; progress: float): bool {.nimcall.}   # (`keepRunning`'s: only an app
+    drop: proc (key: string) {.nimcall.}                                        # that calls it has the service)
+    held: bool                  # (the service has it)
+    shown: string               # (what the notification last said, and when)
+    shownAt: float
 
 proc save(d: Downloads) =
   var s = ""
@@ -136,6 +142,21 @@ proc remove*(d: Downloads; id: string; deleteFile = false) =
   d.items.delete(i)
   d.dirty = true
 
+proc holdIt(key, title, text: string; progress: float): bool {.nimcall.} = holdWork(key, title, text, progress)
+
+proc keepRunning*(d: Downloads; on = true) =
+  ## (0.99.62) The queue goes on with the app away: while anything in it is being fetched, an Android app is kept
+  ## by a foreground service of the "data sync" kind (`retroui/workservice`), the queue's progress its notification, and
+  ## `tick` is called once a second by the app's own frames, unseen. Elsewhere, and where Android does not let it begin, the
+  ## notification is as before. Call it once, after `openDownloads`; `on = false` ends it.
+  if on:
+    d.hold = holdIt
+    d.drop = dropWork
+  else:
+    if d.drop != nil: d.drop("downloads " & d.file)
+    d.hold = nil
+  d.shown = ""
+
 proc progressOf*(it: DownloadItem): float =
   ## How far it is, 0 .. 1 (by its size when known; 0 when not).
   if it.state == dsDone: return 1.0
@@ -206,18 +227,33 @@ proc tick*(d: Downloads) =
       d.running.add (it.id, download(it.url, it.dest, resume = true, size = it.size, timeoutSec = 0))
       d.dirty = true
   if d.dirty: d.save()
-  if d.showProgress:
+  if d.showProgress or d.hold != nil:
     var n = 0
     var sum = 0.0
+    var came = 0'i64
+    var known = true                    # (0.99.62: a size not known: how much came, not "0 %" to the end)
     for it in d.items:
       if it.state == dsRunning:
         inc n
         sum += it.progressOf
-    let say = if n == 0: "" else: $n & "\t" & $int(sum / float(n) * 100)
-    if say != d.shown:
+        came += downloadedSoFar(it.dest)
+        if it.size <= 0: known = false
+    let far = if known and n > 0: sum / float(n) else: -1.0
+    let words = if known: $int(far * 100) & " %" else: sizeText(came)
+    let say = if n == 0: "" else: $n & "\t" & words
+    let now = epochTime()
+    if say != d.shown and (known or n == 0 or now - d.shownAt >= 1 or now < d.shownAt or d.shown.len == 0):
       d.shown = say
-      if n == 0: clearNotification("retro-downloads")
+      d.shownAt = now
+      # (0.99.62: in the app's own language)
+      let title = tr("Downloading") & " " & countText(n, "file")
+      if n > 0 and d.hold != nil and
+         d.hold("downloads " & d.file, title, words, far):
+        d.held = true
+      elif n == 0 and d.held:
+        d.held = false
+        d.drop("downloads " & d.file)
+      elif not d.showProgress: discard
+      elif n == 0: clearNotification("retro-downloads")
       else:
-        notify(if n == 1: "Downloading 1 file" else: "Downloading " & $n & " files",
-               $int(sum / float(n) * 100) & " %", tag = "retro-downloads",
-               progress = sum / float(n), ongoing = true, silent = true)
+        notify(title, words, tag = "retro-downloads", progress = far, ongoing = true, silent = true)

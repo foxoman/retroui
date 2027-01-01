@@ -82,6 +82,9 @@ var
   chunkTo {.threadvar.}: ChunkProc     # (this thread's request is giving its body to it)
   chunkSent {.threadvar.}: bool        # (... and it went there as it came)
   chunkStop {.threadvar.}: bool        # (... and it said stop)
+  bodyMost {.threadvar.}: int64        # (this thread's request: no more of a body than this; 0 all of it)
+  bodyGot {.threadvar.}: int64         # (... how much came)
+  bodyOver {.threadvar.}: bool         # (... and it is more)
 
 proc lengthOf(r: HttpResponse): int64
 
@@ -107,6 +110,24 @@ proc lengthOf(r: HttpResponse): int64 =
   for (k, v) in r.headers:
     if k == "content-length": return (try: int64(parseBiggestInt(v)) except ValueError: -1'i64)
   -1
+
+proc takeBody(r: ptr HttpResponse; p: pointer; len: int): bool =
+  ## (a piece of an answer's body that came: to `chunkTo`, where there is one and the thing asked for came, else to the
+  ## answer's `body`; false: no more of it)
+  bodyGot += len
+  if bodyMost > 0 and (bodyGot > bodyMost or r[].lengthOf > bodyMost):
+    bodyOver = true
+    return false
+  if len <= 0: return true
+  if chunkTo != nil and r[].status in 200 .. 299: return toChunks(r, p, len)
+  let at = r[].body.len
+  r[].body.setLen(at + len)
+  copyMem(addr r[].body[at], p, len)
+  true
+
+proc inPieces(): bool {.inline.} =
+  ## (the body is wanted as it comes: for `onChunk`, or to stop it in time)
+  chunkTo != nil or bodyMost > 0
 
 proc ok*(r: HttpResponse): bool =
   ## The server answered with a success (200..299).
@@ -169,6 +190,10 @@ proc cleanUrl(url: string): string =
     else: result.add c
 
 proc failed(msg: string): HttpResponse = HttpResponse(status: 0, error: msg)
+
+proc answered(status: int; follow: bool): bool =
+  ## (that status is the answer's own, not a redirect's on the way to one)
+  status >= 200 and not (follow and status in [301, 302, 303, 307, 308])
 
 proc headerLines(r: var HttpResponse; text: string) =
   ## Adds the headers of `text` (lines of "Name: value") to `r.headers`; a
@@ -396,24 +421,33 @@ when defined(windows):
     defer:
       if held: f.close()
     var chunk = newString(65536)
+    var came = 0'i64
     while true:
       if not goOn(stop):
         result = HttpResponse(status: 0, error: stop.why); return
       var got = 0'u32
       if WinHttpReadData(req, addr chunk[0], uint32(chunk.len), addr got) == 0:
-        let e = GetLastError()
-        result = HttpResponse(status: 0, error: "the answer was cut off: " & winError(e)); return
-      if got == 0: break
+        let why = "the answer was cut off: " & winError(GetLastError())
+        # (0.99.62: given in pieces, its status stays -- what came was that answer's)
+        if chunkTo != nil: result.error = why
+        else: result = HttpResponse(status: 0, error: why)
+        return
+      if got == 0:
+        # (0.99.62: less than it said, and WinHTTP no word of it: cut off. It takes the length's header away with the
+        # encoding's where it unpacks the body itself)
+        if came < result.lengthOf and result.header("content-encoding").len == 0:
+          const why = "the answer was cut off: less came than it said"
+          if chunkTo != nil: result.error = why
+          else: result = HttpResponse(status: 0, error: why)
+          return
+        break
+      came += int64(got)
       if toFile:
         if f.writeBuffer(addr chunk[0], int(got)) != int(got):
           result = HttpResponse(status: 0, error: "the disk is full"); return
-      elif chunkTo != nil and result.status in 200 .. 299:
-        {.cast(gcsafe).}:
-          if not toChunks(addr result, addr chunk[0], int(got)): return
       else:
-        let at = result.body.len
-        result.body.setLen(at + int(got))
-        copyMem(addr result.body[at], addr chunk[0], int(got))
+        {.cast(gcsafe).}:
+          if not takeBody(addr result, addr chunk[0], int(got)): return
     if held:
       held = false
       try: closeFully(f)
@@ -439,7 +473,7 @@ when androidApp:
       except IOError as e: return failed(e.msg)
     var hs: seq[string]
     for (k, v) in headers: hs.add k & ": " & v.replace('\t', ' ')
-    let stream = chunkTo != nil
+    let stream = inPieces()
     let r = systemCall("net.request", [meth, url, hs.join("\r"), $(max(1, timeoutSec) * 1000),
                                        inPath, outPath, (if follow: "1" else: "0"),
                                        (if stream: "1" else: "0")].join("\t"))
@@ -475,9 +509,7 @@ when androidApp:
       except IOError as e:
         result.error = e.msg
         return
-      if result.status in 200 .. 299:
-        if not toChunks(addr result, addr piece[0], piece.len): return
-      else: result.body.add piece
+      if piece.len > 0 and not takeBody(addr result, addr piece[0], piece.len): return
 
 # ---- iOS: the system's NSURLSession ----------------------------------------------------------
 
@@ -618,7 +650,8 @@ when defined(ios):
       if dispatch_semaphore_wait(p.sem, until) != 0:
         # (its memory is left to the session, which may still come)
         objcSend(void, task, "cancel")
-        result = failed("no answer in " & $timeoutSec & " s")
+        if headed: result.error = "no answer in " & $timeoutSec & " s"
+        else: result = failed("no answer in " & $timeoutSec & " s")
         return
       if p.done: break
       autoreleasePool:
@@ -627,15 +660,9 @@ when defined(ios):
           result.readResponse(objcSend(ObjcId, task, "response"))
         let n = objcSend(int, p.data, "length")
         if n > 0 and not stopped:
-          let at = objcSend(pointer, p.data, "bytes")
-          if result.status in 200 .. 299:
-            if not toChunks(addr result, at, n):
-              stopped = true
-              objcSend(void, task, "cancel")
-          else:
-            let k = result.body.len
-            result.body.setLen(k + n)
-            copyMem(addr result.body[k], at, n)
+          if not takeBody(addr result, objcSend(pointer, p.data, "bytes"), n):
+            stopped = true
+            objcSend(void, task, "cancel")
         objc_release(p.data)
         p.data = nil
       discard dispatch_semaphore_signal(p.taken)
@@ -656,7 +683,7 @@ when defined(ios):
                   timeoutSec: int): HttpResponse =
     ## Through NSURLSession's shared session (its redirects followed; the
     ## system's TLS, proxies and cookies), the thread waiting for it.
-    if chunkTo != nil: return iosStream(meth, url, headers, body, timeoutSec)
+    if inPieces(): return iosStream(meth, url, headers, body, timeoutSec)
     result = HttpResponse()
     let pending = cast[ptr Pending](allocShared0(sizeof(Pending)))
     let blk = cast[ptr CompletionBlock](allocShared0(sizeof(CompletionBlock)))
@@ -731,7 +758,7 @@ when defined(wasm):
     result = HttpResponse()       # (a value at once: see tools/writecheck.py)
     var hs = ""
     for (k, v) in headers: hs.add k & ": " & v & "\r\n"
-    if chunkTo != nil and rwStreamOk() == 1:
+    if inPieces() and rwStreamOk() == 1:
       # (0.99.1: in a thread, the body as it comes -- the fetch worker fetches it, this takes its pieces)
       let h = rwStreamOpen(cstring(meth), cstring(url), cstring(hs),
                            if body.len > 0: unsafeAddr body[0] else: nil, cint(body.len),
@@ -762,10 +789,7 @@ when defined(wasm):
         if n < 0:
           result.error = spart(h, 3)
           return
-        if n > 0:
-          if result.status in 200 .. 299:
-            if not toChunks(addr result, addr buf[0], int(n)): return
-          else: result.body.add buf[0 ..< int(n)]
+        if n > 0 and not takeBody(addr result, addr buf[0], int(n)): return
     let h = rwHttp(cstring(meth), cstring(url), cstring(hs),
                    if body.len > 0: unsafeAddr body[0] else: nil, cint(body.len),
                    cint(max(1, timeoutSec) * 1000), cint(follow))
@@ -826,6 +850,11 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
     optPostFieldSizeLarge = 30120.cint
     infoResponseCode = 0x200002.cint
     poolSize = 16
+
+  type CurlAnswer = object
+    ## (what curl's calls write into: the answer, and its handle -- the status asked as the body begins)
+    r: ptr HttpResponse
+    h: pointer
 
   type CurlApi = object
     init: CurlInit
@@ -894,17 +923,16 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
     if not keep: curl.cleanup(h)
 
   proc onBody(p: ptr char; size, n: csize_t; user: pointer): csize_t {.cdecl, gcsafe.} =
-    let r = cast[ptr HttpResponse](user)
+    ## (0.99: given as it comes; 0 back stops curl)
+    let a = cast[ptr CurlAnswer](user)
     let len = int(size * n)
     if len > 0:
-      if chunkTo != nil:
-        # (0.99: given as it comes; 0 back stops curl)
-        {.cast(gcsafe).}:
-          if not toChunks(r, p, len): return 0
-        return csize_t(len)
-      let at = r[].body.len
-      r[].body.setLen(at + len)
-      copyMem(addr r[].body[at], p, len)
+      if a.r.status == 0:
+        var status: clong = 0
+        {.cast(gcsafe).}: discard curl.getinfo(a.h, infoResponseCode, addr status)
+        a.r.status = int(status)
+      {.cast(gcsafe).}:
+        if not takeBody(a.r, p, len): return 0
     csize_t(len)
 
   proc onRead(p: ptr char; size, n: csize_t; user: pointer): csize_t {.cdecl, gcsafe.} =
@@ -940,6 +968,7 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
     for (k, v) in headers: list = curl.append(list, cstring(k & ": " & v))
     list = curl.append(list, "Expect:")      # (no waiting for "100 Continue")
     let c = curl.setopt
+    var to = CurlAnswer(r: addr result, h: h)
     discard c(h, optUrl, cstring(url))
     discard c(h, optNoSignal, clong(1))
     discard c(h, optUserAgent, cstring(defaultAgent))
@@ -952,7 +981,7 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
     discard c(h, optErrorBuffer, addr errBuf[0])
     discard c(h, optHttpHeader, list)
     discard c(h, optWriteFunction, cast[pointer](WriteCallback(onBody)))
-    discard c(h, optWriteData, addr result)
+    discard c(h, optWriteData, addr to)
     discard c(h, optHeaderFunction, cast[pointer](WriteCallback(onHeader)))
     discard c(h, optHeaderData, addr result)
     let empty: cstring = ""
@@ -981,6 +1010,13 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
     # (0.99.18: what curl wrote through `result`'s address -- its headers -- let go first: Nim
     # takes `result = ...` for its first write and destroys nothing, LeakSanitizer's leak of a
     # stopped request's headers)
+    if code != 0 and chunkTo != nil and answered(int(status), follow):
+      # (0.99.62, from Ramsa TV: cut half way, as on Android -- what was given came of an answer with this status)
+      result.status = int(status)
+      result.error = if code == 28: "no answer from the server in " & $max(1, timeoutSec) & " s"
+                     elif errBuf[0] != '\0': $cast[cstring](addr errBuf[0])
+                     else: $curl.strerror(code)
+      return
     if code == 28:
       reset(result)
       result = failed("no answer from the server in " & $max(1, timeoutSec) & " s"); return
@@ -1044,7 +1080,8 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
         return failed("cannot write in " & getTempDir())
       var output = ""
       var exitCode = -1
-      let streamed = chunkTo != nil and meth != "HEAD"
+      var seen = 0                     # (its status as the body began: a curl stopped says none)
+      let streamed = inPieces() and meth != "HEAD"
       try:
         let p = startProcess(tool, args = args, options = {poStdErrToStdOut})
         if streamed:
@@ -1060,19 +1097,28 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
             if not opened: opened = open(f, base & ".body")
             if not opened: return true
             if r.headers.len == 0:
-              try: r.headerLines(readFile(base & ".head")) except IOError: discard
+              try:
+                let head = readFile(base & ".head")
+                r.headerLines(head)
+                for line in head.splitLines:           # ("HTTP/1.1 200 OK": the last one's)
+                  let at = line.splitWhitespace
+                  if line.startsWith("HTTP/") and at.len > 1:
+                    r.status = try: parseInt(at[1]) except ValueError: 0
+              except IOError: discard
             while true:
               f.setFilePos(sent)               # (the end met before: read on from there)
               let n = f.readBuffer(addr buf[0], buf.len)
               if n <= 0: return true
               sent += n
-              if not toChunks(addr r, addr buf[0], n): return false
+              if not takeBody(addr r, addr buf[0], n): return false
           var going = true
           while going and p.running:
             going = pump()
             if going: sleep(10)
           if going: going = pump()
           if opened: f.close()
+          result.body = move r.body
+          seen = r.status
           if not going: p.kill()
         output = p.outputStream.readAll()
         exitCode = p.waitForExit()
@@ -1080,7 +1126,13 @@ when not defined(windows) and not defined(ios) and not defined(wasm):
       except OSError, IOError:
         return failed("the curl command did not run: " & getCurrentExceptionMsg())
       let lines = output.strip.splitLines
-      let status = if lines.len > 0: (try: parseInt(lines[^1].strip) except ValueError: 0) else: 0
+      let status = if lines.len > 0: (try: parseInt(lines[^1].strip) except ValueError: seen) else: seen
+      if exitCode != 0 and chunkTo != nil and answered(status, follow):
+        result.status = status
+        try: result.headerLines(readFile(base & ".head")) except IOError: discard
+        result.error = if exitCode == 28: "no answer from the server in " & $max(1, timeoutSec) & " s"
+                       else: "the answer was cut off (curl " & $exitCode & ")"
+        return
       if exitCode == 28: return failed("no answer from the server in " & $max(1, timeoutSec) & " s")
       if exitCode != 0:
         var msg = (if lines.len > 1: lines[0 .. ^2].join(" ").strip else: "")
@@ -1167,7 +1219,7 @@ proc plainRequest(meth, url: string; headers: openArray[(string, string)];
 
 proc httpRequest*(meth, url: string; headers: openArray[(string, string)] = [];
                   body = ""; timeoutSec = 60; followRedirects = true;
-                  onChunk: ChunkProc = nil): HttpResponse {.gcsafe.} =
+                  onChunk: ChunkProc = nil; maxBytes = 0'i64): HttpResponse {.gcsafe.} =
   ## Sends a `meth` request ("GET", "POST", "PATCH"...) for `url` with
   ## `headers` and `body` (any bytes) and waits for the answer. `status` is
   ## 0 when none came (no network, no such server, `timeoutSec` passed with
@@ -1181,22 +1233,40 @@ proc httpRequest*(meth, url: string; headers: openArray[(string, string)] = [];
   ## `onChunk` (0.99): the body given to it as it comes, a piece at a time -- a playlist of
   ## 50 MB read as it arrives, never all of it in memory -- with its whole size when the server
   ## said it (-1 else); `body` stays empty. False from it stops the request there (`error`
-  ## "stopped"). The answer's status says, at its end, whether what came was the thing asked
-  ## for (a 404's page comes the same way). libcurl and WinHTTP give it as it comes; Android's,
-  ## iOS's and a web page's HTTP give the body whole first, then it to `onChunk` in one piece.
-  if onChunk == nil: return plainRequest(meth, url, headers, body, timeoutSec, followRedirects)
+  ## "stopped"). The answer's status says, at its end, whether what came was the thing asked for
+  ## (a 404's page comes the same way, in one piece). A web page's window (not a thread of it)
+  ## gives every body whole, in one piece.
+  ##
+  ## **Look at `error` beside a 200.** With `onChunk` the pieces were given before the end was
+  ## seen: a connection that drops half way leaves the answer's `status` and headers as they came,
+  ## and says why in `error` -- `r.ok and r.error.len == 0` is a whole answer (0.99.62: the same on every
+  ## system). Without `onChunk` an answer that did not come whole is none: `status` 0.
+  ##
+  ## `maxBytes` (0.99.62): a body of more stops there, `error` "more than ... bytes" -- for an
+  ## address that may be a stream that never ends, where a list was asked for. Its `Content-Length`
+  ## alone is enough to stop it. Without `onChunk` the `status` is 0 then and nothing is kept.
+  if onChunk == nil and maxBytes <= 0: return plainRequest(meth, url, headers, body, timeoutSec, followRedirects)
+  result = HttpResponse()         # (a value at once: see tools/writecheck.py)
+  let was = (chunkTo, chunkSent, chunkStop, bodyMost, bodyGot, bodyOver)   # (a request made in an `onChunk`)
   chunkTo = onChunk
   chunkSent = false
   chunkStop = false
-  result = plainRequest(meth, url, headers, body, timeoutSec, followRedirects)
-  chunkTo = nil
-  if chunkStop:
-    result.error = "stopped"
-  elif not chunkSent and result.body.len > 0:
-    # (an HTTP that gives the body whole: in one piece)
-    let all = move result.body
-    if not onChunk(all, int64(all.len)): result.error = "stopped"
-  result.body = ""
+  bodyMost = max(0, maxBytes)
+  bodyGot = 0
+  bodyOver = false
+  try:
+    result = plainRequest(meth, url, headers, body, timeoutSec, followRedirects)
+    if maxBytes > 0 and result.body.len > maxBytes: bodyOver = true       # (one that came whole)
+    if bodyOver: result.error = "more than " & $maxBytes & " bytes"
+    elif chunkStop: result.error = "stopped"
+    elif onChunk != nil and not chunkSent and result.body.len > 0:
+      # (an HTTP that gives the body whole: in one piece)
+      let all = move result.body
+      if not onChunk(all, int64(all.len)): result.error = "stopped"
+    if onChunk != nil: result.body = ""
+    elif result.error.len > 0: result = failed(result.error)
+  finally:
+    (chunkTo, chunkSent, chunkStop, bodyMost, bodyGot, bodyOver) = was
 
 proc httpUpload*(meth, url, path: string; headers: openArray[(string, string)] = [];
                  timeoutSec = 60; onSent: SentProc = nil; followRedirects = true): HttpResponse {.gcsafe.} =

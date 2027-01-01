@@ -158,7 +158,19 @@ app "Notes", 420, 300:
   `m3uEntries` and `xmltvProgrammes` read a playlist or a TV guide of 50 MB
   as it arrives. `openDownloads` keeps a queue that goes on where it
   stopped after the app is closed -- two at a time, on Wi-Fi only when
-  asked, its progress in a notification.
+  asked, its progress in a notification. `maxBytes` ends a body that is
+  longer than a list can be, and with `onChunk` a 200 may come with an
+  `error`: the connection dropped half way.
+- **Work that goes on with the app away** (`retroui/workservice`,
+  0.99.62): Android ends an app nobody looks at, and its downloads with
+  it. `dl.keepRunning()` after `openDownloads` keeps the app for as long
+  as anything in the queue is being fetched, `job.keepRunning("Recording",
+  file)` until a `recordStream` or another job ends, `holdWork(key, title,
+  text, progress)` and `dropWork(key)` for anything else. The notification
+  is the work's own progress; several works share one. It begins while the
+  app is on the screen, and Android 15 gives it six hours a day. Google
+  Play asks in its console what a data sync service is for: say what the
+  app fetches, and that the user started it.
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes

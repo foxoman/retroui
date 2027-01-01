@@ -180,7 +180,7 @@ public class RetroMedia {
   static void anyPlaying(Activity a) {
     boolean on = false;
     for (Audio x : audios.values()) if (x.playing) on = true;
-    if (on) RetroPlayback.start(a); else RetroPlayback.stop(a);
+    RetroPlayback.hold(a, "sound", on);
   }
 
   static void applyRate(Audio x) {
@@ -1230,7 +1230,14 @@ public class RetroMedia {
       if (t.hb) return texTake(t);
       if (!t.fresh || t.st == null) return "0\t" + t.w + "\t" + t.h;
       t.fresh = false;
-      t.st.updateTexImage();
+      try {
+        t.st.updateTexImage();
+      } catch (RuntimeException e) {
+        // (no context here now -- the app's window is gone for a while: the picture is still to be
+        // taken, and no other is told of while this one waits)
+        t.fresh = true;
+        return "0\t" + t.w + "\t" + t.h;
+      }
       float[] m = new float[16];
       t.st.getTransformMatrix(m);
       StringBuilder b = new StringBuilder("1\t" + t.w + "\t" + t.h + "\t");

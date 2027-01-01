@@ -3377,6 +3377,14 @@ proc checkInk(enabled: bool): Color {.inline.} =
   ## (a check box's or a radio button's label: `checkStyle`'s ink when it is on)
   if checkStyle.styleOn: styledInk(checkStyle, enabled = enabled) else: bareInk(Color(), enabled)
 
+proc markFace(b: Rect; radius: float) =
+  ## The highlight a tick or a dot is on. (0.99.62: in Gloss with a shade of its own -- a button's shine, white at its top,
+  ## took a mark of 13 pixels away with it.)
+  if glossLook() and not onDark():
+    roundRect(b, radius, mixColor(glossTone(1.0, 0.86), black, 0.3))
+    glossBlue(inset(b, 1), max(1.0, radius - 1))
+  else: glassAccent(b, radius)
+
 proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false; mark = -1.0) =
   ## The square of a check box (pixel exact at 100%, drawn smooth when
   ## scaled). (Glass: rounded; ticked, the highlight with a white check mark.) `hot`: under
@@ -3398,20 +3406,20 @@ proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false
       if flatLook(): roundFrame(b, rad, flatRingW(), flatRing(enabled, hot or down))
       else:
         glassWell(b, rad, th.field)
-        if not glossLook(): roundFrame(b, rad, float(max(1, dp(1))) * 0.75, mixColor(th.field, th.text, 0.42))
+        if not glossLook() or onDark(): roundFrame(b, rad, float(max(1, dp(1))) * 0.75, mixColor(th.field, th.text, 0.42))
       let k = int(float(b.w) * (1 - amt) * 0.3)
-      glassAccent(inset(b, k), max(1.0, rad - float(k) / 2))
+      markFace(inset(b, k), max(1.0, rad - float(k) / 2))
       unmirrored(b): tickLines(b, clamp((amt - 0.3) / 0.7, 0.0, 1.0), accentInk())
       return
     if mixed:
-      if enabled: glassAccent(b, rad) else: glassWell(b, rad, th.field)
+      if enabled: markFace(b, rad) else: glassWell(b, rad, th.field)
       let t = max(1.6, float(b.w) / 7)
       let y = float(b.y) + float(b.h) / 2
       thickLine(float(b.x) + float(b.w) * 0.26, y, float(b.x) + float(b.w) * 0.74, y, t,
                 if enabled: accentInk() else: th.gray)
       return
     if checked and enabled:
-      glassAccent(b, rad)
+      markFace(b, rad)
       if hot and not down: roundRect(b, rad, withAlpha(white, 46))
       unmirrored(b): tickLines(b, 1.0, accentInk())
     elif flatLook():
@@ -3423,7 +3431,7 @@ proc checkbox*(b: Rect; checked, down, enabled: bool; hot = false; mixed = false
                         else: th.field)
       # (Glass, 0.93: its edge a line that shows -- 3 to 1 on its window -- where a field's is
       # a shadow: a small control needs it to be seen)
-      if not glossLook():
+      if not glossLook() or onDark():
         roundFrame(b, rad, float(max(1, dp(1))) * 0.75, mixColor(th.field, th.text, if enabled: 0.42 else: 0.2))
     if checked and not enabled:
       let (x0, y0) = (float(b.x), float(b.y))
@@ -3478,14 +3486,14 @@ proc radioDisc*(x, y, d: int; selected, down, enabled: bool; hot = false; mark =
         ring(float(x) + d / 2, float(y) + d / 2, float(d) / 2 - flatRingW() / 2, flatRingW(), flatRing(enabled, hot or down))
       else:
         glassWell(r, float(d) / 2, th.field)
-        if not glossLook(): roundFrame(r, float(d) / 2, float(max(1, dp(1))) * 0.75, mixColor(th.field, th.text, 0.42))
+        if not glossLook() or onDark(): roundFrame(r, float(d) / 2, float(max(1, dp(1))) * 0.75, mixColor(th.field, th.text, 0.42))
       let k = int(float(d) * (1 - amt) * 0.35)
-      glassAccent(inset(r, k), float(d - 2 * k) / 2)
+      markFace(inset(r, k), float(d - 2 * k) / 2)
       disc(float(x) + d / 2, float(y) + d / 2, amt * (if flatLook(): max(1.5, float(d) * 0.26) else: max(1.5, d / 6)),
            accentInk())
       return
     if selected and enabled:
-      glassAccent(r, float(d) / 2)
+      markFace(r, float(d) / 2)
       if hot and not down: roundRect(r, float(d) / 2, withAlpha(white, 46))
       # (Harmony: a ring of the highlight round a white middle)
       disc(float(x) + d / 2, float(y) + d / 2, if flatLook(): max(1.5, float(d) * 0.26) else: max(1.5, d / 6),
@@ -3497,7 +3505,7 @@ proc radioDisc*(x, y, d: int; selected, down, enabled: bool; hot = false; mark =
       glassWell(r, float(d) / 2, if down: mixColor(th.field, th.select, 0.15)
                                  elif hot and enabled: mixColor(th.field, th.select, 0.08)
                                  else: th.field)
-      if not glossLook():
+      if not glossLook() or onDark():
         roundFrame(r, float(d) / 2, float(max(1, dp(1))) * 0.75, mixColor(th.field, th.text, if enabled: 0.42 else: 0.2))
       if selected: disc(float(x) + d / 2, float(y) + d / 2, max(1.5, d / 6), th.gray)
     return
@@ -3754,7 +3762,8 @@ proc labelText(s: string; bold: bool; color: Color; enabled, literal, marks: boo
   let room = cellRoom()
   let ts = textStyleNow()            # (the text's style now -- `withTextStyle` -- part of the key)
   let key = (hash(s) !& hashF(ts.size) !& hash(ts.mono) !& hash(ts.serif) !& hash(ts.read) !&
-             hash(ts.light) !& hash(ts.italic) !& hash(ts.bold) !& hash(FontH) !& hash(marks), room, bold, literal)
+             hash(ts.light) !& hash(ts.italic) !& hash(ts.bold) !& hash(ts.font) !& hash(FontH) !& hash(marks), room, bold,
+             literal)
   var e = labelMemo.lookup(key)
   if e == nil or e.s != s or e.stamp != wrapStamp() or e.lang != uiLanguage():
     e = labelMemo.slot(key)
@@ -4002,7 +4011,7 @@ proc wrapLines*(s: string; maxW: int; st: TextStyle): seq[string] =
   if f != styledFont:
     styledWraps.clear()
     styledFont = f
-  let key = (hash(s), maxW, hash((st.bold, st.italic, st.mono, st.rtl, st.size, st.serif, st.read, st.light)))
+  let key = (hash(s), maxW, hash((st.bold, st.italic, st.mono, st.rtl, st.size, st.serif, st.read, st.light, st.font)))
   let kept = styledWraps.lookup(key)
   if kept != nil and kept.s == s: return kept.lines
   inc wrapsDone
@@ -4047,7 +4056,7 @@ proc ellipsizeKept*(s: string; maxW: int; st = TextStyle()): ptr string =
   ## frame -- a row's title in a narrow column -- was cut again, a string each step of the
   ## search. It holds until the next text is cut.
   let key = (hash(s) !& hashF(st.size) !& hash(st.bold) !& hash(st.italic) !& hash(st.mono) !&
-             hash(st.serif) !& hash(st.read) !& hash(st.light) !& hash(FontH), maxW, wrapStamp())
+             hash(st.serif) !& hash(st.read) !& hash(st.light) !& hash(st.font) !& hash(FontH), maxW, wrapStamp())
   let kept = ellMemo.lookup(key)
   if kept != nil and kept.s == s: return addr kept.cut
   let e = ellMemo.slot(key)
@@ -4610,12 +4619,16 @@ template dressed(accent: bool; st: TextStyle; body: untyped) =
   # `buttonStyle` -- its own fill of what is chosen: the scheme's colors made anew did not reach it)
   accentMain = accent and (buttonBold() or glossOnyx() or buttonStyle.styleOn)
   if accent and not accentMain: ui.theme = accentTheme()
+  # (0.99.62: its picture in the ink of its words: a pixel icon's black and navy on the accent's navy were not seen)
+  let dressedLines = lineIcons()
+  if accent and not dressedLines: setLineIcons(true, if accentMain: accentInk() else: ui.theme.text)
   try:
     withTextStyle(st):
       body
   finally:
     ui.theme = dressedTheme
     accentMain = dressedMain
+    if accent and not dressedLines: setLineIcons(false, ui.theme.text)
 
 proc styledH(h, plain, uiFontH: int): int {.inline.} =
   ## (a control's height: `h`, else its usual one grown by the text's)
@@ -5461,17 +5474,34 @@ template shown(s: string; a, b: int; pass: bool): string =
   shownInto(shownBuf, s, a, b, pass)
   shownBuf
 
+proc partW(s: string; a, i: int): int
+
 proc indexAt(s: string; a, b, x: int; pass: bool): int =
   ## The character boundary in `s[a..<b]` nearest to `x` pixels.
-  var i = a
-  var px = 0
-  while i < b:
-    let j = runeAfter(s, i)
-    let cw = textWidth(shown(s, i, j, pass))
-    if x < px + cw div 2: return i
-    px += cw
-    i = j
-  b
+  # (0.99.62: by the width of the line up to a letter, as the caret is drawn. The letters' own widths, each in whole
+  # pixels, added up to more than the line's -- a click at the fiftieth letter put the caret some letters before the
+  # mouse -- and an Arabic letter alone is not as wide as in its word)
+  template upTo(i: int): int = (if pass: textWidth(shown(s, a, i, true)) else: partW(s, a, i))
+  var lo = a
+  var hi = b
+  var wl = 0
+  if x <= 0 or a >= b: return a
+  var wh = upTo(b)
+  while true:
+    let next = min(hi, if pass: runeAfter(s, lo) else: clusterAfter(s, lo))
+    if next >= hi: break
+    var m = lo + (hi - lo) div 2
+    while m > lo and (s[m].uint8 and 0xC0) == 0x80: dec m
+    if not pass and m > lo: m = clusterBefore(s, runeAfter(s, m))
+    if m <= lo: m = next
+    let w = upTo(m)
+    if w <= x:
+      lo = m
+      wl = w
+    else:
+      hi = m
+      wh = w
+  if x < wl + (wh - wl) div 2: lo else: hi
 
 type VLine = tuple[a, b: int; soft: bool]
   ## A line as shown in a multi-line text box: bytes `a ..< b` of the
@@ -5542,7 +5572,7 @@ proc visualLines(s: string; w: int): seq[VLine] =
 
 proc wrapLook(): Hash =
   ## (what the characters' widths depend on: the font, its size, the scale)
-  !$(hashF(textSize()) !& ord(uiFont()) !& pxScale !& ord(hdText()) !& FontH !& hash(fontsSerial()) !&
+  !$(hashF(textSize()) !& ord(uiFont()) !& pxScale !& ord(hdText()) !& FontH !& hash(fontsSerial()) !& int(textStyleNow().font) !&
      textWidth("Wide words wrap: 0123456789, mm ii"))
 
 proc wrappedLines*(s: string; maxW: int; st = TextStyle(); most = 0): seq[string] =
@@ -5824,6 +5854,20 @@ var
   editsDrawn: int                         # (0.99.38: text boxes drawn so far -- `entered` asks the last's)
   enterAt: tuple[n, frame: int]           # (... the one Enter was pressed in, and when)
 
+# (0.99.62) Where each text box drawn this frame has its letters: for `editLetterAt` and `editLetterPlace`.
+type EditPlace = object
+  id: Id
+  inner: Rect
+  tx, ty, sx, sy, wrapW: int
+  multi, pass: bool
+  st: TextStyle
+  fh, fa: int                             # (its lines' height and where they stand)
+
+var
+  editPlaces: seq[EditPlace]
+  editPlacesAt = -1
+  editShown: Id                           # (a selection chosen from outside: into view)
+
 proc entered*(): bool =
   ## (0.99.38) Enter was pressed this frame in the one-line text box drawn last -- `edit`,
   ## `searchBox`, a combo box's, a form's: its submit, asked right after it (Jamra's search read
@@ -5947,7 +5991,13 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   let visLines = max(1, (inner.h - 2) div FontH)
   let ty = if multi: inner.y + 1 else: inner.y + (inner.h - FontH) div 2
   var changed = false
-  var moved = false
+  var moved = editShown == id
+  if moved:
+    # (chosen from outside, `selectInEdit`: at whole letters)
+    editShown = Id(0)
+    for c in [addr st.caret, addr st.anchor]:
+      c[] = clamp(c[], 0, s.len)
+      while c[] > 0 and c[] < s.len and (s[c[]].uint8 and 0xC0) == 0x80: dec c[]
   # the lines as shown (wrapped, or one per line of the text)
   let wrapW = if multi and wrap and not pass: max(FontH, inner.w - 6) else: 0
   shownLines(editLines, id, s, wrapW, multi)
@@ -6520,6 +6570,11 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
       accessText(k, c, a, b)
   if focusedNow and keyboardSees and not pass: noteTextAround(s, st.caret, st.anchor)
   if focusedNow and not pass and not readOnly: noteWordAt(s, id, min(st.caret, st.anchor), max(st.caret, st.anchor))
+  if editPlacesAt != ui.frameNo:
+    editPlacesAt = ui.frameNo
+    editPlaces.setLen(0)
+  editPlaces.add EditPlace(id: id, inner: inner, tx: tx, ty: ty, sx: st.scrollX, sy: (if multi: st.scrollY else: 0),
+                           wrapW: wrapW, multi: multi, pass: pass, st: textStyleNow(), fh: FontH, fa: FontAscent)
   st.held = if ui.focus == id: heldOf(s) else: 0
   swap(state(id), st)
   if barW > 0:
@@ -6537,6 +6592,68 @@ proc focusEdit*(id: Id; caretAtEnd = true) =
   st.aux = 1                    # (focused already: not "just focused", nothing selected)
   st.caret = if caretAtEnd: high(int32) else: 0
   st.anchor = st.caret
+
+# (0.99.62, from Qaws: a page's scripts ask a text box where its letters are, and choose words in it)
+
+template inPlaceOf(idAsked: Id; body: untyped) =
+  ## (`p`: where box `idAsked` -- Id(0): the one drawn last -- is, drawn this frame; `body` in its text's style)
+  if editPlacesAt == ui.frameNo:
+    for k in countdown(editPlaces.high, 0):
+      if idAsked != Id(0) and editPlaces[k].id != idAsked: continue
+      let p {.inject.} = editPlaces[k]
+      let h0 = FontH
+      let a0 = FontAscent
+      let st0 = textStyleNow()
+      setTextStyleNow(p.st, p.fh, p.fa)
+      body
+      setTextStyleNow(st0, h0, a0)
+      break
+
+proc editLetterAt*(s: string; x, y: int; id = Id(0)): int =
+  ## (0.99.62) The place in `s`, in bytes, of the letter boundary nearest to the point `x`, `y` in the text box that shows
+  ## it -- `edit`, `editArea`, `editAt` --, drawn this frame: `id`'s, or the one drawn last. A point outside the box: the
+  ## nearest one in it (ask `mouseIn(ui.lastRect)` first when that matters). -1: no such box.
+  result = -1
+  inPlaceOf(id):
+    shownLines(editLines, p.id, s, p.wrapW, p.multi)
+    let ln = if p.multi: clamp((p.sy + y - p.ty) div FontH, 0, editLines.high) else: 0
+    let g = lineGeo(s, editLines[ln].a, editLines[ln].b, p.pass, p.tx, p.inner.w - 6)
+    result = hitOf(s, editLines, ln, x - (g.left - p.sx), p.pass, g)
+
+proc editLetterPlace*(s: string; at: int; id = Id(0)): Rect =
+  ## (0.99.62) Where the caret stands before the letter at byte `at` of `s`, in the text box that shows it
+  ## (`editLetterAt`): as tall as a line, one pixel wide, in the window's pixels -- outside the box when it is scrolled out
+  ## of sight. Empty: no such box.
+  inPlaceOf(id):
+    shownLines(editLines, p.id, s, p.wrapW, p.multi)
+    let i = clamp(at, 0, s.len)
+    let ln = if p.multi: lineOf(editLines, i) else: 0
+    let a = editLines[ln].a
+    let g = lineGeo(s, a, editLines[ln].b, p.pass, p.tx, p.inner.w - 6)
+    result = rect(g.left - p.sx + vxOf(s, a, i, p.pass, g), (if p.multi: p.ty + ln * FontH - p.sy else: p.ty), 1, FontH)
+
+proc editSelection*(id: Id): tuple[anchor, caret: int] =
+  ## (0.99.62) What is chosen in the text box `id` (its `ui.lastId`), in bytes of its text: from where it began to the
+  ## caret -- the two the same: nothing, the caret alone.
+  let st = addr state(id)
+  (int(st.anchor), int(st.caret))
+
+proc selectInEdit*(id: Id; anchor, caret: int; focus = true) =
+  ## (0.99.62) Chooses from outside what is selected in the text box `id`: from byte `anchor` of its text to `caret`, where
+  ## the caret is then (the same twice: the caret alone); past its end is its end. The box scrolls to the caret, and with
+  ## `focus` has the keys: a selection shows in the box that has them.
+  let st = addr state(id)
+  if focus:
+    ui.focus = id
+    st.aux = 1                    # (focused already: not "just focused", all selected)
+  if ui.focus == id and ui.composing.len > 0: keyboardForget()
+  st.anchor = max(0, anchor)
+  st.caret = max(0, caret)
+  st.held = 0                     # (its text set in the same frame: the caret stays as asked)
+  if fingerSel == id: fingerSel = Id(0)
+  editShown = id
+  caretT = ui.now
+  ui.redraw = true
 
 proc edit*(s: var string; w = 0; password = false;
            enabled = true; readOnly = false; invalid = false;
@@ -6577,16 +6694,20 @@ proc edit*(s: var string; w = 0; password = false;
       popClip()
 
 proc editArea*(s: var string; lines = 6; w = 0;
-               enabled = true; wrap = true; readOnly = false; spell = false): bool {.discardable.} =
+               enabled = true; wrap = true; readOnly = false; spell = false; h = 0;
+               style = TextStyle()): bool {.discardable.} =
   ## A multi-line text box with a scroll bar. `lines` < 0 fills the
-  ## height left in the window. Long lines wrap at the words (`wrap`
+  ## height left in the window; `h` (0.99.62): its height in pixels, `lines` not asked. Long lines wrap at the words (`wrap`
   ## false: they scroll sideways). `readOnly`: the text can be selected,
   ## copied and scrolled through, not changed (a log, a message's source). `spell` (0.99.48): the
   ## misspelled words underlined in red, a right click on one offers its corrections, Ignore All and
-  ## Add to Dictionary (`import retroui/spell`; for every such box: `setSpellBoxes()`).
-  let h = if lines < 0: fillH() else: lines * FontH + 6
-  let r = place(if w > 0: w else: 0, h, fill = w <= 0)
-  editAt(idOf(s, "area"), s, r, true, false, enabled, wrap = wrap, readOnly = readOnly, spell = spell)
+  ## Add to Dictionary (`import retroui/spell`; for every such box: `setSpellBoxes()`). `style` (0.99.62): its
+  ## text's -- larger, serif, a font of the app's own (`style(font = appFont(...))`). `editLetterAt`: the letter
+  ## under a point of it; `selectInEdit`: words chosen in it by the program.
+  withTextStyle(style):
+    let tall = if h > 0: h elif lines < 0: fillH() else: lines * FontH + 6
+    let r = place(if w > 0: w else: 0, tall, fill = w <= 0)
+    result = editAt(idOf(s, "area"), s, r, true, false, enabled, wrap = wrap, readOnly = readOnly, spell = spell)
 
 # ---- lists ------------------------------------------------------------------
 
@@ -9097,7 +9218,7 @@ proc pullStep(id: Id; inner: Rect; y: var int; maxY: int) =
   let feel = scrollFeel.overscroll
   let refreshTop = ps.wants and y <= 0
   let pulling = finger() and ui.mouseDown and ui.panAlong == 2 and not ui.dragsActive and
-                inner.contains(ui.panFrom) and (ui.panOwner == 0 or ui.panOwner == uint32(id))
+                freeAt(inner, ui.panFrom) and (ui.panOwner == 0 or ui.panOwner == uint32(id))
   let mine = pulling and (feel != osNone or refreshTop)
   when not defined(release):
     if pulling and feel != osBounce and not feelSaid and (y <= 0 or y >= maxY):
@@ -11925,6 +12046,9 @@ proc beginDialog*(open: var bool; title: string; width: int): bool =
     # (Harmony: a card of the field's color, round, a hairline round it -- no shadow --, its
     # title at its left on the card itself, a plain X)
     let rad = float(dp(20))
+    # (0.99.62: the page dimmed behind the one in front, as HarmonyOS's and the web's: a card with no shadow on a page of
+    # its own color did not stand over it)
+    if active: fill(rect(ui.winX, ui.winY, ui.w, room), color(0, 0, 0, if webLook(): 0x80'u8 elif onDark(): 0x66'u8 else: 0x33'u8))
     roundFrame(inset(r, -1), rad + 1, 1, lookHair())
     roundRect(r, rad, th.field)
   else:

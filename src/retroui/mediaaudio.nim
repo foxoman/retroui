@@ -284,6 +284,9 @@ var
 initLock(mixLock)
 initCond(mixCond)
 
+var streamMix*: proc (dst: ptr UncheckedArray[int16]; n: int) {.nimcall, gcsafe, raises: [].}
+  ## (0.99.62, `retroui/soundstream`'s on a web page: its samples added to what goes to the device)
+
 proc mixInto(dst: ptr UncheckedArray[int16]; n: int) {.gcsafe.} =
   ## Mixes `n` samples (n / 2 stereo frames) into `dst`, in pieces, without
   ## allocating (an audio thread of the system may call it).
@@ -347,6 +350,8 @@ proc mixInto(dst: ptr UncheckedArray[int16]; n: int) {.gcsafe.} =
         dst[done + i] = int16(clamp(x * 32767, -32768, 32767))
     done += frames * OutChannels
   for i in done ..< n: dst[i] = 0
+  {.cast(gcsafe).}:
+    if streamMix != nil: streamMix(dst, n)
 
 proc mixTo*(buf: var openArray[int16]) {.gcsafe.} =
   ## Mixes the next samples of every sound playing into `buf` (stereo,
@@ -634,6 +639,9 @@ proc startMixer() =
     else:
       mixerStarted = true
       deviceName = "none"
+
+proc startStreamMix*() = startMixer()
+  ## (`retroui/soundstream`'s, on a web page)
 
 proc mixSound*(s: Sound; volume = 1.0; loop = false; start = true): int {.gcsafe.} =
   ## Puts `s` in the mixer; its voice number (0 when `s` is empty). With

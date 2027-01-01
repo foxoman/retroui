@@ -30,7 +30,7 @@
 import std/atomics
 import threadstart
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
-import native, core, bgcheck
+import native, core, bgcheck, workservice
 when androidApp: import uirelays/services   # (`minimizeApp`)
 const threaded = compileOption("threads") and not defined(wasm)
 when threaded:
@@ -47,10 +47,6 @@ var
   ticks*: int                      ## (how many times the work ran: for the tests)
 when threaded:
   var tickThread: Thread[void]
-
-when androidApp:
-  proc serviceOnGlue(on: cint) {.importc: "uirelays_service_on", cdecl,
-                                 codegenDecl: "$1 $2$3 __attribute__((weak))".}
 
 proc androidStart(title, text, glyph, buttons: string): bool =
   ## (tools/android/RetroService.java, through retroui/native)
@@ -122,7 +118,7 @@ proc startService*(title, text: string; glyph = ""; buttons: openArray[string] =
     result = androidStart(title, text, glyph, b)
     if result:
       on.store(true)
-      if cast[pointer](serviceOnGlue) != nil: serviceOnGlue(1)
+      stayAlive(1, true)
       startTicks()
   else:
     discard (title, text, glyph, buttons.len)   # (an openArray in a tuple: Nim's C has no copy of it)
@@ -140,7 +136,7 @@ proc stopService*() =
   ## app again.
   if not on.exchange(false): return
   when androidApp:
-    if cast[pointer](serviceOnGlue) != nil: serviceOnGlue(0)
+    stayAlive(1, false)
     discard androidStop()
 
 # (the service started again by the system -- the app's process ended and made anew for it --: its
@@ -149,8 +145,7 @@ headlessHooks.add proc (what, arg: string): bool {.nimcall, gcsafe.} =
   if what != "service": return false
   {.cast(gcsafe).}:
     on.store(true)
-    when androidApp:
-      if cast[pointer](serviceOnGlue) != nil: serviceOnGlue(1)
+    stayAlive(1, true)
     startTicks()
   true
 

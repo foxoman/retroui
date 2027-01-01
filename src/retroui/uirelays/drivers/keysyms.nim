@@ -40,6 +40,19 @@ const
   XK_KP_0 = 0xffb0'u
   XK_KP_9 = 0xffb9'u
 
+proc modOfSym*(ks: uint): ModKey =
+  ## (0.99.62) The modifier's own key that keysym `ks` is (modNone: none).
+  case ks
+  of 0xffe1: modShift
+  of 0xffe2: modShiftRight
+  of 0xffe3: modCtrl
+  of 0xffe4: modCtrlRight
+  of 0xffe7, 0xffe9: modAlt
+  of 0xffe8, 0xffea, 0xfe03: modAltRight      # (Meta_R, Alt_R, ISO_Level3_Shift: AltGr)
+  of 0xffeb: modGui
+  of 0xffec: modGuiRight
+  else: modNone
+
 proc keyOfSym*(ks: uint): KeyCode =
   ## The key of keysym `ks` (KeyNone: none of ours).
   if ks >= XK_a and ks <= XK_z:

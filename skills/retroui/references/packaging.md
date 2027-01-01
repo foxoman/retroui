@@ -1,9 +1,18 @@
 # Build and package
 
-(Retro Nim UI 0.99.61 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.62 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
+
+## New in 0.99.62
+
+- **Linux: `retrokit linux app.nim --appimage --name:"Notes" --version:1.2 --icon:notes.png`** builds the app and packs it: .deb, .rpm, .tar.gz with
+  install.sh, PKGBUILD, AppImage. It is built by zig's clang (`pip install ziglang`) for glibc 2.31 and every x86-64 processor; `--arch:aarch64` for ARM64 from any
+  machine; `-d:`, `--path:`, `--mm:`, `--opt:` go to Nim. In CI on `ubuntu-latest` (26.04) always so: a plain `nim c` there makes a program that
+  stops on processors before 2013 (x86-64-v3) and under any older glibc, and nothing fails in the run.
+- Given a program, `retrokit linux` reads what it asks for and warns (in GitHub Actions on the run's page). `elfNeeds(data)`, `hardToRun(needs)`
+  (`retroui/elfneeds`) say it to a script of your own. The .deb depends on that glibc.
 
 ## New in 0.99.59
 

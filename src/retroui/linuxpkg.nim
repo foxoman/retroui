@@ -14,7 +14,7 @@
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, times]
-import codec, sha2, opentypes
+import codec, sha2, opentypes, elfneeds
 
 type
   LinuxApp* = object
@@ -29,7 +29,7 @@ type
     url*: string            ## its home page (optional)
     categories*: string     ## the menu's: "Utility;"
     depends*: seq[string]   ## Debian packages it needs ("libwebkit2gtk-4.1-0")
-    arch*: string           ## "x86_64" or "aarch64" ("": this machine's)
+    arch*: string           ## "x86_64" or "aarch64" ("": the program's own)
     program*: string        ## the program's file (or an AppImage)
     icon*: string           ## a PNG, 256 pixels square at best ("": none)
     opens*: seq[OpenKind]   ## (0.99.59) the kinds of file it opens (`openKinds`)
@@ -39,9 +39,10 @@ type
     ## (a file of a package: where it goes, without the first "/")
 
 proc archOf(a: LinuxApp): string =
-  if a.arch.len > 0: a.arch
-  elif hostCPU == "arm64": "aarch64"
-  else: "x86_64"
+  if a.arch.len > 0: return a.arch
+  # (0.99.62: the program's -- it was this machine's, and an ARM program packed on a PC said it was the PC's)
+  result = try: elfNeeds(readFile(a.program)).arch except IOError: ""
+  if result.len == 0: result = if hostCPU == "arm64": "aarch64" else: "x86_64"
 
 proc debArch(a: LinuxApp): string =
   case a.archOf
@@ -174,7 +175,12 @@ proc debOf*(a: LinuxApp; mtime = getTime().toUnix): string =
   var control = "Package: " & a.id & "\nVersion: " & a.version & "\nArchitecture: " & a.debArch &
     "\nMaintainer: " & (if a.maintainer.len > 0: a.maintainer else: a.name & " <nobody@localhost>") &
     "\nInstalled-Size: " & $((size + 1023) div 1024) & "\nSection: misc\nPriority: optional\n"
-  if a.depends.len > 0: control.add "Depends: " & a.depends.join(", ") & "\n"
+  # (0.99.62: the glibc the program asks for said too -- an older system refuses the package, where the program it let in
+  # did not start)
+  var depends = a.depends
+  let glibc = elfNeeds(readFile(a.program)).glibc
+  if glibc.len > 0: depends.add "libc6 (>= " & glibc & ")"
+  if depends.len > 0: control.add "Depends: " & depends.join(", ") & "\n"
   if a.url.len > 0: control.add "Homepage: " & a.url & "\n"
   control.add "Description: " & a.summary & "\n"
   for line in a.description.splitLines:

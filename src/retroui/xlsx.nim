@@ -80,8 +80,13 @@ proc builtinDate(id: int): bool =
 proc serialToDate(v: float; date1904: bool): string =
   ## An Excel date serial as "yyyy-mm-dd" (and " hh:mm" with a time).
   if v.isNaN or v < 0 or v > 2_958_465: return ""
-  var days = int(floor(v))
-  let frac = v - float(days)
+  let secs = int(round(v * 86400))               # (rounded first: 23:59:59.9 is the next day's 00:00)
+  var days = secs div 86400
+  let left = secs mod 86400
+  if days == 0 and v < 1:
+    # (no day at all: a time of the day)
+    return align($(left div 3600), 2, '0') & ":" & align($(left div 60 mod 60), 2, '0') &
+      (if left mod 60 != 0: ":" & align($(left mod 60), 2, '0') else: "")
   # day 0 is 1899-12-30 in the 1900 system (Excel's leap day of 1900 is
   # behind that), 1904-01-01 in the 1904 one
   var z = days + (if date1904: 1462 else: 0) - 25569 + 719468   # days from 0000-03-01
@@ -95,9 +100,10 @@ proc serialToDate(v: float; date1904: bool): string =
   let m = if mp < 10: mp + 3 else: mp - 9
   if m <= 2: inc y
   result = align($y, 4, '0') & "-" & align($m, 2, '0') & "-" & align($d, 2, '0')
-  let mins = int(round(frac * 1440))
-  if mins > 0 and mins < 1440:
+  let mins = left div 60
+  if left > 0:
     result.add " " & align($(mins div 60), 2, '0') & ":" & align($(mins mod 60), 2, '0')
+    if left mod 60 != 0: result.add ":" & align($(left mod 60), 2, '0')
 
 proc cleanNumber(s: string): string =
   ## "350.00000000000006" -> "350", "0.1" stays; anything else as it is.

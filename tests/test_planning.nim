@@ -511,4 +511,33 @@ block org:
   key(KeyDown)
   run()
 
+block ganttMonths:
+  # (0.99.62: a month seen for two days alone had its whole name, and the next one's over it)
+  var clear, lines = 0
+  for start in 20 .. 31:
+    var tasks = @[GanttTask(name: "Opening", start: date(2030, 12, start), finish: date(2031, 2, 10))]
+    var sel = 0
+    var scale = gsDay
+    var r: Rect
+    view = proc () =
+      withId(start):
+        discard ganttView(tasks, sel, scale, height = 200, listW = 120)
+        r = ui.lastRect
+    run(3)
+    let lineH = FontH + dp(6)
+    let face = (uint32(ui.theme.face.r) shl 16) or (uint32(ui.theme.face.g) shl 8) or uint32(ui.theme.face.b)
+    let line = (uint32(ui.theme.shadow.r) shl 16) or (uint32(ui.theme.shadow.g) shl 8) or uint32(ui.theme.shadow.b)
+    for x in r.x + 124 ..< r.x + r.w - 4:
+      var whole = true
+      for y in r.y + 3 ..< r.y + lineH - 2:
+        if px(x, y) != line: whole = false
+      if not whole: continue
+      inc lines
+      var free = true
+      for y in r.y + 3 ..< r.y + lineH - 2:
+        if px(x - 1, y) != face or px(x - 2, y) != face: free = false
+      if free: inc clear
+  doAssert lines >= 12, "the months' lines are there: " & $lines
+  doAssert clear == lines, "no month's name runs over the next one's line: " & $clear & " of " & $lines
+
 echo "planning tests passed"

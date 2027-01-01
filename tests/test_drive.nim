@@ -3,7 +3,7 @@
 ## would, and each answer comes once the app has done it -- here the test is
 ## the app and the other end at once, its frames run while it waits.
 
-import std/[json, strutils]
+import std/[json, strutils, times]
 import retroui
 import retroui/driveclient
 import retroui/uirelays/[input, access]
@@ -61,6 +61,10 @@ block words:
   doAssert request(["report", "r.txt"]) == %*{"cmd": "report", "file": "r.txt"}
   doAssert request(["wait", "Saved", "--timeout=900"]) ==
            %*{"cmd": "wait", "name": "Saved", "timeout": 900}
+  doAssert request(["size", "892x412"]) == %*{"cmd": "size", "w": 892, "h": 412}
+  doAssert request(["size", "892", "412"]) == request(["size", "892x412"])
+  doAssert request(["lowmemory", "low"]) == %*{"cmd": "lowmemory", "level": "low"}
+  doAssert request(["background", "0.2"]) == %*{"cmd": "background", "secs": "0.2"}
   var k: KeyCode
   var m: set[Modifier]
   doAssert parseKey("ctrl+shift+s", k, m) and k == KeyS and m == {CtrlPressed, ShiftPressed}
@@ -149,6 +153,18 @@ block errors:
   doAssert not ask("key", "hyper+x")["ok"].getBool
   doAssert not askJson(%*{"cmd": "fly"})["ok"].getBool
   doAssert app.ask(%*{"cmd": "info", "id": "mine"}, idle = proc () = run())["id"].getStr == "mine"
+
+block whatAndroidDoes:
+  # (0.99.62: answered once the app has drawn again -- with the GPU there is none to lose here)
+  let t = epochTime()
+  var r = ask("background", "0.2")
+  doAssert r["ok"].getBool and epochTime() - t >= 0.2, $r
+  doAssert ask("lowmemory")["ok"].getBool and ask("lowmemory", "low")["ok"].getBool
+  doAssert "no level" in ask("lowmemory", "much")["error"].getStr
+  r = ask("gpulost")
+  doAssert r["ok"].getBool and not r["gpu"].getBool, $r
+  r = ask("size")
+  doAssert "W x H" in r["error"].getStr, $r
 
 block quitting:
   doAssert ask("quit")["ok"].getBool

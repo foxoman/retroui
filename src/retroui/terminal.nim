@@ -2291,6 +2291,9 @@ proc terminalView*(t: Terminal; w = 0; lines = 24; focusFirst = false; menu: pro
                  of KeyMinus: -1
                  of Key0: 0
                  else: 1)
+    if t.kbFlags != 0 and ui.typed.len > 0 and ui.key != KeyNone and not ui.keyUsed and
+       keyText(ui.key, false).len > 0 and t.kittyKeyBytes(ui.key, ui.mods).len > 0:
+      ui.typed = ""                      # (the key goes as an escape, below: its letter not sent too)
     if ui.typed.len > 0:
       # (what was typed before this frame's key: first)
       t.send(ui.typed)

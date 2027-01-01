@@ -72,6 +72,12 @@ These still build on 0.99, with a warning, and go in 1.0:
 | 0.99.61 | on a computer `keepState` and `openDownloads` keep in a folder of the app's own, `ownDataDir()`; before, in the one all apps have theirs in | nothing: what was kept is found |
 | 0.99.61 | after an exception nobody caught the state is kept and every exit proc runs | nothing |
 | 0.99.61 | a page with a name of its own (`webUserAgent`, `webDesktopMode`) no longer names the app's package to sites | nothing |
+| 0.99.62 | icons are lines of one color in Gloss, Harmony and Web, light, as they were in the dark and in Glass and Lumen; before, 3.1's sixteen colors | `setIconStyle(isPixel)` for those |
+| 0.99.62 | `toast`, `showSnackbar`, `breadcrumb` and the page behind a dialog are drawn as the newer looks have them; Classic's are as they were | drop a toast or a dimmed page of your own |
+| 0.99.62 | a pan or a pinch that begins on a card, a sheet or a dialog is not its map's too | drop what stopped the map |
+| 0.99.62 | what a key types comes in the key's own frame, not in the next | nothing |
+| 0.99.62 | `RETRO_SNAPSHOT` with no steps is a picture of the app at rest, not of its first frame | nothing |
+| 0.99.62 | `retrokit linux` takes the machine from the program, and its .deb asks for the program's glibc | build with `retrokit linux APP.nim` for older systems |
 
 ## If something does not build
 

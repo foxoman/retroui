@@ -16,9 +16,10 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[hashes, tables, strutils]
+import std/[hashes, tables, strutils, math]
 import gfx, glapi, core, gpubackend
 import uirelays/[services, target]
+when not androidApp: from imaging import thumbnail
 when androidApp:
   import frameprof
   proc urHardwareBuffer(name: cstring; nn: cint; arg: cstring; na: cint): pointer
@@ -526,6 +527,35 @@ proc videoTextureState*(key: string): tuple[playing, ended: bool; positionMs, du
   ## Where the video `key` of `drawVideoTexture` is (read every quarter of a second).
   let v = vids.getOrDefault(key)
   (v.playing, v.ended, v.pos, v.dur, v.error)
+
+proc videoPicture*(key: string; w = 0; h = 0): Bitmap =
+  ## (0.99.62) The picture the video `key` of `drawVideoTexture` or `videoSurface` shows now, as pixels: a frame to
+  ## save, a page's `drawImage` of a video, a still for a list. As big as the video, or as fits in `w` x `h` with its
+  ## shape kept (0: that way as it may be), never larger. On Android it is read back from the GPU, some milliseconds:
+  ## when it is wanted, not in every frame. nil while there is none yet, and for a film the system keeps to itself (DRM).
+  template fitted(vw, vh: int): (int, int) =
+    (block:
+      let k = min(1.0, min((if w > 0: w / max(1, vw) else: 1.0), (if h > 0: h / max(1, vh) else: 1.0)))
+      (max(1, int(round(float(vw) * k))), max(1, int(round(float(vh) * k)))))
+  template onGpu(name: string): untyped =
+    if name in vids and vids[name].w > 0 and vids[name].ver > 0:
+      let (tw, th) = fitted(vids[name].w, vids[name].h)
+      result = gpuImagePixels(keyOf(name), tw, th)
+  when androidApp: onGpu(key)
+  else:
+    let p = players.getOrDefault(key)
+    if p == nil: return nil
+    if p.frame != nil and p.frame.w > 0 and p.frame.h > 0:
+      let (tw, th) = fitted(p.frame.w, p.frame.h)
+      # (the player writes its next picture into the one it has: this is the caller's own)
+      if tw == p.frame.w and th == p.frame.h:
+        let own = newBitmap(tw, th)
+        own.px = p.frame.px
+        own.opaque = p.frame.opaque
+        own.changed()
+        return own
+      return thumbnail(p.frame, tw, th)
+    onGpu("dma:" & key)
 
 proc playVideoTexture*(key: string; play = true) =
   ## The video `key` played, or paused.

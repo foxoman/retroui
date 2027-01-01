@@ -308,7 +308,7 @@ proc kanbanBoard*(lanes: var seq[KanbanLane]; sel: var KanbanPos; height = -1;
   if canInput():
     var panLane = -1
     for i in 0 ..< n:
-      if listR(i).contains(ui.panFrom) or (ui.pressed and mouseIn(listR(i))): panLane = i
+      if freeAt(listR(i), ui.panFrom) or (ui.pressed and mouseIn(listR(i))): panLane = i
     if panLane >= 0:
       var ls = state(id + 100 + uint32(panLane))
       scrollPanXY(id + 100 + uint32(panLane), ls.scrollY, laneHi(panLane), boardId, sx, hiX, view)
@@ -772,7 +772,7 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     scrollWheel(id + 61, sy, hiYg, r, 3 * rowH)
     if mouseIn(r) and wheeled() and not ui.wheelUsed: ui.wheelUsed = true
     let rowsR = rect(r.x, tl.y, r.w, tl.h)
-    if tl.contains(ui.panFrom) or (ui.pressed and mouseIn(tl)):
+    if freeAt(tl, ui.panFrom) or (ui.pressed and mouseIn(tl)):
       scrollPanXY(id + 61, sy, hiYg, id + 62, sx, hiXg, rowsR)
     else:
       scrollPan(id + 61, sy, hiYg, rowsR)
@@ -880,10 +880,19 @@ proc ganttView*(tasks: var seq[GanttTask]; sel: var int; scale: var GanttScale;
     # the upper line: months (years when zoomed out)
     let topStart = if scale == gsMonth: d.month == 1 and d.day == 1 else: d.day == 1
     if topStart or dn == firstDay:
-      let label = if scale == gsMonth: $d.year else: monthNames[d.month - 1] & " " & $d.year
       if topStart: vline(x, hdr.y, lineH, th.shadow)
       let lx = max(x + dp(4), hdr.x + dp(4))
-      text(lx, hdr.y + (lineH - FontH) div 2, label, th.text, true)
+      # (0.99.62: as much of its name as fits before the next month's: two days of December had its whole name, and
+      # January's over it)
+      let ends = if scale == gsMonth: dayNumber(date(d.year + 1, 1, 1))
+                 else: dn + daysInMonth(d.year, d.month) - d.day + 1
+      let room = xOf(ends) - lx - dp(4)
+      let names = if scale == gsMonth: [$d.year, "", ""]
+                  else: [monthNames[d.month - 1] & " " & $d.year, monthShort(d.month) & " " & $d.year, monthShort(d.month)]
+      for label in names:
+        if label.len > 0 and textWidth(label, bold = true) <= room:
+          text(lx, hdr.y + (lineH - FontH) div 2, label, th.text, true)
+          break
     inc dn
   popClip()
   # the names

@@ -216,6 +216,10 @@ is in `docs/uirelays-pr.md`.
   (`fb_driver.nim`) were asked for with `fileExists`, which is false for both.
 - Android (0.99.59): a file of the package's assets/ mapped where it lies, one that is deflated copied out once for each
   version installed (`uirelays_asset_map`).
+- **0.99.62**: two fingers say where each is (`Event.fingers`: Android, iOS); Shift, Ctrl, Alt and the Windows key pressed alone, left and
+  right (`Event.modKey`, `ModKey`, every driver; `modOfSym` in `keysyms.nim` for X11, Wayland, GTK and the console); the clipboard's HTML
+  (`getHtml`, `putHtml`; `drivers/cliphtml.nim` makes and reads Windows' header: X11, Wayland, Windows, macOS, iOS, Android); `setWindowSize`
+  (X11, Windows, macOS); the system's own bold and italic in the text the system draws (Android, iOS, FreeType, a page).
 - Driver fixes: WinAPI (Alt shortcuts, mouse capture, signed coordinates,
   surrogate pairs, the client size, the size Windows suggests at a change
   of density, CR LF in the clipboard, 64-bit ticks), X11 (the scale

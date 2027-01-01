@@ -75,6 +75,7 @@ retroui/core columnFilled
 retroui/core controlPlaces
 retroui/core controlSizes
 retroui/core dragFilesOut
+retroui/core drawAllAnew
 retroui/core dropPoint
 retroui/core endBox
 retroui/core endClipped
@@ -91,6 +92,7 @@ retroui/core framePacingNow
 retroui/core frameTimelinesTold
 retroui/core frameTreeSame
 retroui/core frameWaitMs
+retroui/core freeAt
 retroui/core globalX
 retroui/core groupCell
 retroui/core groupEnd
@@ -270,6 +272,7 @@ retroui/gfx drawRestore
 retroui/gfx drawingMemory
 retroui/gfx eachHook
 retroui/gfx emNow
+retroui/gfx endGpu
 retroui/gfx endNoMirror
 retroui/gfx endRecording
 retroui/gfx faceOf
@@ -284,12 +287,14 @@ retroui/gfx gpuBeginOffscreen
 retroui/gfx gpuBlur
 retroui/gfx gpuBoxBlur
 retroui/gfx gpuColorTable
+retroui/gfx gpuComing
 retroui/gfx gpuEarlyTick
 retroui/gfx gpuEndOffscreen
 retroui/gfx gpuEpoch
 retroui/gfx gpuGl
 retroui/gfx gpuHasImage
 retroui/gfx gpuImage
+retroui/gfx gpuImagePixels
 retroui/gfx gpuInkImage
 retroui/gfx gpuMaxTextureSize
 retroui/gfx gpuMode
@@ -314,6 +319,7 @@ retroui/gfx lettersFrom
 retroui/gfx lettersLearnt
 retroui/gfx lettersText
 retroui/gfx lettersWaiting
+retroui/gfx loseGpuNow
 retroui/gfx marchingAnts
 retroui/gfx materialPane
 retroui/gfx minusRect
@@ -329,6 +335,7 @@ retroui/gfx patchSoftRect
 retroui/gfx pictureReaderFor
 retroui/gfx pixelIconAt
 retroui/gfx pixelOf
+retroui/gfx pixelsBack
 retroui/gfx pixelsReady
 retroui/gfx plainTextStyle
 retroui/gfx prepareFontsAhead
@@ -540,10 +547,14 @@ retroui/mediaaudio mixTo
 retroui/mediaaudio pcmHash
 retroui/mediaaudio setMasterVolume
 retroui/mediaaudio setMixVolume
+retroui/mediaaudio startStreamMix
 retroui/mediaaudio unmix
 retroui/mediaaudio unmixAll
 
 retroui/mediagif isGif
+retroui/mediagif nextGif
+retroui/mediagif openGif
+retroui/mediagif rewindGif
 
 retroui/mediagst fourccOf
 retroui/mediagst gstAvailable
@@ -1168,6 +1179,7 @@ retroui/ttf varStoreDelta
 retroui/ttf variationGlyph
 
 retroui/typeset advanceFactor
+retroui/typeset appFace
 retroui/typeset arabicSource
 retroui/typeset ascentFactor
 retroui/typeset asciiCarry
@@ -1176,6 +1188,7 @@ retroui/typeset asciiWidthEm
 retroui/typeset askSystemAgain
 retroui/typeset bidiInfo
 retroui/typeset builtinFace
+retroui/typeset dropAppFace
 retroui/typeset emojiEnd
 retroui/typeset faceBytes
 retroui/typeset faceMade
@@ -1199,6 +1212,7 @@ retroui/typeset packedFontFile
 retroui/typeset pageFontsTake
 retroui/typeset plainAscii
 retroui/typeset regularOf
+retroui/typeset setAppFace
 retroui/typeset setUserFontVariable
 retroui/typeset shapeCached
 retroui/typeset shapesMade
@@ -1252,6 +1266,10 @@ retroui/uirelays/dbus variantInt
 retroui/uirelays/dbus variantStr
 retroui/uirelays/dbus variantU32
 
+retroui/uirelays/drivers/cliphtml cfHtmlOf
+retroui/uirelays/drivers/cliphtml htmlOfCf
+retroui/uirelays/drivers/cliphtml htmlText
+
 retroui/uirelays/drivers/fb_driver fbAvailable
 retroui/uirelays/drivers/fb_driver fbScreenKind
 retroui/uirelays/drivers/fb_driver fbScreenPixel
@@ -1275,6 +1293,7 @@ retroui/uirelays/drivers/gpuread gpuReadStart
 retroui/uirelays/drivers/gpuread gpuReadStop
 
 retroui/uirelays/drivers/keysyms keyOfSym
+retroui/uirelays/drivers/keysyms modOfSym
 retroui/uirelays/drivers/keysyms symText
 retroui/uirelays/drivers/keysyms usKeysym
 

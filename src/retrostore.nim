@@ -14,7 +14,8 @@
 
 import std/[os, osproc, strutils, algorithm]
 import std/json
-import retroui/[sign, msix, macapp, applewhy, rsa, http, view3d, gltf, update, sha2, linuxpkg, opentypes]
+from retroui/appicon import iconPng
+import retroui/[sign, msix, macapp, applewhy, rsa, http, view3d, gltf, update, sha2, linuxpkg, opentypes, elfneeds, appimage]
 
 proc die(msg: string) {.noreturn.} =
   stderr.writeLine "retrokit: " & msg
@@ -225,11 +226,41 @@ proc run(cmd: openArray[string]; what: string) =
   p.close()
   if code != 0: die what & " failed (exit code " & $code & ")"
 
+const ZigCc = staticRead("retroui/zigcc.sh")
+
+proc builtForOlder(source, program, arch: string; o: seq[(string, string)]) =
+  ## (0.99.62: the app built by zig's clang for glibc 2.31 and any x86-64 or ARM64: what this computer's own compiler makes
+  ## runs on systems as new as it alone)
+  when defined(windows): die "a Linux program is built on Linux, macOS or in WSL; or give the program"
+  else:
+    if getEnv("RETRO_ZIG").len == 0 and findExe("zig").len == 0 and
+       execCmdEx("python3 -m ziglang version").exitCode != 0:
+      die "building for older systems takes zig's clang: pip install ziglang (or zig on the PATH, or RETRO_ZIG its path)"
+    let dir = getCacheDir("retro-zig")
+    createDir(dir)
+    let cc = dir / "zigcc.sh"
+    writeFile(cc, ZigCc)
+    setFilePermissions(cc, {fpUserRead, fpUserWrite, fpUserExec})
+    putEnv("RETRO_ZIG_TARGET", arch & "-linux-gnu." & getEnv("RETRO_GLIBC", "2.31"))
+    createDir(program.parentDir)
+    var cmd = @["nim", "c", "-d:release", "-d:lto_incremental", "--os:linux",
+                "--cpu:" & (if arch == "aarch64": "arm64" else: "amd64"), "--cc:clang", "--clang.exe:" & cc,
+                "--clang.linkerexe:" & cc, "--passL:-s", "--hints:off",
+                "--nimcache:" & program.parentDir / ("nimcache-" & arch), "-o:" & program]
+    for (k, v) in o:
+      if k in ["d", "define", "p", "path", "mm", "opt"]: cmd.add (if k.len == 1: "-" else: "--") & k & ":" & v
+    run(cmd & source, "building for Linux")
+
 proc linuxCmd*(args: seq[string]): int =
   let (files, o) = options(args)
   if files.len != 1 or o.has("help", "h"):
     echo """retrokit linux PROGRAM [options]   Linux packages of an app, made here
-  PROGRAM            the app built for Linux (or its AppImage)
+  PROGRAM            the app built for Linux (or its AppImage); APP.nim: built
+                     here first (0.99.62), by zig's clang (pip install ziglang)
+                     for glibc 2.31 (RETRO_GLIBC) and every x86-64 processor;
+                     its -d:, --path:, --mm: and --opt: go to Nim
+  --appimage         an AppImage too (0.99.62): one file that runs anywhere
+                     (appimagetool is fetched once, into ~/.cache)
   --name:TEXT        its name in menus (default: the program's)
   --id:NAME          its command and package name (default: the program's)
   --version:X.Y      the version (default 1.0)
@@ -239,7 +270,8 @@ proc linuxCmd*(args: seq[string]): int =
   --license:NAME     MIT, GPL-3.0... ; --url:ADDRESS its home page
   --categories:TEXT  the menu's ("Utility;", "Graphics;", "Network;")
   --depends:A,B      Debian packages it needs (libwebkit2gtk-4.1-0...)
-  --arch:NAME        x86_64 or aarch64 (default: this machine's)
+  --arch:NAME        x86_64 or aarch64 (default: the program's; APP.nim is
+                     built for it)
   --files:DIR        the files the app brings (0.99.59): in /usr/share/ID/files,
                      found by retroui/mapfile's mapAsset
   --opens:TYPES      the kinds of file it opens (0.99.59): application/pdf,
@@ -248,11 +280,21 @@ proc linuxCmd*(args: seq[string]): int =
   -o:DIR             where (default: build/linux beside the program)
 Writes the .deb, the .rpm, a .tar.gz with install.sh (the app for the user
 alone, no administrator: its updates can replace it; --uninstall takes it
-away) and Arch's PKGBUILD."""
+away) and Arch's PKGBUILD. It says where the program does not start: a
+processor or a glibc newer than many computers have."""
     return (if o.has("help", "h"): 0 else: 1)
-  let program = files[0]
+  var program = files[0]
   if not fileExists(program): die "no such file: " & program
   let base = program.splitFile.name
+  let outDir = o.opt("o", "out", "output", default = program.parentDir / "build" / "linux")
+  let source = program.endsWith(".nim")
+  if source:
+    let arch = o.opt("arch", default = if hostCPU == "arm64": "aarch64" else: "x86_64")
+    if arch notin ["x86_64", "aarch64"]: die "no such machine: " & arch & " (x86_64, aarch64)"
+    program = outDir / arch / base
+    builtForOlder(files[0], program, arch, o)
+  let needs = elfNeeds(readFile(program))
+  if not needs.ok: die program & " is not a Linux program (ELF)"
   var clean = ""
   for c in base.toLowerAscii:
     if c in {'a'..'z', '0'..'9', '-'}: clean.add c
@@ -267,8 +309,22 @@ away) and Arch's PKGBUILD."""
     arch: o.opt("arch"), program: program, icon: icon)
   a.opens = opensOf(o, a.id)
   a.files = filesUnder(o.opt("files"))
-  let outDir = o.opt("o", "out", "output", default = program.parentDir / "build" / "linux")
   for p in makeLinuxPackages(a, outDir): echo "made: ", p
+  if o.has("appimage"):
+    if icon.len == 0:
+      # (an AppImage has an icon: the kit's own window)
+      a.icon = outDir / a.id & "-icon.png"
+      writeFile(a.icon, iconPng(256))
+    try: echo "made: ", makeAppImage(a, outDir / (a.name.replace(" ", "") & "-" & needs.arch & ".AppImage"))
+    except ValueError, OSError, IOError: die getCurrentExceptionMsg()
+    if icon.len == 0: removeFile(a.icon)
+  let hard = hardToRun(needs)
+  for line in hard:
+    stderr.writeLine "WARNING: ", base, ": ", line
+    if getEnv("GITHUB_ACTIONS") == "true": echo "::warning title=", base, " will not start everywhere::", line
+  if hard.len > 0 and not source:
+    stderr.writeLine "  This computer's own compiler made it so. For older ones too: retrokit linux ", base,
+                     ".nim (zig's clang, glibc 2.31; pip install ziglang)"
   0
 
 proc macCmd*(args: seq[string]): int =

@@ -30,6 +30,7 @@ app "Hello", 320, 120:          # title, width, height; the block runs for each 
 - `height = -1` (`rows = -1`) takes the room left, less what is written under it: `grid(..., height = -1)`, then `row: button "OK"`.
 - Change how things look with looks (`setLook(lookGlass)`: lookClassic, lookGlass, lookGloss, lookHarmony, lookWeb, lookLumen), a `Theme` or a `ControlStyle`, not by drawing controls by hand. Words you draw take `hereInk()`.
 - An app at rest draws nothing. Something that moves asks for frames itself (`animated`, `sprung`), a clock with `wakeIn(ms)`.
+- `httpRequest` with `onChunk`: a whole answer is `r.ok and r.error.len == 0`. Downloads that go on with the app away: `dl.keepRunning()`.
 - Ask the user for a permission as they press what needs it: `systemAllowed(spCamera)`, `askSystem(spCamera)` (`retroui/systemall`).
 - Comments, changelog, commit messages and log lines are in the app's developer's own voice, never an assistant's.
 - When unsure of a parameter, read the signature in `src/retroui/*.nim` or `docs/api.txt`. Never guess.
@@ -57,7 +58,7 @@ app "Hello", 320, 120:          # title, width, height; the block runs for each 
 - `retroapk app.nim --pgo`: an APK made fast from how the app runs (learned on your computer first)
 - `retroapk app.nim --name:"My App" --name:ar:"تطبيقي"`: the app's name in each language; `--ime:en_US,ar`: an app that is a keyboard, read by TalkBack
 - `retrokit spell en ar`: spelling dictionaries beside the app, for the web and systems without a checker (`retroui/spell`)
-- `retrokit apk`, `aab`, `web`, `mac`, `ipa`, `msix`, `sign`, `linux`: packages for each system and store
+- `retrokit apk`, `aab`, `web`, `mac`, `ipa`, `msix`, `sign`, `linux`: packages for each system and store (`linux app.nim --appimage`: built for older systems too, with `pip install ziglang`)
 - `retrokit designer app.nim`: the file's windows drawn with the real controls, changes written into the file
 - `retrokit drive PORT click OK`, `retrokit mcp PORT`: a running app (`RETRO_DRIVE=PORT ./app`) used by its controls' names; `frames 60`, `report`, `memory`: what it costs
 
@@ -66,6 +67,7 @@ app "Hello", 320, 120:          # title, width, height; the block runs for each 
 - See it: `RETRO_SNAPSHOT=out.png ./app` writes the window's picture; `RETRO_SCRIPT="click:Add;type:Milk;key:enter"` uses it first.
 - Every look, light and dark: `RETRO_LOOK=classic|glass|gloss|harmony|web|lumen`, `RETRO_SYSTEM_DARK=1`.
 - A phone: `RETRO_SIZE=420x840 RETRO_TOUCH=1`; a tablet: `RETRO_TOUCH=1`; a laptop with a touch screen: `RETRO_TOUCH=1 RETRO_CONTROLS=auto`; an on-screen keyboard: `RETRO_KEYBOARD=300`.
+- What Android does to an app, on any system: `RETRO_SCRIPT="lowmemory:critical;gpulost;background:5;size:892x412"` with `RETRO_SNAPSHOT=out.png`.
 - At rest: `RETRO_SMOKE=14 ./app` says if it is busy when nothing happens.
 
 ## Examples

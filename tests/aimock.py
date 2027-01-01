@@ -117,12 +117,14 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
-    def stream(self, content, stop):
+    def stream(self, content, stop, cut=False):
         # (0.99.42: Anthropic's answer as a stream of events, as the service sends it when asked:
         # the words in pieces, a tool's input as pieces of its JSON; the body ends as the
         # connection does)
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
+        if cut:
+            self.send_header('Content-Length', '1000000')     # (0.99.62: more than comes)
         self.end_headers()
 
         def ev(name, obj):
@@ -147,6 +149,9 @@ class H(BaseHTTPRequestHandler):
                     ev('content_block_delta', {'type': 'content_block_delta', 'index': i,
                                                'delta': {'type': 'input_json_delta', 'partial_json': piece}})
             ev('content_block_stop', {'type': 'content_block_stop', 'index': i})
+        if cut:
+            self.close_connection = True
+            return
         ev('message_delta', {'type': 'message_delta', 'delta': {'stop_reason': stop}})
         ev('message_stop', {'type': 'message_stop'})
         self.close_connection = True
@@ -195,7 +200,7 @@ class H(BaseHTTPRequestHandler):
                     for i, (nm, a) in enumerate(what)]
             stop = 'tool_use' if kind == 'tools' else 'end_turn'
             if body.get('stream'):
-                self.stream(content, stop)
+                self.stream(content, stop, body.get('model') == 'cut')
             else:
                 self.reply(200, {'content': content, 'stop_reason': stop})
         elif path.endswith('/images/generations'):

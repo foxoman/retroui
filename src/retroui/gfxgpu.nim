@@ -1524,11 +1524,11 @@ proc gpuSysText(c: Cmd; clip: Rect) =
   # (0.99.22: the text out of the arena into a string kept, not two new ones a draw)
   sysTextNow.setLen(c.b)
   if c.b > 0: copyMem(addr sysTextNow[0], unsafeAddr arena[c.a], c.b)
-  let run = sysRunOf(sysTextNow)
+  let run = sysRunOf(sysTextNow, c.size, c.flags)
   if run == nil or run.w <= 0 or run.h <= 0: return
   var key = 0xcbf29ce484222325'u64
   for ch in sysTextNow: key = (key xor ord(ch).uint64) * 0x100000001B3'u64
-  key = (7'u64 shl 56) xor (key shr 8) xor uint64(FontH * pxScale)
+  key = (7'u64 shl 56) xor (key shr 8) xor uint64(sysSize(pxScale, c.size) * 4 + int(c.flags and 3))
   let e = maskAtlas.atlasPut(key, run.w, run.h, addr run.cover[0])
   let y = c.r.y * pxScale + max(0, (c.r.h * pxScale - run.h) div 2)
   if e.w < 0:
@@ -3689,7 +3689,9 @@ proc gpuDrawnInto(b: Bitmap; area: Rect; scale: float): bool =
       # round -- the window whole then too)
       elif c.kind == ckDots and scale == 1 and (area.x mod even != 0 or area.y mod even != 0): barrier = true
   let full = area == rect(0, 0, fbW, fbH)
-  let whole = barrier or full
+  # (0.99.62, from Daftar: the whole window is drawn in parts too. It had a texture of the window's size made beside it, and
+  # kept as a spare: 23 MB at 3000 x 2000 until the app's deep rest)
+  let whole = barrier
   let straight = scale == 1 and (full or not barrier)         # (a pixel for a pixel: drawn into its texture at once)
   if whole and (fbW > maxTex or fbH > maxTex): return false
   let key = cast[pointer](b)
@@ -3761,7 +3763,8 @@ proc gpuDrawnInto(b: Bitmap; area: Rect; scale: float): bool =
         flushDraw()
         bandClip = rect(0, 0, fbW, fbH)
     partScissor = keepScissor
-    fxGiveBack(part, tw, th, tkTarget)
+    # (a window's worth, for a blur in it: not kept for the next, which may never be)
+    if tw * th * 4 > FxSpareBytes: be.freeTexture(part) else: fxGiveBack(part, tw, th, tkTarget)
   be.target(Tex(0), true)
   directPart = wasDirect
   b.w = w
@@ -3775,6 +3778,71 @@ proc gpuDrawnInto(b: Bitmap; area: Rect; scale: float): bool =
   texCache[key] = TexEntry(tiles: @[tile], w: w, h: h, whole: b.whole, stamp: b.stamp, used: gpuFrame,
                            straight: straight, small: scale != 1)
   true
+
+proc texturePixels(key: pointer; w, h: int): Bitmap =
+  ## (0.99.62) The picture `key`'s textures drawn `w` x `h` into one aside and read back: what the GPU alone holds, as
+  ## pixels. nil where it cannot be.
+  when tinyNoGpu: return nil
+  if not gpuOn or gpuGen < 0 or not gpuCaps.targets or getThreadId() != gpuThreadId: return nil
+  if not be.ready() or be.generation() != gpuGen or key notin texCache: return nil
+  let p = texCache[key]
+  if p.tiles.len == 0 or p.w <= 0 or p.h <= 0: return nil
+  let tw = clamp((if w > 0: w elif h > 0: p.w * h div p.h else: p.w), 1, maxTex)
+  let th = clamp((if h > 0: h elif w > 0: p.h * w div p.w else: p.h), 1, maxTex)
+  let t = fxTexture(tw, th, tkTarget)
+  if t == Tex(0): return nil
+  texCache[key].used = gpuFrame
+  let (wasDirect, keepBand, keepScissor) = (directPart, bandClip, partScissor)
+  directPart = true                      # (not the screen's frame)
+  verts.setLen(0)
+  insts.setLen(0)
+  batches.setLen(0)
+  partScissor = Rect()
+  be.target(t, true)
+  be.clip(Rect())
+  be.clear(0'u32, 255'u8)
+  bandClip = rect(0, 0, tw, th)
+  # (made smaller: read often enough that each of its pixels counts, their mean taken -- as `pictureOnGpu`)
+  let (kx, ky) = (float32(tw) / float32(p.w), float32(th) / float32(p.h))
+  let nx = clamp(int(ceil(0.5 / kx - 0.001)), 1, 16)
+  let ny = clamp(int(ceil(0.5 / ky - 0.001)), 1, 16)
+  var n = 0
+  for ty in 0 ..< ny:
+    for tx in 0 ..< nx:
+      # (how far off this reading is, in the picture's own pixels)
+      let ox = ((float32(tx) + 0.5) / float32(nx) - 0.5) / kx
+      let oy = ((float32(ty) + 0.5) / float32(ny) - 0.5) / ky
+      inc n
+      let share = uint8((255 + n div 2) div n)
+      for a in p.tiles:
+        let (u0, v0) = a.tileUv(0, 0)
+        let (u1, v1) = a.tileUv(1, 1)
+        let du = (u1 - u0) / float32(a.w) * ox
+        let dv = (v1 - v0) / float32(a.h) * oy
+        quad(float32(a.x) * kx, float32(a.y) * ky, float32(a.x + a.w) * kx, float32(a.y + a.h) * ky, u0 + du, v0 + dv,
+             u1 + du, v1 + dv, 0'u32, share, ModeBitmap, bandClip, tex = a.tex, linear = kx != 1 or ky != 1)
+  flushDraw()
+  var px: seq[uint32]
+  be.readBack(rect(0, 0, tw, th), px)
+  be.target(Tex(0), true)
+  (directPart, bandClip, partScissor) = (wasDirect, keepBand, keepScissor)
+  fxGiveBack(t, tw, th, tkTarget)
+  if px.len < tw * th: return nil
+  result = newBitmap(tw, th)
+  for i in 0 ..< tw * th: result.px[i] = px[i] or 0xFF000000'u32
+  result.opaque = true
+  result.changed()
+
+proc pixelsBack*(b: Bitmap; w = 0; h = 0): Bitmap =
+  ## (0.99.62) `b`'s pixels as a new picture, where the GPU alone has them -- one of `pictureOnGpu`, one after
+  ## `releasePixels` --, at its own size or `w` x `h` (one of them given: the other as its shape is): to save it, to send
+  ## it. Opaque. It waits for the GPU, some milliseconds: as a button is pressed, not in each frame. nil where the GPU
+  ## has it no more (`gpuHolds`).
+  if gpuHolds(b): texturePixels(cast[pointer](b), w, h) else: nil
+
+proc gpuImagePixels*(key: uint64; w = 0; h = 0): Bitmap =
+  ## (0.99.62) The same of the picture `key` of `gpuImage`, `gpuShowTexture` (`retroui/videotexture`).
+  texturePixels(cast[pointer](key), w, h)
 
 proc gpuSelfTest(): bool =
   ## A few pixels drawn and read back: a GPU (or driver) that draws them
@@ -3861,8 +3929,18 @@ proc gpuPassesArrived*(): bool =
   result = gpuPassesCame
   gpuPassesCame = false
 
-var gpuWhyNot = ""
-  ## (0.99.3: why the GPU did not start, for `gpuDescription`)
+var
+  gpuWhyNot = ""
+    ## (0.99.3: why the GPU did not start, for `gpuDescription`)
+  gpuLoseAsked = false
+    ## (0.99.62: `loseGpuNow`)
+
+proc loseGpuNow*(): bool {.discardable.} =
+  ## (0.99.62, for tests, whatever the API) The GPU taken as lost as the next frame is shown -- a driver that started again, a
+  ## phone that took it --: the processor draws that frame, and the GPU is started again a few frames on, all that was on it
+  ## made anew. False: no GPU draws here. The script's and the driver's `gpulost` do it, `tests/test_vklost` Vulkan's own.
+  gpuLoseAsked = gpuOn
+  gpuOn
 
 proc stopGpu() =
   if gpuOn: freeGpuState()
@@ -3946,6 +4024,12 @@ proc setGpuApis*(apis: openArray[GpuApi]) =
 proc gpuApi*(): GpuApi =
   ## (0.99.5) The GPU's API frames are drawn with now (`drawnWithGpu`).
   be.api
+
+proc endGpu*() =
+  ## (0.99.62, the kit calls it as an app ends) Vulkan's pictures for an X11 window let go of before the window: a software
+  ## Vulkan puts them there from a thread of its own, and one still on its way when the window was gone ended the program
+  ## with an X error and code 1 (an app closed in its first moments: 3 times of 25).
+  if gpuOn and gpuApi() == gaVulkan and windowRelays.nativeWindow != nil and windowRelays.nativeWindow().kind == "x11": stopGpu()
 
 const SlowStarts = 24
   ## (0.99.60: how many starts of the app the processor draws, once it was found faster than the card here; then the

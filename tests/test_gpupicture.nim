@@ -9,6 +9,7 @@
 import std/[os, math]
 import retroui
 import retroui/gpubackend
+from retroui/gfx {.all.} import fxSpare, fxSpareFree
 import retroui/uirelays/[eglload, screen]
 import harness
 
@@ -189,6 +190,25 @@ for (aside, part) in [(false, 1024), (true, 1024), (false, 130), (true, 130)]:
     let n = parted(shot(small), mean(rect(0, 0, W, H), small.w, small.h), (if scale in [0.5, 0.25]: max(3, near + 1) else: 60))
     check n * 1000 <= small.w * small.h, "... each pixel the mean of what it stands for (" & $n & " of " & $(small.w * small.h) & " further)"
     gpuLetGo(small)
+  if part == 130:
+    # (0.99.62, from Daftar: the whole window in parts too, no texture of its size made and kept beside it)
+    fxSpareFree()
+    let small = pictureOnGpu(proc () =
+      fill(rect(0, 0, W, H), color(250, 246, 236))
+      text(30, 100, "Daftar 123", color(30, 60, 140)), scale = 0.5)
+    var most = 0
+    for sp in fxSpare: most = max(most, sp.w * sp.h)
+    check small != nil and most in 1 ..< W * H div 2, "the whole window in parts: none of its size left behind (" & $most & " pixels)"
+    gpuLetGo(small)
+  # (0.99.62: read back: the same pixels, and made smaller on the way)
+  let kept = pictureOnGpu(scene)
+  let back = pixelsBack(kept)
+  check back != nil and back.w == kept.w and back.h == kept.h and parted(back.px, whole, 1) == 0, "its pixels read back"
+  let less = pixelsBack(kept, w = W div 2)
+  check less.w == W div 2 and less.h == H div 2 and
+        parted(less.px, mean(rect(0, 0, W, H), less.w, less.h), max(3, near + 1)) * 1000 <= less.w * less.h, "... at half the size"
+  gpuLetGo(kept)
+  check pixelsBack(kept) == nil, "... none of one let go of"
   let both = pictureOnGpu(scene, area = area, scale = 0.5)
   check both.w == area.w div 2 and both.h == area.h div 2 and
         parted(shot(both), mean(area, both.w, both.h), max(3, near + 1)) * 1000 <= both.w * both.h, "a part, at half its size"

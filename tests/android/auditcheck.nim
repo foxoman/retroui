@@ -208,9 +208,12 @@ app "Auditcheck", 400, 600:
         # (what goes beside the name: web views since 2023 or so have the calls)
         let at = own.find("Chrome/")
         let made = if at < 0: 0 else: (try: parseInt(own[at + 7 .. ^1].split('.')[0]) except ValueError: 0)
+        # (0.99.62: the package's name goes by the request itself, on every web view: newer ones have a call and do nothing for it)
+        if with.len > 0: say "FAIL the app's package is still told to the page: " & with
+        else: say "PASS no word of the app's package"
         if made < 120: say "SKIP what goes beside the name: this web view (" & $made & ") is older than the calls for it"
-        elif with.len > 0 or "WebView" in hints or "Android" in hints or "?1" in hints:
-          say "FAIL beside the name the app or a web view is still told: " & with & " " & hints
+        elif "WebView" in hints or "Android" in hints or "?1" in hints:
+          say "FAIL beside the name the app or a web view is still told: " & hints
         else: say "PASS nothing beside the name tells the app's package or a web view"
       webClose("names")
       dialogOpen = true

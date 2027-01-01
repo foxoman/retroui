@@ -4044,7 +4044,13 @@ proc settingRow(title, detail: string; controlW: int; stack: var bool; ctlH = -1
     sub = f.sub
     result.link = f.link
     result.lit = pressed and glossLook()
-  if not enabled: ink = th.gray
+  else:
+    # (0.99.62: the line under a title read where the scheme's gray, which is for what cannot be used, was 2.5 to 1)
+    sub = rowMuted(ink, sub, th.window)
+    result.link = rowMuted(ink, result.link, th.window)
+  if not enabled:
+    ink = th.gray
+    sub = th.gray
   var y = if airy: r.y + dp(14) elif stack: r.y + dp(6) else: r.y + (r.h - textH) div 2
   drawLabel(r.x + pad, y, title, ink, inGroup and glossLook())
   if accessOn:
@@ -4083,7 +4089,7 @@ proc settingToggle*(title: string; v: var bool; detail = "";
   ## every frame.
   var stack = false
   let (sw, sh) = switchSize()
-  let c = settingRow(title, detail, sw, stack, ctlH = sh)
+  let c = settingRow(title, detail, sw, stack, ctlH = sh, enabled = enabled)
   let r = c.r
   # (known by its title, as `settingCombo`: the same row from frame to frame when `v` is a local
   # filled from the app's settings each frame)
@@ -4109,7 +4115,7 @@ proc settingChoice*(title: string; options: openArray[string]; v: var int;
   # ends of its segment in the Lumen look -- "In the browser" in Jamra)
   let widths = segmentedWidth(options)
   var stack = false
-  let c = settingRow(title, detail, widths, stack)
+  let c = settingRow(title, detail, widths, stack, enabled = enabled)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
   let n = settingCopy("choice", title, v)
   result = segmented(options, n[], w = (if stack: c.ctl.w else: widths), enabled = enabled)
@@ -4224,7 +4230,7 @@ proc settingCombo*(title: string; options: openArray[string]; v: var int;
   # (0.99.46: in Lumen its words are 12 in and its chevron takes 38)
   let cw = widest + (if lumenLook(): dp(54) else: SbW + dp(20))
   var stack = false
-  let c = settingRow(title, detail, cw, stack)
+  let c = settingRow(title, detail, cw, stack, enabled = enabled)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
   let n = settingCopy("combo", title, v)
   result = combo(options, n[], w = (if stack: c.ctl.w else: cw), enabled = enabled)
@@ -4289,7 +4295,7 @@ proc settingSlider*(title: string; v: var int; lo, hi: int; detail = "";
     if rowValueTyped(vid, v, lo, hi, rect(c.ctl.x + c.ctl.w - tw, ty, tw, FontH), enabled): result = true
     ui.lastRect = c.r
     return
-  let c = settingRow(title, detail, dp(200) + vw, stack)
+  let c = settingRow(title, detail, dp(200) + vw, stack, enabled = enabled)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
   row:
     let n = settingCopy("slider", title, v)
@@ -4312,7 +4318,7 @@ proc settingButtons*(title: string; buttons: openArray[string]; detail = "";
   var widths = 0
   for b in buttons: widths += max(dp(56), labelWidth(b) + dp(20)) + Gap
   var stack = false
-  let c = settingRow(title, detail, widths, stack)
+  let c = settingRow(title, detail, widths, stack, enabled = enabled)
   pushFrame(rect(c.ctl.x, c.ctl.y, c.ctl.w, 0))
   row:
     if not stack: spring()
@@ -4353,7 +4359,7 @@ proc stepRow(title, value: string; enabled = true): int =
   let sh = if fingers(): min(CtrlH, dp(30)) else: CtrlH
   let vw = textWidth(value) + dp(12)
   var stack = false
-  let c = settingRow(title, "", sw + vw, stack, ctlH = sh)
+  let c = settingRow(title, "", sw + vw, stack, ctlH = sh, enabled = enabled)
   discard stepKeep.hasKeyOrPut(title, -1)
   stepKeep[title] = -1
   text(c.ctl.x + c.ctl.w - sw - vw + dp(4), c.r.y + (c.r.h - FontH) div 2, value,

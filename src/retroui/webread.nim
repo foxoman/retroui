@@ -48,8 +48,10 @@ proc text*(r: WebRead): string =
 proc webRead*(url: string; script = "document.documentElement.outerHTML"; ready = "";
               timeoutSec = 30; desktop = false; agent = ""): WebRead {.gcsafe.} =
   ## The page at `url` loaded with no window, then `script` (JavaScript, an expression: its value)
-  ## run in it once `ready` (an expression; "" none) is true, within `timeoutSec`; `desktop`: as a
-  ## computer asks for it (its whole page). `agent` (0.99.61): what the reader calls itself to the site ("" the
+  ## run in it once `ready` (an expression; "" none) is true, within `timeoutSec`; `desktop`: a
+  ## computer's layout of it, its whole page -- a computer's width, and on Android a computer's system in the
+  ## engine's name, which stays the web view's (`webView`'s `webDesktopMode`, a page a person looks at, has a
+  ## browser's "Desktop site" name). `agent` (0.99.61): what the reader calls itself to the site ("" the
   ## engine's own name) -- your app's name and an address where its maker is found is what a site's owner
   ## likes to see of one that reads by itself. Android (an APK), Linux and BSD (WebKitGTK); it waits
   ## for the answer.

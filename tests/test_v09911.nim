@@ -345,6 +345,19 @@ else:
   let st = videoTextureState("clip")
   check pictured() and st.durationMs in 900 .. 1100 and st.error == "",
         "drawVideoTexture off Android: the system's player's pictures drawn as the kit's (" & $st & ")"
+  block:
+    # (0.99.62: the picture it shows, as pixels of the caller's own)
+    let whole = videoPicture("clip")
+    let small = videoPicture("clip", w = 40, h = 40)
+    check whole != nil and whole.w > 40 and whole.px.len == whole.w * whole.h and
+          small != nil and max(small.w, small.h) == 40 and abs(small.w * whole.h - small.h * whole.w) <= max(whole.w, whole.h),
+          "videoPicture: the picture it shows now, whole or as it fits"
+    let was = whole.px
+    for _ in 1 .. 10:
+      invalidate()
+      run(1)
+      sleep(10)
+    check whole.px == was and videoPicture("no such clip") == nil, "... the caller's own, as the video goes on"
   guard = 0
   while not videoTextureState("clip").ended and guard < 400:
     invalidate()

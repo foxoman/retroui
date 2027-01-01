@@ -1,5 +1,103 @@
 # Changes
 
+## 0.99.62
+
+What a browser of its own asked of the kit, three things a screen reader was not told, pictures of more kinds, and every look gone over by eye.
+
+**Every look gone over by eye**
+
+Parts of Windows 3.1 and 95 had stayed in the newer looks. Each is drawn in its look's own way now, light and dark, by mouse and by finger, right to left too:
+
+- **`toast`**: a card that rises at the foot of the window, in the middle on a touch screen, at the corner on a computer, above a `bottomNav` -- it was Windows 95's
+  balloon with its tail, over the places. Glass and Gloss keep their phone's banner, Classic its balloon. A screen reader says it.
+- **`showSnackbar`** round, with a soft shadow; **`breadcrumb`** on the page itself, thin chevrons between its parts, no box.
+- **The page is dimmed behind a dialog** in Harmony and Web, as in Lumen: a card with no shadow did not stand over a page of its own color.
+- **Icons are lines of one color in every look but Classic**. In Harmony, Web and Gloss, light, they were 3.1's sixteen colors beside them, and the same app in the dark had
+  lines. `setIconStyle(isPixel)` brings them back. On an accent button a picture has the ink of its words: black and navy on navy was not seen, in Classic too.
+- A tick and a dot in Gloss no longer lost in the shine; an empty box in its dark scheme has an edge; a banner's line is in its middle; the line under a setting
+  (`settingToggle` and the others) is at least 4 to 1 where it was 2.5, and a row that cannot be used is gray whole.
+- **A picture by `RETRO_SNAPSHOT` with no steps is of the app at rest**: a tile's number had just begun to count from 0.
+
+**For a browser, and for any app**
+
+- **Two fingers, where they are**: `ui.fingers`, and `ui.pinchFrom`, the middle they began at, beside `ui.pinch`. Android and iOS.
+- **A modifier pressed alone**: `ui.modKey`, `ui.modKeyUp`, left and right told apart, `ui.modKeysHeld`.
+- **What a key types comes in the key's own frame**, `ui.textInput` with `ui.key`: a page's keydown knows its letter.
+- **`editArea(h = ..., style = ...)`**: a text area of any height, in any text style. `editLetterAt`, `editLetterPlace`, `editSelection`, `selectInEdit`: the letter under a point,
+  a letter's place, what is chosen, and choosing it from outside. **A click far along a line, or in Arabic, went to the wrong letter**, and no longer does.
+- **A font of a page's own**: `appFont("heading", readFile("Nice.ttf"))` and `style(font = n)`, eight at a time, with their bold and italic. Nothing else in the window changes.
+- **The clipboard's HTML**: `getClipboardHtml`, `putClipboardHtml(html, text)`. X11, Wayland, Windows, macOS, iOS, Android.
+- **`videoPicture(key)`**: the picture a video shows now, as pixels; `pixelsBack(b)` what the graphics card holds of a picture.
+- **Sound as it comes** (`retroui/soundstream`): `openMicrophone` and `openSpeaker` with 10 to 20 ms each, for a call or an instrument: samples read and written as numbers, how many
+  are waiting and how many were lost told. Linux, Windows, macOS, iOS, Android 8 and later; speakers in a page too.
+- **`cameraStream(onPicture = ...)`**: the camera's pictures as they come, drawn or not.
+- On Android the bold and the italic of the system's own font are its own, where they were made from the plain one.
+
+**A pan belongs to what lies on top** (from Rate Monitor)
+
+- A card, a sheet or a dialog over a map took the press, and the map under it moved with the finger. Every control that pans or pinches asks first whether the finger began on it:
+  `panIn(r)`, `pinchIn(r)`, for an app's own too. `mapView` zooms by two fingers now, as `tileMap` did.
+- `webRead(desktop = true)` asks for a computer's page and keeps the web view's name: its words say so now. `webDesktopMode` is the one that takes the name.
+- One frame at rest, five seconds after the last web page closed, is gone. A smoke run names what an untouched app draws a frame for.
+
+- **The app's package is out of a page's request again** under a name of its own (`webUserAgent`, `webDesktopMode`). The web views of Android 15 and 16 have the call that takes it out and do nothing for it --
+  Google keeps it switched off --; the pages the app opens go without it now by themselves. A link followed inside such a page tells it still, on those web views.
+
+**Pictures**
+
+- **Scanned pages**: TIFF's three fax kinds, in pictures and **in a PDF** (`CCITTFaxDecode`: such a page was blank), TIFF's JPEG, files over 4 GB (BigTIFF). Strips are read as they are needed.
+- BMP as OS/2 and the older Windows packed it; an icon file's pictures, each size (`icoPictures`).
+- **A WebP held on its side is shown upright**, as a JPEG was. BMP of 16 and 32 bits goes by its header's masks (5-6-5 came in wrong colors), TIFF in YCbCr by its own.
+- **`openAnimated(data)`**: GIF, WebP and PNG that move, one picture decoded at a time. A long one took the memory of all its pictures; now that of two.
+
+**For screen readers on Android** (a patch of Naqra's)
+
+- A press on a greyed button was kept, and no other control answered after it.
+- TalkBack said a button's name where its value had changed: the value is said. A tick and a switch say "checked" and "not checked".
+- **Told to look again at what it was on, the reader lost its place**, and what was done there was not heard.
+
+**Downloads, recordings and sound with the app away** (from Ramsa TV)
+
+- **`dl.keepRunning()`** for a downloads' queue, **`rec.keepRunning("Recording ...", file)`** for a `recordStream` or any job: Android does not end the app in the middle. It keeps a
+  service of the data sync kind while there is work, its notification the work's own progress; Back puts the app away and leaves it going. `holdWork` and `dropWork`
+  (`retroui/workservice`) for anything else. `retroapk` writes the manifest when the app calls one. Six hours a day on Android 15 and later: the system's rule.
+- The downloads' notification is in the app's language, and says how much came where the size is not known (it said 0 % to the end).
+- **retro_exoplayer 0.7**: a call or another app's sound pauses or lowers the film (audio focus), headphones pulled out pause it, the network stays awake while it plays, and **sound goes on with the
+  app away**: it had no service, so Android could stop it. A muted stream takes no focus from anyone. The package asks for the network's permission itself.
+- **`httpRequest` with `onChunk`, cut half way, answers the same on every system**: the `status` that came, its headers, and `error`. libcurl and Windows said 0. Look at `error`
+  beside a 200: `r.ok and r.error.len == 0` is a whole answer.
+  A chat (`newAiChat`) whose streamed answer was cut ran the half of a tool's call that had come, on Android: it says the error now.
+- **`httpRequest(maxBytes = ...)`** stops a body that is longer: a stream that never ends, given where a list was asked for.
+
+**Trying what Android does to an app, on any system** (from Daftar)
+
+- Steps for `RETRO_SCRIPT`, and commands for `retrokit drive`: **`lowmemory:critical`** (or `low`), **`gpulost`** (OpenGL's, Vulkan's, any), **`background:5`**, **`size:892x412`**. Each ends when the
+  app has drawn again, and fails with why when it has not in five seconds. `setWindowSize(w, h)` is the app's own way to the last.
+
+**Linux programs that start on other computers**
+
+- GitHub's ubuntu-latest is 26.04 now, and a program its compiler makes starts on processors since 2013 and with the newest glibc alone. **`retrokit linux` says so** before it packs
+  (and as a warning on the run's page), and **`retrokit linux APP.nim`** builds the app itself, for glibc 2.31 and any x86-64 -- or ARM64, `--arch:aarch64` --, with zig's compiler (`pip install ziglang`).
+- **`--appimage`**: an AppImage with the other packages, from any folder; it took a clone of the kit.
+- A .deb says which glibc it needs, so an older system refuses it, where it let it in and the app did not start. A package is for the program's own machine, not for the one it is packed on.
+- In CI `nimble appimage` without zig stops the build. It went on with gcc.
+
+**Faults mended**
+
+- `pictureOnGpu` of the whole window at a smaller `scale` made a texture of the window's size beside it and kept it, 23 MB at 3000 x 2000: it is drawn in parts now, as a part of the
+  window was (from Daftar).
+- **On a touch screen a dialog opened over another left it without its keys**: the one over it closed, the text box under it had lost the focus and the keyboard. Each dialog keeps its own.
+- **A page's scroll bar that came and went in every frame**, for ever, at a whole core: content taller without the bar than beside it (a row that breaks in the wider place alone). It settles
+  after three turns. `pager` was such a row: it shows as many pages as its line takes now, in any width.
+- **A script the kit has no letters for -- Chinese, Hindi -- drawn by the system was one size and never bold**: a heading in it was as small as the words under it. Each text has its own size, bold and italic now.
+- **A file saved as itself was emptied** (`copyFully` to the same file, by another name or a link).
+- The smallest program (`retrokit tiny`) is 6 KB larger, 1,029 KB: letters drawn by the system in their own size, bold and italic, the clipboard's HTML, and a click that finds
+  its letter along the whole line are in it. Its budget in `tools/sizecheck.sh` goes with it.
+- A time in an .xlsx goes to the nearest second: 23:59:59.9 was a day late or a minute short.
+- An app drawn by a software Vulkan and closed in its first moments ended with an X error, code 1, three times of 25.
+- `ganttView` wrote a month's whole name over the next one's where two days of it were seen: as much of it as fits now.
+- `menuButton` in the Web look and with an app's own style had 3.1's triangle.
+
 ## 0.99.61
 
 Four apps' lists -- Rate Monitor, Daftar, Naqra, and what their code should sound like -- and the keyboard test that failed on Android 16.

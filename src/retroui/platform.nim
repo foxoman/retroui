@@ -24,7 +24,7 @@ export services.dataDir, services.ownDataDir, services.openUrl, services.platfor
        services.storageAccess, services.requestStorageAccess,
        services.minimizeApp, services.maximizeWindow, services.windowMaximized,
        services.fullScreenWindow, services.windowFullScreen
-export input.getClipboardText, input.putClipboardText
+export input.getClipboardText, input.putClipboardText, input.getClipboardHtml, input.putClipboardHtml
 export tables   # (Settings is a table: len, hasKey, [], []=, pairs...)
 
 proc isMobile*(): bool =

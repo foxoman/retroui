@@ -45,15 +45,6 @@ where() {
   set -- $(build/colorcount "$dir/$1.png" $c 12 at 2>/dev/null) x
   [ "$1" != x ] && [ "$1" -ge 2000 ] && echo "$2 $3"
 }
-# ("System UI isn't responding", a slow emulator's over everything: its Wait pressed)
-calm() {
-  a shell dumpsys window windows 2>/dev/null | grep "mCurrentFocus" | grep -q "Not Responding" || return 0
-  a shell uiautomator dump /data/local/tmp/window.xml > /dev/null 2>&1
-  at=$(a shell cat /data/local/tmp/window.xml 2>/dev/null | tr '>' '\n' | grep 'aerr_wait' |
-       sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' | head -1)
-  set -- $at
-  [ $# -eq 4 ] && { say "INFO the emulator is slow: its Wait pressed"; a shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); }
-}
 # (the four keys on the screen, looked for until they are and stand still -- a screen that turns moves them last: NAME of
 # the picture)
 seen() {

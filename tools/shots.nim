@@ -193,7 +193,7 @@ proc fakeDriver() =
 
 proc run(n = 1) =
   var i = 0
-  while i < n or queue.len > 0:
+  while i < n or queue.len > 0 or eventsWaiting() > 0:
     if i > 200:
       echo "too many frames; queue: ", queue.len
       quit 1
@@ -1195,7 +1195,7 @@ do:
 
 example("editarea", "editArea",
         "Text of several lines, `lines` high (-1: down to the bottom), with its scroll bars.",
-        320, 110, ["editArea"], input4):
+        320, 110, ["editArea", "editLetterAt", "editLetterPlace", "editSelection", "selectInEdit"], input4):
   var notes = "Line one\nLine two\nLine three"
 do:
   editArea(notes, lines = 4, enabled = shotEnabled)
@@ -1699,7 +1699,7 @@ example("banner", "banner",
   discard banner("Low on storage: 300 MB left.", bkWarning, closable = false)
 
 example("toast", "toast",
-        "A balloon in the style of Windows 95 and 98: pale yellow, with its tail, an icon and a title. It goes away by itself. The pictures show it after the button was clicked.",
+        "What just happened, said for a moment: an icon, a title, the message. In Classic Windows 95's balloon, pale yellow with its tail; in the newer looks a card at the foot of the window, or a phone's banner. It goes away by itself. The pictures show it after the button was clicked.",
         420, 150, ["toast", "hideToast", "toastShown", "toastArea"], std3):
   if button("&Save"):
     toast("Saved \"Budget.csv\" to Documents.", glyph = pxCheck, title = "Ledger")
@@ -4343,7 +4343,7 @@ do:
 
 example("animation", "animation (animated GIFs)",
         "The frames of `loadGif` played round and round, each for its delay. The app wakes only when the next frame is due.",
-        300, 70, ["animation", "loadGif", "playSound", "tone", "beep", "uiSound"], std3):
+        300, 70, ["animation", "loadGif", "openAnimated", "playSound", "tone", "beep", "uiSound"], std3):
   let gifFrames = loadGif(readFile("examples/assets/pattern.gif"))
 do:
   row:
@@ -4363,7 +4363,7 @@ example("cameraview", "cameraView",
         "The camera's live picture in the window, drawn by the kit under its menus and dialogs, through the system's own API (Video4Linux, Media Foundation, AVFoundation, Camera2; getUserMedia in a web page): photos, videos of it, and sound recorded from the microphone. On an Android phone the picture stands up as the phone is held, a photo is the sensor's whole size, two fingers zoom and a tap focuses; `cameraCaps` says what the camera lets the app set.",
         420, 300, ["cameraView", "cameras", "cameraPhoto", "cameraRecord", "cameraStop", "cameraFrame",
                    "cameraClose", "cameraCaps", "cameraZoom", "cameraFlash", "cameraFocus",
-                   "cameraExposure", "recordSound", "stopRecordingSound", "recordingSound",
+                   "cameraExposure", "cameraStream", "cameraStreamError", "cameraPictures", "recordSound", "stopRecordingSound", "recordingSound",
                    "soundLevel"], std3):
   let cam = cameraView(height = dp(240))
   row:

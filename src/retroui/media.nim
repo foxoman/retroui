@@ -55,7 +55,7 @@ import uirelays/target   # (androidApp: an APK, not a program in Termux)
 from std/math import round
 import gfx, core, widgets, platform, pixelicons, imaging, simdkit
 import uirelays/services
-import mediaaudio, mediagif, mediagst, mediaplayer
+import mediaaudio, mediagif, mediagst, mediaplayer, animated
 import memwatch   # (0.99.33: short of memory, a video not shown lets its player go)
 when defined(linux) and not androidApp and not defined(wasm):
   import videotexture      # (0.99.22: a picture in dma-bufs drawn by OpenGL ES: `setDmabufVideo`)
@@ -66,6 +66,7 @@ template dmaStamp(g: MediaPlayer): int =
 when androidApp:
   import offframe   # (0.99.16: a sound asked of Java off the drawing thread)
 from thumbcache import cacheFolder
+export animated
 export mediaaudio.Sound, mediaaudio.Waveform, mediaaudio.decodeWav,
        mediaaudio.encodeWav, mediaaudio.makeTone, mediaaudio.joinSounds,
        mediaaudio.rate, mediaaudio.channels, mediaaudio.frames, mediaaudio.duration,
@@ -417,6 +418,38 @@ proc animation*(frames: openArray[GifFrame]; height = 0; w = 0; paused = false;
     drawBitmap(r, e.b)
   else:
     drawBitmap(r, frames[k].image)
+  ui.lastId = id
+  ui.lastRect = r
+  r
+
+proc animation*(a: Animated; height = 0; w = 0; paused = false; key = ""): Rect {.discardable.} =
+  ## (0.99.62) Plays an animated picture (`openAnimated`: GIF, WebP, APNG), one picture of it in memory at a time, each read as
+  ## it is due, as many times as the file says; its own size (or `height` with its proportions kept, or `w`).
+  ## It wakes the app only when the next is due, and not at all out of view. `paused` holds the one shown. Returns
+  ## where it is.
+  ##
+  ## .. code-block:: nim
+  ##   var sticker = openAnimated(readFile("sticker.webp"))       # once
+  ##   animation sticker, height = dp(120)
+  if a == nil: return
+  let hh = if height > 0: height elif w > 0: w * a.h div max(1, a.w) else: a.h
+  let ww = if w > 0: w else: hh * a.w div max(1, a.h)
+  let r = place(ww, hh)
+  let id = idOfLabel("animation:", key)
+  if a.picture == nil or a.index < 0:
+    if a.next(): a.dueAt = ui.now + a.delayMs
+  elif paused:
+    if a.heldAt == 0: a.heldAt = max(1, ui.now)
+  else:
+    if a.heldAt != 0:                     # (on from where it was held)
+      a.dueAt += ui.now - a.heldAt
+      a.heldAt = 0
+    if a.dueAt > 0 and ui.now >= a.dueAt:
+      # (one picture a frame: an app that was away does not run through all it missed)
+      if a.next(): a.dueAt = (if ui.now - a.dueAt < a.delayMs: a.dueAt else: ui.now) + a.delayMs
+      else: a.dueAt = 0                   # (played to its end)
+  if a.picture != nil: drawBitmap(r, a.picture)
+  if not paused and a.dueAt > 0: wakeInShown(r, max(1, a.dueAt - ui.now), "an animation")
   ui.lastId = id
   ui.lastRect = r
   r

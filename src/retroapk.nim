@@ -309,10 +309,11 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
     false
   template need(p, why: string) =
     if result.allIt(it.name != p): result.add ("android.permission." & p, why)
-  if uses("capture", ["cameraView", "cameraPhoto", "cameraFrame", "cameraRecord"]) or
+  if uses("capture", ["cameraView", "cameraPhoto", "cameraFrame", "cameraRecord", "cameraStream"]) or
      uses("allow", ["askCamera"]):
     need("CAMERA", "the camera (retroui/capture)")
-  if uses("capture", ["recordSound", "cameraRecord"]) or uses("allow", ["askMicrophone"]):
+  if uses("capture", ["recordSound", "cameraRecord"]) or uses("allow", ["askMicrophone"]) or
+     uses("soundstream", ["openMicrophone"]):
     need("RECORD_AUDIO", "recording sound (retroui/capture)")
   if uses("notify", ["notify", "notifyAt", "setBadge"]) or uses("system", ["notify"]) or
      uses("allow", ["askNotifications"]):
@@ -333,6 +334,12 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
     need("FOREGROUND_SERVICE_SPECIAL_USE", "a service that keeps running, Android 14 on (retroui/service)")
     need("FOREGROUND_SERVICE_DATA_SYNC", "a service that keeps running, before Android 14 (retroui/service)")
     need("POST_NOTIFICATIONS", "a running service's notification (retroui/service)")
+  if uses("workservice", ["holdWork"]):
+    # (0.99.62: retroui/workservice -- downloads and recordings that go on with the app away)
+    need("FOREGROUND_SERVICE", "work that goes on with the app away (retroui/workservice)")
+    need("FOREGROUND_SERVICE_DATA_SYNC", "work that goes on with the app away (retroui/workservice)")
+    need("POST_NOTIFICATIONS", "that work's notification (retroui/workservice)")
+    need("WORK_SERVICE", "its service (retroui/workservice)")
   if uses("system", ["homeWidget"]) or uses("retroui", ["homeWidgetPicture"]):
     # (0.99.34: not a permission: the widget's receiver -- retroapk adds it, as --widget does)
     need("APP_WIDGET", "the home screen's widget (homeWidget, homeWidgetPicture)")
@@ -2745,6 +2752,7 @@ proc main() =
     imeLangs: seq[string]              ## (0.99.50: --ime, the languages it types)
     names: seq[(string, string)]       ## (0.99.58: --name:LANGUAGE:NAME)
     launchersSeen = false              ## (0.99.34: the launchers' apps in <queries>: sysmon's names)
+    workService = false               ## (0.99.62: RetroWork, `holdWork`'s service)
     voices = false                     ## (0.99.51: the voices' in <queries>: `speak` found none on Android 11)
     notifyIcon = ""
     signer = "auto"
@@ -3173,6 +3181,8 @@ proc main() =
         launchersSeen = true
       elif p == "android.permission.QUERY_VOICES":
         voices = true
+      elif p == "android.permission.WORK_SERVICE":
+        workService = true
       elif p notin permissions:
         permissions.add p
         echo "  ", p.replace("android.permission.", ""), ": ", why
@@ -3371,6 +3381,12 @@ proc main() =
         XNode(name: "meta-data", attrs: @[
           sAttr("name", 0x01010003, "android.appwidget.provider"),
           iAttr("resource", 0x01010025, WidgetInfoRes, TRef)])])
+  if workService:
+    # (0.99.62) downloads and recordings that go on with the app away (retroui/workservice)
+    app.kids.add XNode(name: "service", attrs: @[
+      sAttr("name", 0x01010003, "org.retro.RetroWork"),
+      iAttr("foregroundServiceType", 0x01010599, 1, THex),     # dataSync
+      bAttr("exported", 0x01010010, false)])
   if "android.permission.FOREGROUND_SERVICE_SPECIAL_USE" in permissions:
     # (0.99.34) a service that keeps running, its notification live (retroui/service): of the special
     # use kind on Android 14 (its reason said, as Play asks), data sync's before it

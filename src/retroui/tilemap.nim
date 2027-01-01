@@ -1098,13 +1098,13 @@ proc tileMap*(m: var TileMapState; src: TileSource; height = -1;
         m.lastX = ui.mx
         m.lastY = ui.my
       ui.cursor = curHand
-    if (ui.panX != 0 or ui.panY != 0) and not ui.panUsed and r.contains(ui.panFrom):
+    if panIn(r):
       ui.panUsed = true
       m.moved = true
       cx -= float(ui.panX)
       cy -= float(ui.panY)
       m.setCenter(cx, cy, scale)
-    if ui.gesturing and ui.pinch != 1 and r.contains(point(ui.pinchX, ui.pinchY)):
+    if ui.pinch != 1 and pinchIn(r):
       m.zoomAround(float(ui.pinchX), float(ui.pinchY), log2(ui.pinch))
       m.moved = true
     if finger() and hit.clicked and ui.clicks >= 2: m.zoomAround(float(ui.mx), float(ui.my), 1)

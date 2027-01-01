@@ -128,9 +128,15 @@ enum { NSUTF8StringEncoding = 4 };
 - (void)removeAllObjects;
 @end
 @interface NSSet<T> : NSObject
+@property (readonly) NSUInteger count;
 @property (readonly) T anyObject;
 - (BOOL)containsObject:(T)o;
 - (NSUInteger)countByEnumeratingWithState:(NSFastEnumerationState *)s objects:(id __unsafe_unretained *)b count:(NSUInteger)n;
+@end
+@interface NSData : NSObject
++ (instancetype)dataWithBytes:(const void *)b length:(NSUInteger)n;
+@property (readonly) NSUInteger length;
+@property (readonly) const void *bytes;
 @end
 @interface NSDictionary<K, V> : NSObject
 + (instancetype)dictionaryWithObjects:(const V *)o forKeys:(const K *)k count:(NSUInteger)n;
@@ -227,6 +233,9 @@ typedef const struct __CTFont *CTFontRef;
 typedef const struct __CTLine *CTLineRef;
 enum { kCTFontUIFontSystem = 2 };
 CTFontRef CTFontCreateUIFontForLanguage(uint32_t t, CGFloat size, CFStringRef l);
+typedef uint32_t CTFontSymbolicTraits;
+enum { kCTFontTraitItalic = 1 << 0, kCTFontTraitBold = 1 << 1 };
+CTFontRef CTFontCreateCopyWithSymbolicTraits(CTFontRef f, CGFloat size, const void *m, CTFontSymbolicTraits v, CTFontSymbolicTraits mask);
 CGFloat CTFontGetAscent(CTFontRef f), CTFontGetDescent(CTFontRef f), CTFontGetLeading(CTFontRef f);
 CTLineRef CTLineCreateWithAttributedString(CFAttributedStringRef s);
 double CTLineGetTypographicBounds(CTLineRef l, CGFloat *a, CGFloat *d, CGFloat *g);
@@ -408,9 +417,12 @@ int UIApplicationMain(int argc, char *argv[], NSString *a, NSString *d);
 @property (readonly) UIKeyModifierFlags modifierFlags;
 @property (readonly) NSInteger buttonMask;
 - (NSArray<UITouch *> *)coalescedTouchesForTouch:(UITouch *)t;
+@property (nonatomic, readonly) NSSet<UITouch *> *allTouches;
 @end
 enum { UIEventButtonMaskSecondary = 2 };
+typedef enum { UITouchPhaseBegan, UITouchPhaseMoved, UITouchPhaseStationary, UITouchPhaseEnded, UITouchPhaseCancelled } UITouchPhase;
 @interface UITouch : NSObject
+@property (nonatomic, readonly) UITouchPhase phase;
 @property (readonly) NSInteger type;
 @property (readonly) NSUInteger tapCount;
 @property (readonly) CGFloat force, maximumPossibleForce, altitudeAngle;
@@ -432,6 +444,8 @@ enum { UITouchTypeDirect, UITouchTypeIndirect, UITouchTypePencil, UITouchTypeInd
 @property (class, readonly) UIPasteboard *generalPasteboard;
 @property (copy) NSString *string;
 @property (readonly) BOOL hasStrings;
+@property (copy) NSArray *items;
+- (NSData *)dataForPasteboardType:(NSString *)t;
 @end
 @interface UIImage : NSObject
 + (UIImage *)imageWithContentsOfFile:(NSString *)p;

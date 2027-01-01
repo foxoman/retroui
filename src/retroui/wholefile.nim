@@ -126,7 +126,9 @@ proc closeFully*(f: File) =
 
 proc copyFully*(source, dest: string) =
   ## `source`'s bytes as the new file `dest`, `IOError` when not all of them went in (`copyFile` says nothing of the
-  ## last ones on a full disk).
+  ## last ones on a full disk). `dest` the same file as `source`, by its name or by a link: left as it is
+  ## (`copyFile` empties it before it reads it).
+  if (fileExists(dest) or symlinkExists(dest)) and (try: sameFile(source, dest) except OSError: false): return
   copyFile(source, dest)
   if not tookAll(dest, int(getFileSize(source))):
     raise newException(IOError, "cannot write " & dest.extractFilename & ": " & FullDisk)

@@ -1,6 +1,6 @@
 # Work off the frame: jobs, queries, the system's calls
 
-(Retro Nim UI 0.99.61 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.62 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 The frame never waits: what is slow -- the network, a big file, a call into the system that
 waits for another thread -- runs elsewhere and comes back in a later frame.
@@ -153,6 +153,11 @@ waits for another thread -- runs elsewhere and comes back in a later frame.
   (`retroui/lists`). `var dl = openDownloads("films", unmeteredOnly = true)`, `dl.add(url, dest,
   title)`, `dl.tick()` each frame, `for it in dl.items: it.state, it.progressOf`, `pause`,
   `resume`, `remove(id, deleteFile = true)` (`retroui/downloads`: kept across runs, resumed).
+- With the app away (0.99.62, Android): `dl.keepRunning()` once, after `openDownloads`; `rec.keepRunning("Recording", file)`
+  for a `recordStream` or another job; else `holdWork("sync", "Sending", "12 of 40", 0.3)` as it goes and `dropWork("sync")`
+  (`retroui/workservice`). False: not here, or not allowed to begin with the app away.
+- `httpRequest` (0.99.62): with `onChunk`, ask `r.ok and r.error.len == 0` -- cut half way it is a 200 with an `error`;
+  `maxBytes = 20_000_000` for an address that may be a stream.
 
 - Work on the drawing thread longer than a quarter of a second shows the busy box: `busy "Opening": ...` names it,
   `setBusyBoxShows(bbNamed)` (0.99.59) keeps it to named work, `bbNever` to none; `busyTick()` in a long loop of your own.

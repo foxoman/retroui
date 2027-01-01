@@ -58,6 +58,10 @@ view = proc () =
     if t.picked >= 0: picked.add t.picked
 startApp("tray", W, H)
 run(2)
+# (0.99.62: the watcher's thread on a busy machine: waited for, not counted on)
+for _ in 0 ..< 500:
+  if registered.load: break
+  sleep(10)
 doAssert trayIconShown() and registered.load
 
 # the tray's side: another connection

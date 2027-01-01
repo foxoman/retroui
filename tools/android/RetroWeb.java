@@ -811,7 +811,7 @@ public final class RetroWeb {
         if (url.startsWith(APP_PREFIX)) return false;
         String[] rule = ruleFor(url);           // (0.99.32: a page's own address sent elsewhere)
         if (rule != null && rule[1].equals("redirect") && rule.length > 2 && !rule[2].equals(url)) {
-          view.loadUrl(rule[2]);
+          RetroWebName.load(view, rule[2]);
           return true;
         }
         if (rule != null && rule[1].equals("block")) {
@@ -1063,7 +1063,7 @@ public final class RetroWeb {
       w.view.loadDataWithBaseURL(base, url.substring(5), "text/html", "utf-8", null);
     }
     else if (url.startsWith("/")) w.view.loadUrl("file://" + url);
-    else w.view.loadUrl(url);
+    else RetroWebName.load(w.view, url);
   }
 
   /** (0.99.32) The page shown: brought back as it was when it was let go of asleep ("web.suspend"),
@@ -1301,7 +1301,10 @@ public final class RetroWeb {
         public void run() {
           try {
             applySettings(sw);
-            if (name.equals("desktop") || name.equals("ua")) sw.view.reload();
+            if (name.equals("desktop") || name.equals("ua")) {     // (the page again, asked for under its new name)
+              String at = sw.view.getUrl();
+              if (at == null || at.length() == 0) sw.view.reload(); else RetroWebName.load(sw.view, at);
+            }
           } catch (Throwable t) { }
         }
       });

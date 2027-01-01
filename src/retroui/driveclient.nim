@@ -110,6 +110,8 @@ proc request*(words: openArray[string]): JsonNode =
   ## - `wait MS`, `wait --frames N`, `wait NAME [--gone] [--timeout MS]`
   ## - `frames N` (0.99.61: N frames drawn, what each took), `report [FILE]`, `memory [FILE]` (the
   ##   frame report, the program's memory: printed, or written here)
+  ## - `lowmemory [low|critical]`, `gpulost`, `background [SECONDS]`, `size WxH` (0.99.62: what
+  ##   Android does to an app, each answered once the app has drawn again)
   ## - `shot FILE` (the window's picture as a PNG; `--max N` its longest side)
   ##
   ## and after a name `--role R` (button, textField, menuItem...), `--nth N`.
@@ -179,6 +181,17 @@ proc request*(words: openArray[string]): JsonNode =
         except ValueError: raise newException(ValueError, "drag to X,Y: " & free[1])
   of "shot", "report", "memory":
     if free.len > 0: result["file"] = %free[0]
+  of "lowmemory":
+    if free.len > 0: result["level"] = %free[0]
+  of "background":
+    if free.len > 0: result["secs"] = %free[0]
+  of "size":
+    let p = free.join("x").toLowerAscii.split({'x', ','})
+    if p.len == 2:
+      try:
+        result["w"] = %parseInt(p[0].strip)
+        result["h"] = %parseInt(p[1].strip)
+      except ValueError: raise newException(ValueError, "size WxH: " & free.join(" "))
   of "frames":
     if free.len > 0: result["count"] = %(try: parseInt(free[0]) except ValueError: 60)
   else:

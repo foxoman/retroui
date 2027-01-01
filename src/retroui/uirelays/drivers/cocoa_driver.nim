@@ -88,6 +88,7 @@ proc cGetWindowLayout(outW, outH, outScaleX, outScaleY: ptr cint)
   {.importc: "cocoa_getWindowLayout", cdecl.}
 proc cRefresh() {.importc: "cocoa_refresh", cdecl.}
 proc cMainView(): pointer {.importc: "cocoa_mainView", cdecl.}
+proc cSetWindowSize(w, h: cint): cint {.importc: "cocoa_setWindowSize", cdecl.}
 proc cSetClear(on: cint): cint {.importc: "cocoa_setClear", cdecl.}
 proc cSetAbove(on: cint): cint {.importc: "cocoa_setAbove", cdecl.}
 proc cPollEvent(ev: ptr NEEvent): cint {.importc: "cocoa_pollEvent", cdecl.}
@@ -129,6 +130,8 @@ proc cRestoreState() {.importc: "cocoa_restoreState", cdecl.}
 
 proc cGetClipboardText(): cstring {.importc: "cocoa_getClipboardText", cdecl.}
 proc cPutClipboardText(text: cstring) {.importc: "cocoa_putClipboardText", cdecl.}
+proc cGetClipboardHtml(): cstring {.importc: "cocoa_getClipboardHtml", cdecl.}
+proc cPutClipboardHtml(html, text: cstring): cint {.importc: "cocoa_putClipboardHtml", cdecl.}
 proc cPutClipboardPng(png: cstring; len: clong): cint {.importc: "cocoa_putClipboardPng", cdecl.}
 proc cGetClipboardPng(len: var clong): cstring {.importc: "cocoa_getClipboardPng", cdecl.}
 
@@ -340,10 +343,12 @@ proc translateNEEvent(ne: NEEvent; e: var input.Event) =
     e.x = ne.x
   of neKeyDown:
     e.kind = KeyDownEvent
-    e.key = KeyCode(ne.key)
+    if ne.key > 200: e.modKey = ModKey(ne.key - 200)   # (a modifier's own key)
+    else: e.key = KeyCode(ne.key)
   of neKeyUp:
     e.kind = KeyUpEvent
-    e.key = KeyCode(ne.key)
+    if ne.key > 200: e.modKey = ModKey(ne.key - 200)   # (a modifier's own key)
+    else: e.key = KeyCode(ne.key)
   of neTextInput:
     e.kind = TextInputEvent
     for i in 0..3:
@@ -573,6 +578,7 @@ proc initCocoaDriver*() =
     setClipRect: cocoaSetClipRect, setCursor: cocoaSetCursor,
     setWindowTitle: cocoaSetWindowTitle,
     setTransparent: proc (on: bool): bool = cSetClear(cint(ord(on))) != 0,
+    setWindowSize: proc (w, h: int): bool {.nimcall.} = cSetWindowSize(cint(w), cint(h)) != 0,
     setAbove: proc (on: bool): bool = cSetAbove(cint(ord(on))) != 0,
     waitVblank: proc (): bool = cWaitVblank() != 0,        # (0.99.1: CVDisplayLink)
     nativeWindow: proc (): tuple[kind: string; a, b: pointer] =
@@ -599,7 +605,9 @@ proc initCocoaDriver*() =
     shutdown: cocoaShutdown)
   clipboardRelays = ClipboardRelays(
     getText: cocoaGetClipboardText, putText: cocoaPutClipboardText,
-    getImage: cocoaGetClipboardImage, putImage: cocoaPutClipboardImage)
+    getImage: cocoaGetClipboardImage, putImage: cocoaPutClipboardImage,
+    getHtml: proc (): string {.nimcall.} = $cGetClipboardHtml(),
+    putHtml: proc (html, text: string): bool {.nimcall.} = cPutClipboardHtml(cstring(html), cstring(text)) != 0)
   globalKeyRelays = GlobalKeyRelays(register: cocoaRegisterGlobalKey,
                                     unregister: cocoaUnregisterGlobalKey)
   frameRelays = FrameRelays(

@@ -50,7 +50,7 @@ import core
 from typeset import userFontBytes, systemFontBytes, fontMemory, fontsHeld, FaceId, systemLettersDrawn, systemFontsUsed
 from gfx import drawingMemory
 from gpubackend import gpuBackendFacts, gpuMemoryAsked
-from frameprof import profilerFacts, memoryReportHook, profiled, profBegin, profEnd, profOn
+from frameprof import profilerFacts, memoryReportHook, pretendPressureHook, profiled, profBegin, profEnd, profOn
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 when androidApp: from native import javaKept, javaAvailable, javaNew, javaStatic, javaCall, javaRelease, isNil, toJArg
 import offframe                   # (0.99.26: memory's parts sampled on the kit's own thread)
@@ -786,6 +786,12 @@ proc watchTick() {.nimcall.} =
         wakeIn(1600)                        # (a frame when it rests, to give it back then)
     return
   if level > told or (now - toldAt).inSeconds >= 10: tell(level)
+
+proc pretendFor(level: int) {.nimcall.} =
+  ## (the script's and the driver's `lowmemory`: taken as so, and told at once)
+  pretendMemoryPressure(MemoryPressure(clamp(level, 0, 2)), on = level >= 0)
+  if level > 0: tell(MemoryPressure(clamp(level, 0, 2)))
+when not defined(retroLean) and not defined(retroTiny): pretendPressureHook = pretendFor      # (the maker's)
 
 proc onMemoryPressure*(p: proc (level: MemoryPressure) {.closure.}) =
   ## `p` is called when the device runs short of memory or the program

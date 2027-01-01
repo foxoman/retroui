@@ -269,6 +269,7 @@ const toolkitArabic* = [
   ("Sort by ", "فرز حسب "),
   ("(empty)", "(فارغ)"),
   ("Reading ", "جارٍ قراءة "),
+  ("Downloading", "جارٍ تنزيل"),
   ("Searching...", "جارٍ البحث..."),
   ("Reading the trash...", "تجري قراءة سلة المحذوفات..."),
   ("Nothing matches \"", "لا شيء يطابق \""),

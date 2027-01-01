@@ -36,7 +36,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.61"
+const RetroVersion* = "0.99.62"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -52,7 +52,7 @@ const
   ## The version of Retro Nim UI.
 
 export gfx
-export KeyCode, Modifier, CursorKind
+export KeyCode, Modifier, ModKey, CursorKind
 export DragOutResult, canDragFilesOut
 
 type
@@ -915,6 +915,10 @@ type Ctx* = object
   keyUp*: KeyCode                ## the key let go this frame
   keysHeld*: set[KeyCode]        ## the keys down now, pressed and not yet let go (a game's:
                                  ## `retroui/game.held`); none once the window loses the focus
+  modKey*: ModKey                ## (0.99.62) Shift, Ctrl, Alt or the Windows key itself pressed this frame,
+                                 ## left or right (modNone: none): `key` says nothing of it
+  modKeyUp*: ModKey              ## (0.99.62) ... let go this frame
+  modKeysHeld*: set[ModKey]      ## (0.99.62) ... those down now; none once the window loses the focus
   keyUsed*: bool                 ## a widget handled `key` already
   typed*: string                 ## the text typed this frame (UTF-8)
   mnemonic*: char                ## Alt + this letter was pressed ('\0': none)
@@ -992,7 +996,11 @@ type Ctx* = object
                                  ## (1: not at all; 2: twice as far) -- zoom by it, round
   pinchX*, pinchY*: int          ## ... their middle
   panDX*, panDY*: float          ## ... how far their middle moved (logical pixels)
+  pinchFrom*: Point              ## (0.99.62) ... where their middle was as they came down (`pinchIn`)
   gesturing*: bool               ## two fingers are down (a pinch or a two-finger drag)
+  fingers*: array[2, tuple[x, y: float]]   ## (0.99.62) ... and where each is, the one that came down first before the
+                                 ## other (logical pixels; while `gesturing`, and in the frame they are lifted): for
+                                 ## what follows the fingers themselves -- a page's touches, two things dragged at once
   tilt*: float                   ## ... how far it leans (0 upright .. 1 lying flat)
   azimuth*: float                ## ... which way it leans (radians, 0 to the right, clockwise)
   twist*: float                  ## ... turned on its own axis (degrees, where the pen says)
@@ -1020,7 +1028,7 @@ type Ctx* = object
   dialogTop*: Id                 ## the dialog on top (last frame; 0: none)
   dialogTopNow*: Id              ## ... this frame
   curDialog*: Id                 ## the dialog being drawn now
-  focusBeforeDialog: Id
+  focusBefore: seq[tuple[dialog, focus: Id]]  # (what had the keys in the window (0) and in each dialog under the top one)
   tip*: string                   ## the tooltip of the widget under the mouse
   keyTip*: string                ## ... of the widget the keys brought the focus to (0.94)
   keyTipRect*: Rect              ## ... and where that widget is
@@ -1767,6 +1775,24 @@ proc mouseIn*(r: Rect): bool =
     (ui.overlayOwner or inputLayerNow() > ui.overlayLayer or ui.overlay.w == 0 or
      not ui.overlay.contains(p)) and
     (ui.blockers.len == 0 or inputLayerNow() > 0 or not blocked(p))
+
+proc freeAt*(r: Rect; p: Point): bool =
+  ## (0.99.62) `p` is in `r`, the part of it that shows, and nothing lies over it there: no floating card, sheet, dialog,
+  ## menu or drop-down. For a place kept from a frame before -- where a finger's pan or a pinch began (`panIn`, `pinchIn`).
+  canInput() and r.contains(p) and clipRect().contains(p) and
+    (ui.overlayOwner or inputLayerNow() > ui.overlayLayer or ui.overlay.w == 0 or not ui.overlay.contains(p)) and
+    (ui.blockers.len == 0 or inputLayerNow() > 0 or not blocked(p))
+
+proc panIn*(r: Rect): bool =
+  ## (0.99.62) A finger drags what is in `r`: the pan began in it with nothing over it there, and no control has taken it.
+  ## A control that pans by itself moves by `ui.panX` and `ui.panY` then, and sets `ui.panUsed`. (Scrollers:
+  ## `scrollPan`, `panShare`.)
+  (ui.panX != 0 or ui.panY != 0) and not ui.panUsed and freeAt(r, ui.panFrom)
+
+proc pinchIn*(r: Rect): bool =
+  ## (0.99.62) Two fingers pinch or drag what is in `r`: they came down in it with nothing over it there. A control that
+  ## zooms goes by `ui.pinch`, `ui.panDX` and `ui.panDY` then, about `ui.pinchX`, `ui.pinchY`.
+  (ui.gesturing or ui.pinch != 1 or ui.panDX != 0 or ui.panDY != 0) and freeAt(r, ui.pinchFrom)
 
 proc hover*(r: Rect): bool = canInput() and mouseIn(r)
   ## The mouse is over `r` and its layer takes input (see `mouseIn`).
@@ -4563,7 +4589,11 @@ proc accessFrameStart() =
     discard accessStart()
   accessOn = accessListening or accessForced or accessKeep
   if not accessOn: return
-  # (one press and one value a frame: the rest wait for the next)
+  # (one press and one value a frame: the rest wait for the next. One that nobody took in the whole
+  # frame before -- its control greyed, or gone by now -- is over: kept, it held up every later one)
+  accessPress = 0
+  accessSet.on = false
+  accessCustom.on = false
   var later: seq[AccessRequest]
   for q in accessRequests:
     let id = Id(q.id)
@@ -7415,6 +7445,7 @@ proc applyEvent(e: Event): bool =
   of WindowFocusGainedEvent, WindowFocusLostEvent:
     ui.active31 = e.kind == WindowFocusGainedEvent
     lettersHeld = false              # (Alt+Tab: Alt is let go of in another window)
+    ui.modKeysHeld = {}
     ui.keysHeld = {}                 # (let go of elsewhere: no word of it comes here)
     ui.textOff = false
     if e.kind == WindowFocusGainedEvent:
@@ -7442,7 +7473,11 @@ proc applyEvent(e: Event): bool =
     ui.panDY += e.dy.float / zoom.float
     ui.pinchX = mirroredX(e.x div zoom)
     ui.pinchY = e.y div zoom
+    if e.phase == gsBegin or not ui.gesturing: ui.pinchFrom = point(ui.pinchX, ui.pinchY)
     ui.gesturing = e.phase != gsEnd
+    for i in 0 .. 1:
+      let (fx, fy) = (e.fingers[2 * i].float / zoom.float, e.fingers[2 * i + 1].float / zoom.float)
+      ui.fingers[i] = ((if ui.rtl: float(ui.w) - fx else: fx), fy)
   of TextInputEvent:
     if dropKeyText: dropKeyText = false
     elif not ui.textOff:
@@ -7471,6 +7506,7 @@ proc applyEvent(e: Event): bool =
       sizedStep = 0
   of AppPauseEvent:
     ui.paused = true
+    ui.modKeysHeld = {}
     ui.keysHeld = {}
     when androidApp: retroHangPaused(1)  # (0.99.38: not watched while away)
     guardAway()                          # (0.99.9: the GPU's start held, whatever comes next)
@@ -7482,6 +7518,7 @@ proc applyEvent(e: Event): bool =
     for hook in eachHook(backHooks): hook()
   of WindowHiddenEvent:
     ui.hidden = true
+    ui.modKeysHeld = {}
     ui.keysHeld = {}
   of WindowShownEvent:
     ui.hidden = false
@@ -7576,7 +7613,10 @@ proc applyEvent(e: Event): bool =
       return true
   of KeyDownEvent:
     dropKeyText = false
-    ui.keysHeld.incl e.key
+    if e.modKey != modNone:
+      if e.modKey notin ui.modKeysHeld: ui.modKey = e.modKey     # (not again while it is held: a keyboard repeats it)
+      ui.modKeysHeld.incl e.modKey
+    else: ui.keysHeld.incl e.key
     if helpCard.on:
       helpCard.on = false
       ui.redraw = true
@@ -7619,7 +7659,10 @@ proc applyEvent(e: Event): bool =
       # one, an input method after a Ctrl+C)
       if e.mods * {CtrlPressed, AltPressed, GuiPressed} == {}: ui.textOff = false
     ui.keyUp = e.key
-    ui.keysHeld.excl e.key
+    if e.modKey != modNone:
+      ui.modKeyUp = e.modKey
+      ui.modKeysHeld.excl e.modKey
+    else: ui.keysHeld.excl e.key
     if ui.altArmed and e.key == KeyNone and AltPressed notin e.mods:
       ui.altTapped = true            # (let go with nothing between: the menu bar)
     # (a menu opened by the keys keeps its letters; so does the menu bar Alt alone is about to open)
@@ -7636,6 +7679,9 @@ var idlePollers* = newSeqOfCap[proc (): bool {.nimcall.}](16)
   ## frame. For what comes from outside the system's input -- a line on a
   ## socket (the driver, `retroui/drive`) -- with no frame drawn for nothing
   ## while it waits.
+var idleSliceMs* = 50
+  ## (0.99.62) ... how often: less while something comes more often than twenty times a second (`cameraStream`'s pictures).
+  ## Whoever makes it less makes it 50 again.
 var polledAwake: bool             # (this frame was woken by a poller)
 var frameByClock: bool            # (0.99.15: ... by the clock alone: `wakeIn`, no input)
 var inputBefore, secondPassNow: bool  # (0.99.15: the frame before took input; this one runs again for it)
@@ -7808,12 +7854,16 @@ proc pollerOn(p: proc (): bool {.nimcall.}; on: bool) =
   if on and i < 0: idlePollers.add p
   elif not on and i >= 0: idlePollers.delete(i)
 
+proc drawAllAnew*() =
+  ## (0.99.62) The next frame drawn whole and shown, though nothing in it changed (the driver's, a test's).
+  ui.force = true
+
 proc feedEvent*(e: Event) =
   ## An event as if it came from the system: taken by the next frames, after
   ## those already waiting (the driver's clicks and keys, `retroui/drive`).
   deferred.add e
 
-proc eventsWaiting*(): int = deferred.len
+proc eventsWaiting*(): int = deferred.len + ord(hasPending)
   ## The events fed (`feedEvent`) and not taken yet.
 
 var eventTap*: proc (e: Event): bool {.closure.}
@@ -7835,6 +7885,8 @@ proc waitsForText(e: Event): bool =
     # app's pause hooks keep its text)
   else: false
 
+proc lettersNow()
+
 proc takeEvent(e: Event): bool =
   if e.window != 0:
     # (another window's: kept for its frame, which runs in this one)
@@ -7844,7 +7896,24 @@ proc takeEvent(e: Event): bool =
     deferred.insert(e, 0)           # (the next frame's)
     return true
   if eventTap != nil and eventTap(e): return true
-  applyEvent(e)
+  result = applyEvent(e)
+  if result and e.kind == KeyDownEvent: lettersNow()
+
+proc lettersNow() =
+  ## (0.99.62) The letters the key just taken makes, in its own frame: a driver sends them right after it, and they were
+  ## the next frame's -- a letter two frames to the screen, and a program that took the key had its text a frame later.
+  var e: Event
+  while nextEvent(e, 0):
+    if e.kind == TextInputEvent and e.window == 0 and not waitsForText(e):
+      if eventTap == nil or not eventTap(e): discard applyEvent(e)
+    elif deferred.len > 0 or hasPending:
+      deferred.insert(e, 0)
+      break
+    else:
+      # (put back as if it had not been read: work that begins in this frame sees it -- an Esc)
+      pending = e
+      hasPending = true
+      break
 
 proc pollersNow() =
   ## (the kit's own pollers in while they have work, out once they have none)
@@ -7874,7 +7943,8 @@ proc pump(waitMs: int) =
     # the last slice of a few ms)
     let until = if t < 0: -1 else: getTicks() + t
     while true:
-      let slice = if until < 0: 50 else: min(50, until - getTicks())
+      let most = clamp(idleSliceMs, 4, 50)
+      let slice = if until < 0: most else: min(most, until - getTicks())
       if slice <= 0: break
       let t0 = getMonoTime()
       if nextEvent(e, slice):
@@ -9157,7 +9227,7 @@ proc smokeSeed(): uint32 =
 var smoke = (secs: (try: parseInt(getEnv("RETRO_SMOKE", "0")) except ValueError: 0),
              start: getMonoTime(), idleFrom: MonoTime(), idleCpu0: 0.0,
              idleFrames: 0, idleShown: 0, idleCpu: 0.0, phase: 0, events: 0,
-             seed: smokeSeed(), frames: 0, shown: -1, pressed: false)
+             seed: smokeSeed(), frames: 0, shown: -1, pressed: false, causes: "")
 
 proc smokeOn*(): bool = smoke.secs > 0
   ## A smoke run (RETRO_SMOKE) is going on.
@@ -9225,6 +9295,7 @@ proc smokeReport(closed = false): int =
              (if faults.len > 0: "FAULT: " & faults.strip.splitLines[0] elif busy: "BUSY while untouched"
               elif closed: "ok (it closed itself: a click on Exit or its close box)"
               else: "ok")
+  if smoke.causes.len > 0: line.add "; untouched, a frame for: " & smoke.causes      # (0.99.62: who asked for it)
   if gpuTally.frames > 0:
     # (0.99.21: what the GPU was given a frame, the start's frames in it -- tools/appbench.sh)
     let n = float(gpuTally.frames)
@@ -9326,6 +9397,7 @@ proc smokeFrame() =
       smoke.idleCpu0 = processSeconds()
       smoke.idleFrames = 0
       smoke.shown = -1                # (counted from the next frame: this one is shown yet)
+      whyFrames = true
       wakeIn(smokeIdleMs)             # (the measure's end: an app at rest wakes nothing itself)
     else:
       wakeIn(max(1, smokeSettleMs - ms))
@@ -9337,9 +9409,13 @@ proc smokeFrame() =
       smoke.idleCpu = processSeconds() - smoke.idleCpu0
       smoke.idleShown = shownCount - smoke.shown
       dec smoke.idleFrames            # (this frame is the measure's, not the app's)
+      whyFrames = false
       smoke.phase = 2
       wakeIn(15)
     else:
+      if smoke.idleFrames <= 3:
+        if smoke.causes.len > 0: smoke.causes.add ", "
+        smoke.causes.add frameCause
       wakeIn(smokeIdleMs - idle)
   else:
     if ms >= smoke.secs * 1000: smokeFinish()
@@ -9388,9 +9464,10 @@ proc themeFromEnv*() =
 type IconStyle* = enum
   ## How pixel icons are drawn: as they are (`isPixel`), as their line twins
   ## (`isLine`: Nerd Fonts symbols in the text's color), or line icons in a
-  ## dark theme -- where black outlines would not show -- and in the Glass and
-  ## Lumen looks (0.99.46: iOS's and Windows 11's symbols are lines of one
-  ## color), pixels in the other light ones (`isAuto`, the default).
+  ## dark theme -- where black outlines would not show -- and in every newer look (Glass and
+  ## Lumen since 0.99.46, Gloss, Harmony and Web since 0.99.62: their systems' symbols are lines of
+  ## one color, and 3.1's sixteen colors beside them read as another app's), pixels in Classic
+  ## (`isAuto`, the default).
   isAuto, isPixel, isLine
 
 var iconStyleSel = isAuto
@@ -9412,7 +9489,7 @@ proc themeIsDark*(t: Theme): bool =
 
 proc applyIconStyle() =
   let on = case iconStyleSel
-           of isAuto: themeIsDark(ui.theme) or (uiLook in {lookGlass, lookLumen} and glassLook())
+           of isAuto: themeIsDark(ui.theme) or glassLook()
            of isPixel: false
            of isLine: true
   setLineIcons(on, ui.theme.text)
@@ -9452,6 +9529,8 @@ proc frameReset() =
   ui.doubleClick = false
   ui.key = KeyNone
   ui.keyUp = KeyNone
+  ui.modKey = modNone
+  ui.modKeyUp = modNone
   ui.keyUsed = false
   ui.mnemonic = '\0'
   if ui.altTapped and ui.popup == 0 and lettersHeld:     # (no menu bar took it: the letters go)
@@ -10219,6 +10298,12 @@ proc requestClose*() =
   ui.backPending = true
   ui.redraw = true
 
+proc setWindowSize*(w, h: int): bool {.discardable.} =
+  ## (0.99.62) Makes the window `w` x `h` logical pixels (`ui.w`, `ui.h`): a player as large as its film, a tool folded to its
+  ## bar. `ui.w` and `ui.h` are so a frame or two later -- or the window manager's, which has the last word. False where
+  ## the size is the system's to give: a phone, Wayland, a web page, a full screen.
+  w > 0 and h > 0 and windowRelays.setWindowSize != nil and windowRelays.setWindowSize(w * zoom, h * zoom)
+
 proc setTitle*(title: string) =
   ## The window's title (the title bar on phones).
   if title != ui.title:
@@ -10808,6 +10893,28 @@ var pageBar*, pageBarX*: proc (view: Rect; v: var int; hi: int): bool {.nimcall.
   ## Draw the window's scroll bars (set by the widgets module).
 
 
+var pageFlips: tuple[n, frame, w, bottom, over: int]
+  ## (the page's scroll bar come and gone: how often in frames one after another, in what window; `n` -1: held)
+
+proc pageBarSteady(was, want: bool; over: int): bool =
+  ## (0.99.62) Whether the page's scroll bar is there. Content that is taller without the bar than beside it -- a row that
+  ## breaks in the wider place, and shows less in the narrower -- had the bar come and go in every frame, for ever, at a
+  ## whole core: after three turns in a row it stays, until the window or the content is of another size.
+  result = want
+  if was == want and pageFlips.n == 0: return
+  if pageFlips.w != ui.w or pageFlips.bottom != ui.bottom: pageFlips = (0, 0, ui.w, ui.bottom, 0)
+  if pageFlips.n < 0:
+    if not want and was and over == pageFlips.over: return true
+    pageFlips.n = 0
+  if was != want:
+    pageFlips.n = if ui.frameNo - pageFlips.frame <= 1: pageFlips.n + 1 else: 1
+    pageFlips.frame = ui.frameNo
+    if pageFlips.n >= 3 and not want:
+      pageFlips.n = -1
+      pageFlips.over = over
+      result = true
+  elif ui.frameNo - pageFlips.frame > 1: pageFlips.n = 0
+
 proc endPage() =
   ## The window's content: taller than the window, it scrolls.
   if ui.frames.len == 0: return
@@ -10826,7 +10933,7 @@ proc endPage() =
   let inset = if ui.floatTaken: 0 else: ui.floatInset
   let over = f.bottom + ui.pageY + Pad + inset - (ui.bottom - hbarH)
   let was = ui.pageOn
-  ui.pageOn = over > 0 or (was and over > -SbW and ui.pageY > 0)
+  ui.pageOn = pageBarSteady(was, over > 0 or (was and over > -SbW and ui.pageY > 0), over)
   ui.pageMax = max(0, over)
   ui.pageView = view
   var y = ui.pageY
@@ -11185,9 +11292,17 @@ proc frameFinish(main: bool) =
   # Dialogs: the focus goes into a new one and comes back when it closes.
   let dialogsMoved = ui.dialogTopNow != ui.dialogTop
   if dialogsMoved:
-    if ui.dialogTop == 0: ui.focusBeforeDialog = ui.focus
-    if ui.dialogTopNow == 0: ui.focus = ui.focusBeforeDialog
-    else: ui.focus = 0
+    # (0.99.62: a dialog over a dialog too: closed, the one under it has the keys where they were -- on a touch screen
+    # its text box had lost them, and the keyboard)
+    var back = -1
+    for i, b in ui.focusBefore:
+      if b.dialog == ui.dialogTopNow: back = i
+    if back >= 0:
+      ui.focus = ui.focusBefore[back].focus
+      ui.focusBefore.setLen(back)
+    else:
+      ui.focusBefore.add (ui.dialogTop, ui.focus)
+      ui.focus = 0
     ui.dialogTop = ui.dialogTopNow
     ui.redraw = true
   if main: passViews(dialogsMoved)
@@ -11825,8 +11940,10 @@ proc stopApp*() =
     if code != 0:
       hangStopping(code)
       for h in eachHook(stopAppHooks): h()
+      endGpu()
       shutdown()
       quit(code)
   hangStopping()
   for h in eachHook(stopAppHooks): h()
+  endGpu()
   shutdown()

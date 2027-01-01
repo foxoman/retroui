@@ -365,6 +365,34 @@ block toolRunsAndNames:
   t = sent[^1]
   doAssert asFocused in t[t.find(arButton, "Italic")].states, "the arrows: Italic lit, read as focused"
 
+block lostPress:
+  # (0.99.62, heard on Android 12: a greyed button pressed, and no press or value asked for after it was ever done)
+  var did: seq[string]
+  var level = 3
+  view = proc () =
+    if button("Greyed", enabled = false): did.add "greyed"
+    if button("Other"): did.add "other"
+    slider level, 0, 10
+  run(3)
+  var t = sent[^1]
+  accessRequests.add AccessRequest(action: aaPress, id: t[t.find(arButton, "Greyed")].id)
+  run(2)
+  accessRequests.add AccessRequest(action: aaPress, id: t[t.find(arButton, "Other")].id)
+  run(2)
+  doAssert did == @["other"], "a press nobody took does not hold up the next: " & $did
+  accessRequests.add AccessRequest(action: aaPress, id: uint32(0x7E57))          # (a control that has gone)
+  accessRequests.add AccessRequest(action: aaSetValue, id: uint32(0x7E58), num: 9)
+  run(2)
+  accessRequests.add AccessRequest(action: aaPress, id: t[t.find(arButton, "Other")].id)
+  accessRequests.add AccessRequest(action: aaSetValue, id: t[t.find(arSlider)].id, num: 7)
+  run(2)
+  doAssert did == @["other", "other"] and level == 7, "... nor one for a control that is gone: " & $did & " " & $level
+  # (two asked in one frame: both, one frame after the other)
+  accessRequests.add AccessRequest(action: aaPress, id: t[t.find(arButton, "Other")].id)
+  accessRequests.add AccessRequest(action: aaPress, id: t[t.find(arButton, "Other")].id)
+  run(3)
+  doAssert did.len == 4, "two presses at once: both done: " & $did.len
+
 block openListsAndScrolling:
   # an open drop-down's items are read and pressed; a control a screen
   # reader asks to see is scrolled to

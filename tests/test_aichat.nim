@@ -195,6 +195,13 @@ block anthropic:
         "its key and the picture sent"
   check st["messages"]{"stream"}.getBool, "asked as a stream (0.99.42), its events put together"
   c.close()
+  # (0.99.62: the connection dropped in the middle of a stream: no answer, and no tool of it run)
+  let half = newAiChat(AiSettings(kind: akAnthropic, url: base & "/v1/messages", model: "cut", key: "ak"),
+                       "notes", [noteTool(false)])
+  notes.setLen(0)
+  half.send("note: salt")
+  check half.settle() and notes.len == 0 and half.error.len > 0, "a stream cut half way: said, its tool not run (" & half.error & ")"
+  half.close()
   # (a chat that asks for the answer whole: as before)
   let w = newAiChat(AiSettings(kind: akAnthropic, url: base & "/v1/messages", model: "mock", key: "ak"),
                     "notes", [noteTool(false)])

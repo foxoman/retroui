@@ -18,7 +18,7 @@
 
 import std/[tables, strutils, math, algorithm]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
-import gfx, codec, jpeg, ttf, typeset, canvas2d, cff
+import gfx, codec, jpeg, ttf, typeset, canvas2d, cff, faxcodec
 
 type
   PdfError* = object of CatchableError
@@ -521,6 +521,21 @@ proc filtersOf(f: PdfFile; o: PObj): seq[(string, PObj)] =
       let p = if pr.kind == pkArr and i < pr.a.len: f.resolve(pr.a[i]) else: nullObj
       result.add (f.resolve(x).name, p)
 
+proc unfaxed(f: PdfFile; d: string; parms: PObj; height: int): string =
+  ## (0.99.62) A scanned page's lines, packed as a fax's: a bit for each pixel. The width is the parameters' own (1728 when
+  ## they say none, a fax's), the height theirs or the picture's (`height`); black is 0 unless they say otherwise.
+  template num(k: string; usual: int): int = (if parms.isDict: f.g(parms, k).int0(usual) else: usual)
+  template yes(k: string): bool = parms.isDict and f.g(parms, k).kind == pkBool and f.g(parms, k).b
+  let w = num("Columns", 1728)
+  let h = (let said = num("Rows", 0); if said > 0: said else: height)
+  let k = num("K", 0)
+  if w <= 0 or h <= 0 or w > 200_000 or float(w) * float(h) > 512e6: return ""
+  let rows = faxDecode(toBytes(d), w, h, if k < 0: fkGroup4 elif k > 0: fkGroup3Two else: fkGroup3,
+                       byteRows = yes("EncodedByteAlign"))
+  result = newString(rows.len)
+  let flip = if yes("BlackIs1"): 0'u8 else: 0xFF'u8
+  for i in 0 ..< rows.len: result[i] = char(rows[i] xor flip)
+
 proc decodeStream(f: PdfFile; o: PObj): string =
   ## A stream's bytes decoded (all but picture codecs: DCT, JPX, JBIG2,
   ## which are left for the picture code).
@@ -554,6 +569,7 @@ proc decodeStream(f: PdfFile; o: PObj): string =
       d = lx.readHex()
     of "ASCII85Decode", "A85": d = ascii85(d)
     of "RunLengthDecode", "RL": d = runLength(d)
+    of "CCITTFaxDecode", "CCF": d = f.unfaxed(d, parms, f.g(o, "Height").int0(f.g(o, "H").int0))
     else: break                                   # (DCT and the others: for pictures)
   o.data = d
   o.decoded = true
@@ -563,7 +579,7 @@ proc decodeStream(f: PdfFile; o: PObj): string =
 proc pictureFilter(f: PdfFile; o: PObj): string =
   ## (the codec a picture is left in after `decodeStream`: "DCTDecode"...)
   for (name, _) in f.filtersOf(o):
-    if name in ["DCTDecode", "DCT", "JPXDecode", "JBIG2Decode", "CCITTFaxDecode", "CCF"]: return name
+    if name in ["DCTDecode", "DCT", "JPXDecode", "JBIG2Decode"]: return name
 
 # ---- the file: where its objects are, its pages ---------------------------------------------------------
 

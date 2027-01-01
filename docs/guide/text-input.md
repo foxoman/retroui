@@ -151,15 +151,49 @@ editArea(notes, lines = 4)
 
 ```nim
 proc editArea*(s: var string; lines = 6; w = 0;
-               enabled = true; wrap = true; readOnly = false; spell = false): bool {.discardable.}
+               enabled = true; wrap = true; readOnly = false; spell = false; h = 0;
+               style = TextStyle()): bool {.discardable.}
 ```
 
 A multi-line text box with a scroll bar. `lines` < 0 fills the
-height left in the window. Long lines wrap at the words (`wrap`
+height left in the window; `h` (0.99.62): its height in pixels, `lines` not asked. Long lines wrap at the words (`wrap`
 false: they scroll sideways). `readOnly`: the text can be selected,
 copied and scrolled through, not changed (a log, a message's source). `spell` (0.99.48): the
 misspelled words underlined in red, a right click on one offers its corrections, Ignore All and
-Add to Dictionary (`import retroui/spell`; for every such box: `setSpellBoxes()`).
+Add to Dictionary (`import retroui/spell`; for every such box: `setSpellBoxes()`). `style` (0.99.62): its
+text's -- larger, serif, a font of the app's own (`style(font = appFont(...))`). `editLetterAt`: the letter
+under a point of it; `selectInEdit`: words chosen in it by the program.
+
+```nim
+proc editLetterAt*(s: string; x, y: int; id = Id(0)): int
+```
+
+(0.99.62) The place in `s`, in bytes, of the letter boundary nearest to the point `x`, `y` in the text box that shows
+it -- `edit`, `editArea`, `editAt` --, drawn this frame: `id`'s, or the one drawn last. A point outside the box: the
+nearest one in it (ask `mouseIn(ui.lastRect)` first when that matters). -1: no such box.
+
+```nim
+proc editLetterPlace*(s: string; at: int; id = Id(0)): Rect
+```
+
+(0.99.62) Where the caret stands before the letter at byte `at` of `s`, in the text box that shows it
+(`editLetterAt`): as tall as a line, one pixel wide, in the window's pixels -- outside the box when it is scrolled out
+of sight. Empty: no such box.
+
+```nim
+proc editSelection*(id: Id): tuple[anchor, caret: int]
+```
+
+(0.99.62) What is chosen in the text box `id` (its `ui.lastId`), in bytes of its text: from where it began to the
+caret -- the two the same: nothing, the caret alone.
+
+```nim
+proc selectInEdit*(id: Id; anchor, caret: int; focus = true)
+```
+
+(0.99.62) Chooses from outside what is selected in the text box `id`: from byte `anchor` of its text to `caret`, where
+the caret is then (the same twice: the caret alone); past its end is its end. The box scrolls to the caret, and with
+`focus` has the keys: a selection shows in the box that has them.
 
 ## Spelling: spell = true, setSpellBoxes
 

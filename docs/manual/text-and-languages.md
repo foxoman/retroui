@@ -4,7 +4,7 @@ Fonts, icons, an app in Arabic and other languages, screen readers and input met
 
 [The manual](README.md) · before: [Looks, colors and the window's frame](looks.md) · next: [Jobs, undo, pages and words](jobs-undo-pages.md)
 
-On this page: [Text and icons](#text-and-icons) · [Spelling](#spelling) · [Translating an app](#translating-an-app) · [Screen readers and input methods](#screen-readers-and-input-methods)
+On this page: [Text and icons](#text-and-icons) · [A font of the app's own, for a part of its text](#a-font-of-the-apps-own-for-a-part-of-its-text) · [Spelling](#spelling) · [Translating an app](#translating-an-app) · [Screen readers and input methods](#screen-readers-and-input-methods)
 
 ## Text and icons
 
@@ -298,6 +298,23 @@ your font or the system's: the kit carries none of these.
 Sundanese, Buginese, Batak, Cham, Tai Tham, Tai Viet, Kayah Li, Rejang, Lepcha, Limbu, Saurashtra,
 Syloti Nagri, Meetei Mayek, Chakma and Tagalog's old letters are put together the same way, with
 the same check against HarfBuzz. Not yet: Mongolian, and the scripts of the past.
+
+## A font of the app's own, for a part of its text
+
+```nim
+let heading = appFont("heading", readFile("Nice-Regular.ttf"), readFile("Nice-Bold.ttf"))
+styledText("Menu of the day", style(font = heading, size = 2, bold = true))
+editArea(note, h = dp(240), style = style(font = heading, size = 1.2))
+```
+
+(0.99.62) Eight at a time, each by its name: `style(font = n)` in any text, text box or
+`withTextStyle`; bold and italic are made from the plain one when they are not given. The rest of the
+interface keeps its font. Asked for again by its name (`appFont("heading")`) it is found with no file
+read; 0 says it has made room for another, or was never given. `dropAppFont` lets it go.
+
+A text area's letters for a page or a tool that marks them: `editLetterAt(s, x, y)` the letter under a
+point, `editLetterPlace(s, at)` where one is, `editSelection(id)` what is chosen, `selectInEdit(id, a, b)`
+chooses.
 
 ## Spelling
 

@@ -104,6 +104,8 @@ type
                          ## with Suhar App, 0.95)
     light*: bool         ## large numbers, a word drawn big (drawn in the UI's font: its light
                          ## cut went with Suhar App, 0.95)
+    font*: uint8         ## (0.99.62) a font of the app's own (`appFont`'s number, 1 .. 8; 0: the UI's),
+                         ## before `mono` and `serif`
 
   UiFont* = enum
     ## The font of the UI's text (see `setUiFont`).
@@ -180,8 +182,7 @@ var
   pxScale* = 1      ## device pixels per logical pixel
   unitPx* = 1       ## device pixels per driver coordinate unit
   zoom* = 1         ## driver coordinate units per logical pixel
-  sysFont: Font
-  sysFontSize = 0
+  sysFonts: Table[(int, uint8), Font]     # (the system's font by its size, and bold and italic: `sysFontFor`)
   textEm = 12'f32       ## the UI's text size: logical pixels per em
   uiFontSel = ufSystem
     ## the UI's font (the system's, read when the app starts: FreeSans until then, and where it
@@ -1251,13 +1252,18 @@ proc uiBase(): FaceId {.inline.} =
 
 var tallLinesOn = false   # (`setTallLines`)
 
-proc lineK(): float32 =
+proc lineBase(st: TextStyle): FaceId {.inline.} =
+  ## (the face a line in style `st` has its height and its baseline of: the UI's for all of the kit's own, so that they
+  ## stand on one line; a font of the app's, its own)
+  if st.font in 1'u8 .. uint8(AppFonts): appFace(int(st.font)) else: uiBase()
+
+proc lineK(mf = uiBase()): float32 =
   ## (the UI's lines: the font's height with its line gap, as a font file's
   ## always were -- FreeSans 1.2 em --, and a little more; tall lines: room for
   ## fully vowelled Arabic, 1.3 em over the baseline and 0.72 under it)
-  let f = lineFactor(uiBase(), withGap = true)
+  let f = lineFactor(mf, withGap = true)
   if tallLinesOn:
-    let a = ascentFactor(uiBase(), true)
+    let a = ascentFactor(mf, true)
     max(a, 1.3'f32) + max(f - a, 0.72'f32) + 0.02
   else: f + 0.02
 
@@ -1437,6 +1443,68 @@ proc setUiFontFile*(regular: sink string; bold: sink string = ""; italic: sink s
   saysOwnFont()
   setUiFontFile(fontBytes(regular), held(bold), held(italic), held(boldItalic))
 
+# (0.99.62) Fonts of the app's own beside the UI's, for a part of its text: a page's, a document's.
+
+var
+  appFontKeys: array[1 .. AppFonts, string]
+  appFontAsked: array[1 .. AppFonts, int]
+  appFontTick: int
+
+proc appFont*(key: string): int =
+  ## The number of the font kept as `key` (`style(font = ...)`), 0 when none is: it was never given, or has made room.
+  for n in 1 .. AppFonts:
+    if appFontKeys[n].len > 0 and appFontKeys[n] == key:
+      inc appFontTick
+      appFontAsked[n] = appFontTick
+      return n
+
+proc dropAppFont*(key: string) =
+  ## The font kept as `key` let go of, its place free.
+  let n = appFont(key)
+  if n == 0: return
+  appFontKeys[n] = ""
+  dropAppFace(n)
+  forgetGlyphs()
+  inc fontGen
+
+proc appFont*(key: string; regular: FontBytes; bold: FontBytes = nil; italic: FontBytes = nil;
+              boldItalic: FontBytes = nil): int =
+  ## (0.99.62) A font of the app's own for a part of its text -- a web page's, a document's, a title's -- kept as `key`,
+  ## its number for `style(font = ...)`: what `text`, `styledText`, `edit`, `editArea` and `withTextStyle` draw in it.
+  ## Asked again with the same key it is there already. Its lines have its own height; a letter it has not comes from the
+  ## fonts the UI's letters do. `bold`, `italic`, `boldItalic`: its other styles, or nil to have them made. Eight
+  ## are kept at a time (`AppFonts`): the one asked for least lately makes room -- ask each frame, by the key alone.
+  ## Raises `FontError` when it is not a font we read.
+  ##
+  ## .. code-block:: nim
+  ##   var inter = appFont("Inter")
+  ##   if inter == 0: inter = appFont("Inter", fontFileBytes("Inter.ttf"))
+  ##   editArea notes, style = style(font = inter, size = 1.2)
+  result = appFont(key)
+  if result > 0: return
+  var n = 1
+  for k in 1 .. AppFonts:
+    if appFontKeys[k].len == 0:
+      n = k
+      break
+    if appFontAsked[k] < appFontAsked[n]: n = k
+  let evicted = appFontKeys[n].len > 0
+  setAppFace(n, regular, bold, italic, boldItalic)      # (raises before anything is changed)
+  appFontKeys[n] = key
+  inc appFontTick
+  appFontAsked[n] = appFontTick
+  if evicted: forgetGlyphs()
+  inc fontGen
+  result = n
+
+proc appFont*(key: string; regular: sink string; bold: sink string = ""; italic: sink string = "";
+              boldItalic: sink string = ""): int =
+  ## `appFont` of font files' bytes, taken over ("" for a style to be made from the regular).
+  result = appFont(key)
+  if result > 0: return
+  proc held(s: sink string): FontBytes = (if s.len > 0: fontBytes(s) else: nil)
+  result = appFont(key, fontBytes(regular), held(bold), held(italic), held(boldItalic))
+
 proc setUiFontVariable*(d: FontBytes; regular = 400.0; bold = 700.0; opticalSize = true) =
   ## One variable font file as the UI's font (`ufFile`): its regular and bold the font at
   ## weights `regular` and `bold` (its `wght` axis), its italics at `ital` 1 (or `slnt`) where it
@@ -1465,11 +1533,12 @@ proc setUiFontVariable*(data: sink string; regular = 400.0; bold = 700.0; optica
 
 proc style*(bold = false; italic = false; mono = false; size = 1.0;
             underline = false; strike = false; serif = false; read = false;
-            light = false): TextStyle =
+            light = false; font = 0): TextStyle =
   ## A text style (`size` scales the UI font's size; `read`: a paragraph's text; `light`:
-  ## large numbers -- both in the UI's font since 0.95, their cuts gone with Suhar App).
+  ## large numbers -- both in the UI's font since 0.95, their cuts gone with Suhar App; `font`: one of
+  ## the app's own, `appFont`'s number, 0.99.62).
   TextStyle(bold: bold, italic: italic, mono: mono, size: size,
-            underline: underline, strike: strike, serif: serif, read: read, light: light)
+            underline: underline, strike: strike, serif: serif, read: read, light: light, font: uint8(clamp(font, 0, AppFonts)))
 
 proc sizeOf(st: TextStyle): float32 {.inline.} =
   if st.size <= 0: 1 else: st.size
@@ -1478,7 +1547,8 @@ proc faceOf*(st: TextStyle): FaceId =
   ## The face text in style `st` is drawn in: the UI's font in its bold,
   ## italic or bold italic (the font's own -- FreeSans Oblique, not FreeSans
   ## slanted); FreeMono for `mono`, FreeSerif for `serif`.
-  let fam = if st.mono: fMono
+  let fam = if st.font in 1'u8 .. uint8(AppFonts): appFace(int(st.font))
+            elif st.mono: fMono
             elif st.serif: fSerif
             else: familyOf(uiFontSel)
   styled(fam, st.bold, st.italic)
@@ -1494,43 +1564,54 @@ proc flagsOf(st: TextStyle): uint16 =
   uint16(ord(st.bold)) or (uint16(ord(st.italic)) shl 1) or
     (uint16(ord(st.mono)) shl 2) or (uint16(ord(st.underline)) shl 3) or
     (uint16(ord(st.strike)) shl 4) or (uint16(ord(st.rtl)) shl 5) or (uint16(ord(st.serif)) shl 6) or
-    (uint16(ord(st.read)) shl 8) or (uint16(ord(st.light)) shl 9)
+    (uint16(st.font and 3) shl 8) or (uint16(st.font shr 2 and 3) shl 14)
 
 proc styleOf(flags: uint16; size: float32): TextStyle =
   TextStyle(bold: (flags and 1) != 0, italic: (flags and 2) != 0,
             mono: (flags and 4) != 0, underline: (flags and 8) != 0,
             strike: (flags and 16) != 0, rtl: (flags and 32) != 0, serif: (flags and 64) != 0,
-            read: (flags and 256) != 0, light: (flags and 512) != 0, size: size)
+            font: uint8((flags shr 8 and 3) or (flags shr 14 shl 2)), size: size)
 
 proc lineHeight*(st = TextStyle()): int =
   ## Height of a line of text in style `st`.
   let k = sizeOf(st)
-  if k == 1: FontH
-  else: max(4, int(round(emOf(st, uiBase()) * lineK())))
+  if k == 1 and st.font == 0: FontH
+  else: max(4, int(round(emOf(st, uiBase()) * lineK(lineBase(st)))))
 
 const SysFontPath = when defined(wasm): "sans" else: ""
   ## (the system's own font: each driver's, but the page's, whose "" is monospaced)
 
-proc sysFontFor(): Font =
-  let size = FontH * zoom
-  if sysFontSize != size:
-    if sysFontSize != 0: closeFont(sysFont)
-    var fm = FontMetrics()
-    sysFont = openFont(SysFontPath, size, fm)
-    sysFontSize = size
-  sysFont
+proc sysFontFor(size: int; flags: uint16): Font =
+  ## The system's font at `size` pixels, bold and italic as the text is (`flagsOf`). It was the interface's own
+  ## size, upright, for every text: a heading in Chinese or Hindi was as small as the words under it.
+  let look = uint8(flags and 3)
+  sysFonts.withValue((size, look), f): return f[]
+  if sysFonts.len >= 24:
+    for f in sysFonts.values: closeFont(f)
+    sysFonts.clear()
+  var fm = FontMetrics()
+  var style: FontStyles
+  if (look and 1) != 0: style.incl FontStyle.bold
+  if (look and 2) != 0: style.incl FontStyle.italics
+  result = openFont(SysFontPath, size, fm, style)
+  sysFonts[(size, look)] = result
+
+proc sysSize(unit: int; ems: float32): int {.inline.} =
+  ## (`ems`: the text's size, in the interface's own)
+  if ems <= 0 or ems == 1: FontH * unit else: clamp(int(round(float32(FontH * unit) * ems)), 4, 2000)
 
 var sysWidths = initLru[(Hash, int), tuple[s: string; w: int]](512)
   ## (0.99.16: the system font's widths of texts the kit's fonts lack -- emoji, a script it has
   ## none of --, kept: each was asked of the system several times a frame, on Android a call into
   ## Java with a string made there for it)
 
-proc sysTextWidth(s: string): int =
-  let size = FontH * zoom
-  let key = (hash(s), size)
+proc sysTextWidth(s: string; st = TextStyle()): int =
+  let size = sysSize(zoom, st.size)
+  let look = flagsOf(st) and 3
+  let key = (hash(s), size * 4 + int(look))
   let kept = sysWidths.lookup(key)
   if kept != nil and kept.s == s: return kept.w
-  result = measureText(sysFontFor(), s).w
+  result = measureText(sysFontFor(size, look), s).w
   let e = sysWidths.slot(key)
   e.s = s
   e.w = result
@@ -1554,37 +1635,27 @@ type SysRun = object
   cover: seq[uint8]           ## how much of each pixel the letters cover
 
 var
-  runFont: Font               ## (the system font in device pixels, for `renderText`)
-  runFontSize = 0
-  sysRuns: Table[(string, int), SysRun]
+  sysRuns: Table[(string, int), SysRun]     ## (by the text, and its size in the screen's pixels with its look)
 
 proc sysRunsOn(): bool {.inline.} = fontRelays.renderText != nil
   ## The driver hands out text as pixels.
 
-proc sysRunOf(s: string; make = true): ptr SysRun =
+proc sysRunOf(s: string; ems: float32; flags: uint16; make = true): ptr SysRun =
   ## `s` in the system font at this scale, as coverage (kept: the same text
   ## is drawn every frame); nil without `renderText`. Not `make`: only one
   ## made already (the rasterizing threads read; the driver is asked on the
   ## main thread, before them).
   if not sysRunsOn(): return nil
-  let size = FontH * pxScale
+  let size = sysSize(pxScale, ems)
+  let key = (s, size * 4 + int(flags and 3))
   if not make:
-    if runFontSize != size: return nil
-    let key = (s, size)
     if key notin sysRuns: return nil
     return addr sysRuns[key]
-  if runFontSize != size:
-    if runFontSize != 0: closeFont(runFont)
-    var fm = FontMetrics()
-    runFont = openFont(SysFontPath, size, fm)
-    runFontSize = size
-    sysRuns.clear()
-  let key = (s, size)
   if key notin sysRuns:
     if sysRuns.len >= 400: sysRuns.clear()
     var px: seq[uint32]
     # (in white: its alpha is the coverage, painted in any color after)
-    let e = renderText(runFont, s, color(255, 255, 255), px)
+    let e = renderText(sysFontFor(size, flags), s, color(255, 255, 255), px)
     var r = SysRun(w: e.w, h: e.h)
     if e.w > 0 and e.h > 0 and px.len >= e.w * e.h:
       r.cover.setLen(e.w * e.h)
@@ -1999,7 +2070,7 @@ proc textWidth*(s: string; st: TextStyle): int =
   if hasPixIcons(s): return iconTextWidth(s, st)
   let f = faceOf(st)
   if not plainAscii(s) and not kitDraws(s, f):
-    return (sysTextWidth(s) + zoom - 1) div zoom
+    return (sysTextWidth(s, st) + zoom - 1) div zoom
   let em = widthEm(s, f, (if st.rtl: 1 else: -1), true)
   int(ceil(em * emOf(st, f) - 0.01))
 
@@ -2010,7 +2081,7 @@ proc textWidthF*(s: string; st: TextStyle): float32 =
   if hasPixIcons(s): return float32(iconTextWidth(s, st))
   let f = faceOf(st)
   if not plainAscii(s) and not kitDraws(s, f):
-    return float32((sysTextWidth(s) + zoom - 1) div zoom)
+    return float32((sysTextWidth(s, st) + zoom - 1) div zoom)
   widthEm(s, f, (if st.rtl: 1 else: -1), true) * emOf(st, f)
 
 var inkReachCache = initLru[(Hash, uint16, float32, float32, int), tuple[s: string; above, below: int]](4096)
@@ -2029,7 +2100,7 @@ proc inkReach*(s: string; st: TextStyle): tuple[above, below: int] =
   if kept != nil and kept.s == s: return (kept.above, kept.below)
   let em = emOf(st, f)
   let lh = float32(lineHeight(st))
-  let mf = uiBase()
+  let mf = lineBase(st)
   let base = (lh - lineFactor(mf, true) * em) / 2 + ascentFactor(mf, true) * em
   let run = shapeCached(s, f, (if st.rtl: 1 else: -1), true)
   var top = 0'f32
@@ -2135,8 +2206,10 @@ proc iconText(x, y: int; s: string; c: Color; st: TextStyle) =
       text(cx, y, iconSegD, c, st)
       cx += sw
 
-const OutlineShift = 10
-  ## (a vector text command's flags from bit 10: its outline's width, logical pixels -- 0.99.1)
+const
+  OutlineShift = 10
+    ## (a vector text command's flags from bit 10, four of them: its outline's width, logical pixels -- 0.99.1)
+  OutlineBits = 0x3C00'u16
 
 var
   textAheadOn* = true
@@ -2409,11 +2482,12 @@ proc beginTextStyle*(st: TextStyle) =
   n.mono = st.mono or baseStyle.mono
   n.read = st.read or baseStyle.read
   n.light = st.light or baseStyle.light
+  if n.font == 0: n.font = baseStyle.font
   baseStyle = n
   let e = textEm * n.size
-  FontH = max(8, int(round(e * lineK())))
-  FontAscent = int(round((float32(FontH) - lineFactor(uiBase(), true) * e) / 2 +
-                         ascentFactor(uiBase(), true) * e))
+  let mf = lineBase(n)
+  FontH = max(8, int(round(e * lineK(mf))))
+  FontAscent = int(round((float32(FontH) - lineFactor(mf, true) * e) / 2 + ascentFactor(mf, true) * e))
 
 template withTextStyle*(st: TextStyle; body: untyped) =
   ## Plain text -- what the controls draw their labels, their numbers and
@@ -2491,7 +2565,7 @@ iterator shownWords*(): tuple[r, clip: Rect; st: TextStyle; s: string] =
   for l in 0 ..< MaxLayers:
     for i in 0 ..< layers[l].len:
       let c = layers[l][i]
-      if c.kind notin {ckVText, ckSysText} or c.b <= 0 or (c.flags shr OutlineShift) != 0: continue
+      if c.kind notin {ckVText, ckSysText} or c.b <= 0 or (c.flags and OutlineBits) != 0: continue
       let r = intersect(c.r, c.clip)
       if r.w <= 0 or r.h <= 0: continue
       var hidden = false
@@ -4630,7 +4704,7 @@ proc prepVText(c: var Cmd) =
   let emDev = emOf(st, f) * float32(pxScale)
   let lineDev = float32(lineHeight(st) * pxScale)
   # (every style of a line on one baseline: the UI font's)
-  let mf = uiBase()
+  let mf = lineBase(st)
   let base = c.r.y * pxScale + int(round((lineDev - lineFactor(mf, true) * emDev) / 2 +
                                          ascentFactor(mf, true) * emDev))
   let x0 = float32(c.r.x * pxScale)
@@ -4765,7 +4839,7 @@ proc prepareLetters*(budgetMs = 4.0; color = Color(r: 0, g: 0, b: 0, a: 255)): i
 
 proc overlaps(c: Cmd): bool =
   ## (a line whose letters may lie on each other: joined ones -- Arabic's --, marks, outlines, slanted)
-  (c.flags shr OutlineShift) != 0 or not plainAscii(arena.toOpenArray(c.a, c.a + c.b - 1)) or
+  (c.flags and OutlineBits) != 0 or not plainAscii(arena.toOpenArray(c.a, c.a + c.b - 1)) or
     isItalic(faceOf(styleOf(c.flags, c.size)))
 
 proc lineMask(a, n: int; lut: ptr array[256, uint8]; m: var Mask): tuple[x, y: int] =
@@ -4833,7 +4907,7 @@ proc blitVText(c: Cmd) =
     let m = maskAt(g.slot)
     if m.lcd: blendLcd(m[], int(g.x), int(g.y), c.color, clip, lut)
     else: blendMask(m[], int(g.x), int(g.y), c.color, clip, lut)
-  if (st.underline or st.strike) and (c.flags shr OutlineShift) == 0:
+  if (st.underline or st.strike) and (c.flags and OutlineBits) == 0:
     let emDev = sp.emDev
     let base = int(sp.base)
     let t = max(1, int(round(emDev / 14)))
@@ -5814,7 +5888,7 @@ proc drawOneSysText(c: Cmd; d: Rect) =
   let fg = color(uint8(c.color shr 16), uint8(c.color shr 8), uint8(c.color))
   saveState()
   setClipRect(rect(d.x div u, d.y div u, d.w div u, d.h div u))
-  discard drawText(sysFontFor(), c.r.x * zoom, c.r.y * zoom,
+  discard drawText(sysFontFor(sysSize(zoom, c.size), c.flags), c.r.x * zoom, c.r.y * zoom,
                    arena[c.a ..< c.a + c.b], fg, bg)
   restoreState()
 
@@ -6258,7 +6332,7 @@ proc cmdBox(c: Cmd): Rect =
   of ckPixIcon:
     intersect(rect(c.r.x - 2, c.r.y - c.r.h div 2, c.r.w + 4, c.r.h * 2), c.clip)
   of ckVText, ckSysText:
-    let m = c.r.h div 2 + 2 + int(c.flags shr OutlineShift)
+    let m = c.r.h div 2 + 2 + int((c.flags and OutlineBits) shr OutlineShift)
     intersect(rect(c.r.x - m, c.r.y - m, c.r.w + 2 * m, c.r.h + 2 * m), c.clip)
   of ckLine:
     intersect(rect(min(c.r.x, c.r.w), min(c.r.y, c.r.h), abs(c.r.w - c.r.x) + 1,
@@ -6521,7 +6595,7 @@ proc rasterCmd(c: Cmd): bool =
   of ckTex: discard              # (the GPU's own pictures)
   of ckBlur, ckMaskSave, ckMaskCut: discard   # (between the bands: `present`)
   of ckSysText:
-    let run = sysRunOf(arena[c.a ..< c.a + c.b], make = false)
+    let run = sysRunOf(arena[c.a ..< c.a + c.b], c.size, c.flags, make = false)
     if run == nil: return true     # (drawn by the system, over the frame)
     rasterSysRun(c, run[])
 
@@ -6899,7 +6973,7 @@ proc drawRegion(d: Rect; band, item: int): bool =
     if hiddenCmds[j]:
       # (hidden: a system-font text still says so, as it did when drawn)
       if layers[l][i].kind == ckSysText and sysRunOf(arena[layers[l][i].a ..< layers[l][i].a + layers[l][i].b],
-                                                      make = false) == nil:
+                                                      layers[l][i].size, layers[l][i].flags, make = false) == nil:
         result = true
       continue
     if fillSpan[j].n >= 0:
@@ -7721,6 +7795,10 @@ var
     ## (0.99.27) The first frame was shown by the processor and the GPU starts with the next: the
     ## app's loop draws that one at once (`core`).
 
+proc gpuComing*(): bool =
+  ## (0.99.62) No GPU draws the frames yet, and one is about to: the processor shows an app's first, and those after a loss.
+  not gpuOn and gpuWanted != gmCpu and (gpuStartDue or gpuStartNext or gpuRetryIn > 0)
+
 proc cpuFirstNow(): bool =
   ## (0.99.27) The first frame of an app drawn by the GPU shown by the processor while the GPU
   ## starts -- once, in an X11 window (the window takes the GPU's surface after it; Android's
@@ -7777,7 +7855,11 @@ proc present*(devW, devH: int; force: bool): bool =
     if not be.ready():
       return false                  # (no surface now: in the background -- the backend's, 0.99.5)
     var shown = false
-    if gpuPresent(force, shown):
+    if gpuLoseAsked:
+      # (0.99.62: taken as lost, for a test: what a loss does, from here on)
+      gpuLoseAsked = false
+      gpuLosses = min(gpuLosses, 1)
+    elif gpuPresent(force, shown):
       # (0.99.7: something held back for the next frame -- `gpuUploadBudget` --: that frame is
       # compared tile by tile, not passed over as the same)
       shownHash = if gpuDeferred.len > 0: 0'u64 else: frameHash
@@ -7851,7 +7933,7 @@ proc present*(devW, devH: int; force: bool): bool =
             when not noPixIcons: prepPixIcon(c)
           elif sysRunsOn():
             # (the platform's text made into pixels here, on this thread)
-            discard sysRunOf(arena[c.a ..< c.a + c.b])
+            discard sysRunOf(arena[c.a ..< c.a + c.b], c.size, c.flags)
         else: discard
   template items: untyped = bandItems
   items.setLen(0)

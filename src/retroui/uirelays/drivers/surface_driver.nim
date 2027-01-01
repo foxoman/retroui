@@ -55,6 +55,8 @@ when defined(android):
                        h: ptr cint): cint {.importc: "uirelays_text_render", cdecl.}
 proc urClipboardGet(len: ptr cint): cstring {.importc: "uirelays_clipboard_get", cdecl.}
 proc urClipboardPut(s: cstring; n: cint) {.importc: "uirelays_clipboard_put", cdecl.}
+proc urClipboardGetHtml(len: ptr cint): cstring {.importc: "uirelays_clipboard_get_html", cdecl.}
+proc urClipboardPutHtml(h: cstring; hn: cint; s: cstring; n: cint): cint {.importc: "uirelays_clipboard_put_html", cdecl.}
 proc urOpenUrl(s: cstring; n: cint): cint {.importc: "uirelays_open_url", cdecl.}
 proc urDataDir(): cstring {.importc: "uirelays_data_dir", cdecl.}
 proc urKeyboard(show: cint) {.importc: "uirelays_keyboard", cdecl.}
@@ -77,6 +79,16 @@ when defined(android) or defined(retroAndroidMock):       # (tests/android_mock'
     {.importc: "uirelays_call", cdecl.}
 
 var mapKey: proc (code: int32): KeyCode {.nimcall.}
+when defined(ios):
+  # (USB's: Shift, Control, Option; Cmd, which is the Ctrl here too, below)
+  const ModCodes = [225'i32, 229, 224, 228, 226, 230, 227, 231]
+else:
+  const ModCodes = [59'i32, 60, 113, 114, 57, 58, 117, 118]       # (AKEYCODE_SHIFT_LEFT ...)
+
+proc mapModKey(code: int32): ModKey =
+  ## (0.99.62: the modifier's own key it is, left or right)
+  for i, c in ModCodes:
+    if c == code: return (when defined(ios): (if i >= 6: ModKey(i - 3) else: ModKey(i + 1)) else: ModKey(i + 1))
   ## the platform's key codes to ours
 
 proc layoutNow(): ScreenLayout =
@@ -146,7 +158,7 @@ proc next(e: var Event; timeoutMs: int; flags: set[InputFlag]): bool =
               dx: r.tilt, dy: r.azimuth, phase: if r.button == 1: gsEnd else: gsBegin)
   of evKeyDown, evKeyUp:
     e = Event(kind: if r.kind == evKeyDown: KeyDownEvent else: KeyUpEvent,
-              key: mapKey(r.key), mods: mapMods(r.meta), hasMods: true)
+              key: mapKey(r.key), modKey: mapModKey(r.key), mods: mapMods(r.meta), hasMods: true)
   of evText:
     e = Event(kind: TextInputEvent)
     for i in 0 .. 3: e.text[i] = r.text[i]
@@ -175,7 +187,8 @@ proc next(e: var Event; timeoutMs: int; flags: set[InputFlag]): bool =
   of evQuit: e = Event(kind: QuitEvent)
   of evGesture:
     e = Event(kind: GestureEvent, x: r.x, y: r.y, scale: r.pressure, dx: r.tilt, dy: r.azimuth,
-              phase: GesturePhase(clamp(r.button, 0, 2)))
+              phase: GesturePhase(clamp(r.button, 0, 2)),
+              fingers: [float32(r.x + r.clicks), float32(r.y + r.key), float32(r.x - r.clicks), float32(r.y - r.key)])
   else: return false
   if r.kind in evMove .. evText: e.time = r.time     # (0.99.25: when the system says it happened)
   if r.kind == evMove: e.moveUs = r.moveUs           # (0.99.26: when its place was)
@@ -215,6 +228,13 @@ proc surfaceLine(x1, y1, x2, y2: int; color: Color) =
     x = nx
     y = ny
 
+# (a font is its size, and above it how it looks: 1 shl 16 bold, 1 shl 17 italic -- what `uirelays_text_*` take)
+proc fontOf(size: int; style: FontStyles): Font =
+  Font(clamp(size, 1, 0xFFFF) or (if FontStyle.bold in style: 1 shl 16 else: 0) or
+       (if FontStyle.italics in style: 1 shl 17 else: 0))
+
+proc sizeOf(f: Font): int = int(f) and 0xFFFF
+
 proc metricsOf(size: int): FontMetrics =
   FontMetrics(ascent: size * 11 div 13, descent: size - size * 11 div 13,
               lineHeight: size)
@@ -245,15 +265,15 @@ proc initSurfaceDriver*(keys: proc (code: int32): KeyCode {.nimcall.}) =
   fontRelays = FontRelays(
     openFont: proc (path: string; size: int; style: FontStyles;
                     m: var FontMetrics): Font =
-      m = metricsOf(max(1, size))
-      Font(max(1, size)),
+      result = fontOf(size, style)
+      m = metricsOf(sizeOf(result)),
     closeFont: proc (f: Font) = discard,
-    getFontMetrics: proc (f: Font): FontMetrics = metricsOf(int(f)),
+    getFontMetrics: proc (f: Font): FontMetrics = metricsOf(sizeOf(f)),
     measureText: proc (f: Font; text: string): TextExtent =
-      TextExtent(w: urTextWidth(text.cstring, cint text.len, cint f), h: int(f)),
+      TextExtent(w: urTextWidth(text.cstring, cint text.len, cint f), h: sizeOf(f)),
     drawText: proc (f: Font; x, y: int; text: string; fg, bg: Color): TextExtent =
       TextExtent(w: urTextDraw(text.cstring, cint text.len, cint f, cint x,
-                                cint y, pack(fg), pack(bg)), h: int(f)))
+                                cint y, pack(fg), pack(bg)), h: sizeOf(f)))
   when defined(android):
     # The run as pixels, for the app to blend in (not on iOS yet).
     fontRelays.renderText = proc (f: Font; text: string; fg: Color;
@@ -289,7 +309,15 @@ proc initSurfaceDriver*(keys: proc (code: int32): KeyCode {.nimcall.}) =
         result = newString(n)
         if n > 0: copyMem(addr result[0], p, n)
         c_free(p),
-    putText: proc (t: string) = urClipboardPut(t.cstring, cint t.len))
+    putText: proc (t: string) = urClipboardPut(t.cstring, cint t.len),
+    getHtml: proc (): string =
+      var n: cint
+      let p = urClipboardGetHtml(addr n)
+      if p != nil:
+        result = newString(n)
+        if n > 0: copyMem(addr result[0], p, n)
+        c_free(p),
+    putHtml: proc (h, t: string): bool = urClipboardPutHtml(h.cstring, cint h.len, t.cstring, cint t.len) != 0)
   systemRelays.dataDir = proc (app: string): string =
     result = $urDataDir()
     try: createDir(result) except OSError: discard

@@ -31,6 +31,7 @@
 
 import std/[math, bitops, algorithm]
 import gfx, simdkit
+from jpeg import exifOrientationIn, exifTurned
 
 type
   WebpError* = object of CatchableError
@@ -1985,6 +1986,7 @@ type
     w, h: int
     animated, alpha: bool
     loops: int
+    turn: int                            # (0.99.62: the EXIF orientation, 0 or 1: as it is)
     frames: seq[WFrame]
 
 proc bitstreamInfo(data: string; f: var WFrame) =
@@ -2085,6 +2087,9 @@ proc parseWebp(data: string): WFile =
           bitstreamInfo(data, f)
           if f.w != result.w or f.h != result.h: fail("damaged WebP file (picture size)")
           result.frames.add f
+      of "EXIF":
+        # (0.99.62: a phone's photo made a WebP was shown on its side)
+        result.turn = exifOrientationIn(data, c.a, c.b)
       else: discard
     if result.frames.len == 0: fail("WebP file without a picture")
   else:
@@ -2119,55 +2124,92 @@ proc blendPixel(src, dst: uint32): uint32 =
     let v = ((s * sa + d * dfa) * scale) shr 24
     result = result or ((v and 255) shl sh)
 
+type WebpReader* = object
+  ## (0.99.62) An animated WebP read a picture at a time: `openWebp`, then `nextWebp` for each. A still one has one.
+  data: string
+  file: WFile
+  at: int                     # (the next one)
+  prevKey: bool
+  w*, h*: int                 ## its size, as `canvas` has it (before the EXIF orientation: `turn`)
+  turn*: int                  ## the EXIF orientation (1: as it is)
+  canvas*: seq[uint32]        ## the picture read last, whole (0xAARRGGBB)
+  delayMs*: int               ## how long it shows, as the file says it
+
+proc openWebp*(data: sink string): WebpReader =
+  ## Raises `WebpError` when it is not WebP or is damaged.
+  result = WebpReader(data: data)
+  result.file = parseWebp(result.data)
+  result.w = result.file.w
+  result.h = result.file.h
+  result.turn = max(1, result.file.turn)
+
+proc pictures*(r: WebpReader): int = r.file.frames.len
+  ## How many pictures it has.
+proc loops*(r: WebpReader): int = (if r.file.animated: r.file.loops else: 1)
+  ## How many times it plays (0: for ever).
+
+proc rewindWebp*(r: var WebpReader) =
+  ## Back to before its first picture.
+  r.at = 0
+  r.prevKey = false
+
+proc nextWebp*(r: var WebpReader): bool =
+  ## Its next picture into `canvas`; false when there is none left. Raises `WebpError` on a damaged one.
+  let n = r.at
+  if n >= r.file.frames.len: return false
+  let f = r.file.frames[n]
+  let w = r.w
+  let h = r.h
+  inc r.at
+  r.delayMs = f.duration
+  if not r.file.animated:
+    r.canvas = decodeFramePixels(r.data, f)
+    return true
+  let prev = if n > 0: r.file.frames[n - 1] else: WFrame()
+  let key = n == 0 or
+    ((not f.hasAlpha or not f.blend) and f.w == w and f.h == h) or
+    (prev.dispose and ((prev.w == w and prev.h == h) or r.prevKey))
+  let px = decodeFramePixels(r.data, f)          # (first: one that is damaged leaves the canvas as it was)
+  if r.canvas.len == 0: r.canvas = newSeq[uint32](w * h)
+  elif key:
+    for p in r.canvas.mitems: p = 0
+  elif prev.dispose:
+    for y in prev.y ..< prev.y + prev.h:
+      for x in prev.x ..< prev.x + prev.w: r.canvas[y * w + x] = 0
+  # (on what the one before left, in its place: blended where that one was not disposed of, else put there as it is)
+  let blends = n > 0 and f.blend and not key
+  for y in f.y ..< f.y + f.h:
+    let row = y * w
+    let from1 = (y - f.y) * f.w - f.x
+    template put(x0, x1: int) =
+      if x1 > x0: copyMem(addr r.canvas[row + x0], unsafeAddr px[from1 + x0], (x1 - x0) * 4)
+    template blendSpan(x0, x1: int) =
+      for x in x0 ..< x1:
+        let s = px[from1 + x]
+        r.canvas[row + x] = if (s shr 24) != 255: blendPixel(s, r.canvas[row + x]) else: s
+    if not blends: put(f.x, f.x + f.w)
+    elif not prev.dispose or y < prev.y or y >= prev.y + prev.h or f.x >= prev.x + prev.w or f.x + f.w <= prev.x:
+      blendSpan(f.x, f.x + f.w)
+    else:
+      if f.x < prev.x: blendSpan(f.x, prev.x)
+      put(max(f.x, prev.x), min(f.x + f.w, prev.x + prev.w))
+      if f.x + f.w > prev.x + prev.w: blendSpan(prev.x + prev.w, f.x + f.w)
+  r.prevKey = key
+  true
+
 proc webpFrames(data: string; first: bool): seq[tuple[bmp: Bitmap; delayMs: int]] =
-  let file = parseWebp(data)
-  if not file.animated:
-    let f = file.frames[0]
-    return @[(toBitmap(f.w, f.h, decodeFramePixels(data, f)), 0)]
-  let w = file.w
-  let h = file.h
+  var r = openWebp(data)
   # (every frame is a picture of the whole canvas, all of them held: a few hundred bytes can
   # ask for gigabytes -- a canvas of 513 x 327,684 in two frames. At most 2^27 pixels in all,
   # 512 MB: a sticker's hundreds of frames, a full HD's sixty, 0.95)
-  if not first and file.frames.len.int64 * w.int64 * h.int64 > (1 shl 27):
-    fail("WebP animation too large to hold (" & $file.frames.len & " frames of " & $w & "x" & $h & ")")
-  var canvas = newSeq[uint32](w * h)
-  var disposed = newSeq[uint32](w * h)       # the previous canvas, its frame disposed of
-  var prev: WFrame
-  var prevKey = false
-  for n, f in file.frames:
-    let key = n == 0 or
-      ((not f.hasAlpha or not f.blend) and f.w == w and f.h == h) or
-      (prev.dispose and ((prev.w == w and prev.h == h) or prevKey))
-    if key:
-      for p in canvas.mitems: p = 0
-    else:
-      canvas = disposed
-    let px = decodeFramePixels(data, f)
-    for y in 0 ..< f.h:
-      copyMem(addr canvas[(f.y + y) * w + f.x], unsafeAddr px[y * f.w], f.w * 4)
-    if n > 0 and f.blend and not key:
-      template blendSpan(y, x0, x1: int) =
-        for x in x0 ..< x1:
-          let i = y * w + x
-          if (canvas[i] shr 24) != 255: canvas[i] = blendPixel(canvas[i], disposed[i])
-      for y in f.y ..< f.y + f.h:
-        if not prev.dispose:
-          blendSpan(y, f.x, f.x + f.w)
-        elif y < prev.y or y >= prev.y + prev.h or f.x >= prev.x + prev.w or
-             f.x + f.w <= prev.x:
-          blendSpan(y, f.x, f.x + f.w)
-        else:
-          if f.x < prev.x: blendSpan(y, f.x, prev.x)
-          if f.x + f.w > prev.x + prev.w: blendSpan(y, prev.x + prev.w, f.x + f.w)
-    result.add (toBitmap(w, h, canvas), f.duration)
-    if first: return
-    disposed = canvas
-    if f.dispose:
-      for y in f.y ..< f.y + f.h:
-        for x in f.x ..< f.x + f.w: disposed[y * w + x] = 0
-    prev = f
-    prevKey = key
+  if r.file.animated and not first and r.pictures.int64 * r.w.int64 * r.h.int64 > (1 shl 27):
+    fail("WebP animation too large to hold (" & $r.pictures & " frames of " & $r.w & "x" & $r.h & ")")
+  while r.nextWebp():
+    let last = first or r.at >= r.pictures
+    var b = toBitmap(r.w, r.h, (if last: move r.canvas else: r.canvas))
+    if r.turn > 1: b = exifTurned(b, r.turn)
+    result.add (b, r.delayMs)
+    if last: return
 
 proc isWebp*(data: string): bool =
   ## Whether `data` begins as a WebP file does.
@@ -2175,13 +2217,14 @@ proc isWebp*(data: string): bool =
     data[12 .. 15] in ["VP8 ", "VP8L", "VP8X"]
 
 proc webpInfo*(data: string): tuple[w, h: int; frames: int; alpha, lossless, animated: bool] =
-  ## The size of the picture (the canvas of an animation), how many frames,
+  ## The size of the picture as it is shown (the canvas of an animation; turned as its EXIF says, 0.99.62), how many frames,
   ## whether it says it has transparency, whether every frame is lossless,
   ## whether it is an animation; without decoding the pixels.
   let f = parseWebp(data)
   var lossless = true
   for fr in f.frames: lossless = lossless and fr.lossless
-  (f.w, f.h, f.frames.len, f.alpha, lossless, f.animated)
+  let side = f.turn in 5 .. 8
+  ((if side: f.h else: f.w), (if side: f.w else: f.h), f.frames.len, f.alpha, lossless, f.animated)
 
 proc decodeWebp*(data: string): Bitmap =
   ## The picture of a WebP file (the first frame of an animation, on its
@@ -2193,6 +2236,7 @@ proc decodeWebpFrames*(data: string): seq[tuple[bmp: Bitmap; delayMs: int]] =
   ## over and disposed of as the file says (transparent where nothing was
   ## drawn; the file's background color is only a hint, as in libwebp) --
   ## and how long, in milliseconds. A still picture gives one frame (0 ms).
+  ## All of them are in memory then: a long one is played by `retroui/animated`, one at a time.
   webpFrames(data, false)
 
 # ---- VP8L written ---------------------------------------------------------------------------------

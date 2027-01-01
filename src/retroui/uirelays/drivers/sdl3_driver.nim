@@ -861,6 +861,19 @@ proc sdlGetClipboardImage(): ClipImage =
       copyMem(addr result.png[0], p, n.int)
     sdlFree(p)
 
+proc modKeyOf(sc: Scancode): ModKey =
+  ## (0.99.62) A modifier's own key (SDL's scan codes are USB's).
+  case ord(sc)
+  of 224: modCtrl
+  of 225: modShift
+  of 226: modAlt
+  of 227: modGui
+  of 228: modCtrlRight
+  of 229: modShiftRight
+  of 230: modAltRight
+  of 231: modGuiRight
+  else: modNone
+
 proc translateScancode(sc: Scancode): input.KeyCode =
   case sc
   of SCANCODE_A: KeyA
@@ -1041,12 +1054,14 @@ proc translateEvent(sdlEvent: sdl3.Event; e: var input.Event) =
   elif evType == uint32(EVENT_KEY_DOWN):
     e.kind = KeyDownEvent
     e.key = translateScancode(sdlEvent.key.scancode)
+    e.modKey = modKeyOf(sdlEvent.key.scancode)
     if e.key == KeyNone:
       e.key = translateKeycode(sdlEvent.key.key)
     e.mods = translateMods(sdlEvent.key.`mod`)
   elif evType == uint32(EVENT_KEY_UP):
     e.kind = KeyUpEvent
     e.key = translateScancode(sdlEvent.key.scancode)
+    e.modKey = modKeyOf(sdlEvent.key.scancode)
     if e.key == KeyNone:
       e.key = translateKeycode(sdlEvent.key.key)
     e.mods = translateMods(sdlEvent.key.`mod`)

@@ -59,6 +59,14 @@
 ##             `fingers` (finger-sized controls), `keyboard` (the focused
 ##             control asks for the on-screen keyboard), `below` (the
 ##             window's bottom the system covers: its bars, the keyboard)
+## lowmemory   (0.99.62) the device short of memory, as Android tells an app: `level`
+##             ("critical", "low"); it is well again once the app has drawn
+## gpulost     (0.99.62) the GPU lost -- OpenGL's, Vulkan's, any -- and come back (nothing
+##             where no GPU draws the window)
+## background  (0.99.62) the app sent away for `secs` (1), then back
+## size        (0.99.62) the window `w` x `h` logical pixels: sized, or a phone turned
+##             (the window kept in memory, X11, Windows, macOS). Each of these four is
+##             answered once the app has drawn again, or fails: it did not in five seconds
 ## quit        the window's close box, as a person clicks it (the app may
 ##             still ask "Save changes?")
 ## shot        the window's picture: `png` (base64), `w`, `h`; `max` the
@@ -96,7 +104,9 @@
 ## down that long, in the control), `report:FILE` (the frame report so far, `frameReportText` with
 ## the app's notes: a script with one counts the frames from its start), `memory:FILE` (0.99.18:
 ## the program's memory, `memoryReport` and `memoryFacts`), `nodialog` (0.99.23: fails when a
-## dialog or a sheet is open -- an app at rest at its start shows none), `quit`; "\;" a semicolon
+## dialog or a sheet is open -- an app at rest at its start shows none), what Android does to an app
+## (0.99.62; each fails when the app has not drawn again in five seconds): `lowmemory:critical` (or `low`), `gpulost`,
+## `background:SECONDS` (sent away, then back), `size:WxH` (the window sized, or turned); `quit`; "\;" a semicolon
 ## in a step, "\ " a space at its end or its start, which are passed over else (0.99.61: `type:\ ` types one). The first step waits for the window's first frame on the screen; RETRO_SNAPSHOT
 ## with no steps is that frame. A self test of an app on a phone, in one line (0.99.9):
 ##
@@ -299,7 +309,7 @@ when not defined(wasm):
     result.add '"'
 
   type
-    Waiting = enum wNone, wSettle, wFrames, wMs, wNode, wHold, wTool, wDrag, wSee, wAsk, wNoDialog
+    Waiting = enum wNone, wSettle, wFrames, wMs, wNode, wHold, wTool, wDrag, wSee, wAsk, wNoDialog, wDrawn
     Pending = object
       what: Waiting
       req: Req
@@ -319,6 +329,7 @@ when not defined(wasm):
       button: MouseButton
       mouse: bool
       wallUntil: float            # (a script's wait: the clock on the wall's time too, 0.99.9)
+      step: int                   # (0.99.62: `wDrawn`: what has been done of it)
 
   var
     scrollUntil = 0.0             # (a script's "scroll": when its swipes end, 0.99.9)
@@ -591,6 +602,18 @@ when not defined(wasm):
     if at < 0: return ""
     markOf(at).confirm
 
+  var backAt = 0.0                # (`background`: when the app comes back; 0 it is here)
+
+  proc backPoll(): bool {.nimcall.} =
+    ## (while the app is away it draws nothing and no timer of it runs: its coming back, from the wait for input)
+    if backAt > 0 and epochTime() >= backAt:
+      backAt = 0
+      feedEvent Event(kind: AppResumeEvent)
+      result = true
+    if backAt == 0:
+      let i = idlePollers.find(backPoll)
+      if i >= 0: idlePollers.delete(i)
+
   proc doCommand(req: Req) =
     let cmd = req.str("cmd").toLowerAscii
     if cmd in ["click", "press", "set", "drag", "key", "type", "focus", "scroll", "move"]:
@@ -799,6 +822,38 @@ when not defined(wasm):
         pending = Pending(what: wMs, req: req, untilMs: ui.now + ms,
                           wallUntil: if req.flag("wall"): epochTime() + ms / 1000 else: 0.0)
         wakeIn(max(1, ms))
+    of "lowmemory", "gpulost", "background", "size":
+      # (0.99.62, from Daftar: what Android does to an app, tried on any system)
+      var said = ""
+      case cmd
+      of "lowmemory":
+        let level = req.str("level", "critical").toLowerAscii
+        if level notin ["critical", "low"]: said = "no level \"" & level & "\" (critical, low)"
+        elif pretendPressureHook == nil: said = "retroui/memwatch is not in this program"
+        else: pretendPressureHook(if level == "low": 1 else: 2)
+      of "gpulost":
+        if not loseGpuNow() and not gpuComing():
+          stderr.writeLine "gpulost: no GPU draws this window: nothing to lose"
+          nextFrame()
+          answer(req, "\"ok\":true,\"gpu\":false")
+          return
+      of "background":
+        feedEvent Event(kind: AppPauseEvent)
+        if backPoll notin idlePollers: idlePollers.add backPoll
+      else:
+        if req.num("w") < 1 or req.num("h") < 1: said = "a size is W x H, in logical pixels"
+        elif not setWindowSize(req.num("w"), req.num("h")):
+          said = "this window's size is the system's to give (RETRO_SNAPSHOT keeps the window in memory, of any size)"
+      if said.len > 0:
+        fail(req, said)
+        return
+      pending = Pending(what: wDrawn, req: req, name: cmd, count: framesShown(), x: req.num("w"), y: req.num("h"),
+                        wallUntil: epochTime() + 5, gone: cmd == "gpulost" and not drawnWithGpu())
+      if cmd == "background":
+        backAt = epochTime() + max(0.05, (try: parseFloat(req.str("secs", "1")) except ValueError: 1.0))
+        pending.wallUntil = backAt + 5
+      drawAllAnew()
+      nextFrame()
     of "quit":
       answer(req, "\"ok\":true")
       feedEvent Event(kind: WindowCloseEvent)
@@ -836,8 +891,27 @@ when not defined(wasm):
       nextFrame()
     else:
       fail(req, "no command \"" & cmd & "\" (tree, find, focused, nodialog, info, click, move, " &
-                "scroll, drag, press, focus, set, key, type, wait, frames, report, memory, quit, shot, " &
-                "tools, tool)")
+                "scroll, drag, press, focus, set, key, type, wait, frames, report, memory, lowmemory, " &
+                "gpulost, background, size, quit, shot, tools, tool)")
+
+  proc drawnAgain(p: Pending): int =
+    ## (`wDrawn`: 1 the app has drawn again after what was done to it, 0 not yet, -1 it did not)
+    case p.name
+    of "background":
+      if backAt > 0 or ui.paused: return 0
+    of "gpulost":
+      # (one that was only about to start: lost once it draws; then the processor draws, then it is back)
+      if p.step == 0:
+        if p.gone: (if loseGpuNow(): pending.gone = false)
+        elif not drawnWithGpu(): pending.step = 1
+      if pending.step == 0 or not drawnWithGpu():
+        return (if epochTime() > p.wallUntil: -1 else: 0)
+    of "size":
+      if (ui.w != p.x or ui.h != p.y): return (if epochTime() > p.wallUntil: -1 else: 0)
+    else: discard
+    if framesShown() >= p.count + 2 and not ui.paused: 1
+    elif epochTime() > p.wallUntil: -1
+    else: 0
 
   proc pendingDone(): bool =
     ## (the command waited for is done: answered)
@@ -871,6 +945,21 @@ when not defined(wasm):
         if i >= 0: res.add ",\"node\":" & nodeJson(i, accessLast[i])
       let done {.used.} = move(pending)
       answer(p.req, res)
+    of wDrawn:
+      let how = drawnAgain(pending)
+      if how == 0:
+        # (drawn anew: a picture that was lost shows in it)
+        if not ui.paused: drawAllAnew()
+        nextFrame()
+        return false
+      if p.name == "lowmemory" and pretendPressureHook != nil: pretendPressureHook(-1)
+      let done {.used.} = move(pending)
+      if how > 0: answer(p.req, "\"ok\":true,\"w\":" & $ui.w & ",\"h\":" & $ui.h)
+      else:
+        fail(p.req, case p.name
+                    of "gpulost": "the GPU did not come back in 5 s: " & gpuDescription()
+                    of "size": "the window stayed " & $ui.w & " x " & $ui.h & " (the window manager's word?)"
+                    else: "the app has drawn nothing in the 5 s after it")
     of wNoDialog:
       inc pending.count
       if pending.count < 2:
@@ -1047,9 +1136,9 @@ when not defined(wasm):
     for st in steps:
       let verb = st.split(':', 1)[0].strip.toLowerAscii
       if verb notin ["click", "dblclick", "rclick", "drag", "type", "key", "wait", "shot", "quit", "focus",
-                     "set", "scroll", "report", "frames", "memory", "nodialog"]:
+                     "set", "scroll", "report", "frames", "memory", "nodialog", "lowmemory", "gpulost", "background", "size"]:
         return "no step \"" & verb & "\" (click, dblclick, rclick, drag, type, key, wait, shot, focus, " &
-               "set, scroll, report, frames, memory, nodialog, quit)"
+               "set, scroll, report, frames, memory, nodialog, lowmemory, gpulost, background, size, quit)"
     ""
 
   proc pointArg(a: string): seq[string] =
@@ -1098,6 +1187,17 @@ when not defined(wasm):
     of "report": result.add [("cmd", "report", true), ("file", arg.strip, true)]
     of "memory": result.add [("cmd", "memory", true), ("file", arg.strip, true)]
     of "nodialog": result.add ("cmd", "nodialog", true)
+    of "gpulost": result.add ("cmd", "gpulost", true)
+    of "lowmemory":
+      result.add ("cmd", "lowmemory", true)
+      if arg.strip.len > 0: result.add ("level", arg.strip, true)
+    of "background":
+      result.add ("cmd", "background", true)
+      if arg.strip.len > 0: result.add ("secs", arg.strip, true)
+    of "size":
+      let wh = arg.toLowerAscii.replace("\xC3\x97", "x").split('x')
+      result.add ("cmd", "size", true)
+      if wh.len >= 2: result.add [("w", wh[0].strip, false), ("h", wh[^1].strip, false)]
     of "frames":
       # (0.99.15: "frames:N" -- N frames with nothing changed, drawn anew: RETRO_STRICT's
       # allocations, a frame's cost at rest)
@@ -1130,13 +1230,21 @@ when not defined(wasm):
       true
     except IOError, OSError: false
 
+  const MovingMs = 40
+  var movingOn = false
+    ## (the last frame asked for another within `MovingMs`: something moves)
+
+  proc seeMoving() = movingOn = ui.wakeAt != 0 and ui.wakeAt - ui.now < MovingMs
+
   proc finishScript() =
     ## (the steps done: the picture written once the app is at rest -- or two seconds -- and the
     ## app ended; a script alone leaves it running)
     if snapshotPath.len > 0:
       if restFrom == 0: restFrom = ui.now
-      if not scriptFailed and ui.wakeAt != 0 and ui.now - restFrom < 2000:
-        nextFrame()                   # (an animation finishing first)
+      if not scriptFailed and (ui.wakeAt != 0 or movingOn) and ui.now - restFrom < 2000:
+        # (an animation finishing first. 0.99.62: seen by the frame it asked for -- with no steps the picture was of its
+        # first one, a tile's number at 0 on its way up --: this one's own is later than any of theirs)
+        wakeIn(MovingMs)
         return
       var code = if scriptFailed: 1 else: 0
       if not scriptFailed and not writeShot(snapshotPath):
@@ -1260,6 +1368,7 @@ when not defined(wasm):
         startFrameReport()            # (a report asked for: the frames counted from the start)
         break
     accessKeep = true
+    endFrameHooks.add seeMoving
     beginFrameHooks.add scriptFrame
     if play: endFrameHooks.add dotsDraw
     if snapshot.len > 0: endHooks.add snapshotAtEnd

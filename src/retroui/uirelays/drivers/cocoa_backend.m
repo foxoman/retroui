@@ -909,6 +909,32 @@ void cocoa_putClipboardText(const char *text) {
   }
 }
 
+/* (0.99.62) HTML on the clipboard, and the same in plain letters beside it. */
+const char *cocoa_getClipboardHtml(void) {
+  @autoreleasepool {
+    static char *buf = NULL;
+    free(buf);
+    buf = NULL;
+    NSString *s = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeHTML];
+    const char *utf8 = s ? [s UTF8String] : NULL;
+    if (!utf8) return "";
+    buf = strdup(utf8);
+    return buf ? buf : "";
+  }
+}
+
+int cocoa_putClipboardHtml(const char *html, const char *text) {
+  @autoreleasepool {
+    NSString *h = [NSString stringWithUTF8String:html], *t = [NSString stringWithUTF8String:text];
+    if (!h || !t) return 0;
+    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+    [pb clearContents];
+    BOOL ok = [pb setString:h forType:NSPasteboardTypeHTML];
+    [pb setString:t forType:NSPasteboardTypeString];
+    return ok ? 1 : 0;
+  }
+}
+
 /* A picture on the clipboard as PNG (and TIFF, which older programs read);
    taken back as PNG, or a TIFF made PNG. */
 int cocoa_putClipboardPng(const char *png, long len) {
@@ -1198,8 +1224,22 @@ static CGContextRef ctxForView(NSView *v);
   pushEvent(e);
 }
 
+/* (0.99.62) A modifier's own key, pressed or let go alone: `key` 200 and its place in ModKey (input.nim). Command is the
+   Ctrl of the program, Control its Windows key, as in translateModifiers. Which side it is, and whether it went down,
+   are in the flags' low bits (IOLLEvent.h's NX_DEVICE...KEYMASK). */
 - (void)flagsChanged:(NSEvent *)event {
-  /* Ignore standalone modifier key events */
+  static const struct { unsigned short code; int key; unsigned long bit; } keys[] = {
+    {56, 1, 0x2}, {60, 2, 0x4}, {55, 3, 0x8}, {54, 4, 0x10}, {58, 5, 0x20}, {61, 6, 0x40}, {59, 7, 0x1}, {62, 8, 0x2000}
+  };
+  for (int i = 0; i < 8; i++) {
+    if (keys[i].code != event.keyCode) continue;
+    NEEvent e = {0};
+    e.kind = (event.modifierFlags & keys[i].bit) ? NE_KEY_DOWN : NE_KEY_UP;
+    e.key = 200 + keys[i].key;
+    e.mods = translateModifiers(event.modifierFlags);
+    pushEvent(e);
+    return;
+  }
 }
 
 /* ---- Mouse events ---- */
@@ -2291,6 +2331,20 @@ static int keyMoveSize(int part) {
 }
 
 /* The window shows what is behind it where its pixels are clear (`on`), or is opaque. */
+/* (0.99.62) The window's picture made w x h points, its top left where it is. */
+int cocoa_setWindowSize(int w, int h) {
+  @autoreleasepool {
+    if (!mainWindow || w < 1 || h < 1) return 0;
+    NSRect f = [mainWindow frame], c = [mainWindow contentRectForFrameRect:f];
+    CGFloat dw = w - c.size.width, dh = h - c.size.height;
+    f.size.width += dw;
+    f.size.height += dh;
+    f.origin.y -= dh;
+    [mainWindow setFrame:f display:YES];
+    return 1;
+  }
+}
+
 int cocoa_setClear(int on) {
   if ((on ? 1 : 0) != clearOn && backingCtx && targetId == 0) {
     /* (its pixels with alpha now, or without: the bitmap made again in that format) */

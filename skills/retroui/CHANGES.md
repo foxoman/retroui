@@ -3,6 +3,27 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.62 (looks gone over, sound and camera as they come, fonts of a part, Linux packages that start)
+
+- **Every look**: `toast`, `showSnackbar`, `breadcrumb`, dialogs and icons are the look's own in the newer looks. Drop a toast, a dimmed back behind a
+  dialog or an icon set of your own that was there for it. Icons are lines of one color in all looks but Classic: `setIconStyle(isPixel)` for the
+  sixteen colors.
+- **A pan or a pinch over what floats**: in a control of your own ask `panIn(r)` and `pinchIn(r)` where you read `ui.panX` or `ui.pinch`; drop a flag that stopped
+  a map while a card was open.
+- **Fingers and keys**: `ui.fingers`, `ui.pinchFrom`; `ui.modKey`, `ui.modKeyUp`, `ui.modKeysHeld` for a modifier alone; `ui.textInput` comes in its key's frame.
+- **`editArea(s, h = dp(240), style = style(size = 1.2))`**; `editLetterAt`, `editLetterPlace`, `editSelection`, `selectInEdit`.
+- **A font for a part of the text**: `appFont("name", bytes)`, `style(font = n)`; the whole interface's is still `setUiFont`.
+- **`getClipboardHtml`, `putClipboardHtml(html, text)`**, **`setWindowSize(w, h)`**, **`videoPicture(key)`**.
+- **`retroui/soundstream`**: `openMicrophone`, `openSpeaker`, samples as they come; **`cameraStream(key, onPicture = ...)`**. Close them: an open one keeps the
+  microphone's sign lit.
+- **Long GIF, WebP, PNG that moves**: `openAnimated(data)` and `animation(a)`, the memory of two pictures. Scanned PDF and TIFF pages read by themselves.
+- **Downloads and recordings with the app away**: `dl.keepRunning()`, `rec.keepRunning(title, file)`, `holdWork`/`dropWork` (`retroui/workservice`). Drop a service of your own for it.
+- **`httpRequest(onChunk = ...)`**: a 200 with `error` set was cut half way, on every system. `maxBytes` for an address that may never end.
+- **retro_exoplayer 0.7** takes the sound's focus, pauses when headphones are pulled out and plays on with the app away: drop `javaReceive` of `AUDIO_BECOMING_NOISY`.
+- **Try what Android does, on any system**: `RETRO_SCRIPT="lowmemory:critical;gpulost;background:5;size:892x412"` with `RETRO_SNAPSHOT`, in the app's CI too.
+- **Linux releases**: `retrokit linux app.nim --appimage` (`pip install ziglang`), not `nim c` and then the packer: GitHub's ubuntu-latest makes programs for
+  processors since 2013 and the newest glibc alone. The packer warns when it is given one.
+
 ## 0.99.61 (a page's own name, pictures of a part, guards, a keyboard tried)
 
 - **Write as the app's developer**: comments, changelog, commit messages and log lines in the developer's own voice, never an assistant's. SKILL.md, rule 13.

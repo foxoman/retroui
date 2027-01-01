@@ -229,7 +229,7 @@ proc pdfView*(v: PdfView; height = -1; w = 0): PdfViewEvent {.discardable.} =
       if ui.wheel > 0: v.zoomIn() elif ui.wheel < 0: v.zoomOut()
     scrollWheel(id, y, maxY, area, 3 * ItemH)
     scrollWheel(id + 3, x, maxX, area, 3 * ItemH, sideways = true)
-    if ui.panX != 0 and maxX > 0 and mouseIn(r) and not ui.panUsed:
+    if ui.panX != 0 and maxX > 0 and panIn(r):
       x = clamp(x + ui.panX, 0, maxX)
     scrollPan(id, y, maxY, area)
     if hit.clicked and ui.clicks >= 2:

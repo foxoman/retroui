@@ -80,6 +80,14 @@ proc handle(c: Socket; port: int) =
     sleep(parseInt(r.param("ms")))
     if counted: discard atomicDec(slowNow)
     c.answer(r.meth, 200, {"X-Id": r.param("id")}, "slow " & r.param("id"))
+  elif r.path == "/cut":
+    # (0.99.62: a body that says it is longer than what comes: the connection drops half way)
+    c.send("HTTP/1.1 " & (if r.param("status").len > 0: r.param("status") else: "200") &
+           " OK\r\nX-Id: cut\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n" & "c".repeat(30_000))
+  elif r.path == "/endless":
+    # (0.99.62: a stream where a list was asked for: no length, no end while anyone reads)
+    c.send("HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n")
+    for i in 0 ..< 4000: c.send("s".repeat(16384))
   elif r.path == "/gzip":
     if "gzip" in r.get("Accept-Encoding"):
       c.answer(r.meth, 200, {"Content-Encoding": "gzip", "Content-Type": "text/plain"}, gzipped)
@@ -101,6 +109,11 @@ proc worker(a: tuple[fd: SocketHandle; port: int]) {.thread.} =
     except CatchableError:
       discard
     c.close()
+
+when defined(posix):
+  # (0.99.62: a client that stops in the middle closes: on macOS a write into it would end this program)
+  from std/posix import signal, SIGPIPE, SIG_IGN
+  signal(SIGPIPE, SIG_IGN)
 
 var workers: array[12, Thread[tuple[fd: SocketHandle; port: int]]]
 
@@ -189,6 +202,46 @@ proc checks(base, mode: string) =
     let z = httpRequest("PUT", base & "/echo", body = "\0\1\2\0\xff")
     doAssert z.body == "\0\1\2\0\xff"
     echo "  ", mode, ": 1 MB both ways in ", formatFloat(epochTime() - t0, ffDecimal, 2), " s"
+
+  block cutHalfWay:
+    # (0.99.62, from Ramsa TV: a connection that drops in the middle, the same on every system)
+    var got = 0
+    let r = httpRequest("GET", base & "/cut", onChunk = proc (data: string; total: int64): bool =
+      doAssert total == 100_000
+      got += data.len
+      true)
+    doAssert r.status == 200 and r.ok and r.error.len > 0, mode & ": a cut one: " & $r.status & " " & r.error
+    doAssert r.header("x-id") == "cut" and r.body.len == 0 and got == 30_000, mode & ": " & $got
+    let whole = httpRequest("GET", base & "/cut")
+    doAssert whole.status == 0 and whole.error.len > 0 and whole.body.len == 0, mode & ": kept whole, none: " & $whole.status
+    let gone = httpRequest("GET", "http://127.0.0.1:1/", timeoutSec = 5, onChunk = proc (data: string; total: int64): bool = true)
+    doAssert gone.status == 0 and gone.error.len > 0, mode & ": no server at all"
+    # (an error's page: to onChunk too, in one piece; a redirect on the way is not the answer)
+    var page = ""
+    let none = httpRequest("GET", base & "/redirect/302?to=/status/404", onChunk = proc (data: string; total: int64): bool =
+      page.add data
+      true)
+    doAssert none.status == 404 and page == "status 404" and none.body.len == 0 and none.error.len == 0, mode & ": " & page
+  block noMoreThan:
+    # (0.99.62: `maxBytes`)
+    let began = epochTime()
+    let r = httpRequest("GET", base & "/endless", maxBytes = 100_000)
+    doAssert r.status == 0 and r.error == "more than 100000 bytes" and r.body.len == 0, mode & ": " & $r.status & " " & r.error
+    var got = 0
+    let p = httpRequest("GET", base & "/endless", maxBytes = 100_000, onChunk = proc (data: string; total: int64): bool =
+      got += data.len
+      true)
+    doAssert p.status == 200 and p.error == "more than 100000 bytes" and got in 1 .. 100_000, mode & ": " & $got
+    doAssert epochTime() - began < 10, mode & ": it stops at once"
+    got = 0
+    let said = httpRequest("GET", base & "/cut", maxBytes = 50_000, onChunk = proc (data: string; total: int64): bool =
+      got += data.len
+      true)
+    doAssert said.error == "more than 50000 bytes" and got == 0, mode & ": its length is enough"
+    let fits = httpRequest("POST", base & "/echo", body = bodyOf(1000), maxBytes = 1000)
+    doAssert fits.status == 200 and fits.body == bodyOf(1000) and fits.error.len == 0, mode & ": as many as allowed"
+    let over = httpRequest("POST", base & "/echo", body = bodyOf(1001), maxBytes = 1000)
+    doAssert over.status == 0, mode & ": one more"
 
   block upload:
     # (0.99.43: a file sent as it is read -- its progress, a stop, a 307 that sends it again)

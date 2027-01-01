@@ -290,7 +290,9 @@ for look in [lookGlass, lookGloss, lookHarmony]:
     if want:
       doAssert corner == win or (glossLook() and corner == stripe),
         $look & ": a button's corner: rounded off, the window under it " & $corner
-      doAssert countNear(accentColor(), gc) > 10, $look & ": a check box ticked: in the highlight"
+      # (0.99.62: Gloss's on a light window in the blue of its chosen row, a shade deeper: the tick reads on it)
+      let ticked = if glossLook() and int(t.window.r) + int(t.window.g) + int(t.window.b) > 384: glossTone(0.99, 0.91) else: accentColor()
+      doAssert countNear(ticked, gc) > 10, $look & ": a check box ticked: in the highlight"
       # (Gloss's switch: iOS 6's blue in the highlight's hue -- `glossTint`; 0.99.44, Liquid
       # Glass's: the system's green, `liquidOn`)
       let on = if glossLook(): glossTint(color(0, 127, 234)) elif liquidLook(): liquidOn() else: accentColor()

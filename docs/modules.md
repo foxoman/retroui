@@ -54,7 +54,8 @@ Each module's own page, with every name in it, is in
 | `feed`, `lists` | thousands of rows of any height; long lists read as they come |
 | `picture`, `thumbcache` •, `imaging` • | pictures for lists; thumbnails kept; pictures read and written |
 | `motion` | springs, keyframes, things that come and go |
-| `lottie`, `svganim`, `gifanim`, `apng` | animations from files |
+| `lottie`, `svganim`, `gifanim`, `apng`, `animated` | animations from files; `animated` (0.99.62) plays a long GIF, WebP or PNG a picture at a time |
+| `faxcodec` | (0.99.62) a scanned page's lines, packed as a fax's: TIFF's and PDF's |
 | `game`, `effects` | sprites, a fixed step, controllers; your own shaders |
 | `canvas2d` • | the HTML5 canvas |
 | `lru` | a cache that keeps what was used last |
@@ -69,8 +70,10 @@ Each module's own page, with every name in it, is in
 | `signals` | values worked out again when what they read changes |
 | `background` •, `offframe`, `busy` •, `parallel` | worker threads by hand; calls into the system off the frame; all the cores |
 | `opentypes` | the kinds of file an app opens, as each system's packages say it (`--opens`) |
+| `elfneeds`, `appimage` | (0.99.62) what a Linux program asks of the computer it runs on; the program as an AppImage (`retrokit linux`) |
 | `threadstart` | a thread started, or an answer that the system gives none (`startThread`; `wait = false`: at once, where a frame waits): never an app that ends for it |
 | `downloads`, `fetch` | downloads that go on after the app is closed; one file |
+| `workservice` | Android keeps the app while its downloads, a recording or other work goes on |
 
 ## What the app remembers
 
@@ -97,6 +100,7 @@ Each module's own page, with every name in it, is in
 | `ime` | an app that is a keyboard (Android) |
 | `mediasession` | media keys, the lock screen, what other apps play |
 | `capture`, `scanner`, `barcode`, `qrcode` | the camera, the microphone; codes read and made |
+| `soundstream` | (0.99.62) the microphone's and the speakers' samples as they come and go (`openMicrophone`, `openSpeaker`) |
 | `sysmon`, `powerwatch` •, `memwatch` • | the processes, the processor, the memory; saving power; caches that let go |
 | `admin`, `install`, `update` | a command as administrator; installing for the user; updates in the app |
 | `timezones`, `hijri` | the time elsewhere; the Hijri calendar |

@@ -62,6 +62,19 @@ final class RetroWebName {
     return m;
   }
 
+  /** (0.99.62) A page asked for. Under a name that is not the web view's, its request has an X-Requested-With of its own, an
+   *  empty one: the web view puts the app's package there only where there is none. (The call above says it for every
+   *  request; most web views have it and, for now, do nothing for it -- Google keeps it switched off --: a link in
+   *  the page then tells the package again.) */
+  static void load(WebView v, String url) {
+    String name = v.getSettings().getUserAgentString();
+    if (url.startsWith("http") && name != null && !name.equals(WebSettings.getDefaultUserAgent(v.getContext()))) {
+      Map<String, String> more = new HashMap<String, String>();
+      more.put("X-Requested-With", "");
+      v.loadUrl(url, more);
+    } else v.loadUrl(url);
+  }
+
   private static Object ask(Object of, String face, String name, Object... args) throws Throwable {
     for (Method m : Class.forName(AT + face, false, WebView.getWebViewClassLoader()).getDeclaredMethods())
       if (m.getName().equals(name)) return ((InvocationHandler) of).invoke(null, m, args);

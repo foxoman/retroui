@@ -1,0 +1,7 @@
+# retro_exoplayer's manifest entries (0.7): the network, the device and its network awake while a stream plays, and the kit's service
+# of a sound that plays, for one that goes on with the app away.
+uses-permission android:name=android.permission.INTERNET
+uses-permission android:name=android.permission.WAKE_LOCK
+uses-permission android:name=android.permission.FOREGROUND_SERVICE
+uses-permission android:name=android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK
+service android:name=org.retro.RetroPlayback android:foregroundServiceType=mediaPlayback android:exported=false

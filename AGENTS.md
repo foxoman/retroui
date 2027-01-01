@@ -1991,6 +1991,27 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.62 taught** (keep to it):
+  - **A look is gone over whole, by eye, with every control on one sheet**: light and dark, desktop and finger, right to left, each look beside the others. What
+    a list of reports never said was there at once: a 1995 balloon in Windows 11's look, sixteen-color icons in the web's. What only Classic draws (`box`, `fill` with
+    `th.face`, `raised`, `sunken`, `arrow`) stands behind `if glassLook(): ... else:`; `tests/test_looks62.nim` holds what was found.
+  - `th.gray` is for what cannot be used. Quiet words are `secondaryText()`, or `rowMuted(ink, gray, face)` where the scheme's own gray reads.
+  - A picture on a face of its own color has that face's ink (`dressed` does it for a button, `accentInk()`).
+  - **A pan or a pinch has an owner**: a control that reads `ui.panX`, `ui.panY` or `ui.pinch` asks `panIn(r)`, `pinchIn(r)` first. A card over it takes them.
+  - **What plays or listens ends before the program's memory does**: a system's thread goes on calling while `exit` takes the C libraries down.
+    `addExitProc` closes it (`endStreams` in soundstream.nim); a software Vulkan's pictures go before the window (`endGpu`).
+  - **Android lets go of the reader's place when the place it has is told again** (ViewRootImpl): `ACTION_ACCESSIBILITY_FOCUS` on what has it already answers
+    false and sends nothing. What a reader does twice in a row is tried twice in a row.
+  - An event to a screen reader carries the text of what changed: TalkBack reads it before the state.
+  - **What a program asks of a computer is read from the program** (`elfneeds`), not from the computer that built it: a runner's new system is not the
+    user's. Each release says for which.
+  - A step that tries something on an app (`lowmemory`, `size`) ends when the app has drawn after it, never after a time; fails with what it waited for.
+  - In `frame`-driven tests no wake-up of the driver's own may look like the app's: `MovingMs` is later than any animation's.
+  - An emulator's reader (`app_process`) hears no plain `kill`: `pkill -9 -x app_process`, or Android keeps its place for it and the next one ends at once.
+  - **An answer given in pieces keeps its status when it is cut**, on every system, and says so in `error`; one kept whole is none. All bodies go
+    through `takeBody` in http.nim: a limit, a stop or a count goes there, not into six systems' loops.
+  - **Each asker holds the process for itself** (`stayAlive`'s bits; RetroPlayback's holders by name): with one switch for all, the first that stopped
+    ended the others' work. A service is stopped only after its `startForeground`, or Android ends the app.
 - **What 0.99.61 taught** (keep to it):
   - **Yes is not done.** Android's `showSoftInput` says true and drops the keyboard when the keyboard app is being changed just then ("Ignoring onBind"
     in its log). What is asked of the system is looked for afterwards (`RetroInput.look`), asked again a few times, then left.

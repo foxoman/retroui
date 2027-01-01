@@ -3013,8 +3013,22 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
       ui.keyUsed = true
     else: discard
   if focused: ui.takesEnter = true
-  fill(r, th.field)
-  fieldFrame(r, enabled)
+  # (0.99.62: the newer looks' -- its parts on the page itself, quiet but for the last, a thin chevron between them,
+  # a veil under the pointer --: 3.1's square box had stayed in them)
+  let newer = glassLook()
+  if not newer:
+    fill(r, th.field)
+    fieldFrame(r, enabled)
+  template face(br: Rect; hit: untyped) =
+    if newer: roundRect(br, float(min(dp(6), br.h div 2)), withAlpha(hereInk(), if hit.down: 30 else: 14))
+    else:
+      fill(br, th.face)
+      if hit.down: sunken(br) else: raised(br, 1)
+  # (on the page, a bar, a chosen row: in the ink of what it stands on)
+  let soft = if newer: hereMuted() else: secondaryText()
+  template between() =
+    if newer: dropArrow(x + sepW div 2, r.y + r.h div 2, soft, dRight, 3)
+    else: text(x, r.y + (r.h - FontH) div 2, sep, secondaryText())
   let sep = inWay(" > ")
   let sepW = textWidth(sep)
   let pad = if fingers(): 8 else: 4
@@ -3035,25 +3049,22 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
   if first > 0:
     let br = rect(x, r.y + 2, textWidth("<<") + 2 * pad, r.h - 4)
     let hit = interact(id + 99, br, focusable = false, enabled = enabled, holdToo = true)
-    if hit.showsHover or hit.down:
-      fill(br, th.face)
-      if hit.down: sunken(br) else: raised(br, 1)
-    text(br.x + pad, r.y + (r.h - FontH) div 2, inWay("<<"), th.fieldText, true)
+    if hit.showsHover or hit.down: face(br, hit)
+    text(br.x + pad, r.y + (r.h - FontH) div 2, inWay("<<"), (if newer: soft else: th.fieldText), true)
     if focused and st.caret < first: focusDots(inset(br, 1))
     if accessOn: accessNode(arButton, "Back", id = id + 99, r = br)
     if hit.clicked: result = first - 1
     x += br.w
-    text(x, r.y + (r.h - FontH) div 2, sep, secondaryText())
+    between()
     x += sepW
   for i in first .. parts.high:
     let br = rect(x, r.y + 2, widths[i], r.h - 4)
     let hit = interact(id + uint32(i), br, focusable = false, enabled = enabled, holdToo = true)
     let lastOne = i == parts.high
-    if hit.showsHover or hit.down:
-      fill(br, th.face)
-      if hit.down: sunken(br) else: raised(br, 1)
+    if hit.showsHover or hit.down: face(br, hit)
     text(br.x + pad, r.y + (r.h - FontH) div 2, parts[i],
-         if enabled: th.fieldText else: th.gray, lastOne)
+         if not enabled: th.gray elif not newer: th.fieldText
+         elif lastOne or hit.showsHover: hereInk() else: soft, lastOne)
     if focused and st.caret == i: focusDots(inset(br, 1))
     if accessOn:
       accessNode(arButton, parts[i], id = id + uint32(i), r = br,
@@ -3061,7 +3072,7 @@ proc breadcrumb*(parts: openArray[string]; w = 0;
     if hit.clicked: result = i
     x += br.w
     if not lastOne:
-      text(x, r.y + (r.h - FontH) div 2, sep, secondaryText())
+      between()
       x += sepW
   popClip()
   if accessOn: accessEnd()
@@ -3136,11 +3147,10 @@ proc imageView*(b: Bitmap; zoom: var float; height = -1; w = 0) =
     if ui.active == id and ui.mouseDown and not ui.pressed:
       ox += st.aux - ui.mx
       oy += st.aux2 - ui.my
-    if ui.panX != 0 or ui.panY != 0:
-      if mouseIn(r) and not ui.panUsed:
-        ui.panUsed = true
-        ox += ui.panX
-        oy += ui.panY
+    if panIn(r):
+      ui.panUsed = true
+      ox += ui.panX
+      oy += ui.panY
     st.aux = ui.mx
     st.aux2 = ui.my
     if hit.down or ui.active == id: ui.dragsActive = not finger()

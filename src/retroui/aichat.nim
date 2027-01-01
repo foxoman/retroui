@@ -585,9 +585,10 @@ proc update*(c: AiChat) =
       # (a stream's events put together as the answer whole; a refusal -- 4xx -- came as it is, and
       # so did the answer of a server that sends it whole, asked for a stream or not)
       resp.body = if resp.status == 200 and not sse.strip.startsWith("{"): anthropicStreamed(sse) else: sse
-    if resp.status == 0:
+    if resp.status == 0 or wasStreamed and resp.error.len > 0:
+      # (0.99.62: a stream cut half way too -- half an answer, half a tool's call, is none)
       c.state = ciIdle
-      c.error = resp.error
+      c.error = if resp.error.len > 0: resp.error else: "no answer"
       return
     let (m, err) = chatReply(c.settings.kind, resp.body)
     if err.len > 0 and c.settings.kind == akOpenAi and not c.noReasoning and c.tools.len > 0 and

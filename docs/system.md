@@ -171,6 +171,7 @@ required, so the app installs on a device without a camera or GPS.
 | in a file manager's "Open with" (`sharedIn`, `adoptSystemFile`) | | `--opens:image/*,application/pdf` |
 | a widget on the home screen (`homeWidget`) | | `--widget` |
 | the app is a keyboard (`retroui/ime`) | | `--ime:en_US,ar` |
+| downloads, a recording, any work that goes on with the app away (`keepRunning`, `holdWork`) | ✓ (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, the work's service) | -- |
 | a sound playing on in the background (`audioView`, `audioPlayer`) | ✓ (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, the playback service) | `--permission:FOREGROUND_SERVICE --permission:FOREGROUND_SERVICE_MEDIA_PLAYBACK` |
 | the equalizer (`setPlayerEqualizer`) | ✓ (`MODIFY_AUDIO_SETTINGS`) | `--permission:MODIFY_AUDIO_SETTINGS` |
 | the music on the phone (`askMusicAccess`) | ✓ (`READ_MEDIA_AUDIO`; `READ_EXTERNAL_STORAGE` up to Android 12) | `--permission:READ_MEDIA_AUDIO` |
@@ -353,6 +354,9 @@ window (`isIme()`) and opens from its icon as its settings page. What a keyboard
 - **What the box wants.** `imeField()` says its kind, its button, whether it corrects; `.name` (0.99.54) that a person's
   name is wanted: a capital at each word, nothing corrected, nothing learned.
 - **Android 8 and later.** `--ime` sets it by itself: Android 7 never shows a keyboard drawn this way.
+- **A press, a value, a tick** (0.99.62, from Naqra): a greyed control does not take the press for the others; where a
+  control's value changed, the value is said and not its name; a tick, a switch and a round button say "checked" and "not
+  checked". In a test, `tests/android/reader`'s `press_named` presses a control by its name, as a double tap does.
 - **What a box says to a screen reader** (0.99.61): in any app of the kit's, each letter typed or deleted, a word at its
   end, the caret moved, words chosen; nothing of a password. Nothing to call.
 - **A screen reader reads the keys** (0.99.58). TalkBack says the key under the finger and types the one the finger is
@@ -779,6 +783,10 @@ cameraFocus("", 0.5, 0.3)                     # a point of the picture (0..1); -
 
 `cameras()` names each lens with its focal length (a wide one, a tele
 one); `CameraEvent.zoom` is the zoom now.
+
+The pictures and the sound themselves, as they come (0.99.62): `cameraStream(key, onPicture = ...)`, drawn or not, until
+`cameraClose(key)`; `openMicrophone`, `openSpeaker` (`retroui/soundstream`), samples of 16 bits read and written a few
+hundredths of a second after they were spoken. In a page the speakers alone.
 
 ## The media keys and the lock screen
 

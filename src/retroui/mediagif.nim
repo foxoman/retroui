@@ -10,6 +10,8 @@
 ##   let frames = loadGif(data)
 ##   echo frames.len, " frames, the first shown ", frames[0].delayMs, " ms"
 ## ```
+## A picture at a time, for a long one: `openGif` and `nextGif` (0.99.62; `retroui/animated` does it for
+## WebP and APNG too).
 
 import gfx
 
@@ -159,30 +161,67 @@ proc isGif*(data: string): bool =
   ## `data` starts like a GIF file.
   data.len >= 6 and data[0 .. 5] in ["GIF87a", "GIF89a"]
 
-proc loadGif*(data: string): seq[GifFrame] =
-  ## Every frame of the GIF in `data`, each a whole picture (0xAARRGGBB,
-  ## transparent where nothing was drawn yet), with its delay in
-  ## milliseconds (very short delays become 100 ms, as browsers do). A
-  ## still GIF gives one frame. Raises `ValueError` when `data` is not a
-  ## GIF or no frame could be read; a frame damaged later on ends the list.
+type GifReader* = object
+  ## (0.99.62) A GIF read a picture at a time: `openGif`, then `nextGif` for each.
+  data: string
+  pos, first, seen: int
+  w*, h*: int                 ## its size
+  table: seq[uint32]
+  canvas*: seq[uint32]        ## the picture read last, whole (0xAARRGGBB)
+  saved: seq[uint32]          # (the one before it, when the file asks for it back)
+  over: array[4, int]         # (the last one's place, and what becomes of it before the next: `after`)
+  after: int
+  delayMs*: int               ## how long it shows: a delay of 10 ms or less is 100, as browsers show it
+  given*: int                 ## ... as the file says it, ms
+  indices: seq[uint8]
+  ended: bool
+
+proc openGif*(data: sink string): GifReader =
+  ## Raises `ValueError` when `data` is not a GIF.
   if not isGif(data): raise newException(ValueError, "not a GIF")
-  var r = Reader(data: cast[ptr UncheckedArray[uint8]](unsafeAddr data[0]), len: data.len, pos: 6)
-  let w = r.u16
-  let h = r.u16
-  if w <= 0 or h <= 0 or w > MaxGifSide or h > MaxGifSide:
+  result = GifReader(data: data, pos: 6)
+  var r = Reader(data: cast[ptr UncheckedArray[uint8]](unsafeAddr result.data[0]), len: result.data.len, pos: 6)
+  result.w = r.u16
+  result.h = r.u16
+  if result.w <= 0 or result.h <= 0 or result.w > MaxGifSide or result.h > MaxGifSide:
     raise newException(ValueError, "GIF: bad size")
   let packed = r.u8
   discard r.u8                             # background color index
   discard r.u8                             # aspect ratio
-  var globalTable: seq[uint32]
-  if (packed and 0x80) != 0:
-    globalTable = r.readTable(1 shl ((packed and 7) + 1))
-  var canvas = newSeq[uint32](w * h)
-  var delay = 100
+  if (packed and 0x80) != 0: result.table = r.readTable(1 shl ((packed and 7) + 1))
+  result.pos = r.pos
+  result.first = r.pos
+
+proc rewindGif*(g: var GifReader) =
+  ## Back to before its first picture.
+  g.pos = g.first
+  g.seen = 0
+  g.after = 0
+  g.ended = false
+  for p in g.canvas.mitems: p = 0
+
+proc nextGif*(g: var GifReader): bool =
+  ## Its next picture into `canvas`; false when there is none left -- or one is damaged: what it has of it is the last.
+  ## Raises `ValueError` when not even the first can be read.
+  if g.ended or g.seen >= MaxGifFrames: return false
+  let w = g.w
+  let h = g.h
+  if g.canvas.len == 0: g.canvas = newSeq[uint32](w * h)
+  # what is left of the one before, for this one
+  let (ox, oy, ow, oh) = (g.over[0], g.over[1], g.over[2], g.over[3])
+  case g.after
+  of 2:
+    for y in max(0, oy) ..< min(h, oy + oh):
+      for x in max(0, ox) ..< min(w, ox + ow): g.canvas[y * w + x] = 0
+  of 3:
+    if g.saved.len == g.canvas.len: swap(g.canvas, g.saved)
+  else: discard
+  g.after = 0
+  var r = Reader(data: cast[ptr UncheckedArray[uint8]](unsafeAddr g.data[0]), len: g.data.len, pos: g.pos)
+  g.delayMs = 100
+  g.given = 0
   var transparent = -1
   var disposal = 0
-  var total = 0
-  var indices: seq[uint8]
   try:
     while r.pos < r.len:
       case r.u8
@@ -194,7 +233,8 @@ proc loadGif*(data: string): seq[GifFrame] =
             let p = int(r.data[r.pos])
             disposal = (p shr 2) and 7
             let d = int(r.data[r.pos + 1]) or (int(r.data[r.pos + 2]) shl 8)
-            delay = if d <= 1: 100 else: d * 10
+            g.given = d * 10
+            g.delayMs = if d <= 1: 100 else: d * 10
             transparent = if (p and 1) != 0: int(r.data[r.pos + 3]) else: -1
             r.pos += n
           elif r.pos + n <= r.len: r.pos += n
@@ -207,17 +247,19 @@ proc loadGif*(data: string): seq[GifFrame] =
         let fw = r.u16
         let fh = r.u16
         let ip = r.u8
-        var table = globalTable
-        if (ip and 0x80) != 0: table = r.readTable(1 shl ((ip and 7) + 1))
+        var own: seq[uint32]
+        let mine = (ip and 0x80) != 0
+        if mine: own = r.readTable(1 shl ((ip and 7) + 1))
+        template table: untyped = (if mine: own else: g.table)
+        let colors = table.len
         let minCode = r.u8
         if fw <= 0 or fh <= 0 or fw > MaxGifSide or fh > MaxGifSide:
           r.skipBlocks()
           continue
         let need = fw * fh
-        if indices.len < need: indices.setLen(need)
-        let got = lzw(r, minCode, indices, need)
-        if total + w * h > MaxGifPixels or result.len >= MaxGifFrames: break
-        let saved = if disposal == 3: canvas else: @[]
+        if g.indices.len < need: g.indices.setLen(need)
+        let got = lzw(r, minCode, g.indices, need)
+        if disposal == 3: g.saved = g.canvas
         # the rows, in interlaced order when the frame says so
         var rowOf = newSeq[int](fh)
         if (ip and 0x40) != 0:
@@ -239,31 +281,41 @@ proc loadGif*(data: string): seq[GifFrame] =
           if y < h:
             let base = y * w + fx
             for j in i ..< e:
-              let ci = int(indices[j])
-              if ci == transparent or ci >= table.len or fx + j - i >= w: continue
-              canvas[base + j - i] = table[ci]
+              let ci = int(g.indices[j])
+              if ci == transparent or ci >= colors or fx + j - i >= w: continue
+              g.canvas[base + j - i] = (if mine: own[ci] else: g.table[ci])
           i += fw
-        let b = newBitmap(0, 0)            # (the canvas's copy its pixels: none zeroed first)
-        b.w = w
-        b.h = h
-        b.px = canvas
-        b.changed()
-        result.add (b, delay)
-        total += w * h
-        # what is left for the next frame
-        case disposal
-        of 2:
-          for y in max(0, fy) ..< min(h, fy + fh):
-            for x in max(0, fx) ..< min(w, fx + fw): canvas[y * w + x] = 0
-        of 3:
-          if saved.len == canvas.len: canvas = saved
-        else: discard
-        delay = 100
-        transparent = -1
-        disposal = 0
-        if got < need: break               # damaged: end here
+        g.pos = r.pos
+        g.over = [fx, fy, fw, fh]
+        g.after = disposal
+        inc g.seen
+        if got < need: g.ended = true      # damaged: ends here
+        return true
       of 0x3B: break                       # the end
       else: break                          # not a block: end here
   except ValueError:
-    if result.len == 0: raise
+    g.ended = true
+    if g.seen == 0: raise
+    return false
+  g.ended = true
+  if g.seen == 0: raise newException(ValueError, "GIF: no picture in it")
+  false
+
+proc loadGif*(data: string): seq[GifFrame] =
+  ## Every frame of the GIF in `data`, each a whole picture (0xAARRGGBB,
+  ## transparent where nothing was drawn yet), with its delay in
+  ## milliseconds (very short delays become 100 ms, as browsers do). A
+  ## still GIF gives one frame. Raises `ValueError` when `data` is not a
+  ## GIF or no frame could be read; a frame damaged later on ends the list.
+  ## All of them are in memory then: a long one is played by `retroui/animated`, one at a time.
+  var g = openGif(data)
+  var total = 0
+  while total + g.w * g.h <= MaxGifPixels and g.nextGif():
+    let b = newBitmap(0, 0)                # (the canvas's copy its pixels: none zeroed first)
+    b.w = g.w
+    b.h = g.h
+    b.px = g.canvas
+    b.changed()
+    result.add (b, g.delayMs)
+    total += g.w * g.h
   if result.len == 0: raise newException(ValueError, "GIF: no picture in it")

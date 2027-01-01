@@ -102,7 +102,12 @@ frame at a time to X2, Y2, let go: a stroke on a canvas, a slider's knob),
 (the close box); and what the app costs (0.99.61): `frames 60` (that many drawn
 anew with nothing changed: a frame's milliseconds in the mean, the longest one's, how many showed something
 new), `report` (the frame report so far) and `memory` (where the program's memory
-is), as text or into a file named after them. A name with no `--role` finds the control, not the label
+is), as text or into a file named after them; and what Android does to an app, tried on any
+system (0.99.62): `lowmemory [low|critical]`, `gpulost` (OpenGL's, Vulkan's, any: the processor
+draws until it is back), `background [SECONDS]` (sent away, then back), `size 892x412` (the
+window sized, a phone turned) -- each answered once the app has drawn again, and failed with why
+when it has not in five seconds. In a script: `RETRO_SCRIPT="lowmemory:critical;gpulost;background:5;size:892x412;wait:Saved"`,
+with `RETRO_SNAPSHOT` in a CI that has no screen. A name with no `--role` finds the control, not the label
 that names it (`set "Name:" Ada` is the box); with a modal dialog open, its
 controls are found first (its "Next >", not the one behind it); a control
 scrolled out of its pane's view is scrolled to before it is clicked, as a

@@ -1070,7 +1070,7 @@ proc photoView*(d: Doc; v: var PhotoView; height = -1; key = ""; drawAntsNow = t
     v.clampScroll(d)
   # two fingers (a touch screen): pinched, a zoom step at a time about their
   # middle; moved together, the image scrolled with them
-  if ui.gesturing and area.contains(point(ui.pinchX, ui.pinchY)):
+  if ui.gesturing and pinchIn(area):
     if v.pinchAt <= 0: v.pinchAt = 1.0
     v.pinchAt *= ui.pinch
     let (gx, gy) = v.toImage(d, ui.pinchX, ui.pinchY)

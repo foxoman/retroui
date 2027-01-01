@@ -1,6 +1,6 @@
 ## Picture files beyond PNG and JPEG, in plain Nim: TIFF (read: none, LZW,
-## Deflate, PackBits, the horizontal predictor; 1, 8, 16 and 32 bits;
-## gray, RGB, palette, CMYK, Lab, alpha; strips or tiles -- write: 8 bits,
+## Deflate, PackBits, fax -- CCITT's Group 3 and 4 --, JPEG, the horizontal predictor; 1, 8, 16 and 32 bits;
+## gray, RGB, palette, CMYK, Lab, YCbCr, alpha; strips or tiles; BigTIFF too -- write: 8 bits,
 ## gray, RGB or CMYK, alpha, none, LZW, Deflate or PackBits, its strips
 ## compressed on all the cores), TGA (read and write, run-length coded),
 ## GIF (write: up to 256 colors, dithered, a transparent color), PNG with a
@@ -13,7 +13,8 @@
 ##   writeFile("photo.gif", encodeGif(bmp.w, bmp.h, q))
 
 import std/[math, algorithm]
-import gfx, codec, busy
+import gfx, codec, busy, faxcodec
+from jpeg import decodeJpeg
 
 type
   FormatError* = object of CatchableError
@@ -660,6 +661,11 @@ type
     perPixel*: int               ## samples a pixel in a plane
     rowBytes*: int               ## the bytes of a row of a piece
     alphaAt*: int                ## which sample is the alpha (-1: none)
+    big*: bool                   ## (0.99.62) a BigTIFF: its places in the file are of 8 bytes
+    fill*: int                   ## (0.99.62) FillOrder: 2, a byte's lowest bit first (fax)
+    fax*: int                    ## (0.99.62) T4Options: 1, Group 3 by the line over
+    ycc*: bool                   ## (0.99.62) the JPEGs in it hold YCbCr (or inks)
+    tables*: string              ## (0.99.62) JPEGTables: what its pieces' JPEGs have in common
 
 proc tiff16(data: openArray[char]; le: bool; at: int): int =
   if at < 0 or at > data.len - 2: fail("TIFF: cut short")
@@ -671,21 +677,30 @@ proc tiff32(data: openArray[char]; le: bool; at: int): int =
   if le: ord(data[at]) or (ord(data[at + 1]) shl 8) or (ord(data[at + 2]) shl 16) or (ord(data[at + 3]) shl 24)
   else: (ord(data[at]) shl 24) or (ord(data[at + 1]) shl 16) or (ord(data[at + 2]) shl 8) or ord(data[at + 3])
 
-proc tiffValues(data: openArray[char]; le: bool; entries: seq[TiffEntry]; tag: int): seq[int] =
+proc tiff64(data: openArray[char]; le: bool; at: int): int =
+  ## (a BigTIFF's number of 8 bytes; one past what an int holds: -1, an offset that is refused)
+  let lo = cast[uint32](int32(tiff32(data, le, at + (if le: 0 else: 4)) and 0x7FFF_FFFF)).int64 or
+           (if (ord(data[at + (if le: 3 else: 4)]) and 0x80) != 0: 0x8000_0000'i64 else: 0'i64)
+  let hi = tiff32(data, le, at + (if le: 4 else: 0)).int64 and 0xFFFF_FFFF'i64
+  if hi >= 0x7FFF_FFFF or (sizeof(int) == 4 and (hi != 0 or lo > 0x7FFF_FFFF)): return -1
+  int((hi shl 32) or lo)
+
+proc tiffValues(data: openArray[char]; le: bool; entries: seq[TiffEntry]; tag: int; big = false): seq[int] =
   proc sizeOf(kind: int): int =
     case kind
     of 1, 2, 6, 7: 1
     of 3, 8: 2
     of 4, 9, 11: 4
-    of 5, 10, 12: 8
+    of 5, 10, 12, 16, 17, 18: 8
     else: 1
   for e in entries:
     if e.tag != tag: continue
     let sz = sizeOf(e.kind)
     # (no more values than the file has room for: a damaged count is not a
     # reason to take gigabytes)
-    if e.count < 0 or sz.int64 * e.count.int64 > data.len.int64: fail("TIFF: cut short")
-    let at = if sz * e.count <= 4: e.value else: tiff32(data, le, e.value)
+    if e.count < 0 or e.count > data.len or sz.int64 * e.count.int64 > data.len.int64: fail("TIFF: cut short")
+    let at = if sz * e.count <= (if big: 8 else: 4): e.value
+             elif big: tiff64(data, le, e.value) else: tiff32(data, le, e.value)
     if at < 0 or at > data.len: fail("TIFF: cut short")
     for k in 0 ..< e.count:
       case e.kind
@@ -694,6 +709,7 @@ proc tiffValues(data: openArray[char]; le: bool; entries: seq[TiffEntry]; tag: i
         result.add ord(data[at + k])
       of 3: result.add tiff16(data, le, at + 2 * k)
       of 4: result.add tiff32(data, le, at + 4 * k)
+      of 16, 18: result.add tiff64(data, le, at + 8 * k)
       of 5:
         let d = tiff32(data, le, at + 8 * k + 4)
         result.add (if d != 0: tiff32(data, le, at + 8 * k) div d else: 0)
@@ -708,14 +724,23 @@ proc tiffInfo*(data: openArray[char]; maxPixels = maxFilePixels): TiffInfo =
   let le = data[0] == 'I' and data[1] == 'I'
   if not le and not (data[0] == 'M' and data[1] == 'M'): fail("not a TIFF file")
   result.le = le
-  if tiff16(data, le, 2) != 42: fail("not a TIFF file this can read (BigTIFF?)")
-  let ifd = tiff32(data, le, 4)
-  let count = tiff16(data, le, ifd)
+  let kind = tiff16(data, le, 2)
+  let big = kind == 43 and data.len >= 16 and tiff16(data, le, 4) == 8 and tiff16(data, le, 6) == 0
+  if kind != 42 and not big: fail("not a TIFF file this can read")
+  result.big = big
+  let ifd = if big: tiff64(data, le, 8) else: tiff32(data, le, 4)
+  if ifd < 0 or ifd > data.len - 2: fail("TIFF: cut short")
+  let count = if big: tiff64(data, le, ifd) else: tiff16(data, le, ifd)
+  if count < 0 or count > 65535: fail("TIFF: damaged")
   var entries: seq[TiffEntry]
   for k in 0 ..< count:
-    let at = ifd + 2 + 12 * k
-    entries.add (tiff16(data, le, at), tiff16(data, le, at + 2), tiff32(data, le, at + 4), at + 8)
-  template values(tag: int): seq[int] = tiffValues(data, le, entries, tag)
+    if big:
+      let at = ifd + 8 + 20 * k
+      entries.add (tiff16(data, le, at), tiff16(data, le, at + 2), tiff64(data, le, at + 4), at + 12)
+    else:
+      let at = ifd + 2 + 12 * k
+      entries.add (tiff16(data, le, at), tiff16(data, le, at + 2), tiff32(data, le, at + 4), at + 8)
+  template values(tag: int): seq[int] = tiffValues(data, le, entries, tag, big)
   proc one(v: seq[int]; def: int): int = (if v.len > 0: v[0] else: def)
   let w = one(values(256), 0)
   let h = one(values(257), 0)
@@ -734,11 +759,32 @@ proc tiffInfo*(data: openArray[char]; maxPixels = maxFilePixels): TiffInfo =
   result.fmt = one(values(339), 1)
   result.extra = values(338)
   result.bits = bps[0]
-  if result.comp notin [1, 5, 8, 32946, 32773]:
+  result.fill = one(values(266), 1)
+  result.fax = one(values(292), 0)
+  if result.comp in [2, 3, 4, 7]: result.predictor = 1
+  if result.comp in [2, 3, 4] and (result.bits != 1 or result.spp != 1): fail("TIFF: a fax of more than black and white")
+  if result.comp == 7:
+    # (JPEG inside: its decoder gives gray or RGB, whatever it holds)
+    if result.bits != 8: fail("TIFF: JPEG of " & $result.bits & " bits a sample is not supported")
+    for v in values(347): result.tables.add char(v and 255)
+    if result.planar != 2 and result.spp >= 3:
+      if result.photo == 6:
+        result.photo = 2
+        result.ycc = true
+      elif result.photo == 5:
+        result.photo = 2
+        result.spp = 3
+        result.ycc = true                        # (inks: the JPEG decoder's own way with them)
+        result.extra = @[]
+  if result.comp notin [1, 2, 3, 4, 5, 7, 8, 32946, 32773]:
     fail("TIFF: this compression is not supported (" & $result.comp & ")")
   if result.bits notin [1, 2, 4, 8, 16, 32]: fail("TIFF: bad bits per sample")
-  if result.spp < 1 or result.spp > 16 or (result.photo in [5, 8] and result.spp < 3):
+  if result.spp < 1 or result.spp > 16 or (result.photo in [5, 6, 8] and result.spp < 3):
     fail("TIFF: bad samples per pixel")
+  if result.photo == 6 and result.comp != 7:
+    let sub = values(530)
+    if sub.len < 2 or sub[0] != 1 or sub[1] != 1:
+      fail("TIFF: YCbCr with fewer samples of color than of light is not supported")
   result.cmap = values(320)
   # the pieces: strips, or tiles
   result.offs = values(273)
@@ -770,6 +816,8 @@ proc tiffCheck*(t: TiffInfo; fileLen: int) =
               of 1: 4
               of 32773: 64
               of 8, 32946: 1100
+              of 2, 3, 4: 8 * max(1, t.rowBytes)        # (a row of a white page is one bit)
+              of 7: 2000
               else: 4100
   var avail = 0'i64
   for k, o in t.offs:
@@ -795,6 +843,35 @@ proc tiffUnpredict*(t: TiffInfo; row: var openArray[byte]) =
       if le: (row[at] = byte(v and 255); row[at + 1] = byte(v shr 8))
       else: (row[at] = byte(v shr 8); row[at + 1] = byte(v and 255))
 
+proc jpegPiece(data: openArray[char]; t: TiffInfo; a, b: int): seq[byte] =
+  ## A piece that is a JPEG of its own, its tables perhaps said once for all of them: as the samples of `t`.
+  if b - a < 4 or data[a] != '\xFF' or data[a + 1] != '\xD8': fail("TIFF: damaged JPEG data")
+  var s = "\xFF\xD8"
+  let plain = t.photo == 2 and t.spp >= 3 and t.planar != 2
+  # (colors with no word of what they are: the JPEG's own way is YCbCr. A TIFF says it in its tags, so said here as Adobe does)
+  if plain and not t.ycc: s.add "\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x00"
+  if t.tables.len > 4 and t.tables[0] == '\xFF' and t.tables[1] == '\xD8':
+    var e = t.tables.len
+    if t.tables[e - 2] == '\xFF' and t.tables[e - 1] == '\xD9': e -= 2
+    s.add t.tables[2 ..< e]
+  let at = s.len
+  s.setLen(at + b - a - 2)
+  copyMem(addr s[at], unsafeAddr data[a + 2], b - a - 2)
+  let p = try: decodeJpeg(s) except CatchableError: fail("TIFF: damaged JPEG data")
+  result = newSeq[byte](t.rowBytes * t.tileH)
+  for y in 0 ..< min(p.h, t.tileH):
+    for x in 0 ..< min(p.w, t.tileW):
+      let c = p.px[y * p.w + x]
+      let o = y * t.rowBytes + x * t.perPixel
+      if t.perPixel >= 3:
+        result[o] = byte((c shr 16) and 255)
+        result[o + 1] = byte((c shr 8) and 255)
+        result[o + 2] = byte(c and 255)
+        for e in 3 ..< t.perPixel: result[o + e] = 255
+      else:
+        result[o] = byte((c shr 8) and 255)
+        for e in 1 ..< t.perPixel: result[o + e] = 255
+
 proc tiffPiece*(data: openArray[char]; t: TiffInfo; k: int): seq[byte] =
   ## Piece `k` (a strip or a tile) decompressed, the predictor undone:
   ## `rowBytes * tileH` bytes (what the data lacks as zeros).
@@ -808,6 +885,11 @@ proc tiffPiece*(data: openArray[char]; t: TiffInfo; k: int): seq[byte] =
     result = newSeq[byte](need)
     for j in 0 ..< min(need, b - a): result[j] = byte(data[a + j])
   of 5: result = lzwTiffDecode(src, need)
+  of 2, 3, 4:
+    let rows = if t.tiled: t.tileH else: min(t.tileH, t.h - (k mod t.down) * t.tileH)
+    result = faxDecode(src, t.tileW, max(0, rows), (if t.comp == 2: fkRuns elif t.comp == 4: fkGroup4
+                                                    elif (t.fax and 1) != 0: fkGroup3Two else: fkGroup3), mirrored = t.fill == 2)
+  of 7: result = jpegPiece(data, t, a, b)
   of 8, 32946:
     result = try: zlibDecompress(src, need + 64) except CatchableError: fail("TIFF: damaged ZIP data")
   else:
@@ -869,7 +951,8 @@ proc tiffPixel*(t: TiffInfo; s: openArray[uint16]; at: int): uint32 {.inline.} =
     r = v; g = v; b = v
     if spp >= 2 and alphaAt < 0: a = c8(1)
   of 3:
-    let idx = int(s[at])
+    # (a sample of 8 bits is held as one of 16: `tiffSample`)
+    let idx = if t.bits == 8: int(s[at]) shr 8 else: int(s[at])
     let n = t.cmap.len div 3
     if idx < n:
       r = t.cmap[idx] shr 8; g = t.cmap[n + idx] shr 8; b = t.cmap[2 * n + idx] shr 8
@@ -882,6 +965,15 @@ proc tiffPixel*(t: TiffInfo; s: openArray[uint16]; at: int): uint32 {.inline.} =
     g = (255 - m) * (255 - k) div 255
     b = (255 - y) * (255 - k) div 255
     if spp >= 5 and alphaAt < 0: a = c8(4)
+  of 6:
+    # (YCbCr of the usual kind, its whole range used: what JPEG's is)
+    let y = c8(0).float
+    let cb = float(c8(1) - 128)
+    let cr = float(c8(2) - 128)
+    r = int(y + 1.402 * cr + 0.5)
+    g = int(y - 0.344136 * cb - 0.714136 * cr + 0.5)
+    b = int(y + 1.772 * cb + 0.5)
+    if spp >= 4 and alphaAt < 0: a = c8(3)
   of 8:
     # CIE L*a*b* (a and b signed)
     let L = c8(0).float * 100 / 255

@@ -4,10 +4,11 @@
 ## which and ends the app with 1; a script that is not one, with 2. This program is the app
 ## too: started with the variables, it is the app; without, it starts itself with them.
 ## (0.99.9: a drag step; `wait:SECONDS` the seconds as they pass; no steps: the first frame shown,
-## not a black picture.)
+## not a black picture. 0.99.62: a window sized while it runs, the device short of memory, the app sent away and back, the
+## GPU lost: each step done once the app has drawn again.)
 
 import std/[os, osproc, strutils, strtabs, streams, times]
-import retroui, retroui/[imaging, frameprof]
+import retroui, retroui/[imaging, frameprof, memwatch]
 
 if getEnv("RETRO_SCRIPT").len > 0 or getEnv("RETRO_SNAPSHOT").len > 0:
   # ---- the app the script drives ----
@@ -19,7 +20,14 @@ if getEnv("RETRO_SCRIPT").len > 0 or getEnv("RETRO_SNAPSHOT").len > 0:
   let t0 = epochTime()
   frameReportNotes = proc (): string = "notes from the app"
   profPage = "Script"
+  # (0.99.62: what Android does to an app -- told of it, each said in a label)
+  var short, away, back = 0
+  onMemoryPressure(proc (level: MemoryPressure) = (if level == mpCritical: inc short))
+  pauseHooks.add proc () {.nimcall.} = putEnv("RETRO_TEST_AWAY", "yes")
+  backHooks.add proc () {.nimcall.} = putEnv("RETRO_TEST_BACK", "yes")
   app "Script Test", 360, 240:
+    label "Window " & $ui.w & " by " & $ui.h & (if short > 0: ", short " & $short else: "") &
+      (if getEnv("RETRO_TEST_AWAY").len > 0: ", away" else: "") & (if getEnv("RETRO_TEST_BACK").len > 0: ", back" else: "")
     # (a stroke on a canvas: where the button was let go)
     if ui.released and ui.my > 150 and ui.mx < 290: dragged = (ui.mx, ui.my)
     if dragged != (0, 0): label("Dragged to " & $dragged[0] & "," & $dragged[1])
@@ -115,6 +123,19 @@ block secondsAsTheyPass:
   let r = runWith("wait:0.8;wait:Late", dir / "late.png")
   doAssert r.code == 0, r.output
   doAssert epochTime() - t >= 0.8, "wait:0.8 waited " & $(epochTime() - t) & " s"
+
+block whatAndroidDoes:
+  let t = epochTime()
+  let r = runWith("size:600x300;wait:Window 600 by 300;size:300X520;wait:Window 300 by 520;lowmemory:critical;wait:short 1;" &
+                  "background:0.4;wait:away, back;gpulost;click:Add;wait:Added 1", dir / "android.png")
+  doAssert r.code == 0, r.output
+  doAssert epochTime() - t >= 0.4 and "nothing to lose" in r.output, r.output
+  let b = decodePng(readFile(dir / "android.png"))
+  doAssert b.w == 300 and b.h == 520, "the picture of the window as it is now: " & $(b.w, b.h)
+  let bad = runWith("lowmemory:sometimes", dir / "x.png")
+  doAssert bad.code == 1 and "no level" in bad.output, bad.output
+  let none = runWith("size:wide", dir / "x.png")
+  doAssert none.code == 1 and "W x H" in none.output, none.output
 
 block aStepThatFails:
   let r = runWith("click:Add;click:Nothing Here;click:Add", dir / "no.png")

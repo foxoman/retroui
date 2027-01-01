@@ -9,7 +9,8 @@ import retroui/[imaging, jpeg, codec, markdown, webp, htmldom, pdfread, gltf, mv
     psd, svgimport, ttf, mime, dnsquery, photodevelop, uistrings, quran, rawformats, rawphoto,
     peres, pshost, filterfactory, otherpresets, citations, photofx, photofiles, nif, assetstore,
     htmlcss, otshape, photo, arrowtool, platform, mediagif, lottie, canvas2d, etc2, etc2dec, gfx,
-    mediagst]
+    mediagst, faxcodec, animated]
+import retroui/uirelays/drivers/cliphtml
 
 const fuzzTargets* = ["png", "bmp", "jpg", "webp", "inflate", "md", "html", "pdf", "gltf", "mvt",
     "lzma", "feed", "chapters", "transcript", "board", "audiotags", "tga", "tiff", "apng", "jxl",
@@ -17,7 +18,7 @@ const fuzzTargets* = ["png", "bmp", "jpg", "webp", "inflate", "md", "html", "pdf
     "gbr", "aco", "ase", "acb", "acv", "alv", "grd", "pat", "patterns", "descriptor", "enginedata",
     "develop", "xmp", "atn", "asl", "csh", "lut", "afs", "parm", "factory", "pe", "pipl", "bib",
     "uistrings", "quran", "webpanim", "jxlanim", "tifflayers", "nif", "opml", "assets", "css", "arrow", "fontsxml",
-    "gif", "lottie", "ktx", "etc2", "drmformat"]
+    "gif", "lottie", "ktx", "etc2", "drmformat", "fax", "ico", "animated", "cliphtml"]
   ## (every target; tests/fuzz/libfuzz.sh runs them, the nightly run too)
 
 template tried(body: untyped) =
@@ -63,6 +64,24 @@ proc fuzzOne*(target, s: string) =
   of "audiotags": discard readAudioTagsFrom(s)
   of "tga": discard decodeTga(s)
   of "tiff": discard decodeTiff(s)
+  of "fax":
+    # (the first bytes: its kind, its size; the rest the lines)
+    if s.len > 4:
+      let w = 1 + (ord(s[1]) or (ord(s[2]) and 15) shl 8)
+      discard faxDecode(s.toOpenArrayByte(4, s.high), w, 1 + ord(s[3]), FaxKind(ord(s[0]) and 3), (ord(s[0]) and 4) != 0, (ord(s[0]) and 8) != 0)
+  of "ico":
+    for p in icoPictures(s):
+      if p.w * p.h <= 4_000_000: tried: discard decodeIconPicture(s, p)
+  of "animated":
+    let a = openAnimated(s, stills = true)
+    if a != nil and a.w.int64 * a.h.int64 <= 1_000_000:
+      for _ in 0 .. 40:
+        if not a.next(): break
+      a.rewind()
+      discard a.next()
+  of "cliphtml":
+    discard htmlOfCf(s)
+    discard htmlText(s)
   of "apng": discard decodeApng(s, maxFrames = 64)
   of "jxl": discard decodeJxl(s)
   of "exr": discard readExr(s)

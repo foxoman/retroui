@@ -27,7 +27,10 @@ enum {
   UR_NONE, UR_MOVE, UR_DOWN, UR_UP, UR_WHEEL, UR_KEYDOWN, UR_KEYUP,
   UR_TEXT, UR_RESIZE, UR_METRICS, UR_FOCUS, UR_UNFOCUS, UR_PAUSE,
   UR_RESUME, UR_QUIT,
-  UR_COMPOSE = 16       /* what an input method composes changed: uirelays_compose_take */
+  UR_GESTURE,           /* (0.99.62) two fingers, as Android's: x, y their middle, button the phase (0 begun, 1 moved,
+                           2 ended), pressure the scale since the last one, tilt and azimuth how far the middle moved,
+                           clicks and key the first finger's place from the middle */
+  UR_COMPOSE            /* what an input method composes changed: uirelays_compose_take */
 };
 
 typedef struct {
@@ -88,6 +91,33 @@ static void pushPenMove(int x, int y) {
   if (qLen >= QN / 2) { pushMove(x, y); return; }
   UrEvent *e = push(UR_MOVE);
   e->x = x; e->y = y; e->meta = gTouchMeta;
+}
+
+/* (0.99.62) Two fingers on the glass: the second one, their middle and distance at the last event; a gesture over, the
+   finger left is no press until all are up. */
+static CGPoint gPinchAt;
+static double gPinchD;
+static int gPinchWait;
+
+static void pushGesture(int phase, CGPoint a, CGPoint b) {
+  CGPoint m = CGPointMake((a.x + b.x) / 2, (a.y + b.y) / 2);
+  double d = hypot(a.x - b.x, a.y - b.y);
+  if (d < 1) d = 1;
+  if (phase == 0) { gPinchAt = m; gPinchD = d; }
+  float scale = (float)(d / gPinchD), dx = (float)(m.x - gPinchAt.x), dy = (float)(m.y - gPinchAt.y);
+  gPinchAt = m;
+  gPinchD = d;
+  UrEvent *e = qLen ? &q[(qHead + qLen - 1) % QN] : NULL;
+  if (phase == 1 && e && e->kind == UR_GESTURE && e->button == 1) {
+    /* (moves not read yet become one: their changes multiplied and added) */
+    e->pressure *= scale; e->tilt += dx; e->azimuth += dy;
+  } else {
+    e = push(UR_GESTURE);
+    e->button = phase;
+    e->pressure = scale; e->tilt = dx; e->azimuth = dy; e->twist = 0;
+  }
+  e->x = (int)m.x; e->y = (int)m.y;
+  e->clicks = (int)lround(a.x - m.x); e->key = (int)lround(a.y - m.y);
 }
 
 static int utf8Of(uint32_t c, char *out) {
@@ -219,7 +249,7 @@ static void ensureShadow(void) {
 static int gPointerKind;   /* (0.99.34) the cursor the app asks for (uirelays_pointer): its look on an iPad */
 
 @implementation UrView {
-  UITouch *tracked;
+  UITouch *tracked, *second;
   CGFloat wheelX, wheelY;           /* (0.99.34) a trackpad's scroll not yet a notch */
   int downButton;                   /* (0.99.34) the button of the press now (1: the right)*/
   CGPoint panLast;
@@ -231,7 +261,7 @@ static int gPointerKind;   /* (0.99.34) the cursor the app asks for (uirelays_po
 
 - (instancetype)initWithFrame:(CGRect)f {
   self = [super initWithFrame:f];
-  self.multipleTouchEnabled = NO;
+  self.multipleTouchEnabled = YES;
   self.layer.magnificationFilter = kCAFilterNearest;
   self.layer.contentsGravity = kCAGravityResize;
   self.backgroundColor = UIColor.whiteColor;
@@ -437,8 +467,41 @@ static int touchMeta(UIEvent *event) {
   return gTouchMeta;
 }
 
+/* (0.99.62) A second finger beside the tracked one: its press let go far away, so nothing is clicked, and the two are a
+   gesture from now on. */
+- (void)pinchWith:(NSSet<UITouch *> *)touches {
+  if (second || !tracked || tracked.type != UITouchTypeDirect) return;
+  for (UITouch *t in touches) {
+    if (t == tracked || t.type != UITouchTypeDirect) continue;
+    second = t;
+    CGPoint a = [self pixelOf:tracked], b = [self pixelOf:t];
+    pushMove(-100000, -100000);
+    UrEvent *e = push(UR_UP);
+    e->x = -100000; e->y = -100000;
+    pushGesture(0, a, b);
+    return;
+  }
+}
+
+/* (one of the two lifted, or both taken by the system: the gesture over) */
+- (BOOL)pinchOver:(NSSet<UITouch *> *)touches event:(UIEvent *)event {
+  if (gPinchWait) {
+    gPinchWait = 0;
+    for (UITouch *t in event.allTouches)
+      if (t.phase != UITouchPhaseEnded && t.phase != UITouchPhaseCancelled) gPinchWait = 1;
+  }
+  if (!second) return NO;
+  if (![touches containsObject:tracked] && ![touches containsObject:second]) return YES;
+  pushGesture(2, [self pixelOf:tracked], [self pixelOf:second]);
+  tracked = second = nil;
+  for (UITouch *t in event.allTouches)
+    if (t.phase != UITouchPhaseEnded && t.phase != UITouchPhaseCancelled) gPinchWait = 1;
+  return YES;
+}
+
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
-  if (tracked) return;
+  if (gPinchWait) return;
+  if (tracked) { [self pinchWith:touches]; return; }
   tracked = touches.anyObject;
   reshow = 1;
   CGPoint p = [self pixelOf:tracked];
@@ -459,9 +522,15 @@ static int touchMeta(UIEvent *event) {
   e->meta = meta;
   e->button = button;
   downButton = button;
+  if (touches.count > 1) [self pinchWith:touches];      /* (two that came down at once) */
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+  if (second) {
+    if ([touches containsObject:tracked] || [touches containsObject:second])
+      pushGesture(1, [self pixelOf:tracked], [self pixelOf:second]);
+    return;
+  }
   if (!tracked || ![touches containsObject:tracked]) return;
   touchMeta(event);
   if (@available(iOS 13.4, *)) {
@@ -484,6 +553,7 @@ static int touchMeta(UIEvent *event) {
 }
 
 - (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+  if ([self pinchOver:touches event:event]) return;
   if (!tracked || ![touches containsObject:tracked]) return;
   CGPoint p = [self pixelOf:tracked];
   int meta = touchMeta(event);
@@ -504,6 +574,7 @@ static int touchMeta(UIEvent *event) {
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
   /* the system took the touch (Control Center, a call): let go far away,
    * so the widget under the finger is not clicked */
+  if ([self pinchOver:touches event:event]) return;
   if (!tracked || ![touches containsObject:tracked]) return;
   UrEvent *e = push(UR_UP);
   e->x = -100000; e->y = -100000;
@@ -1277,12 +1348,20 @@ void uirelays_clip(int x, int y, int w, int h) { clip.x = x; clip.y = y; clip.w 
 void uirelays_save(void) { if (clipDepth < 8) clipStack[clipDepth++] = clip; }
 void uirelays_restore(void) { if (clipDepth > 0) clip = clipStack[--clipDepth]; }
 
+/* A font is its size in pixels and how it looks: 1 << 16 bold, 1 << 17 italic (surface_driver.nim's `fontOf`). */
+#define FONT_SIZE(f) ((f) & 0xFFFF)
+
 static CTLineRef makeLine(const char *s, int n, int size, uint32_t fg) {
   CFStringRef str = CFStringCreateWithBytes(NULL, (const UInt8 *)s, n,
                                             kCFStringEncodingUTF8, false);
   if (!str) return NULL;
   CTFontRef font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem,
-                                                 size * 10.0 / 13.0, NULL);
+                                                 FONT_SIZE(size) * 10.0 / 13.0, NULL);
+  CTFontSymbolicTraits look = ((size >> 16) & 1 ? kCTFontTraitBold : 0) | ((size >> 17) & 1 ? kCTFontTraitItalic : 0);
+  if (look && font) {
+    CTFontRef other = CTFontCreateCopyWithSymbolicTraits(font, 0, NULL, look, look);
+    if (other) { CFRelease(font); font = other; }
+  }
   CGFloat comp[4] = { ((fg >> 16) & 0xFF) / 255.0, ((fg >> 8) & 0xFF) / 255.0,
                       (fg & 0xFF) / 255.0, 1.0 };
   if (!rgb) rgb = CGColorSpaceCreateDeviceRGB();
@@ -1311,6 +1390,7 @@ static int textDrawImpl(const char *s, int n, int size, int x, int y, uint32_t f
   CTLineRef line = makeLine(s, n, size, fg);
   if (!line) return 0;
   int w = (int)(CTLineGetTypographicBounds(line, NULL, NULL, NULL) + 0.99);
+  size = FONT_SIZE(size);
   int cx0 = clip.w > 0 ? clip.x : 0, cy0 = clip.h > 0 ? clip.y : 0;
   int cx1 = clip.w > 0 ? clip.x + clip.w : shW, cy1 = clip.h > 0 ? clip.y + clip.h : shH;
   if (x > cx0) cx0 = x;
@@ -1356,6 +1436,25 @@ static char *clipboardGetImpl(int *len) {
 static void clipboardPutImpl(const char *s, int n) {
   NSString *str = [[NSString alloc] initWithBytes:s length:n encoding:NSUTF8StringEncoding];
   if (str) UIPasteboard.generalPasteboard.string = str;
+}
+
+/* (0.99.62) HTML on the clipboard, its plain text beside it. */
+static char *clipboardGetHtmlImpl(int *len) {
+  *len = 0;
+  NSData *d = [UIPasteboard.generalPasteboard dataForPasteboardType:@"public.html"];
+  if (!d.length) return NULL;
+  char *r = (char *)malloc(d.length + 1);
+  if (!r) return NULL;
+  memcpy(r, d.bytes, d.length);
+  r[d.length] = 0;
+  *len = (int)d.length;
+  return r;
+}
+
+static int clipboardPutHtmlImpl(const char *h, int hn, const char *s, int n) {
+  NSData *html = [NSData dataWithBytes:h length:(NSUInteger)hn], *text = [NSData dataWithBytes:s length:(NSUInteger)n];
+  UIPasteboard.generalPasteboard.items = @[@{@"public.html": html, @"public.utf8-plain-text": text}];
+  return 1;
 }
 
 static int openUrlImpl(const char *s, int n) {
@@ -1513,6 +1612,14 @@ int uirelays_text_width(const char *s, int n, int size) {
 
 int uirelays_text_draw(const char *s, int n, int size, int x, int y, uint32_t fg, uint32_t bg) {
   @autoreleasepool { return textDrawImpl(s, n, size, x, y, fg, bg); }
+}
+
+char *uirelays_clipboard_get_html(int *len) {
+  @autoreleasepool { return clipboardGetHtmlImpl(len); }
+}
+
+int uirelays_clipboard_put_html(const char *h, int hn, const char *s, int n) {
+  @autoreleasepool { return clipboardPutHtmlImpl(h, hn, s, n); }
 }
 
 char *uirelays_clipboard_get(int *len) {

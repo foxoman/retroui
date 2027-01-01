@@ -52,7 +52,7 @@ fi
 if [ -n "$R8_JAR" ]; then cp "$R8_JAR" "$work/r8.jar"
 else curl -sfL --retry 6 -o "$work/r8.jar" "$google/com/android/tools/r8/$R8/r8-$R8.jar"; fi
 
-# the kit's RetroGlue and RetroMedia, compiled against only (every retro APK has them)
+# the kit's RetroGlue, RetroMedia and RetroPlayback, compiled against only (every retro APK has them)
 cat > "$work/stub/org/retro/RetroGlue.java" <<'JAVA'
 package org.retro;
 public final class RetroGlue {
@@ -67,6 +67,12 @@ public class RetroMedia {
   public static android.view.Surface surface(String key) { return null; }
   public static void onSurface(String key, Runnable r) {}
   public static void surfaceSize(String key, int w, int h) {}
+}
+JAVA
+cat > "$work/stub/org/retro/RetroPlayback.java" <<'JAVA'
+package org.retro;
+public class RetroPlayback {
+  public static void hold(android.app.Activity a, String who, boolean on) {}
 }
 JAVA
 javac -nowarn --release 8 -cp "$jar" -d "$work/stubc" "$work"/stub/org/retro/*.java 2>/dev/null ||
@@ -113,6 +119,8 @@ if [ "${THIN:-0}" = 1 ]; then
   java -cp "$work/r8.jar" com.android.tools.r8.R8 --release --min-api 24 --map-diagnostics info none --lib "$jar" \
     --lib "$work/retroglue.jar" --lib "$work/annotation.jar" $libs $pg --output "$work/out" "$work/exoglue.jar"
   dest="$here/../android-shared"
+  mkdir -p "$dest"
+  cp "$here/manifest.txt" "$dest/manifest.txt"
 else
   java -cp "$work/r8.jar" com.android.tools.r8.R8 --release --min-api 24 --map-diagnostics info none --lib "$jar" \
     --lib "$work/retroglue.jar" --lib "$work/annotation.jar" $pg --output "$work/out" "$work/exoglue.jar" "$work"/jars/*.jar

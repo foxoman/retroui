@@ -135,6 +135,9 @@ type
     setAbove*: proc (on: bool): bool {.nimcall.}
       ## The window kept above the other apps' windows (`on`), or among them
       ## again. `false` where the system does not let a window ask. Optional.
+    setWindowSize*: proc (w, h: int): bool {.nimcall.}
+      ## (0.99.62) The window made `w` x `h`, in the layout's units; its `WindowMetricsEvent` says when it is. `false` where
+      ## the size is the system's to give (a phone, Wayland, a page). Optional.
     setBlurBehind*: proc (on: bool): bool {.nimcall.}
       ## (0.99.12) What is behind the window's clear pixels blurred by the
       ## system (`on`), or not -- Wayland's ext-background-effect-v1, KWin's

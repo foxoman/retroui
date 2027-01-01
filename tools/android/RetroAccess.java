@@ -217,8 +217,12 @@ public class RetroAccess {
       if (text && other) sendTyped(o, n);
       if (text && (o.selA != n.selA || o.selB != n.selB || o.caret != n.caret)) sendCaret(n);
       if (n.role == R_PASSWORD) other = false;
-      boolean state = !text && other || o.now != n.now || o.states != n.states, name = !o.name.equals(n.name);
-      if (state || name) sendChanged(n.id, state, name || other && n.role == R_COMBO);
+      int states = (o.states ^ n.states) & ~S_FOCUSED;             // (the focus has an event of its own)
+      boolean state = !text && other || o.now != n.now || states != 0, name = !o.name.equals(n.name);
+      if (state || name) sendChanged(n, state, name || other && n.role == R_COMBO);
+      // (ticked, switched: TalkBack says which at a click, in its own words)
+      if ((states & (S_CHECKED | S_PRESSED)) != 0 && checkable(n) && n.id == accessFocus)
+        send(AccessibilityEvent.TYPE_VIEW_CLICKED, n.id);
     }
     int nowFocus = f >= 0 && f < ns.length ? ns[f].id : 0;
     if (nowFocus != oldFocus && nowFocus != 0) send(AccessibilityEvent.TYPE_VIEW_FOCUSED, nowFocus);
@@ -226,10 +230,16 @@ public class RetroAccess {
 
   static void send(int type, int vid) { post(event(type, vid)); }
 
+  static boolean checkable(Node n) { return n.role == R_CHECK || n.role == R_RADIO || n.role == R_TOGGLE; }
+
   /** (0.99.61) What in a control changed: its state (on, 50 %) or its name. A reader on it says that alone. */
-  static void sendChanged(int vid, boolean state, boolean name) {
-    AccessibilityEvent e = event(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, vid);
+  static void sendChanged(Node n, boolean state, boolean name) {
+    AccessibilityEvent e = event(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, n.id);
     if (e == null) return;
+    if (state && !name) {             // (TalkBack reads an event's own text before the state: the state, then)
+      e.getText().clear();
+      if (n.value.length() > 0) e.getText().add(n.value);
+    }
     int what = 0;
     if (state && Build.VERSION.SDK_INT >= 30) what |= AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION;
     if (name) what |= AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT;
@@ -494,7 +504,7 @@ public class RetroAccess {
       info.setFocusable((n.states & S_FOCUSABLE) != 0);
       info.setFocused((n.states & S_FOCUSED) != 0);
       info.setSelected((n.states & S_SELECTED) != 0);
-      boolean checkable = n.role == R_CHECK || n.role == R_RADIO || n.role == R_TOGGLE;
+      boolean checkable = checkable(n);
       info.setCheckable(checkable);
       info.setChecked((n.states & (S_CHECKED | S_PRESSED)) != 0);
       boolean clickable = n.role == R_BUTTON || n.role == R_TOGGLE || checkable || n.role == R_COMBO ||
@@ -538,6 +548,7 @@ public class RetroAccess {
                                                           : AccessibilityEvent.TYPE_VIEW_LONG_CLICKED, vid);
         return true;
       }
+      if (action == AccessibilityNodeInfo.ACTION_CLICK && (nodes[at].states & S_DISABLED) != 0) return false;
       int ask = -1;
       String text = null;
       double num = 0;
@@ -550,6 +561,9 @@ public class RetroAccess {
         case AccessibilityNodeInfo.ACTION_SCROLL_FORWARD: ask = A_UP; break;
         case AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD: ask = A_DOWN; break;
         case AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS:
+          // (0.99.62: on it already: said so, and no event -- Android lets go of the one it has as another is told, and the
+          // one told was it: the reader was nowhere, and what it did there was not heard)
+          if (accessFocus == vid) return false;
           accessFocus = vid;
           send(AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED, vid);
           return true;
@@ -566,6 +580,7 @@ public class RetroAccess {
       }
       if (ask < 0) return false;
       try { tell(ask, vid, text, num); } catch (Throwable t) { return false; }
+      if (ask == A_PRESS && !checkable(nodes[at])) send(AccessibilityEvent.TYPE_VIEW_CLICKED, vid);   // (its click, heard and felt)
       return true;
     }
 

@@ -34,6 +34,8 @@
 ##         else: discard recordSound("note.wav")
 ##     progress(soundLevel())
 ##
+## For a call, the camera's pictures as they come, drawn or not: `cameraStream`; its sound: `retroui/soundstream`.
+##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[os, strutils, tables, times, locks, math]
@@ -108,6 +110,9 @@ type
     stillPath: string          ## (a full-size photo the system is taking)
     stillAt: float             ## (since when)
     pinchAt: float             ## (two fingers: the zoom they make)
+    stream: bool               ## (0.99.62: on by itself, `cameraStream`, drawn or not)
+    onPicture: proc (picture: Bitmap)
+    pictures: int              ## (... how many came)
 
 var
   cams: Table[string, CamState]
@@ -651,12 +656,39 @@ proc savePicture(b: Bitmap; path: string): bool =
     true
   except IOError, OSError: false
 
+proc streamTake(c: CamState) =
+  ## (a camera that is on by itself: its next picture, when there is one, to whoever asked for them)
+  if not c.stream or not sysTake(c): return
+  c.ready = true
+  inc c.pictures
+  if c.onPicture != nil: c.onPicture(c.frame)
+
+var streaming: seq[CamState]        # (kept: a turn of it takes no memory)
+
+proc takeStreams(): bool =
+  ## (each of them asked -- a list of its own: an `onPicture` may close its camera or open another --; false: none is on)
+  streaming.setLen(0)
+  for c in cams.values:
+    if c.stream: streaming.add c
+  for c in streaming: streamTake(c)
+  result = streaming.len > 0
+  streaming.setLen(0)
+
+proc streamsPoll(): bool {.nimcall.} =
+  ## (in the wait for input: pictures come while nothing is drawn)
+  if not takeStreams():
+    idleSliceMs = 50
+    let i = idlePollers.find(streamsPoll)
+    if i >= 0: idlePollers.delete(i)
+  false
+
 proc camFrame() {.nimcall.} =
   ## After each frame: a camera not drawn in it lets the camera go (its
   ## light goes out); a recording goes on only while it is drawn.
   var gone: seq[string]
+  discard takeStreams()
   for k, c in cams:
-    if c.drawn < ui.frameNo - 1 and c.rec == nil: gone.add k
+    if not c.stream and c.drawn < ui.frameNo - 1 and c.rec == nil: gone.add k
   for k in gone:
     sysClose(cams[k])
     cams.del k
@@ -671,7 +703,8 @@ proc cameraView*(key = ""; camera = ""; facing = cfAny; height = -1; w = 0;
   ## `cameraCaps`).
   let r = place(if w > 0: w else: 0, if height < 0: fillH() else: height, fill = w <= 0)
   var c = cams.getOrDefault(key)
-  if c == nil or c.camera != camera or c.facing != facing:
+  if c != nil and c.stream: discard              # (0.99.62: on already, `cameraStream`'s: seen here too)
+  elif c == nil or c.camera != camera or c.facing != facing:
     if c != nil: sysClose(c)
     c = CamState(camera: camera, facing: facing)
     cams[key] = c
@@ -680,7 +713,7 @@ proc cameraView*(key = ""; camera = ""; facing = cfAny; height = -1; w = 0;
     camHooked = true
     endFrameHooks.add camFrame
   c.drawn = ui.frameNo
-  if c.error.len == 0 and sysTake(c): c.ready = true
+  if c.error.len == 0 and not c.stream and sysTake(c): c.ready = true
   fill(r, color(0, 0, 0))
   let covered = ui.popup != 0 or (ui.dialogTop != 0 and ui.curDialog != ui.dialogTop)
   sysPlace(c, r, covered)
@@ -700,7 +733,7 @@ proc cameraView*(key = ""; camera = ""; facing = cfAny; height = -1; w = 0;
     result.height = f.h
     if touch:
       # two fingers zoom (from the zoom they started at); a tap focuses
-      if ui.gesturing and dst.contains(point(ui.pinchX, ui.pinchY)):
+      if ui.gesturing and pinchIn(dst):
         let caps = sysCaps(c)
         let now = if c.zoom > 0: c.zoom else: 1.0
         if caps.zoomMax > caps.zoomMin:
@@ -761,6 +794,37 @@ proc cameraView*(key = ""; camera = ""; facing = cfAny; height = -1; w = 0;
     c.saved = ""
   if c.error.len == 0: wakeInShown(r, 33, "a camera's picture")
   ui.lastRect = r
+
+proc cameraStream*(key = ""; camera = ""; facing = cfAny; onPicture: proc (picture: Bitmap) = nil): string {.discardable.} =
+  ## (0.99.62) The camera on by itself, drawn or not, its pictures handed to `onPicture` as they come -- to be sent in a call,
+  ## looked at for a code, shown in a place of the app's own --, until `cameraClose(key)`. "" or why there is none
+  ## (on a phone: that the user is being asked; `cameraStreamError` says how it stands). Called again with the same
+  ## `key`: only the `onPicture` is changed. The picture is the kit's own, good until the next: copy what you keep.
+  ## They come in the app's thread, between its frames; `cameraFrame(key)` has the latest, and `cameraView(key)` shows
+  ## it. With the app in the background no phone gives its camera.
+  var c = cams.getOrDefault(key)
+  if c == nil or not c.stream or c.camera != camera or c.facing != facing:
+    if c != nil: sysClose(c)
+    c = CamState(camera: camera, facing: facing, stream: true)
+    cams[key] = c
+    sysOpen(c)
+  c.onPicture = onPicture
+  if not camHooked:
+    camHooked = true
+    endFrameHooks.add camFrame
+  if streamsPoll notin idlePollers: idlePollers.add streamsPoll
+  idleSliceMs = 15
+  c.error
+
+proc cameraStreamError*(key = ""): string =
+  ## (0.99.62) Why no pictures come from `cameraStream(key)` now ("" when they do, or are about to).
+  let c = cams.getOrDefault(key)
+  if c == nil: "The camera is off." else: c.error
+
+proc cameraPictures*(key = ""): int =
+  ## (0.99.62) How many pictures have come from `cameraStream(key)`: another one since you looked when it has grown.
+  let c = cams.getOrDefault(key)
+  if c == nil: 0 else: c.pictures
 
 proc cameraPhoto*(key = ""; path: string) =
   ## Saves a photo to `path`: on a phone (Android) a JPEG at the sensor's
@@ -844,6 +908,7 @@ proc cameraClose*(key = "") =
   let c = cams.getOrDefault(key)
   if c == nil: return
   if c.rec != nil: cameraStop(key)
+  c.stream = false
   sysClose(c)
   cams.del key
 

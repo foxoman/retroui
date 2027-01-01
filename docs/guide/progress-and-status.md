@@ -81,7 +81,7 @@ the button clicked (1-based), 0 when closed with its x, -1 if none.
 
 ## toast
 
-A balloon in the style of Windows 95 and 98: pale yellow, with its tail, an icon and a title. It goes away by itself. The pictures show it after the button was clicked.
+What just happened, said for a moment: an icon, a title, the message. In Classic Windows 95's balloon, pale yellow with its tail; in the newer looks a card at the foot of the window, or a phone's banner. It goes away by itself. The pictures show it after the button was clicked.
 
 | Normal | Touch screen | Dark scheme |
 |---|---|---|
@@ -98,9 +98,13 @@ if button("&Save"):
 proc toast*(msg: string; ms = 3500; glyph = ""; title = "")
 ```
 
-A notification in the style of the Windows 95 / 98 balloons: pale
-yellow, a black border, a tail pointing at the corner, an optional
-icon and bold `title`. It goes away by itself (or when clicked).
+What just happened, said over the window for a moment: an optional
+icon, a bold `title`, the message. It goes away by itself (or when
+clicked), and a screen reader says it. Drawn as the look's: Windows 95's
+balloon in Classic -- pale yellow, a tail pointing at the corner --, a
+phone's banner from the top in Glass and Gloss, and (0.99.62) a card that
+rises at the foot of the window in the newer looks: in the middle on a
+touch screen, at the corner on a computer, over a `bottomNav`.
 
 ```nim
 proc hideToast*()

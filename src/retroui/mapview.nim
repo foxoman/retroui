@@ -996,13 +996,22 @@ proc mapView*(m: var MapState; height = -1;
         m.lastY = ui.my
       ui.cursor = curHand
     # a finger: it drags the map both ways
-    if (ui.panX != 0 or ui.panY != 0) and not ui.panUsed and r.contains(ui.panFrom):
+    if panIn(r):
       ui.panUsed = true
       m.moved = true
       let cu = (m.lon + 180) / 360 + float(ui.panX) * float(pxScale) / v.s
       let cv = projV(m.lat, m.projection) + float(ui.panY) * float(pxScale) / v.s
       m.lon = cu * 360 - 180
       m.lat = unprojV(cv, m.projection)
+    # (0.99.62: two fingers zoom it and move it)
+    if (ui.pinch != 1 or ui.panDX != 0 or ui.panDY != 0) and pinchIn(r):
+      m.moved = true
+      let px = (float(ui.pinchX - r.x) - ui.panDX) * float(pxScale)
+      let py = (float(ui.pinchY - r.y) - ui.panDY) * float(pxScale)
+      if ui.pinch > 0: zoomAt(m, v, px, py, ui.pinch)
+      let s = v.s / before[0] * m.zoom
+      m.lon -= ui.panDX * float(pxScale) / s * 360
+      m.lat = unprojV(projV(m.lat, m.projection) - ui.panDY * float(pxScale) / s, m.projection)
     if finger() and hit.clicked and ui.clicks >= 2: zoomAt(m, v, mx, my, 2)
     # the wheel zooms at the mouse
     if mouseIn(r) and wheeled() and not ui.wheelUsed:

@@ -58,7 +58,7 @@ enum {
   UR_RESUME, UR_QUIT, UR_GESTURE, UR_COMPOSE
   /* UR_GESTURE: two fingers -- x, y their middle, button the phase (0
    * begun, 1 moved, 2 ended), pressure the scale since the last one, tilt
-   * and azimuth how far the middle moved; UR_COMPOSE: what the keyboard
+   * and azimuth how far the middle moved, clicks and key the first finger's place from the middle; UR_COMPOSE: what the keyboard
    * composes changed (uirelays_compose_take) */
 };
 
@@ -135,8 +135,10 @@ static struct {
   int barsKnown;
   jobject clipMgr, bitmapConfig;
   jmethodID getPrimaryClip, setPrimaryClip, getItemCount, getItemAt,
-            coerceToText, toString, newPlainText;
+            coerceToText, toString, newPlainText, newHtmlText, getHtmlText;
   jmethodID paintInit, setTextSize, setColor, measureText, getAscent;
+  jclass typefaceCls;
+  jmethodID setTypeface, faceFromStyle;
   jmethodID createBitmap, canvasInit, drawColor, drawText, getPixels,
             recycle, eraseColor;
   jobject textBmp, textCanvas;       /* (the system font's runs drawn in: kept, grown) */
@@ -449,7 +451,10 @@ static void initJni(JNIEnv *env, jobject activity) {
                                       "(I)Landroid/content/ClipData$Item;");
     g.newPlainText = (*env)->GetStaticMethodID(env, g.clipDataCls, "newPlainText",
       "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;");
+    g.newHtmlText = (*env)->GetStaticMethodID(env, g.clipDataCls, "newHtmlText",
+      "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;Ljava/lang/String;)Landroid/content/ClipData;");
     jclass itemCls = (*env)->FindClass(env, "android/content/ClipData$Item");
+    g.getHtmlText = (*env)->GetMethodID(env, itemCls, "getHtmlText", "()Ljava/lang/String;");
     g.coerceToText = (*env)->GetMethodID(env, itemCls, "coerceToText",
       "(Landroid/content/Context;)Ljava/lang/CharSequence;");
     (*env)->DeleteLocalRef(env, itemCls);
@@ -462,6 +467,13 @@ static void initJni(JNIEnv *env, jobject activity) {
     g.paintInit = (*env)->GetMethodID(env, g.paintCls, "<init>", "(I)V");
     g.setTextSize = (*env)->GetMethodID(env, g.paintCls, "setTextSize", "(F)V");
     g.setColor = (*env)->GetMethodID(env, g.paintCls, "setColor", "(I)V");
+    g.typefaceCls = globalClass(env, "android/graphics/Typeface");
+    if (g.typefaceCls) {
+      g.faceFromStyle = (*env)->GetStaticMethodID(env, g.typefaceCls, "defaultFromStyle", "(I)Landroid/graphics/Typeface;");
+      g.setTypeface = (*env)->GetMethodID(env, g.paintCls, "setTypeface",
+                                          "(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;");
+      if (jniFailed(env) || !g.faceFromStyle) g.setTypeface = NULL;
+    }
     g.measureText = (*env)->GetMethodID(env, g.paintCls, "measureText",
                                         "(Ljava/lang/String;)F");
     g.getAscent = (*env)->GetMethodID(env, g.paintCls, "ascent", "()F");
@@ -1008,6 +1020,40 @@ char *uirelays_clipboard_get(int *len) {
   return r;
 }
 
+/* (0.99.62) The HTML of what is on the clipboard, and HTML put there with its plain text. */
+char *uirelays_clipboard_get_html(int *len) {
+  JNIEnv *env = g.env;
+  *len = 0;
+  if (!env || !g.clipMgr || !g.getPrimaryClip || !g.getHtmlText) return NULL;
+  char *r = NULL;
+  (*env)->PushLocalFrame(env, 8);
+  jobject clip = (*env)->CallObjectMethod(env, g.clipMgr, g.getPrimaryClip);
+  if (!jniFailed(env) && clip && (*env)->CallIntMethod(env, clip, g.getItemCount) > 0) {
+    jobject item = (*env)->CallObjectMethod(env, clip, g.getItemAt, 0);
+    jstring s = jniFailed(env) || !item ? NULL : (jstring)(*env)->CallObjectMethod(env, item, g.getHtmlText);
+    if (!jniFailed(env) && s) r = utf8String(env, s, len);
+  }
+  jniFailed(env);
+  (*env)->PopLocalFrame(env, NULL);
+  return r;
+}
+
+int uirelays_clipboard_put_html(const char *h, int hn, const char *s, int n) {
+  JNIEnv *env = g.env;
+  if (!env || !g.clipMgr || !g.newHtmlText) return 0;
+  int ok = 0;
+  (*env)->PushLocalFrame(env, 8);
+  jstring label = (*env)->NewStringUTF(env, "html");
+  jstring text = newString(env, s, n), html = newString(env, h, hn);
+  jobject clip = (*env)->CallStaticObjectMethod(env, g.clipDataCls, g.newHtmlText, label, text, html);
+  if (!jniFailed(env) && clip) {
+    (*env)->CallVoidMethod(env, g.clipMgr, g.setPrimaryClip, clip);
+    ok = !jniFailed(env);
+  }
+  (*env)->PopLocalFrame(env, NULL);
+  return ok;
+}
+
 void uirelays_clipboard_put(const char *s, int n) {
   JNIEnv *env = g.env;
   if (!env || !g.clipMgr || !g.newPlainText) return;
@@ -1446,6 +1492,11 @@ void uirelays_clip(int x, int y, int w, int h) {
 void uirelays_save(void) { if (g.clipDepth < 8) g.clipStack[g.clipDepth++] = g.clip; }
 void uirelays_restore(void) { if (g.clipDepth > 0) g.clip = g.clipStack[--g.clipDepth]; }
 
+/* A font is its size in pixels and how it looks: 1 << 16 bold, 1 << 17 italic (surface_driver.nim's `fontOf`) --
+ * Typeface's own numbers, and Android thickens and slants itself the letters of a script with no such face. */
+#define FONT_SIZE(f) ((f) & 0xFFFF)
+#define FONT_LOOK(f) (((f) >> 16) & 3)
+
 static void usePaint(JNIEnv *env, int size) {
   if (!g.paint) {
     jobject p = (*env)->NewObject(env, g.paintCls, g.paintInit, (jint)1 /* ANTI_ALIAS */);
@@ -1455,7 +1506,16 @@ static void usePaint(JNIEnv *env, int size) {
     g.paintSize = 0;
   }
   if (g.paintSize != size) {
-    (*env)->CallVoidMethod(env, g.paint, g.setTextSize, (jfloat)(size * 10 / 13.0f));
+    (*env)->CallVoidMethod(env, g.paint, g.setTextSize, (jfloat)(FONT_SIZE(size) * 10 / 13.0f));
+    if (g.setTypeface && FONT_LOOK(g.paintSize) != FONT_LOOK(size)) {
+      jobject face = (*env)->CallStaticObjectMethod(env, g.typefaceCls, g.faceFromStyle, (jint)FONT_LOOK(size));
+      if (!jniFailed(env) && face) {
+        jobject same = (*env)->CallObjectMethod(env, g.paint, g.setTypeface, face);
+        jniFailed(env);
+        if (same) (*env)->DeleteLocalRef(env, same);
+      }
+      if (face) (*env)->DeleteLocalRef(env, face);
+    }
     g.paintSize = size;
   }
 }
@@ -1529,10 +1589,10 @@ static int textIntoAt(JNIEnv *env, const char *s, int n, float base, int w, int 
 }
 
 static int textInto(JNIEnv *env, const char *s, int n, int size, int w, int h, uint32_t fg, jint ground) {
-  return textIntoAt(env, s, n, size * 11 / 13.0f, w, h, fg, ground);
+  return textIntoAt(env, s, n, FONT_SIZE(size) * 11 / 13.0f, w, h, fg, ground);
 }
 
-/* Width in pixels of UTF-8 text in the system font, `size` pixels a line. */
+/* Width in pixels of UTF-8 text in the system font, `size` a font as above: its pixels a line, its look. */
 int uirelays_text_width(const char *s, int n, int size) {
   JNIEnv *env = g.env;
   if (!env || !g.paintInit || n <= 0) return 0;
@@ -1556,7 +1616,7 @@ int uirelays_text_draw(const char *s, int n, int size, int x, int y, uint32_t fg
   if (!env || !g.paintInit || !g.bitmapConfig || n <= 0) return 0;
   ensureShadow();
   int w = uirelays_text_width(s, n, size);
-  int h = size;
+  int h = FONT_SIZE(size);
   if (w <= 0) return 0;
   int cx0 = g.clip.w > 0 ? g.clip.x : 0, cy0 = g.clip.h > 0 ? g.clip.y : 0;
   int cx1 = g.clip.w > 0 ? g.clip.x + g.clip.w : g.shW;
@@ -1624,7 +1684,7 @@ static int textRender(const char *s, int n, int size, int h, float base, uint32_
 }
 
 int uirelays_text_render(const char *s, int n, int size, uint32_t fg, uint32_t **out, int *outH) {
-  return textRender(s, n, size, size, size * 11 / 13.0f, fg, out, outH);
+  return textRender(s, n, size, FONT_SIZE(size), FONT_SIZE(size) * 11 / 13.0f, fg, out, outH);
 }
 
 /* An emoji (retroui/emojifont), in a font of `size` * 10 / 13: with room over a line's letters and under
@@ -2163,10 +2223,17 @@ static int twoFingers(AInputEvent *ev, float *cx, float *cy, float *d) {
   return 1;
 }
 
+/* (0.99.62) where the first finger is from their middle: the other is as far on its other side */
+static void gestureFingers(UrEvent *e, float cx, float cy) {
+  e->clicks = (int)lroundf(g_fingers[0] - cx);
+  e->key = (int)lroundf(g_fingers[1] - cy);
+}
+
 static void pushGesture(int phase, float cx, float cy, float scale, float dx, float dy) {
   UrEvent *e = push(UR_GESTURE);
   e->x = (int)cx; e->y = (int)cy; e->button = phase;
   e->pressure = scale; e->tilt = dx; e->azimuth = dy;
+  gestureFingers(e, cx, cy);
 }
 
 static void endGesture(void) {
@@ -2420,6 +2487,7 @@ static int translate(AInputEvent *ev) {
             /* Moves not read yet become one: their changes multiplied and added. */
             l->x = (int)cx; l->y = (int)cy;
             l->pressure *= scale; l->tilt += dx; l->azimuth += dy;
+            gestureFingers(l, cx, cy);
           } else pushGesture(1, cx, cy, scale, dx, dy);
           g.g2x = cx; g.g2y = cy; g.g2d = d;
         }

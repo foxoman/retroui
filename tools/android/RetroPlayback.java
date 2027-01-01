@@ -17,7 +17,9 @@ import android.os.IBinder;
  *  notification the media session's (RetroSession: same id, so the
  *  session's buttons show on it once the app sets them). Started when a
  *  sound starts, stopped when none plays. retroapk declares it (and its
- *  permissions) for apps whose code uses audioView. */
+ *  permissions) for apps whose code uses audioView; a package whose player
+ *  plays on with the app away says it in its manifest.txt and asks with `hold`
+ *  (0.99.62). */
 public class RetroPlayback extends Service {
   static volatile boolean on;
   // (Android stops the app -- ForegroundServiceDidNotStartInTimeException -- when a service
@@ -34,7 +36,19 @@ public class RetroPlayback extends Service {
     } catch (Throwable t) { return false; }
   }
 
-  static void start(Activity a) {
+  // (who plays: the kit's sounds, a package's streams -- one that stops leaves the others theirs)
+  private static final java.util.HashSet<String> holders = new java.util.HashSet<String>();
+
+  public static void hold(Activity a, String who, boolean plays) {
+    boolean any;
+    synchronized (holders) {
+      if (plays) holders.add(who); else holders.remove(who);
+      any = !holders.isEmpty();
+    }
+    if (any) start(a); else stop(a);
+  }
+
+  private static void start(Activity a) {
     if (on || !declared(a)) return;
     on = true;
     stopWanted = false;
@@ -47,7 +61,7 @@ public class RetroPlayback extends Service {
     } catch (Throwable t) { on = false; }
   }
 
-  static void stop(Activity a) {
+  private static void stop(Activity a) {
     if (!on) return;
     on = false;
     // (not yet in the foreground: it stops itself once it is)

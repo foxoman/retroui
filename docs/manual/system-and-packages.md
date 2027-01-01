@@ -347,3 +347,8 @@ The clipboard works everywhere (`getClipboardText`, `putClipboardText`,
 `Ctrl+C`/`Ctrl+V`, `Cmd` on iPad keyboards). `closeRequested()` /
 `cancelClose()` catch the window's close button, Alt+F4 and, on Android,
 the Back button.
+
+`getClipboardHtml()` and `putClipboardHtml(html, text)` (0.99.62) are the same words with their
+looks, for a word processor or a page to take: X11, Wayland, Windows, macOS, iOS and Android
+(elsewhere the text alone). `setWindowSize(w, h)` sizes the window of a computer's app, in logical
+pixels; false where the size is the system's to give.

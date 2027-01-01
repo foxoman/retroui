@@ -9,6 +9,7 @@ import std/[strutils, math, tables, hashes, json, os]
 import wholefile
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import core, widgets, business, platform, nerdicons, pixelicons, lru
+from widgets {.all.} import toolWordRoom
 import uirelays/input
 
 template th: untyped = ui.theme
@@ -1680,9 +1681,13 @@ proc toastClick() {.nimcall.}
 proc drawToast() {.nimcall.}
 
 proc toast*(msg: string; ms = 3500; glyph = ""; title = "") =
-  ## A notification in the style of the Windows 95 / 98 balloons: pale
-  ## yellow, a black border, a tail pointing at the corner, an optional
-  ## icon and bold `title`. It goes away by itself (or when clicked).
+  ## What just happened, said over the window for a moment: an optional
+  ## icon, a bold `title`, the message. It goes away by itself (or when
+  ## clicked), and a screen reader says it. Drawn as the look's: Windows 95's
+  ## balloon in Classic -- pale yellow, a tail pointing at the corner --, a
+  ## phone's banner from the top in Glass and Gloss, and (0.99.62) a card that
+  ## rises at the foot of the window in the newer looks: in the middle on a
+  ## touch screen, at the corner on a computer, over a `bottomNav`.
   if not toastHooked:                # (0.99.47: with the first one: a program with none has no code for it)
     toastHooked = true
     beginFrameHooks.add toastClick
@@ -1692,6 +1697,7 @@ proc toast*(msg: string; ms = 3500; glyph = ""; title = "") =
   toastIcon = glyph
   toastUntil = ui.now + ms
   toastFrom = ui.now
+  if accessOn: accessAnnounce(if toastTitle.len > 0: toastTitle & ": " & toastMsg else: toastMsg)     # (0.99.62)
   ui.redraw = true
 
 proc hideToast*() =
@@ -1724,6 +1730,53 @@ proc toastClick() {.nimcall.} =
     elif not ui.mouseDown:
       toastPress = -1
       hideToast()             # (a tap on it: gone, as before)
+
+proc drawToastCard() =
+  ## (0.99.62: the newer looks' -- a card at the foot of the window: Windows 95's balloon had stayed in them)
+  let pad = dp(if lumenLook(): 14 else: 12)
+  let ic = style(size = 1.15)
+  let gw = if toastIcon.len > 0: textWidth(toastIcon, ic) + dp(10) else: 0
+  let xw = if fingers(): 0 else: dp(24)             # (its x; a finger taps the card itself)
+  let maxText = max(dp(80), min(dp(340), ui.w - ui.safe.left - ui.safe.right - dp(32)) - gw - xw - 2 * pad)
+  let lines = wrapLines(toastMsg, maxText)
+  var tw = if toastTitle.len > 0: min(maxText, textWidth(toastTitle, true)) else: 0
+  for l in lines: tw = max(tw, textWidth(l))
+  let w = gw + tw + xw + 2 * pad
+  let h = (lines.len + ord(toastTitle.len > 0)) * FontH + 2 * pad
+  let age = ui.now - toastFrom
+  let left = toastUntil - ui.now
+  let ms = motionMs()
+  let k = if ms <= 0: 1.0 else: clamp(float(min(age, left)) / float(ms), 0.0, 1.0)
+  let margin = dp(if fingers(): 12 else: 16)
+  # (half a fold's width on a foldable held open as a book: not across it)
+  let half = foldHalves().a
+  let room = if half.w < ui.w: half.w else: ui.w - ui.safe.right
+  let x = if fingers(): ui.safe.left + (room - ui.safe.left - w) div 2 else: room - w - margin
+  let y = ui.bottom - ui.floatInset - h - margin + int(float(dp(14)) * pow(1 - k, 3))
+  let r = rect(max(dp(4), x), max(dp(4), y), w, h)
+  toastRect = r
+  let rad = float(min(dp(if lumenLook(): 8 else: 14), h div 2))
+  if menuStyle.styleOn: styledFace(menuStyle, r)
+  else:
+    if lumenLook(): lumenShadow(r, rad) else: elevation(r, rad, elFloat)
+    let face = if themeIsDark(ui.theme): mixColor(th.field, th.text, 0.06) else: th.field
+    if not frostedFace(r, face, rad): roundRect(r, rad, face)
+    roundFrame(r, rad, 1, if lumenLook(): lumenColor(liFlyoutLine) else: glassHair())
+  if toastIcon.len > 0:
+    text(r.x + pad, r.y + (h - lineHeight(ic)) div 2, toastIcon, readsOn(accentColor(), th.field), ic)
+  var ty = r.y + pad
+  if toastTitle.len > 0:
+    text(r.x + pad + gw, ty, ellipsizeKept(toastTitle, maxText, style(bold = true))[], th.text, true)
+    ty += FontH
+  for l in lines:
+    text(r.x + pad + gw, ty, l, if toastTitle.len > 0: secondaryText() else: th.text)
+    ty += FontH
+  if xw > 0:
+    let (cx, cy, m) = (float(r.x + r.w - pad - dp(5)), float(r.y) + float(h) / 2, dpf(3.6))
+    let t = max(1.0, dpf(1.2))
+    thickLine(cx - m, cy - m, cx + m, cy + m, t, secondaryText())
+    thickLine(cx + m, cy - m, cx - m, cy + m, t, secondaryText())
+  wakeIn(if k < 1: 16 else: max(16, left - ms))
 
 proc drawToast() {.nimcall.} =
   if toastMsg.len == 0: return
@@ -1778,6 +1831,10 @@ proc drawToast() {.nimcall.} =
     text(x, ty, msg[], msgInk)
     popLayer()
     wakeIn(if k < 1: 16 else: max(16, left - 250))
+    return
+  if glassLook():
+    drawToastCard()
+    popLayer()
     return
   let pad = dp(8)
   let gw = if toastIcon.len > 0: textWidth(toastIcon, style(size = 1.3)) + dp(8) else: 0
@@ -2724,7 +2781,8 @@ proc banner*(msg: string; kind = bkInfo; actions: openArray[string] = [];
         x = 0
       rows[^1].add i
       x += bwi
-  let h = max(CtrlH + dp(12), lines.len * FontH + dp(16)) +
+  let wordsH = max(CtrlH + dp(12), lines.len * FontH + dp(16))
+  let h = wordsH +
           rows.len * (CtrlH + dp(6)) + (if rows.len > 0: dp(2) else: 0)
   let r = place(0, h, fill = true)
   ui.lastId = 0
@@ -2748,14 +2806,16 @@ proc banner*(msg: string; kind = bkInfo; actions: openArray[string] = [];
   if accessOn:
     accessBegin(arAlert, tr(msg), r, idOfLabel("banner:", msg))
   # (0.99.47: the mark reads on its strip: a warning's amber was 1.5 to 1 on its pale one)
-  text(r.x + dp(12), r.y + dp(8), glyph,
+  # (0.99.62: in the middle of the strip -- one line stood at its top, its x in the middle)
+  let y0 = r.y + (wordsH - lines.len * FontH) div 2
+  text(r.x + dp(12), y0, glyph,
        readsOn(accent, if back.a == 255: back else: mixColor(th.window, back, float(back.a) / 255)))
-  var y = r.y + dp(8)
+  var y = y0
   for line in lines:
     text(r.x + tx, y, line, th.text)
     y += FontH
   if closable:
-    let xr = rect(r.x + r.w - xw, r.y + dp(4), xw, CtrlH)
+    let xr = rect(r.x + r.w - xw, r.y + dp(6), xw, CtrlH)
     let id = idOfLabel("banner-x:", msg)
     var hit = interact(id, xr, holdToo = true)
     spaceKey(id, hit)
@@ -2794,14 +2854,23 @@ proc pager*(page: var int; pages: int; enabled = true): bool {.discardable.} =
   if pages <= 1: return false
   page = clamp(page, 0, pages - 1)
   var shown: seq[int]                      # -1: "..."
-  let around = if available() < dp(360): 1 else: 2
-  for p in 0 ..< pages:
-    if p == 0 or p == pages - 1 or abs(p - page) <= around:
-      shown.add p
-    elif shown.len > 0 and shown[^1] != -1:
-      shown.add -1
+  # (0.99.62: as many as its line takes, by their own widths: in some widths the last button went to a second line)
+  let back = inWay(retroOr(pxBack, nfChevronLeft))
+  let on = inWay(retroOr(pxForward, nfChevronRight))
+  proc wide(caption: string; bold = false): int = max(CtrlH + 1, textWidth(caption, bold) + toolWordRoom(caption)) + Gap
+  let room = available() + Gap
+  for around in countdown(2, 0):
+    shown.setLen(0)
+    for p in 0 ..< pages:
+      if p == 0 or p == pages - 1 or abs(p - page) <= around:
+        shown.add p
+      elif shown.len > 0 and shown[^1] != -1:
+        shown.add -1
+    var w = wide(back) + wide(on)
+    for p in shown: w += (if p < 0: textWidth("...") + Gap else: wide(keptText(p, $(p + 1)), p == page))
+    if w <= room: break
   row:
-    if toolButton(inWay(retroOr(pxBack, nfChevronLeft)), "Previous page", enabled = enabled and page > 0):
+    if toolButton(back, "Previous page", enabled = enabled and page > 0):
       dec page
       result = true
     for p in shown:
@@ -2812,7 +2881,7 @@ proc pager*(page: var int; pages: int; enabled = true): bool {.discardable.} =
         if p != page:
           page = p
           result = true
-    if toolButton(inWay(retroOr(pxForward, nfChevronRight)), "Next page", enabled = enabled and page < pages - 1):
+    if toolButton(on, "Next page", enabled = enabled and page < pages - 1):
       inc page
       result = true
 

@@ -47,7 +47,7 @@ import std/[strutils, tables, os, hashes, times, base64, math, json, random]
 import std/unicode except strip   # (its strip cuts letters: docs/nim-bugs.md)
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
 import core, widgets, markdown, pixelicons, nerdicons, imaging, htmldom, htmllayout, htmlcss
-import webp, gifanim, frameprof, gpubackend
+import frameprof, gpubackend
 import uirelays/[services, input]
 import webnative
 import memwatch                    # (0.99.33: pages hidden let go when memory runs short)
@@ -575,21 +575,7 @@ proc htmlImagesChanged*() =
 proc decodePicture(data: string): Bitmap =
   ## PNG, JPEG, GIF (its first frame), BMP or WebP bytes; nil when they are
   ## none of these, or damaged.
-  result = nil         # (a value at once: see tools/writecheck.py)
-  if data.len < 8: return
-  try:
-    if data.startsWith("\x89PNG"): result = decodePng(data)
-    elif data[0] == '\xFF' and data[1] == '\xD8': result = decodeJpeg(data)
-    elif data.startsWith("GIF8"):
-      let f = gifFrames(data)
-      if f.len > 0: result = f[0].bmp
-    elif data.startsWith("BM"): result = decodeBmp(data)
-    elif data.startsWith("RIFF") and data.len > 12 and data[8 .. 11] == "WEBP":
-      result = decodeWebp(data)
-  except CatchableError, Defect:
-    result = nil
-  if result != nil and (result.w <= 0 or result.h <= 0): result = nil
-  if result != nil: result = thumbnail(result, MaxPicture, MaxPicture)
+  pictureFromBytes(data, MaxPicture, MaxPicture)
 
 proc dataPicture(src: string): Bitmap =
   ## A `data:image/...;base64,...` picture, decoded once.
@@ -1333,7 +1319,7 @@ proc htmlView*(html: string; baseDir = ""; height = -1; key = ""; images: HtmlIm
         ui.wheelUsed = true
         for _ in 1 .. min(abs(ui.wheel), 4): z = htmlZoomStep(z, ui.wheel > 0)
         anchor = point(ui.mx, ui.my)
-      if ui.pinch != 1 and ui.pinch > 0 and r.contains(point(ui.pinchX, ui.pinchY)):
+      if ui.pinch != 1 and ui.pinch > 0 and pinchIn(r):
         z = clamp(z * ui.pinch, MinPageZoom, MaxPageZoom)
         anchor = point(ui.pinchX, ui.pinchY)
         ui.pinch = 1                            # (taken: one view zooms)
@@ -2196,12 +2182,29 @@ proc webPagesHeld*(): int =
   for w in webs.values:
     if w.mode != wmKit and not w.suspended and w.drawnAt > 0: inc result
 
+proc webRestNow() =
+  ## (its time come: the engine told, when no page is held since)
+  webRestAt = 0
+  if webPagesHeld() == 0:
+    profiled("system: the web engine told to give its memory back"):
+      if useSystemWebView: discard systemCall("web.rest", "")
+    trimHeapSoon()
+
+proc webRestPoll(): bool {.nimcall.} =
+  ## (0.99.62, Rate Monitor's 43: in the wait for input, no frame run for it -- an app that closed its page had one five
+  ## seconds later, with nothing to show)
+  if webRestAt > 0 and getTicks() < webRestAt: return false
+  if webRestAt > 0: webRestNow()
+  let i = idlePollers.find(webRestPoll)
+  if i >= 0: idlePollers.delete(i)
+  false
+
 proc webRestSoon() =
   ## (0.99.51, Ramsa TV's 2: after the last web view 90 MB of its engine's stayed with the program for as long as
   ## it ran. No page held: a few seconds later -- the user may open another -- it is asked to let go)
   if webPagesHeld() == 0:
     webRestAt = max(1, ui.now + 5000)
-    wakeIn(5050)
+    if webRestPoll notin idlePollers: idlePollers.add webRestPoll
 
 proc webFrameHook() {.nimcall.} =
   ## Views not drawn in the frame before go away (the system's view is
@@ -2229,12 +2232,7 @@ proc webFrameHook() {.nimcall.} =
          ui.now - w.drawnAt > webSleepAfter:
         sleepy.add k
     for k in sleepy: webSuspend(k)
-  if webRestAt > 0 and ui.now >= webRestAt:
-    webRestAt = 0
-    if webPagesHeld() == 0:
-      profiled("system: the web engine told to give its memory back"):
-        if useSystemWebView: discard systemCall("web.rest", "")
-      trimHeapSoon()
+  if webRestAt > 0 and ui.now >= webRestAt: webRestNow()
 
 proc webLetGo*() =
   ## (0.99.51) Every page not on the screen put to sleep now (`webSuspend`: its history and place kept, shown

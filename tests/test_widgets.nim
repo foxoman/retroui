@@ -90,8 +90,8 @@ proc run(n = 1) =
   ## Run frames until the scripted input is used up (at least `n`).
   var i = 0
   var tail = 1   # one more frame for an event the loop already peeked at
-  while i < n or queue.len > 0 or tail > 0:
-    if i >= n and queue.len == 0: dec tail
+  while i < n or queue.len > 0 or eventsWaiting() > 0 or tail > 0:
+    if i >= n and queue.len == 0 and eventsWaiting() == 0: dec tail
     discard beginFrame()
     ui1()
     endFrame()

@@ -46,6 +46,18 @@ view = proc () = discard
 run(3)
 doAssert cameraFrame() == nil
 
+# (0.99.62) the camera on by itself, drawn or not: why it is not, told; closed as often as one likes
+var came = 0
+let why = cameraStream("call", onPicture = proc (picture: Bitmap) = inc came)
+run(3)
+if cameras().len == 0:
+  doAssert why.len > 0 and cameraStreamError("call").len > 0, why
+  doAssert came == 0 and cameraPictures("call") == 0 and cameraFrame("call") == nil
+cameraClose("call")
+cameraClose("call")
+run(2)
+doAssert cameraFrame("call") == nil and cameraPictures("call") == 0
+
 # a recording where there may be no microphone: it says so, or records
 let wavPath = getTempDir() / "retro-mic-" & $getCurrentProcessId() & ".wav"
 if recordSound(wavPath):

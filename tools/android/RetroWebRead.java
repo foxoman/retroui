@@ -45,8 +45,10 @@ public class RetroWebRead {
           s.setLoadsImagesAutomatically(false);       // (read, not looked at: no pictures)
           s.setBlockNetworkImage(true);
           if (wide) {
-            // (a computer's page, as the window's `webDesktopMode`)
-            s.setUserAgentString(WebSettings.getDefaultUserAgent(c).replace("; wv", "").replace(" Mobile", "")
+            // (a computer's layout: its width, and its system in the web view's own name, which stays a web
+            // view's -- "Version/4.0" in it --: a page shown to a person, `webView`, has a browser's "Desktop
+            // site" name, RetroWebName; a reader says what it is, or the app's `agent`)
+            s.setUserAgentString(WebSettings.getDefaultUserAgent(c).replace(" Mobile", "")
                 .replaceAll("\\(Linux; Android [^)]*\\)", "(X11; Linux x86_64)"));
             s.setUseWideViewPort(true);
             s.setLoadWithOverviewMode(true);

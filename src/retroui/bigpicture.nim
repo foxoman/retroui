@@ -256,34 +256,65 @@ type BmpLayout* = object
   offset*, stride*: int        ## where the rows begin; the bytes of one
   topDown*: bool               ## the first row is the top one
   useAlpha*: bool              ## 32 bits: their alpha kept
+  masks*: array[4, tuple[shift, most: uint32]]   ## 16 and 32 bits whose header says where red, green, blue and alpha are; `most` 0: it does not
   palette*: seq[uint32]        ## the colors of 1, 4 and 8 bits a pixel (ARGB)
+  packed*: int                 ## (0.99.62) its rows packed by runs (1: RLE8, 2: RLE4, 4: OS/2's RLE24): `bmpRuns` reads them, not `bmpRow`
 
 proc bmpLayout*(data: ptr UncheckedArray[char]; len, maxPixels: int; L: var BmpLayout;
                 scanAlpha = true): string =
-  ## The layout of the BMP in `data[0 ..< len]`: "" or what is wrong with
+  ## The layout of the BMP in `data[0 ..< len]` -- Windows', or OS/2's (0.99.62) --: "" or what is wrong with
   ## it. A 32-bit one with a plain header keeps its alpha when some pixel's
   ## is not 0 (looked for when `scanAlpha`).
-  if len < 54 or data[0] != 'B' or data[1] != 'M': return "not a BMP file"
+  if len < 26 or data[0] != 'B' or data[1] != 'M': return "not a BMP file"
   let offset = le32(data, 10)
   let hsize = le32(data, 14)
-  let w = le32(data, 18)
-  var h = le32(data, 22)
-  let bits = le16(data, 28)
-  let compression = le32(data, 30)
+  # (OS/2's first header: 12 bytes, the sizes of two each, colors of three. Its second: Windows' fields, cut short anywhere)
+  let small = hsize == 12
+  if not small and (hsize < 16 or len < 14 + min(hsize, 40)): return "damaged BMP header"
+  template field(at, size, default: int): int =
+    (if hsize + 14 < at + size: default elif size == 2: le16(data, at) else: le32(data, at))
+  let w = if small: le16(data, 18) else: le32(data, 18)
+  var h = if small: le16(data, 20) else: le32(data, 22)
+  let bits = if small: le16(data, 24) else: le16(data, 28)
+  let compression = if small: 0 else: field(30, 4, 0)
+  let os2 = hsize in 16 .. 39 or hsize == 64
   let topDown = h < 0
   h = abs(h)
   if w <= 0 or h == 0 or w > 65535 or h > 65535 or w * h > maxPixels: return "bad BMP size"
-  if compression notin [0, 3]: return "compressed BMP files are not supported"
+  let packed = case compression
+               of 0: 0
+               of 1: (if bits == 8: 1 else: -1)
+               of 2: (if bits == 4: 2 else: -1)
+               of 3: (if os2: -1 else: 0)
+               of 4: (if os2 and bits == 24: 4 else: -1)
+               else: -1
+  if packed < 0 or packed > 0 and topDown: return "BMP files packed this way are not supported"
   if bits notin [1, 4, 8, 16, 24, 32]: return "BMP with " & $bits & " bits per pixel is not supported"
   if offset < 26 or hsize < 12 or hsize > len: return "damaged BMP header"
-  L = BmpLayout(w: w, h: h, bits: bits, offset: offset, topDown: topDown)
+  L = BmpLayout(w: w, h: h, bits: bits, offset: offset, topDown: topDown, packed: packed)
   if bits <= 8:
     let n = 1 shl bits
     let at = 14 + hsize
+    let each = if small: 3 else: 4
     for i in 0 ..< n:
-      if at + 4 * i + 3 >= len: break
-      L.palette.add 0xFF000000'u32 or (uint32(ord(data[at + 4*i + 2])) shl 16) or
-                    (uint32(ord(data[at + 4*i + 1])) shl 8) or uint32(ord(data[at + 4*i]))
+      # (a file with fewer colors: its pixels begin where the next would be)
+      if at + each * i + 2 >= len or (offset > at and at + each * (i + 1) > offset): break
+      L.palette.add 0xFF000000'u32 or (uint32(ord(data[at + each*i + 2])) shl 16) or
+                    (uint32(ord(data[at + each*i + 1])) shl 8) or uint32(ord(data[at + each*i]))
+  if packed != 0: return (if offset >= len: "BMP data ends too soon" else: "")
+  if compression == 3 and bits in [16, 32]:
+    # (where each color is in a pixel: 5-6-5 is as usual as 5-5-5. After a plain header, or in a longer one: the same place)
+    if len < 66: return "damaged BMP header"
+    for k in 0 .. (if hsize >= 56 and len >= 70: 3 else: 2):
+      var m = cast[uint32](int32(le32(data, 54 + 4 * k)))
+      if m == 0: continue
+      while (m and 1) == 0:
+        m = m shr 1
+        inc L.masks[k].shift
+      L.masks[k].most = m
+    # (the usual places of 32 bits are what `bmpRow` reads anyway, faster)
+    if bits == 32 and L.masks[0] == (16'u32, 255'u32) and L.masks[1] == (8'u32, 255'u32) and L.masks[2] == (0'u32, 255'u32) and
+       (L.masks[3].most == 0 or L.masks[3] == (24'u32, 255'u32)): reset L.masks
   L.stride = ((w * bits + 31) div 32) * 4
   if offset + L.stride * h > len: return "BMP data ends too soon"
   # (32 bits: their alpha kept when the header has an alpha mask -- a V4
@@ -299,11 +330,74 @@ proc bmpLayout*(data: ptr UncheckedArray[char]; len, maxPixels: int; L: var BmpL
             break scan
   ""
 
+proc bmpRuns*(L: BmpLayout; data: ptr UncheckedArray[char]; len: int; px: ptr UncheckedArray[uint32]) =
+  ## (0.99.62) The `L.w * L.h` pixels of a BMP packed by runs (`L.packed`) into `px`: those its runs skip are clear, as browsers
+  ## show them. What is damaged ends it.
+  let total = L.w * L.h
+  for i in 0 ..< total: px[i] = 0
+  var at = L.offset
+  var x = 0
+  var y = L.h - 1
+  template color(i: int): uint32 = (if i < L.palette.len: L.palette[i] else: 0xFF000000'u32)
+  template put(c: uint32) =
+    if x < L.w and y >= 0: px[y * L.w + x] = c
+    inc x
+  template rgb(i: int): uint32 =
+    0xFF000000'u32 or (uint32(ord(data[i + 2])) shl 16) or (uint32(ord(data[i + 1])) shl 8) or uint32(ord(data[i]))
+  while at + 1 < len and y >= 0:
+    let n = ord(data[at])
+    let v = ord(data[at + 1])
+    if n > 0:
+      # a run: `n` pixels of one color (of two in turn, 4 bits)
+      case L.packed
+      of 1:
+        for _ in 0 ..< n: put(color(v))
+      of 2:
+        for k in 0 ..< n: put(color(if (k and 1) == 0: v shr 4 else: v and 15))
+      else:
+        if at + 3 >= len: return
+        let c = rgb(at + 1)
+        for _ in 0 ..< n: put(c)
+        at += 2
+      at += 2
+      continue
+    at += 2
+    case v
+    of 0:                                          # the row's end
+      x = 0
+      dec y
+    of 1: return                                   # the picture's
+    of 2:                                          # on from another place
+      if at + 1 >= len: return
+      x += ord(data[at])
+      y -= ord(data[at + 1])
+      at += 2
+    else:
+      # `v` pixels as they are, to an even byte
+      let bytes = case L.packed
+                  of 1: v
+                  of 2: (v + 1) div 2
+                  else: 3 * v
+      if at + bytes > len: return
+      for k in 0 ..< v:
+        put(case L.packed
+            of 1: color(ord(data[at + k]))
+            of 2: color(if (k and 1) == 0: ord(data[at + k div 2]) shr 4 else: ord(data[at + k div 2]) and 15)
+            else: rgb(at + 3 * k))
+      at += bytes + (bytes and 1)
+
 {.push boundChecks: off, overflowChecks: off.}
 
 proc bmpRow*(L: BmpLayout; data: ptr UncheckedArray[char]; y, x0, x1: int; dst: ptr UncheckedArray[uint32]) =
   ## Pixels `x0 ..< x1` of row `y` (from the top) into `dst[x0 ..< x1]`.
   let row = L.offset + (if L.topDown: y else: L.h - 1 - y) * L.stride
+  if (L.masks[0].most or L.masks[1].most or L.masks[2].most) != 0:
+    for x in x0 ..< x1:
+      let v = if L.bits == 16: uint32(le16(data, row + 2 * x)) else: cast[uint32](int32(le32(data, row + 4 * x)))
+      template part(k: int): uint32 =
+        (if L.masks[k].most == 0: 0'u32 else: uint32((uint64((v shr L.masks[k].shift) and L.masks[k].most) * 255 + uint64(L.masks[k].most) div 2) div uint64(L.masks[k].most)))
+      dst[x] = ((if L.masks[3].most == 0: 255'u32 else: part(3)) shl 24) or (part(0) shl 16) or (part(1) shl 8) or part(2)
+    return
   for x in x0 ..< x1:
     var px: uint32
     case L.bits
@@ -650,6 +744,7 @@ type
     done: bool
 
   Strip = object
+    whole: seq[byte]             # (a fax's or a JPEG's, unpacked)
     ## A strip read row by row.
     comp: int
     p: ptr UncheckedArray[byte]
@@ -736,6 +831,13 @@ proc openStrip(m: Mapped; t: TiffInfo; k: int): Strip =
   if a < 0 or b > m.n or b < a: fail("TIFF: damaged data")
   result = Strip(comp: t.comp, p: cast[ptr UncheckedArray[byte]](addr m.p[a]), n: b - a)
   case t.comp
+  of 2, 3, 4, 7:
+    # (0.99.62: fax and JPEG, a strip unpacked whole: a fax is small, a JPEG a strip of a few rows)
+    if t.rowBytes.int64 * t.tileH.int64 > 1'i64 shl 30: fail("TIFF: its strips are too big")
+    result.whole = tiffPiece(m.bytesOf, t, k)
+    result.comp = 1
+    result.p = (if result.whole.len > 0: cast[ptr UncheckedArray[byte]](addr result.whole[0]) else: nil)
+    result.n = result.whole.len
   of 5:
     result.lzw = new Lzw
     result.lzw[].initLzw(result.p, result.n)
@@ -864,8 +966,8 @@ proc kindOf(m: Mapped; path: string): string =
   if n >= 8 and p[0] == '\x89' and p[1] == 'P' and p[2] == 'N' and p[3] == 'G': "png"
   elif n >= 4 and p[0] == '\xFF' and p[1] == '\xD8': "jpeg"
   elif n >= 2 and p[0] == 'B' and p[1] == 'M': "bmp"
-  elif n >= 8 and ((p[0] == 'I' and p[1] == 'I' and p[2] == '*' and p[3] == '\0') or
-                   (p[0] == 'M' and p[1] == 'M' and p[2] == '\0' and p[3] == '*')): "tiff"
+  elif n >= 8 and ((p[0] == 'I' and p[1] == 'I' and p[2] in {'*', '+'} and p[3] == '\0') or
+                   (p[0] == 'M' and p[1] == 'M' and p[2] == '\0' and p[3] in {'*', '+'})): "tiff"      # ('+': BigTIFF)
   elif path.splitFile.ext.toLowerAscii in [".tga", ".icb", ".vda", ".vst"]: "tga"
   else: ""
 
@@ -884,6 +986,7 @@ proc storedSize(m: Mapped; kind: string): tuple[w, h, orientation: int] =
     var L: BmpLayout
     let err = bmpLayout(m.p, m.n, high(int), L, scanAlpha = false)
     if err.len > 0: fail(err)
+    if L.packed != 0: fail("a BMP packed by runs is read whole")
     result.w = L.w
     result.h = L.h
   of "tiff":

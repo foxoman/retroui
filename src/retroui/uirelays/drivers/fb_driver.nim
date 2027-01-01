@@ -813,8 +813,10 @@ proc keyEvent(code, value: int) =
     if n > 0:
       toConsole(n)
       return
+  # (a modifier's own key: what is held after it, as the other drivers say it)
+  let modKey = modOfSym(sym.uint)
   queue.add input.Event(kind: if down: KeyDownEvent else: KeyUpEvent, key: keyOfCode(code, sym),
-                        mods: mods, hasMods: true)
+                        modKey: modKey, mods: if modKey != modNone: modsNow() else: mods, hasMods: true)
   if down: pushText(text)
 
 proc mouseButton(b: MouseButton; down: bool; fromMouse = true; pen = false; pressure = 0.0'f32) =

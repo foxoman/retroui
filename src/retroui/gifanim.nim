@@ -498,6 +498,9 @@ proc gifInfo(data: string): tuple[delays: seq[int]; loop: int] =
       delay = 0
     else: break
 
+proc gifPictures*(data: string): int = gifInfo(data).delays.len
+  ## (0.99.62) How many pictures the GIF has, none of them unpacked.
+
 proc gifLoop*(data: string): int =
   ## How many times the GIF says it repeats (0: for ever; -1: it does not
   ## say, played once).
@@ -509,7 +512,15 @@ proc gifFrames*(data: string): seq[tuple[bmp: Bitmap; delayMs: int]] =
   ## milliseconds (0 kept 0: browsers show such frames for 100 ms). Decoded
   ## by `retroui/mediagif` (its limits: 4096 pixels a side, 32 million pixels
   ## of frames). Raises `ValueError` when it is not a GIF.
-  let frames = loadGif(data)
-  let info = gifInfo(data)
-  for k, f in frames:
-    result.add (f.image, if k < info.delays.len: info.delays[k] else: f.delayMs)
+  ## One at a time, for a long one: `retroui/animated`.
+  var g = openGif(data)
+  var total = 0
+  while total + g.w * g.h <= MaxGifPixels and g.nextGif():
+    let b = newBitmap(0, 0)
+    b.w = g.w
+    b.h = g.h
+    b.px = g.canvas
+    b.changed()
+    result.add (b, g.given)
+    total += g.w * g.h
+  if result.len == 0: raise newException(ValueError, "GIF: no picture in it")

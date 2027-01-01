@@ -9,7 +9,7 @@
 
 import std/[math, strutils]
 import wholefile
-import gfx, codec, jpeg, appicon, bigpicture, simdkit, busy, webp, gifanim, etc2
+import gfx, codec, imageformats, jpeg, appicon, bigpicture, simdkit, busy, webp, mediagif, etc2
 import uirelays/services
 when not (defined(android) or defined(ios)): import uirelays/input   # (the clipboard's pictures)
 
@@ -142,17 +142,114 @@ proc decodePng*(data: string; hi: ptr seq[uint16] = nil): Bitmap =
 {.pop.}
 
 proc decodeBmp*(data: string): Bitmap =
-  ## Uncompressed BMP: 1, 4, 8 bits with a palette, 16, 24 and 32 bits.
-  if data.len < 54 or data[0 .. 1] != "BM": fail("not a BMP file")
+  ## A BMP, Windows' or OS/2's: 1, 4, 8 bits with a palette, 16, 24 and 32 bits; 4 and 8 bits packed by runs
+  ## too (0.99.62: RLE4, RLE8; OS/2's of 24).
+  if data.len < 26 or data[0 .. 1] != "BM": fail("not a BMP file")
   let p = cast[ptr UncheckedArray[char]](unsafeAddr data[0])
   var L: BmpLayout
   let err = bmpLayout(p, data.len, maxPicturePixels, L)
   if err.len > 0: fail(err)
   result = newBitmap(L.w, L.h)
+  if L.packed != 0:
+    bmpRuns(L, p, data.len, cast[ptr UncheckedArray[uint32]](addr result.px[0]))
+    result.changed()
+    return
   # (each row: `retroui/bigpicture`'s, which reads big ones a row at a time)
   for j in 0 ..< L.h:
     bmpRow(L, p, j, 0, L.w, cast[ptr UncheckedArray[uint32]](addr result.px[j * L.w]))
   result.changed()
+
+# ---- icons: .ico and .cur ------------------------------------------------------------
+
+type IconPicture* = tuple[w, h, bits, at, len: int]
+  ## One picture of an icon file (`icoPictures`): its size, its bits a pixel, where it is in the file.
+
+proc icoPictures*(data: string): seq[IconPicture] =
+  ## (0.99.62) The pictures in the icon (or the mouse pointer) `data`, in the file's order; none: it is no icon file.
+  if data.len < 22 or data[0 .. 1] != "\0\0" or data[2] notin {'\1', '\2'} or data[3] != '\0': return
+  let n = le16(data, 4)
+  for k in 0 ..< n:
+    let e = 6 + 16 * k
+    if e + 16 > data.len: break
+    let len = le32(data, e + 8)
+    let at = le32(data, e + 12)
+    if len < 16 or at < 6 or at > data.len - 16 or len > data.len - at: continue
+    var w = ord(data[e])
+    var h = ord(data[e + 1])
+    if w == 0: w = 256
+    if h == 0: h = 256
+    var bits = if data[2] == '\1': le16(data, e + 6) else: 0
+    # (its own header knows better: a picture of 256 says 0, a pointer's bits are its hot spot)
+    if data[at] == '\x89' and at + 26 <= data.len:
+      w = be32(data, at + 16)
+      h = be32(data, at + 20)
+      bits = 32
+    elif le32(data, at) == 40 and at + 40 <= data.len:
+      w = le32(data, at + 4)
+      h = le32(data, at + 8) div 2
+      bits = le16(data, at + 14)
+    if w in 1 .. 4096 and h in 1 .. 4096: result.add (w, h, bits, at, len)
+
+proc decodeIconPicture*(data: string; p: IconPicture): Bitmap =
+  ## (0.99.62) Picture `p` (one of `icoPictures(data)`), its mask made its clear parts. Raises `ImageError` when it is damaged.
+  let one = data[p.at ..< p.at + p.len]
+  if one.startsWith("\x89PNG"): return decodePng(one)
+  if one.len < 40 or le32(one, 0) != 40: fail("damaged icon")
+  # (a BMP with no file header, twice as tall as it is: the picture, then a mask of one bit)
+  let bits = le16(one, 14)
+  let colors = if bits <= 8: (if le32(one, 32) in 1 .. (1 shl bits): le32(one, 32) else: 1 shl bits) else: 0
+  let w = le32(one, 4)
+  let h = le32(one, 8) div 2
+  if w notin 1 .. 4096 or h notin 1 .. 4096: fail("damaged icon")
+  proc put32(s: var string; at, v: int) =
+    for k in 0 .. 3: s[at + k] = char((v shr (8 * k)) and 255)
+  var bmp = "BM" & newString(12) & one
+  let offset = 54 + 4 * colors
+  bmp.put32(10, offset)
+  bmp.put32(14 + 8, h)
+  result = decodeBmp(bmp)
+  var any = false
+  if bits == 32:
+    for c in result.px:
+      if (c shr 24) != 0 and (c shr 24) != 255:
+        any = true
+        break
+    if not any:
+      # (all whole, or all clear: an old program's 32 bits with nothing said of what is clear, unless some of both)
+      var clear, whole = false
+      for y in 0 ..< h:
+        for x in 0 ..< w:
+          let a = ord(bmp[offset + (h - 1 - y) * w * 4 + x * 4 + 3])
+          if a == 0: clear = true else: whole = true
+      any = clear and whole
+  if not any:
+    let stride = ((w * bits + 31) div 32) * 4
+    let mask = offset + stride * h
+    let ms = ((w + 31) div 32) * 4
+    for y in 0 ..< h:
+      for x in 0 ..< w:
+        let b = mask + (h - 1 - y) * ms + x div 8
+        let clear = b < bmp.len and (ord(bmp[b]) shr (7 - (x and 7)) and 1) != 0
+        let i = y * w + x
+        result.px[i] = if clear: 0'u32 else: result.px[i] or 0xFF000000'u32
+  result.changed()
+
+proc decodeIco*(data: string; maxW = 4096; maxH = 4096): Bitmap =
+  ## (0.99.62) The icon's picture best for a place `maxW` x `maxH`: the smallest that fills it, else the largest; of one size
+  ## the one with most colors. Raises `ImageError` when it is no icon, or none of it can be read.
+  var all = icoPictures(data)
+  if all.len == 0: fail("not an icon file")
+  let want = min(maxW, maxH)
+  proc rank(p: IconPicture): (int, int) =
+    let side = max(p.w, p.h)
+    ((if side >= want: side - want else: 10_000 + want - side), -p.bits)
+  while all.len > 0:
+    var best = 0
+    for k in 1 .. all.high:
+      if rank(all[k]) < rank(all[best]): best = k
+    try: return decodeIconPicture(data, all[best])
+    except CatchableError: all.delete(best)        # (damaged: the next best)
+  fail("damaged icon")
 
 # ---- scaling and loading ------------------------------------------------------------
 
@@ -198,6 +295,7 @@ proc pictureSize*(path: string): tuple[w, h: int] =
     if head.len >= 10 and head[0 .. 2] == "GIF":
       return (le16(head, 6), le16(head, 8))
     if head.len >= 26 and head[0 .. 1] == "BM":
+      if le32(head, 14) == 12: return (le16(head, 18), le16(head, 20))       # (OS/2's first header)
       return (le32(head, 18), abs(le32(head, 22)))
     if head.len >= 4 and head[0] == '\xFF' and head[1] == '\xD8':
       return jpegSize(head)
@@ -236,6 +334,8 @@ var systemJpegDecoder*: proc (path: string; maxW, maxH: int): Bitmap {.nimcall.}
   ## ImageIO, Windows' WIC -- set by `retroui/systemimage`, which `retroui/picture` imports):
   ## `loadPicture` asks it first, the kit's decoder when it gives nil. On Android the system's
   ## (BitmapFactory, at a power of two) is asked through the driver, as before.
+
+proc pictureFromBytes*(data: string; maxW = 4096; maxH = 4096): Bitmap
 
 proc readPicture(path: string; maxW, maxH: int): Bitmap =
   result = nil         # (a value at once: see tools/writecheck.py)
@@ -291,6 +391,11 @@ proc readPicture(path: string; maxW, maxH: int): Bitmap =
           scale = s
           break
       result = thumbnail(decodeJpeg(data, scale), maxW, maxH); return
+    if n >= 4 and (head[0 .. 3] == "\0\0\1\0" or head[0 .. 3] in ["II*\0", "MM\0*", "II+\0", "MM\0+"]):
+      # (0.99.62: an icon, a TIFF, where the system reads none)
+      let big = readBigPicture(path, maxW, maxH)
+      if big.read: result = big.b; return
+      result = pictureFromBytes(readFile(path), maxW, maxH); return
   except CatchableError:
     result = nil
 
@@ -303,8 +408,8 @@ proc loadPicture*(path: string; maxW = 4096; maxH = 4096): Bitmap {.gcsafe.} =
   {.cast(gcsafe).}: readPicture(path, maxW, maxH)
 
 proc pictureFromBytes*(data: string; maxW = 4096; maxH = 4096): Bitmap =
-  ## (0.99.17) The picture in a file's bytes -- PNG, JPEG, GIF (its first frame), BMP, WebP, or a KTX
-  ## file of ETC2 (0.99.22: kept so, for the GPU) --
+  ## (0.99.17) The picture in a file's bytes -- PNG, JPEG, GIF (its first frame), BMP, WebP, TIFF, an icon
+  ## (.ico, .cur: 0.99.62, as TIFF), or a KTX file of ETC2 (0.99.22: kept so, for the GPU) --
   ## no larger than `maxW` x `maxH`, as `loadPicture` gives a file's; nil when they are none of
   ## these or damaged. A media session's picture (`sessionArt`), a download kept in memory.
   ## A JPEG bigger than wanted is decoded at an eighth, a quarter or a half.
@@ -321,12 +426,19 @@ proc pictureFromBytes*(data: string; maxW = 4096; maxH = 4096): Bitmap =
           break
       result = decodeJpeg(data, scale)
     elif data.startsWith("GIF8"):
-      let f = gifFrames(data)
-      if f.len > 0: result = f[0].bmp
+      var g = openGif(data)               # (0.99.62: the first alone read, not all of them)
+      if g.nextGif():
+        result = newBitmap(0, 0)
+        result.w = g.w
+        result.h = g.h
+        result.px = move g.canvas
+        result.changed()
     elif data.startsWith("BM"): result = decodeBmp(data)
     elif data.startsWith("RIFF") and data.len > 12 and data[8 .. 11] == "WEBP":
       result = decodeWebp(data)
     elif isKtx(data): result = readKtx(data)          # (0.99.22: ETC2, kept as it is)
+    elif data[0 .. 3] in ["II*\0", "MM\0*", "II+\0", "MM\0+"]: result = decodeTiff(data)       # (0.99.62)
+    elif data.startsWith("\0\0\1\0") or data.startsWith("\0\0\2\0"): result = decodeIco(data, maxW, maxH)
   except CatchableError, Defect:
     result = nil
   if result != nil and (result.w <= 0 or result.h <= 0): result = nil

@@ -84,6 +84,11 @@ if s.ended: streamPreload(nextUrl, "tv")  # the next one opened and held: it sta
   every system), a job, from the stream's own address.
 - **Its shape while it plays** (0.4): `streamShape(key, ssFill)`, or `shape` changed in
   `streamView` -- sent at once (0.3 took it only as it opened).
+- **Beside other apps** (0.7, retroui 0.99.62): a stream with sound takes the system's audio focus as a film --
+  a call or another app's sound pauses it or makes it quieter, and it goes on after --, pauses when headphones are
+  pulled out, and keeps the network awake while it plays. One with no sound (`streamVolume(key, 0)`) asks for none.
+- **With the app away** (0.7): a stream that is heard goes on, in a foreground service of the media playback kind (the kit's
+  own, in the package's manifest, as the network's permission is): nothing to add. Pause it in `pauseHooks` where it should not.
 - Beside a picture narrower than its place is black (the player's view's box, or the kit's fill
   under a texture); what the app draws there after `streamView` is on it.
 

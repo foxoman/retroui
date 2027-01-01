@@ -18,8 +18,9 @@ import java.lang.reflect.Constructor;
  *  It asks Android for touch exploration, as TalkBack does -- a finger over the screen then only looks --, and writes
  *  what it hears: SAY what is under the finger, TYPE a keyboard's key pressed as the finger is lifted (TalkBack's "lift
  *  to type"), TYPED what came into a text and what went, CARET where it is written now, STATE what a control
- *  holds, WINDOW the words of each window every two seconds, KEY a keyboard's key and its middle on the screen. The finger is the emulator's own (`adb emu event
- *  mouse`): what `input tap` and UiAutomation put in goes past the exploring.
+ *  holds and, as TalkBack would say it, what is said of it, CLICKED a control pressed and whether it is ticked, WINDOW the words of each window every two seconds, KEY a keyboard's key and its middle on the screen. The finger is the emulator's own (`adb emu event
+ *  mouse`): what `input tap` and UiAutomation put in goes past the exploring. A name written to
+ *  /data/local/tmp/reader-press is pressed as a reader's double tap does it: PRESSED it, and whether Android took it.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net */
 public final class Reader {
@@ -94,9 +95,42 @@ public final class Reader {
       case AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED: {
         AccessibilityNodeInfo n = e.getSource();
         String s = n == null ? "" : state(n);
-        if (s.length() > 0) say("STATE " + words(n) + " = " + s + " (" + e.getContentChangeTypes() + ")");
+        // (0.99.62, from Naqra: TalkBack reads the event's own text first, the state only when that is empty -- the node's
+        // state alone was read here, and a button heard as its name passed)
+        String own = e.getText().size() > 0 ? String.valueOf(e.getText().get(0)) : "";
+        if (s.length() > 0) say("STATE " + words(n) + " = " + s + " (" + e.getContentChangeTypes() + ") says [" + (own.length() > 0 ? own : s) + "]");
+        break;
+      }
+      case AccessibilityEvent.TYPE_VIEW_CLICKED: {
+        AccessibilityNodeInfo n = e.getSource();
+        if (n != null) say("CLICKED " + words(n) + (n.isCheckable() ? n.isChecked() ? ", checked" : ", not checked" : ""));
       }
     }
+  }
+
+  static AccessibilityNodeInfo named(AccessibilityNodeInfo n, String name, int deep) {
+    if (n == null || deep > 40) return null;
+    if (words(n).equals(name) && (n.isClickable() || n.isCheckable())) return n;
+    for (int i = 0; i < n.getChildCount(); i++) {
+      AccessibilityNodeInfo f = named(n.getChild(i), name, deep + 1);
+      if (f != null) return f;
+    }
+    return null;
+  }
+
+  /** (0.99.62) The control whose name is in the file pressed, as the double tap of who cannot see it. */
+  static void pressAsked() {
+    java.io.File f = new java.io.File("/data/local/tmp/reader-press");
+    if (!f.exists()) return;
+    String name;
+    try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader(f))) { name = r.readLine(); }
+    catch (java.io.IOException x) { return; }
+    f.delete();
+    if (name == null || name.isEmpty()) return;
+    AccessibilityNodeInfo n = named(ui.getRootInActiveWindow(), name, 0);
+    if (n == null) { say("PRESSED " + name + ": not there"); return; }
+    n.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS);
+    say("PRESSED " + name + ": " + n.performAction(AccessibilityNodeInfo.ACTION_CLICK));
   }
 
   public static void main(String[] a) throws Exception {
@@ -133,7 +167,10 @@ public final class Reader {
     String was = "";
     int none = 0;
     while (System.currentTimeMillis() < until) {
-      Thread.sleep(2000);
+      for (int k = 0; k < 10; k++) {
+        Thread.sleep(200);
+        try { pressAsked(); } catch (Throwable x) { say("INFO " + x); }
+      }
       StringBuilder all = new StringBuilder();
       try {
         for (AccessibilityWindowInfo w : ui.getWindows()) {

@@ -411,7 +411,7 @@ proc decodeImage(p: var Painter; o: PObj; res: PObj; inlineData = ""; isInline =
   # (what is not read is known before `result` is set: `return nil` after
   # it leaks the picture in Nim 2.2)
   let jpeg = codec in ["DCTDecode", "DCT"]
-  if codec.len > 0 and not jpeg: return nil       # (JPEG 2000, JBIG2, fax: not read)
+  if codec.len > 0 and not jpeg: return nil       # (JPEG 2000, JBIG2: not read)
   let j = if jpeg: (try: decodeJpeg(data) except CatchableError: nil) else: nil
   if jpeg and j == nil: return nil
   result = newBitmap(w, h)

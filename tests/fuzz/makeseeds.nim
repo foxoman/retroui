@@ -10,6 +10,8 @@
 import std/[os, strutils, json, sequtils]
 import retroui/[gfx, imageformats, apng, jxl, exr, photohdr, psd, photo, photofiles, abr,
                 adobefiles, iccprofile, pdf, peres, photopaint, webp, nif, arrowtool, etc2]
+import retroui/uirelays/drivers/cliphtml
+import ../faxfiles
 
 let root = if paramCount() >= 1: paramStr(1) else: "build/fuzzseeds"
 
@@ -39,6 +41,15 @@ seed("drmformat", "nv12.txt", "NV12:0x0100000000000002")
 seed("tga", "rle.tga", encodeTga(bmp))
 seed("tga", "plain.tga", encodeTga(bmp, rle = false))
 seed("tiff", "lzw.tif", encodeTiff(bmp))
+for (name, data) in {"fax-runs": faxRuns, "fax-g3": faxG3, "fax-g3-two": faxG3Two, "fax-g4": faxG4, "fax-g4-mirrored": faxG4Mirrored,
+                     "big-fax": bigFax, "big-lzw": bigLzw, "jpeg-rgb": jpegRgb, "jpeg-ycc": jpegYcc}:       # (0.99.62)
+  seed("tiff", name & ".tif", data)
+seed("fax", "g4.bin", "\x03\x3C\0\x24" & faxG4[8 .. ^1])
+seed("fax", "g3.bin", "\x01\x3C\0\x24" & faxG3[8 .. ^1])
+seed("ico", "bmp.ico", icoBmp)
+seed("ico", "png.ico", icoPng)
+seed("animated", "turned.webp", webpTurned)
+seed("cliphtml", "windows.txt", cfHtmlOf("<b>bold</b>"))
 seed("tiff", "zip.tif", encodeTiff(bmp, compression = tcDeflate, alpha = false))
 seed("tiff", "packbits-gray.tif", encodeTiff(bmp, compression = tcPackBits, gray = true))
 seed("apng", "two.png", encodeApng(6, 4, [(bmp.px, 100), (bmp.px, 50)]))
@@ -301,6 +312,7 @@ seed("fontsxml", "fonts.xml", """<?xml version="1.0" encoding="utf-8"?>
 # precomposition, a parent)
 for f in ["rgb.gif", "pattern.gif"]:
   seed("gif", f, readFile(currentSourcePath().parentDir.parentDir / "data" / "media" / f))
+  seed("animated", f, readFile(currentSourcePath().parentDir.parentDir / "data" / "media" / f))
 seed("lottie", "shapes.json", """{"v":"5.7.0","fr":30,"ip":0,"op":60,"w":100,"h":100,
  "assets":[{"id":"c1","layers":[{"ty":4,"ind":1,"ip":0,"op":60,"st":0,"sr":1,
    "ks":{"p":{"a":0,"k":[50,50]},"a":{"a":0,"k":[0,0]},"s":{"a":0,"k":[100,100]},"r":{"a":0,"k":0},"o":{"a":0,"k":100}},

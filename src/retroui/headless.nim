@@ -41,6 +41,13 @@ proc useHeadless*(w = 1280; h = 800) =
     l.width = headlessW; l.height = headlessH; l.scaleX = 1; l.scaleY = 1; l.uiScale = 100
   windowRelays.getWindowLayout = proc (): ScreenLayout =
     ScreenLayout(width: headlessW, height: headlessH, scaleX: 1, scaleY: 1, uiScale: 100)
+  windowRelays.setWindowSize = proc (w, h: int): bool {.nimcall.} =
+    if w < 1 or h < 1 or w > 16384 or h > 16384: return false
+    headlessW = w
+    headlessH = h
+    headlessPixels = newSeq[uint32](w * h)
+    headlessQueue.add Event(kind: WindowMetricsEvent, x: w, y: h, scaleX: 1, scaleY: 1, uiScale: 100)
+    true
   windowRelays.refresh = proc () = discard
   windowRelays.setWindowTitle = proc (t: string) = discard
   windowRelays.setCursor = proc (c: CursorKind) = discard

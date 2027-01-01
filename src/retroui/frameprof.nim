@@ -119,6 +119,9 @@ type
 var
   glyphsMadeHook*: proc (): string {.nimcall.}
     ## (0.99.17; the drawing sets it) The glyphs the last frame had to make, by style.
+  pretendPressureHook*: proc (level: int) {.nimcall.}
+    ## (0.99.62, `memwatch`'s, for `lowmemory` of the script and the driver) the device taken as short of memory: 2 very,
+    ## 1 a little, -1 as it is again
   memoryReportHook*: proc (): string {.nimcall.}
     ## (0.99.18) the program's memory as `retroui/memwatch` says it: a script's `memory:FILE`
   profPage* = ""

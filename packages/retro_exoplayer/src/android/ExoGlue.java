@@ -1,7 +1,10 @@
 package org.retro.exoplayer;
 
 import android.app.Activity;
+import android.app.Application;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -12,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
@@ -40,6 +44,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import org.retro.RetroGlue;
 import org.retro.RetroMedia;
+import org.retro.RetroPlayback;
 
 /** retro_exoplayer's Java: Media3's ExoPlayer for the app's Nim (retro_exoplayer.nim calls
  *  call(); what happens is posted back on the channel "exo" as "event", "key\tdata").
@@ -59,6 +64,11 @@ import org.retro.RetroMedia;
  *  0.4 (retroui 0.99.9): the subtitles' look (size, color, plate); what it plays at -- the bit
  *  rate, the frames dropped, the sound's format --; what it plays written to a file as it comes
  *  (a recording); the picture's shape changed while it plays.
+ *
+ *  0.7 (retroui 0.99.62, from Ramsa TV): the sound's place among the other apps' -- a call or
+ *  another player pauses it, and it goes on after a call; headphones pulled out pause it --, the
+ *  device and its network awake while it plays, and with the app away the kit's service of a sound
+ *  that plays (RetroPlayback), so Android leaves it be.
  *
  *  Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net */
 public final class ExoGlue {
@@ -86,6 +96,7 @@ public final class ExoGlue {
     String sound = "", postedStats = "";
     volatile java.io.OutputStream rec;
     volatile long recBytes;
+    float volume = 1;
     Slot(String k) { key = k; }
   }
 
@@ -423,8 +434,14 @@ public final class ExoGlue {
         .setMediaSourceFactory(new DefaultMediaSourceFactory(teed))
         .setLoadControl(load)
         .setTrackSelector(tracks)
+        .setHandleAudioBecomingNoisy(true)
         .build();
     s.player = p;
+    s.volume = 1;
+    place(s);
+    if (a.checkSelfPermission("android.permission.WAKE_LOCK") == PackageManager.PERMISSION_GRANTED)
+      p.setWakeMode(C.WAKE_MODE_NETWORK);
+    watch(a);
     p.addAnalyticsListener(new AnalyticsListener() {
       @Override public void onDroppedVideoFrames(AnalyticsListener.EventTime t, int count, long elapsedMs) {
         if (s.player == p) s.dropped += count;
@@ -467,6 +484,10 @@ public final class ExoGlue {
         if (state == Player.STATE_READY) post("ready", s.key, "");
         else if (state == Player.STATE_ENDED) post("ended", s.key, "");
         else if (state == Player.STATE_BUFFERING) post("buffering", s.key, "");
+        if (away) hold(a);
+      }
+      @Override public void onPlayWhenReadyChanged(boolean want, int why) {
+        if (s.player == p && away) hold(a);
       }
       @Override public void onIsPlayingChanged(boolean playing) {
         if (s.player != p) return;
@@ -517,6 +538,56 @@ public final class ExoGlue {
     p.prepare();
     keep(s);
     tick();
+  }
+
+  /** (0.7) The sound is a film's. One that is heard asks for its place among the other apps'; a silent one
+   *  -- a small picture beside another, a wall of them -- takes it from nobody. */
+  private static void place(Slot s) {
+    if (s.player == null) return;
+    s.player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), s.volume > 0);
+  }
+
+  // (0.7: the app's window out of sight -- not one made small, whose picture is on the screen --, and a stream
+  // that is heard: under the kit's service, or Android stops the sound after a while. Asked as it goes: a moment
+  // later Android 12 and newer let no app start one)
+  private static boolean watching, away;
+
+  private static boolean heard() {
+    for (Slot s : slots.values()) {
+      ExoPlayer p = s.player;
+      if (p == null || s.hidden || s.volume <= 0 || !p.getPlayWhenReady()) continue;
+      int st = p.getPlaybackState();
+      if (st == Player.STATE_READY || st == Player.STATE_BUFFERING) return true;
+    }
+    return false;
+  }
+
+  private static void hold(Activity a) {
+    try { RetroPlayback.hold(a, "stream", away && heard()); } catch (Throwable t) { }     // (an older kit: none)
+  }
+
+  private static void watch(final Activity mine) {
+    if (watching) return;
+    watching = true;
+    mine.getApplication().registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+      @Override public void onActivityStopped(final Activity a) {
+        if (a.getClass() != mine.getClass()) return;
+        away = true;
+        // (an app that pauses its film as it goes does it now: nothing to hold then)
+        main.postDelayed(new Runnable() { public void run() { hold(a); }}, 300);
+      }
+      @Override public void onActivityStarted(Activity a) {
+        if (a.getClass() != mine.getClass()) return;
+        away = false;
+        hold(a);
+      }
+      @Override public void onActivityCreated(Activity a, Bundle b) { }
+      @Override public void onActivityResumed(Activity a) { }
+      @Override public void onActivityPaused(Activity a) { }
+      @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
+      @Override public void onActivityDestroyed(Activity a) { }
+    });
   }
 
   /** open (see start), play, pause, seek ms, speed x, volume 0..1, choose group track, textoff,
@@ -574,7 +645,12 @@ public final class ExoGlue {
         } else if (what.equals("pause")) p.pause();
         else if (what.equals("seek")) { p.seekTo(Long.parseLong(args[1])); s.ended = false; }
         else if (what.equals("speed")) p.setPlaybackParameters(new PlaybackParameters(Float.parseFloat(args[1])));
-        else if (what.equals("volume")) p.setVolume(Float.parseFloat(args[1]));
+        else if (what.equals("volume")) {
+          boolean was = s.volume > 0;
+          s.volume = Float.parseFloat(args[1]);
+          p.setVolume(s.volume);
+          if (was != s.volume > 0) place(s);
+        }
         else if (what.equals("shape")) { s.shape = Integer.parseInt(args[1]); fit(s); }
         else if (what.equals("cuestyle")) {
           s.cueSize = Float.parseFloat(args[1]);
@@ -602,6 +678,7 @@ public final class ExoGlue {
           drop(a, s);
           slots.remove(key);
           synchronized (states) { states.remove(key); }
+          if (away) hold(a);
           return;
         }
         keep(s);

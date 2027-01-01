@@ -1451,6 +1451,7 @@ Info.plist already).
 ### Linux: .deb, .rpm, PKGBUILD, and install.sh
 
 ```sh
+retrokit linux notes.nim --appimage --name:"Notes" --version:1.2 --icon:notes.png     # built for older systems, then packed
 retrokit linux build/linux/notes --name:"Notes" --version:1.2 --icon:notes.png \
   --summary:"Notes in the manner of 1995" --maintainer:"Me <me@example.com>" --license:MIT \
   --depends:libwebkit2gtk-4.1-0 --opens:text/plain,.rnote
@@ -1467,6 +1468,15 @@ installed:
   in ~/.local, no administrator (so its updates can replace it);
   `sh install.sh --uninstall` takes it away
 - `PKGBUILD` -- Arch (`makepkg -si` beside the .tar.gz)
+- with `--appimage` (0.99.62) `Notes-x86_64.AppImage`: one file that runs anywhere, its menu entry, icon and `--files` in it
+  (appimagetool is fetched once, into ~/.cache/retro-appimage)
+
+**Which computers it starts on** is the compiler's doing. One of a new system makes programs for that system's glibc, and Ubuntu
+26.04's (GitHub's ubuntu-latest) for processors since 2013 (x86-64-v3): on an older one they stop as they start, and nobody sees it where they were
+built. `retrokit linux` reads the program (`retroui/elfneeds`) and says so -- in GitHub Actions as a warning on the run's page --: a
+glibc newer than 2.35, any x86-64 level. Given `APP.nim` it builds it itself (0.99.62), for glibc 2.31 (`RETRO_GLIBC`) and every x86-64, or
+`--arch:aarch64`, with zig's clang: `pip install ziglang`. By hand: `nim c --cc:clang --clang.exe:tools/zigcc.sh --clang.linkerexe:tools/zigcc.sh app.nim`.
+The .deb names the glibc it needs, so an older system refuses it.
 
 The packages put the program at /usr/bin/notes, its menu entry and its
 icon where the desktop finds them. An app can also install itself for the
@@ -1914,6 +1924,9 @@ starts.
 | `RETRO_ACCENT=e89b3c` | (0.99.44) the Web look made from that one color (`useWebAccent`; `setAccentAtStart`); (0.99.46) the Lumen look's accent (`useLumenAccent`) |
 | `RETRO_DESIGN=DESIGN.md` | (0.99.44) the Web look in a DESIGN.md's colors and corners -- awesome-design-md's (`useDesignMd`) |
 | `RETRO_FOLD=book:600` | (0.99.44) a foldable's fold across the window: `book:X`, `tabletop:Y`, `flat:X`; `:20` after it a hinge's width (`foldState`, `simulateFold`; `setFoldAtStart`) |
+| `RETRO_SOUND_STREAM=alsa`, `RETRO_ALSA_DEVICE=null` | (0.99.62) `openMicrophone` and `openSpeaker` through ALSA, not PulseAudio, and which of its devices: for tests, or a machine whose usual one is another |
+| `RETRO_GLIBC=2.35`, `RETRO_ZIG=/opt/zig/zig`, `RETRO_ZIG_TARGET` | (0.99.62) what `retrokit linux APP.nim` and `tools/zigcc.sh` build for, and with which zig (2.31, the one on the PATH or Python's, when nothing is said) |
+| `RETRO_APPIMAGE_DIR` | where appimagetool and its runtime are kept (`retrokit linux --appimage`; ~/.cache/retro-appimage) |
 | `RETRO_KEYBOARD=300` | (0.99.61) an on-screen keyboard tried on any screen, that many logical pixels high, up while a text box has the focus: the page, the sheets, `keyboardUp` go by it (`simulateKeyboard`; `setKeyboardAtStart`) |
 | `RETRO_FONT_LOOKUP=1` | (0.99.44) the desktop's font looked up as the app starts, not taken from the font cache (`setFontLookup`) |
 | `RETRO_TEXT=sharp` / `sharp-bgr` | letters drawn in the screen's color strips (`setSubpixelText`) |

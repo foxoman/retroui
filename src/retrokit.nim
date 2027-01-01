@@ -40,7 +40,8 @@
 ##   retrokit update-key              a key for updates inside apps
 ##   retrokit update-sign update.json the update file signed (retroui/update)
 ##   retrokit linux PROGRAM           Linux packages: .deb, .rpm, a .tar.gz with
-##                                    install.sh (no administrator), a PKGBUILD
+##                                    install.sh (no administrator), a PKGBUILD,
+##                                    --appimage; APP.nim: built for older systems
 ##   retrokit ipa APP.app             an iOS .ipa for TestFlight and the App Store
 ##   retrokit model FILE              a 3D model (.blend, .gltf, .obj, .stl) as .glb
 ##   retrokit designer [app.nim]      Retro Designer: the app's windows, designed
@@ -182,9 +183,10 @@ retrokit -- start, check and build Retro Nim UI apps
   retrokit mac PROGRAM [--name --id --version --icon] [--sign:ID --notarize:P]
       a macOS .app, zipped: signed ad hoc here (any system), or on a Mac with
       your Developer ID, notarized and stapled
-  retrokit linux PROGRAM [--name --id --version --icon --summary --depends]
+  retrokit linux PROGRAM|APP.nim [--appimage] [--name --id --version --icon ...]
       Linux packages, made here: .deb, .rpm, a .tar.gz with install.sh (for
-      the user alone, no administrator) and Arch's PKGBUILD
+      the user alone, no administrator), Arch's PKGBUILD and an AppImage;
+      APP.nim is built for older systems first (zig's clang, glibc 2.31)
   retrokit ipa APP.app         an iOS app (built by retroios) as an .ipa
   retrokit model FILE          a 3D model (.blend through Blender, .gltf, .obj, .stl)
       as the .glb an app carries; says its parts and clips by name
@@ -221,6 +223,9 @@ retrokit -- start, check and build Retro Nim UI apps
         drag NAME (or X,Y) X2,Y2 [--steps N] (pressed, moved, let go)
         wait MS | wait --frames N | wait NAME [--gone] [--timeout MS]
         shot FILE [--max N] (the window's picture)
+        frames N | report [FILE] | memory [FILE] (what N frames took, the reports)
+        lowmemory [low|critical] | gpulost | background [SECONDS] | size WxH
+        (what Android does to an app)
       each answered once the app has done it; exit 1 when it could not.
       `retrokit drive PORT -` takes one command a line from stdin (words or
       JSON), stopping at the first that fails

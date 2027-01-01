@@ -309,6 +309,17 @@ proc exifOrientation(s: ptr UncheckedArray[char]; t, stop: int): int =
     if e + 12 > stop: break
     if r16(e) == 0x0112: return r16(e + 8)
 
+proc exifOrientationIn*(data: openArray[char]; at, stop: int): int =
+  ## (0.99.62) The orientation (1 .. 8; 1: as it is) in the EXIF data at `data[at ..< stop]` -- of a WebP, a PNG --, with
+  ## "Exif" before it or not.
+  result = 1
+  var a = max(0, at)
+  let stop = min(stop, data.len)
+  if a + 6 <= stop and data[a] == 'E' and data[a + 1] == 'x' and data[a + 2] == 'i' and data[a + 3] == 'f': a += 6
+  if a + 8 > stop or data[a] notin {'I', 'M'} or data[a + 1] != data[a]: return
+  result = exifOrientation(cast[ptr UncheckedArray[char]](unsafeAddr data[0]), a, stop)
+  if result notin 1 .. 8: result = 1
+
 proc startsWith(d: Decoder; s: string; at: int): bool =
   ## Whether the bytes at `at` are `s`.
   if at < 0 or at + s.len > d.dataLen: return false

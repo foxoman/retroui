@@ -157,7 +157,7 @@ proc menuButton*(label: string; items: openArray[string]; w = 0; enabled = true)
     styledFace(buttonStyle, r, hit.down or open, enabled and hovered(r))
     let ink = styledInk(buttonStyle, enabled = enabled)
     drawLabel(r.x + dp(8), r.y + (r.h - lineHeight(buttonStyle.text)) div 2, label, ink, buttonStyle.text)
-    arrow(r.x + r.w - dp(11), r.y + r.h div 2, dDown, ink)
+    dropArrow(r.x + r.w - dp(12), r.y + r.h div 2, ink)      # (0.99.62: the look's: a chevron in the newer ones)
     if hit.focused: focusDots(inset(r, dp(3)))
   else:
     buttonFace(r, hit.down or (open and not lumenLook()), 1, hot = enabled and hovered(r))
@@ -636,11 +636,18 @@ proc snackbar*(): bool =
   let aw = if snack.action.len > 0: textWidth(snack.action, true) + 2 * pad else: 0
   let w = min(ui.w - dp(24), textWidth(snack.msg) + aw + 3 * pad)
   let h = FontH + 2 * pad
-  let r = rect(ui.safe.left + dp(12), ui.bottom - h - dp(10), w, h)
+  let r = rect(ui.safe.left + dp(12), ui.bottom - ui.floatInset - h - dp(10), w, h)
   ui.overlayNow = r
-  fill(rect(r.x + 3, r.y + 3, r.w, r.h), th.shadow)
-  fill(r, color(48, 48, 48))
-  box(r, th.frame)
+  # (0.99.62: round in the newer looks, its shadow soft; 3.1's square one had stayed in them)
+  let rad = float(min(dp(if lumenLook(): 8 else: 12), h div 2))
+  if glassLook():
+    elevation(r, rad, elFloat)
+    roundRect(r, rad, color(48, 48, 48))
+    if themeIsDark(ui.theme): roundFrame(r, rad, 1, color(82, 82, 84))
+  else:
+    fill(rect(r.x + 3, r.y + 3, r.w, r.h), th.shadow)
+    fill(r, color(48, 48, 48))
+    box(r, th.frame)
   text(r.x + pad, r.y + pad, ellipsize(snack.msg, r.w - aw - 2 * pad), color(255, 255, 255))
   if accessOn: accessBegin(arAlert, snack.msg, r, makeId(fnv(snack.id, static(fnv("snackbar-msg")))))
   defer:
@@ -649,7 +656,9 @@ proc snackbar*(): bool =
     let ar = rect(r.x + r.w - aw, r.y, aw, r.h)
     let aid = makeId(fnv(snack.id, static(fnv("snackbar"))))     # (one id: a second `idOf` is another)
     let hit = interact(aid, ar, focusable = false)
-    if hit.hover: fill(inset(ar, 2), color(80, 80, 80))
+    if hit.hover:
+      if glassLook(): roundRect(inset(ar, dp(4)), max(2.0, rad - float(dp(4))), color(80, 80, 80))
+      else: fill(inset(ar, 2), color(80, 80, 80))
     text(ar.x + pad, r.y + pad, snack.action, readsOn(schemeOr(th.accent, color(120, 190, 255)), color(48, 48, 48), 4.5), true)
     if accessOn: accessNode(arButton, snack.action, id = aid, r = ar)
     let key = canInput() and not ui.keyUsed and ui.key == KeyZ and CtrlPressed in ui.mods

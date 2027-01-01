@@ -97,6 +97,11 @@ for k in mediaKeys():
   else: discard
 ```
 
+A film that moves as a picture (`animation`): GIF, WebP or PNG. A long one (0.99.62):
+`let a = openAnimated(readFile("long.gif"))` and `animation(a)` decode a picture at a time, the
+memory of two and not of all; `next(a)`, `a.picture`, `a.delayMs` are for an app's own timing.
+`videoPicture(key)` is what a video shows now, as pixels: a still for a list, a page's `drawImage`.
+
 ## Camera and microphone
 
 `retroui/capture` takes the camera and the microphone through each
@@ -140,3 +145,26 @@ cameraFocus("", 0.5)                   # a point of the picture, 0..1
 
 The same calls set a webcam on Linux (zoom, exposure, its lamp), on Windows (zoom, exposure) and, in a page, what the
 browser gives (0.99.59): ask `cameraCaps`, and show only what is there.
+
+### Sound and pictures as they come (0.99.62)
+
+For a call, a tuner, an instrument, a browser: the samples and the camera's pictures themselves, as they come.
+
+```nim
+import retroui, retroui/[soundstream, capture]
+
+let mic = openMicrophone(call = true)             # 48,000 samples a second, one channel; `call`: echo taken out where the system can
+let voice = openSpeaker(call = true)
+var piece: array[960, int16]                      # 20 ms of it
+while mic.read(piece) > 0: send(piece)            # what there is now: 0 when there is none yet
+discard voice.write(cameFromThere)
+if mic.error.len > 0: label mic.error             # no microphone, or not allowed; `mic.waiting`: the user is being asked
+
+cameraStream("call", facing = cfFront, onPicture = proc (picture: Bitmap) = send(picture))
+cameraClose("call")
+```
+
+`available`, `queued` and `lost` say how much waits and what was not read in time; `level` how loud
+it is. A thread of the app's own may read or write. Linux by PulseAudio or ALSA, Windows, macOS and
+iOS, Android 8 and later; a page has the speakers, not yet the microphone. `retroapk` adds the
+permissions for an app that names these.

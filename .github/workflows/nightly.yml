@@ -379,7 +379,7 @@ jobs:
       matrix:
         include:
           - group: pictures
-            targets: png bmp jpg webp inflate tga tiff apng jxl exr hdr pfm raw dng icc svg webpanim jxlanim
+            targets: png bmp jpg webp inflate tga tiff apng jxl exr hdr pfm raw dng icc svg webpanim jxlanim fax ico animated cliphtml
           - group: pages
             targets: md html pdf gltf mvt lzma feed chapters transcript board audiotags mime dns bib uistrings quran opml css
           - group: type-and-brushes

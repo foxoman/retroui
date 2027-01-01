@@ -103,6 +103,20 @@ It wakes the app only when the next frame is due. `paused` holds the
 frame shown. Returns where it is.
 
 ```nim
+proc animation*(a: Animated; height = 0; w = 0; paused = false; key = ""): Rect {.discardable.}
+```
+
+(0.99.62) Plays an animated picture (`openAnimated`: GIF, WebP, APNG), one picture of it in memory at a time, each read as
+it is due, as many times as the file says; its own size (or `height` with its proportions kept, or `w`).
+It wakes the app only when the next is due, and not at all out of view. `paused` holds the one shown. Returns
+where it is.
+
+```nim
+var sticker = openAnimated(readFile("sticker.webp"))       # once
+animation sticker, height = dp(120)
+```
+
+```nim
 proc loadGif*(data: string): seq[GifFrame]
 ```
 
@@ -111,6 +125,7 @@ transparent where nothing was drawn yet), with its delay in
 milliseconds (very short delays become 100 ms, as browsers do). A
 still GIF gives one frame. Raises `ValueError` when `data` is not a
 GIF or no frame could be read; a frame damaged later on ends the list.
+All of them are in memory then: a long one is played by `retroui/animated`, one at a time.
 
 ```nim
 proc playSound*(s: Sound; volume = 1.0; loop = false): SoundId
@@ -374,6 +389,29 @@ proc cameraExposure*(key = ""; ev: float)
 ```
 
 Brighter (more than 0) or darker, in EV (`cameraCaps`' range).
+
+```nim
+proc cameraStream*(key = ""; camera = ""; facing = cfAny; onPicture: proc (picture: Bitmap) = nil): string {.discardable.}
+```
+
+(0.99.62) The camera on by itself, drawn or not, its pictures handed to `onPicture` as they come -- to be sent in a call,
+looked at for a code, shown in a place of the app's own --, until `cameraClose(key)`. "" or why there is none
+(on a phone: that the user is being asked; `cameraStreamError` says how it stands). Called again with the same
+`key`: only the `onPicture` is changed. The picture is the kit's own, good until the next: copy what you keep.
+They come in the app's thread, between its frames; `cameraFrame(key)` has the latest, and `cameraView(key)` shows
+it. With the app in the background no phone gives its camera.
+
+```nim
+proc cameraStreamError*(key = ""): string
+```
+
+(0.99.62) Why no pictures come from `cameraStream(key)` now ("" when they do, or are about to).
+
+```nim
+proc cameraPictures*(key = ""): int
+```
+
+(0.99.62) How many pictures have come from `cameraStream(key)`: another one since you looked when it has grown.
 
 ```nim
 proc recordSound*(path: string): bool

@@ -45,6 +45,14 @@ type
     fSys6, fSys6Bold, fSys6Italic, fSys6BoldItalic,       ## drawn from least lately gives its place
     fSys7, fSys7Bold, fSys7Italic, fSys7BoldItalic,
     fSys8, fSys8Bold, fSys8Italic, fSys8BoldItalic,
+    fApp1, fApp1Bold, fApp1Italic, fApp1BoldItalic,       ## (0.99.62) fonts of the app's own for a part
+    fApp2, fApp2Bold, fApp2Italic, fApp2BoldItalic,       ## of its text (`gfx.appFont`): a page's, a
+    fApp3, fApp3Bold, fApp3Italic, fApp3BoldItalic,       ## document's -- eight families kept at a time
+    fApp4, fApp4Bold, fApp4Italic, fApp4BoldItalic,
+    fApp5, fApp5Bold, fApp5Italic, fApp5BoldItalic,
+    fApp6, fApp6Bold, fApp6Italic, fApp6BoldItalic,
+    fApp7, fApp7Bold, fApp7Italic, fApp7BoldItalic,
+    fApp8, fApp8Bold, fApp8Italic, fApp8BoldItalic,
     fIcons                                                ## the icons (Nerd Fonts symbols)
     fEmoji                                                ## (0.99.50) no font: the system's pictures of
                                                           ## emoji, by their number (`emojiOf`)
@@ -192,6 +200,14 @@ var
 
 const SysFaces = {fSys1 .. fSys8BoldItalic}
   ## (0.99.40) the system's fonts letters were found in: eight families of four
+
+const
+  AppFonts* = 8
+    ## (0.99.62) How many families of the app's own are kept at a time (`gfx.appFont`).
+  AppFaces = {fApp1 .. fApp8BoldItalic}
+
+proc appFace*(n: int): FaceId {.inline.} = FaceId(ord(fApp1) + 4 * (clamp(n, 1, AppFonts) - 1))
+  ## (0.99.62) The regular face of the app's font in place `n`, 1 .. `AppFonts`.
 
 type SystemFontHit* = tuple[regular: string; index: int; bold: string; boldIndex: int; variable: bool]
   ## (0.99.40) A font of the system's that has a letter (`systemFontFor`): its file, the face in
@@ -538,7 +554,7 @@ proc faceMake(id: FaceId): Face =
           # (a style read when first drawn: one that cannot be, the regular -- 0.99.22)
           try: parseFace(fontFiles[id])
           except CatchableError: face(fUser)
-        elif id in SysFaces and isBold(id):
+        elif id in SysFaces + AppFaces and regularOf(id) != id:
           # (a system font's bold: one that cannot be read, its regular -- made bold)
           try: parseFace(fontFiles[id], givenIndex[id])
           except CatchableError: face(regularOf(id))
@@ -629,6 +645,9 @@ proc pageFontsNow*() =
     forgetFaces(ids)
     if facesChanged != nil: facesChanged()
 
+proc setFamily(reg: FaceId; regular, bold, italic, boldItalic: FontBytes): Face
+  ## (a family's four faces given: what `setUserFont` and `setAppFace` are)
+
 proc setUserFont*(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes = nil;
                   boldItalic: FontBytes = nil) =
   ## The font of files as the faces `fUser` .. `fUserBoldItalic` (`bold`, `italic`, `boldItalic`:
@@ -637,6 +656,9 @@ proc setUserFont*(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes =
   ## `FontError` when one is not a TrueType font we read. (0.99.22) The regular is read now; the
   ## other styles are looked at (`fontReadable`) and read when they are first drawn -- a PostScript
   ## font's made TrueType then, not at the start: one that cannot be read is drawn as the regular.
+  discard setFamily(fUser, regular, bold, italic, boldItalic)
+
+proc setFamily(reg: FaceId; regular, bold, italic, boldItalic: FontBytes): Face =
   let f = parseFace(regular)
   # (0.99.48: a font of another script's letters alone, with no A: what it lacks comes from the others)
   if f == nil or f.unitsPerEm <= 0 or (f.glyphOf(ord('A')) == 0 and f.glyphOf(ord(' ')) == 0):
@@ -646,13 +668,36 @@ proc setUserFont*(regular: FontBytes; bold: FontBytes = nil; italic: FontBytes =
     if styles[i].size > 0:
       if not fontReadable(styles[i]): raise newException(FontError, what & " is not a font we read")
     else: styles[i] = nil
-  given[fUser] = regular
-  given[fUserBold] = styles[0]
-  given[fUserItalic] = styles[1]
-  given[fUserBoldItalic] = styles[2]
-  for id in fUser .. fUserBoldItalic: userVar[id] = @[]
-  forgetFaces([fUser, fUserBold, fUserItalic, fUserBoldItalic])
-  checked[fUser] = f
+  let ids = [reg, styled(reg, true, false), styled(reg, false, true), styled(reg, true, true)]
+  given[ids[0]] = regular
+  for i in 0 .. 2: given[ids[i + 1]] = styles[i]
+  for id in ids: userVar[id] = @[]
+  forgetFaces(ids)
+  checked[reg] = f
+  f
+
+proc setAppFace*(n: int; regular: FontBytes; bold: FontBytes = nil; italic: FontBytes = nil;
+                 boldItalic: FontBytes = nil) =
+  ## (0.99.62) The font in place `n` of the app's own (1 .. `AppFonts`; `gfx.appFont` chooses the place and keeps them by
+  ## name). A style not given is made from the regular -- a bold from its weights when it is a variable font. Raises
+  ## `FontError` when one is not a font we read.
+  let reg = appFace(n)
+  let f = setFamily(reg, regular, bold, italic, boldItalic)
+  if bold == nil:
+    for a in f.axes:
+      if a.tag == "wght" and a.maxV > 400 and a.minV <= 400:
+        userVar[reg] = @[("wght", 400.0)]
+        userVar[styled(reg, true, false)] = @[("wght", min(700.0, float(a.maxV)))]
+        checked[reg] = nil
+
+proc dropAppFace*(n: int) =
+  ## (0.99.62) Place `n`'s font let go of.
+  let reg = appFace(n)
+  let ids = [reg, styled(reg, true, false), styled(reg, false, true), styled(reg, true, true)]
+  for id in ids:
+    given[id] = nil
+    userVar[id] = @[]
+  forgetFaces(ids)
 
 proc setUserFont*(regular: sink string; bold: sink string = ""; italic: sink string = "";
                   boldItalic: sink string = "") =
@@ -669,6 +714,7 @@ proc userFontBytes*(): int64 =
   ## of megabytes chosen in Appearance is the user's choice, not memory the app grew by (a
   ## soak's count takes it off, `memwatch`; 0.95).
   for id in fUser .. fUserBoldItalic: result += int64(given[id].size)
+  for id in fApp1 .. fApp8BoldItalic: result += int64(given[id].size)
 
 proc systemFontBytes*(): int64 =
   ## (0.99.50) The memory the system's fonts take that were opened for letters no other font has (Chinese, an
