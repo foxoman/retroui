@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+**The menus in the desktop's global menu** (`retroui/globalmenu`, Linux and the BSDs): where a panel shows the menus of the window in front -- KDE's, Xfce's and
+MATE's appmenu, a Wayland panel through a registrar --, the menu bar goes there, as a Qt or GTK 3 app's does: served as `com.canonical.dbusmenu` and handed to
+`com.canonical.AppMenu.Registrar`, with its submenus, lines, check marks, grayed items and shortcuts. Choosing one is as a click on it in the window. Where no
+registrar runs, nothing changes; when the panel quits, the bar comes back to the window. `globalMenuBar = false` keeps it there. The kit's own D-Bus: nothing to link.
+
 ## 0.99.62
 
 What a browser of its own asked of the kit, three things a screen reader was not told, pictures of more kinds, and every look gone over by eye.

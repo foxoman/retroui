@@ -95,7 +95,7 @@ Each module's own page, with every name in it, is in
 | `system`, `notify`, `notifyat`, `sharesheet` | notifications, sharing -- the kit's own sheet where the system has none --, the place, speech, the device |
 | `allow`, `personal` | what the user allows; their contacts, calendar, photos |
 | `device`, `hardware` | links, one copy, unlocking, motion, purchases; the torch, brightness, volume, sensors (`iio`: Linux's, from the kernel) |
-| `tray`, `shell`, `macmenu` • | the tray's icon; file types, recent files, the Dock; a Mac's menu bar |
+| `tray`, `shell`, `macmenu`, `globalmenu` • | the tray's icon; file types, recent files, the Dock; a Mac's menu bar; the desktop's global menu (Linux, the BSDs) |
 | `service`, `bgcheck` | work that goes on with the app away; a check now and then, the app closed |
 | `ime` | an app that is a keyboard (Android) |
 | `mediasession` | media keys, the lock screen, what other apps play |
