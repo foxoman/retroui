@@ -2217,6 +2217,34 @@ proc videoEncodeAvailable*(): bool {.gcsafe.} =
       if mfAvailable(): return true
     false
 
+var sizesKnown: seq[tuple[w, h, aw, ah: int]]      # (`videoSizeFor`'s answers: an encoder is made to try one)
+
+proc videoSizeFor*(w, h: int; fps = 30.0): tuple[w, h: int] =
+  ## (0.99.63, from Daftar) The largest size of the shape `w` x `h`, no larger than it, whose video can be written here: what
+  ## to give `beginVideo`. A phone's encoder has limits of its own -- 900 x 1800 was refused by one that takes 1920 x 1080 --, and
+  ## it is asked, then tried. (0, 0): no video can be written here.
+  ##
+  ## .. code-block:: nim
+  ##   let (w, h) = videoSizeFor(900, 1800)
+  ##   let v = beginVideo("page.mp4", w, h, fps = 30)
+  if w < 2 or h < 2: return (0, 0)
+  for k in sizesKnown:
+    if k.w == w and k.h == h: return (k.aw, k.ah)
+  proc within(mostW, mostH: int): tuple[w, h: int] =
+    # (either way up)
+    let (a, b) = if w >= h: (mostW, mostH) else: (mostH, mostW)
+    let s = min(1.0, min(a / w, b / h))
+    (max(2, int(w.float * s) div 2 * 2), max(2, int(h.float * s) div 2 * 2))
+  var size = (w: 0, h: 0)
+  if mediaThroughSystem:
+    let r = systemCall("media.encSize", $w & "\t" & $h & "\t" & formatFloat(fps, ffDecimal, 3)).split('\t')
+    if r.len == 2: size = (try: (parseInt(r[0]), parseInt(r[1])) except ValueError: (0, 0))
+  elif not videoEncodeAvailable(): return (0, 0)
+  elif ffmpegExe().len > 0: size = within(16384, 16384)
+  else: size = within(4096, 2304)                     # (Media Foundation's: what its H.264 encoder says)
+  sizesKnown.add (w, h, size.w, size.h)
+  size
+
 when not (androidApp or defined(ios)):
   proc ffmpegBegin(v: VideoWriter; path: string; fps: float; bitrate: int)
 
@@ -2226,6 +2254,7 @@ proc beginVideo*(path: string; w, h: int; fps: float; bitrate = 0): VideoWriter 
   ## pictures a second, `bitrate` bits a second (0: chosen for a good
   ## picture). Always gives a writer; `error` says when it cannot be
   ## written here (then `addFrame` does nothing and `finish` is false).
+  ## A size the device's encoder takes: `videoSizeFor(w, h)` (0.99.63).
   result = VideoWriter(path: path, srcW: w, srcH: h, fps: fps,
                        width: w + (w and 1), height: h + (h and 1))
   let v = result

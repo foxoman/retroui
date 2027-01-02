@@ -281,6 +281,21 @@ proc apart(a, b: seq[uint32]; by: int): tuple[n, first, worst: int] =
       inc result.n
       if result.first < 0: result.first = i
 
+const TossMost = 8
+proc tossed(a, b: uint32; roundA, roundB: array[4, uint32]): bool =
+  ## (0.99.63) An edge that goes through a pixel's very middle gives it to one side or the other, by the last bit of a number,
+  ## and a picture of a part begins at another corner: each picture has there what lies beside it in the other one. The
+  ## graphics card's alone, a handful in a picture.
+  proc near(p, q: uint32): bool =
+    for sh in [0, 8, 16]:
+      if abs(int((p shr sh) and 255) - int((q shr sh) and 255)) > 12: return false
+    true
+  var (left, right) = (false, false)
+  for k in 0 .. 3:
+    left = left or near(a, roundB[k])
+    right = right or near(b, roundA[k])
+  left and right
+
 proc fail(what: string) =
   inc failed
   echo "FAILED: ", what
@@ -322,7 +337,7 @@ proc inPictures(where: string): bool =
     let got = frame()
     let s = max(1, pxScale)
     let (ax, bx) = (onScreenRect(area).x * s, onScreenRect(rect(0, 0, area.w, area.h)).x * s)
-    var n, worst, all = 0
+    var n, worst, all, tosses = 0
     var sums: seq[array[3, int]]          # (blocks of eight by eight: each one's colours, there and here, summed up)
     let bw = area.w * s div 8 + 1
     sums.setLen(bw * (area.h * s div 8 + 1))
@@ -336,8 +351,16 @@ proc inPictures(where: string): bool =
           d = max(d, abs(e))
           sums[y div 8 * bw + x div 8][c] += e
         inc all
+        if d > off + 4:
+          template there(dx, dy: int): uint32 = got[clamp(y + dy, 0, H - 1) * W + clamp(bx + x + dx, 0, W - 1)]
+          template here(dx, dy: int): uint32 = live[clamp(area.y * s + y + dy, 0, H - 1) * W + clamp(ax + x + dx, 0, W - 1)]
+          if not half and tosses < TossMost and
+             tossed(there(0, 0), here(0, 0), [there(-1, 0), there(1, 0), there(0, -1), there(0, 1)],
+                    [here(-1, 0), here(1, 0), here(0, -1), here(0, 1)]):
+            inc tosses
+            continue
+          inc n
         worst = max(worst, d)
-        if d > off + 4: inc n
     gpuLetGo(b)
     # (made small and shown large again: soft, but the same picture on the whole)
     var sum = 0
@@ -376,7 +399,13 @@ proc play(seed, stepCount: int; name: string) =
     run(1)
     let whole = shown()
     let d = apart(drawn, whole, off)
-    if d.n > 0:
+    var tosses = 0
+    if gpuMode == gmGpu and d.n in 1 .. TossMost:
+      for i in W ..< drawn.len - W:
+        if drawn[i] != whole[i] and
+           tossed(drawn[i], whole[i], [drawn[i - 1], drawn[i + 1], drawn[i - W], drawn[i + W]],
+                  [whole[i - 1], whole[i + 1], whole[i - W], whole[i + W]]): inc tosses
+    if d.n > tosses:
       dump("part", drawn)
       dump("whole", whole)
       fail where & ": drawn in part differs from drawn whole, " & $d.n & " pixels, the first at " & $(d.first mod W) & "," &

@@ -257,7 +257,9 @@ public class RetroDevice {
                 if (b.length() > 0) b.append('\n');
                 b.append(line);
               }
-              if (b.length() > 0) synchronized (drops) { drops.add(b.toString()); }
+              if (b.length() == 0) return;
+              synchronized (drops) { drops.add(b.toString()); }
+              RetroActivity.posted();          // (0.99.63, from Daftar: an app at rest had it with the next touch)
             }}).start();
             return true;
           default:

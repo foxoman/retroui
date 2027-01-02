@@ -84,6 +84,7 @@ public final class ExoGlue {
     // (0.3: what nothing showing waits for -- connected, the tracks read, the first picture)
     volatile boolean connected;
     boolean tracksKnown, hasVideo, shown, timedOut;
+    int pausedBy;                        // (0.8: 0 nobody, 1 the user or the app, 2 the audio focus, 3 headphones pulled out)
     long opened;
     String posted = "";
     Runnable reattach;
@@ -127,8 +128,18 @@ public final class ExoGlue {
     return s.tracksKnown ? "key" : "header";
   }
 
+  /** (0.8) Who paused it: 0 nobody -- it plays, it waits for more, it ended --, 1 the user or the app, 2 another
+   *  app's sound (the audio focus gone; or for a moment, and it goes on by itself), 3 its sound had nowhere to go
+   *  (headphones pulled out). */
+  private static int pausedBy(Slot s, ExoPlayer p) {
+    if (!p.getPlayWhenReady()) return s.ended ? 0 : s.pausedBy;
+    int why = p.getPlaybackSuppressionReason();
+    return why == Player.PLAYBACK_SUPPRESSION_REASON_NONE ? 0
+         : why == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS ? 2 : 3;
+  }
+
   /** (where it is: position, duration, playing, Player.STATE_*, buffering, live, ended, what it
-   *  waits for, for how long -- ms, 1 or 0; read by "state", and posted when it changes, so the
+   *  waits for, for how long, who paused it -- ms, 1 or 0; read by "state", and posted when it changes, so the
    *  app's frame asks nothing) */
   private static void keep(Slot s) {
     ExoPlayer p = s.player;
@@ -139,7 +150,8 @@ public final class ExoGlue {
     long waited = w.length() > 0 ? SystemClock.uptimeMillis() - s.opened : 0;
     String st = Math.max(0, p.getCurrentPosition()) + "\t" + (d == C.TIME_UNSET || s.live ? 0 : Math.max(0, d)) +
                 "\t" + (p.isPlaying() ? "1" : "0") + "\t" + p.getPlaybackState() + "\t" + (s.buffering ? "1" : "0") +
-                "\t" + (s.live ? "1" : "0") + "\t" + (s.ended ? "1" : "0") + "\t" + w + "\t" + (waited / 250 * 250);
+                "\t" + (s.live ? "1" : "0") + "\t" + (s.ended ? "1" : "0") + "\t" + w + "\t" + (waited / 250 * 250) +
+                "\t" + pausedBy(s, p);
     synchronized (states) { states.put(s.key, st); }
     if (!st.equals(s.posted)) {
       s.posted = st;
@@ -487,8 +499,15 @@ public final class ExoGlue {
         if (away) hold(a);
       }
       @Override public void onPlayWhenReadyChanged(boolean want, int why) {
-        if (s.player == p && away) hold(a);
+        if (s.player != p) return;
+        s.pausedBy = want || why == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM ? 0
+                   : why == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                     why == Player.PLAY_WHEN_READY_CHANGE_REASON_SUPPRESSED_TOO_LONG ? 2
+                   : why == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY ? 3 : 1;
+        keep(s);
+        if (away) hold(a);
       }
+      @Override public void onPlaybackSuppressionReasonChanged(int why) { if (s.player == p) keep(s); }
       @Override public void onIsPlayingChanged(boolean playing) {
         if (s.player != p) return;
         keep(s);
@@ -593,7 +612,7 @@ public final class ExoGlue {
   /** open (see start), play, pause, seek ms, speed x, volume 0..1, choose group track, textoff,
    *  shape 0/1/2, cuestyle px ink plate (0.4), record path (0.4), stoprecord (0.4), close -- each
    *  with the player's key first; state key: "position\tduration\t
-   *  playing\tstate\tbuffering\tlive\tended\twaits-for\twaited" (ms; Player.STATE_*; 1/0; see
+   *  playing\tstate\tbuffering\tlive\tended\twaits-for\twaited\tpaused-by" (ms; Player.STATE_*; 1/0; see
    *  keep), also posted as "state" when it changes. */
   public static String call(final Activity a, final String what, final String[] args) {
     final String key = args.length > 0 ? args[0] : "";

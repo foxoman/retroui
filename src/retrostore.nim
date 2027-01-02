@@ -12,7 +12,7 @@
 ##   retrokit update-key           a key for updates inside apps (retroui/update)
 ##   retrokit update-sign FILE     update.json signed with it (FILE.sig)
 
-import std/[os, osproc, strutils, algorithm]
+import std/[os, osproc, strutils, algorithm, hashes]
 import std/json
 from retroui/appicon import iconPng
 import retroui/[sign, msix, macapp, applewhy, rsa, http, view3d, gltf, update, sha2, linuxpkg, opentypes, elfneeds, appimage]
@@ -228,6 +228,10 @@ proc run(cmd: openArray[string]; what: string) =
 
 const ZigCc = staticRead("retroui/zigcc.sh")
 
+proc buildCache(tool, source: string): string =
+  ## (where `source` is built: a folder of the user's cache, its own)
+  getCacheDir(tool) / (source.splitFile.name & "-" & toHex(hash(source.absolutePath), 8).toLowerAscii)
+
 proc builtForOlder(source, program, arch: string; o: seq[(string, string)]) =
   ## (0.99.62: the app built by zig's clang for glibc 2.31 and any x86-64 or ARM64: what this computer's own compiler makes
   ## runs on systems as new as it alone)
@@ -291,7 +295,8 @@ processor or a glibc newer than many computers have."""
   if source:
     let arch = o.opt("arch", default = if hostCPU == "arm64": "aarch64" else: "x86_64")
     if arch notin ["x86_64", "aarch64"]: die "no such machine: " & arch & " (x86_64, aarch64)"
-    program = outDir / arch / base
+    # (0.99.63, from Jamra: what Nim and clang leave behind in a cache of the app's own, not beside the packages)
+    program = buildCache("retro-linux", files[0]) / arch / base
     builtForOlder(files[0], program, arch, o)
   let needs = elfNeeds(readFile(program))
   if not needs.ok: die program & " is not a Linux program (ELF)"
@@ -315,7 +320,7 @@ processor or a glibc newer than many computers have."""
       # (an AppImage has an icon: the kit's own window)
       a.icon = outDir / a.id & "-icon.png"
       writeFile(a.icon, iconPng(256))
-    try: echo "made: ", makeAppImage(a, outDir / (a.name.replace(" ", "") & "-" & needs.arch & ".AppImage"))
+    try: echo "made: ", makeAppImage(a, outDir / (a.name.replace(" ", "") & "-" & a.version & "-" & needs.arch & ".AppImage"))
     except ValueError, OSError, IOError: die getCurrentExceptionMsg()
     if icon.len == 0: removeFile(a.icon)
   let hard = hardToRun(needs)
@@ -368,7 +373,7 @@ proc macCmd*(args: seq[string]): int =
     when not defined(macosx):
       die "a macOS program is built on a Mac (Xcode's SDK); build it there, or give the program"
     else:
-      let work = outDir / "work"
+      let work = buildCache("retro-mac", program)
       createDir(work)
       var built: seq[string]
       let cpus = if o.has("universal"): @["arm64", "amd64"] else: @[hostCPU]

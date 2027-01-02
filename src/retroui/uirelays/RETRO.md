@@ -220,6 +220,12 @@ is in `docs/uirelays-pr.md`.
   right (`Event.modKey`, `ModKey`, every driver; `modOfSym` in `keysyms.nim` for X11, Wayland, GTK and the console); the clipboard's HTML
   (`getHtml`, `putHtml`; `drivers/cliphtml.nim` makes and reads Windows' header: X11, Wayland, Windows, macOS, iOS, Android); `setWindowSize`
   (X11, Windows, macOS); the system's own bold and italic in the text the system draws (Android, iOS, FreeType, a page).
+- **0.99.63**: the refresh rate of the screen the window is on (`WindowRelays.refreshRate`: X11 by RandR, Wayland, Windows, macOS; 0 where it is not
+  known or there is no window yet); a touch pad's pinch and turn as two fingers (`padPinch`, `PadPinch`: macOS, Wayland's pointer gestures, X11's XInput
+  2.4; a page's two fingers and Safari's gestures too); the clipboard's HTML in a page; Android: the window a Surface draws in
+  (`uirelays_surface_window`); a window the processor has drawn on asked for anew (`WindowRelays.freshWindow`), as Android gives it to no graphics
+  API any more; OpenGL is not started with no window there, and a surface the window refused at first is asked for again;
+  `exits.nim`: `letGoOfCaught` takes apart the exceptions Nim kept, after each frame, each job and at the end.
 - Driver fixes: WinAPI (Alt shortcuts, mouse capture, signed coordinates,
   surrogate pairs, the client size, the size Windows suggests at a change
   of density, CR LF in the clipboard, 64-bit ticks), X11 (the scale

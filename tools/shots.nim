@@ -5802,6 +5802,15 @@ proc partsOf(s: Shot; look: UiLook; dark, rtl: bool; steps: int; words: var seq[
         run(2)
         discard present(ui.devW, ui.devH, true)    # (a frame that asks for another at once is laid out and not shown)
         byCpu = seen()
+        # (0.99.63: pixels only the card had, a file's preview, are read again by another thread: waited for)
+        for _ in 1 .. 20:
+          backgroundQuiet(500)
+          os.sleep 20
+          run(2)
+          discard present(ui.devW, ui.devH, true)
+          let later = seen()
+          if later == byCpu: break
+          byCpu = later
         setGpuMode(gmGpu)
         ticks -= 32
         invalidate()

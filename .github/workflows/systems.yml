@@ -83,7 +83,7 @@ env:
     test_headless test_perspectivegrid test_pathbrush test_v09959 test_finescroll
     test_touchrows test_busybox test_busyshows test_mapfile
     test_cmdhash test_scenes test_v09960 test_v09961 test_anyapi
-    test_mended test_v09962 test_cliphtml test_soundstream test_morekinds test_elfneeds test_looks62
+    test_mended test_v09962 test_cliphtml test_soundstream test_morekinds test_elfneeds test_looks62 test_livevideo test_v09963
   # the live check: frames drawn by the CPU at 100 %, the browser engine
   # needed
   RETRO_GPU: cpu
@@ -566,6 +566,16 @@ jobs:
           # (0.99.40: a launcher's calls -- Kaff's list -- with --home)
           build/retroapk tests/android/launchercheck.nim --abi:x86_64 --debuggable --home \
             --id:org.retro.launchercheck --name:Launchercheck --nim:--path:src -o:build/launchercheck.apk
+          # (0.99.63: a closed app woken by its alarm; a file picked in the system's picker; live video decoded by the system)
+          build/retroapk tests/android/wakecheck.nim --abi:x86_64 --debuggable \
+            --id:org.retro.wakecheck --name:Wakecheck --nim:--path:src -o:build/wakecheck.apk
+          # (... the GPU lost in front and in the background, and its window made anew)
+          build/retroapk tests/android/gpucheck.nim --abi:x86_64 --debuggable \
+            --id:org.retro.gpucheck --name:Gpucheck --nim:--path:src -o:build/gpucheck.apk
+          build/retroapk tests/android/pickcheck.nim --abi:x86_64 --debuggable \
+            --id:org.retro.pickcheck --name:Pickcheck --nim:--path:src -o:build/pickcheck.apk
+          build/retroapk tests/android/livecheck.nim --abi:x86_64 --debuggable \
+            --id:org.retro.livecheck --name:Livecheck --nim:--path:src -o:build/livecheck.apk
           # (0.99.48: the tiny APKs, the processor's drawing and the GPU's too)
           build/retroapk examples/hello.nim --tiny --abi:x86_64 \
             --id:org.retro.hellotiny --name:Hellotiny --nim:--path:src -o:build/hellotiny.apk

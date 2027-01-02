@@ -96,6 +96,12 @@ type
       ## Waits for the display's next refresh -- what moves is then drawn in step with the
       ## screen, not a timer that drifts against it (Windows: DwmFlush). False, or nil: it cannot
       ## here.
+    refreshRate*: proc (): int {.nimcall.}
+      ## (0.99.63) The refresh rate of the screen the window is on, in Hz (60, 144...), as the system says it: what moves
+      ## is drawn that often. 0 or nil: not known. Asked while something moves: the driver keeps its answer.
+    freshWindow*: proc (): bool {.nimcall.}
+      ## (0.99.63) The processor has drawn on the window, and the system gives it to nobody else any more (Android): a new one
+      ## asked for, which comes with a resize. True while it is awaited; false, or nil: this one is free, or there is no other.
     shownId*: proc (): int64 {.nimcall.}
       ## (0.99.29) The last frame put on the screen, numbered as the system will tell when its
       ## light left the screen (Wayland's wp_presentation); 0 or nil: it does not tell here.

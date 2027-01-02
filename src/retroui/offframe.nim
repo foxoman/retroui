@@ -19,6 +19,7 @@ import std/[monotimes, times]
 import threadstart
 from std/os import sleep
 import frameprof
+from uirelays/exits import letGoOfCaught
 
 type OffWork* = proc () {.closure, gcsafe.}
   ## A piece of work for `offFrame`.
@@ -58,6 +59,7 @@ when compileOption("threads"):
         try: w()
         except CatchableError: discard        # (one that raised: the next ones still run)
         if name.len > 0: profEnd(name, t0)
+      letGoOfCaught()
       {.cast(gcsafe).}:
         acquire(lock)
         sh.ran.add move(w)

@@ -40,7 +40,7 @@ const notApps = ["RETRO_SMOKE", "RETRO_SMOKE_OUT", "RETRO_SMOKE_SEED", "RETRO_SM
                  "RETRO_HOT_DIR", "RETRO_POLKIT_ACTIONS", "RETRO_VULKAN_UPRIGHT", "RETRO_VULKAN_TURN",
                  "RETRO_EDITOR", "RETRO_TEXT_WRITE", "RETRO_CHECK",   # (0.99.34: the programmer's editor, a test's)
                  "RETRO_IME",   # (0.99.50: a keyboard tried on the computer that makes it)
-                 "RETRO_SOUND_STREAM", "RETRO_ALSA_DEVICE", "RETRO_APPIMAGE_DIR"]   # (0.99.62: a machine's, a test's; the packer's)
+                 "RETRO_SOUND_STREAM", "RETRO_SCREEN_HZ", "RETRO_ALSA_DEVICE", "RETRO_APPIMAGE_DIR"]   # (0.99.62: a machine's, a test's; the packer's)
 var named: HashSet[string]
 for s in retroSwitches: named.incl s.name
 var missing: seq[string]

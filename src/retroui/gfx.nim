@@ -7554,6 +7554,13 @@ proc lentGone(): bool =
   ## Windows makes its buffer anew then).
   fbSurface and (surfaceRelays.lockSurface == nil or surfaceRelays.lockSurface(fbW, fbH) != fbMem)
 
+var
+  cpuTakesWindow* = androidApp
+    ## (0.99.63, from Qaws) A window the processor has drawn on is given to no graphics API any more (Android): after a loss of
+    ## the GPU one frame by the processor was enough, and the app was drawn by it, slowly, from then on. While the GPU is
+    ## started again nothing is drawn, the last picture stays; one that is the processor's is made anew (`freshWindow`).
+proc gpuComing*(): bool
+
 proc overlayNow*(r: Rect; body: proc ()) =
   ## What `body` draws, put at once over what is on the screen (in `r`,
   ## logical pixels) and shown -- in the middle of a frame, which is kept
@@ -7591,6 +7598,7 @@ proc overlayNow*(r: Rect; body: proc ()) =
     if gpuOn:
       gpuOverlay(dr)
       shownHash = 0
+    elif cpuTakesWindow and gpuComing(): discard       # (0.99.63: the window kept free for the GPU)
     elif dr.w > 0 and dr.h > 0:
       bandClip = dr
       for c in layers[0]: discard rasterAt(c)
@@ -7794,10 +7802,26 @@ var
   gpuStartNext* = false
     ## (0.99.27) The first frame was shown by the processor and the GPU starts with the next: the
     ## app's loop draws that one at once (`core`).
+  gpuStartIn* = 1
+    ## (0.99.63) ... in so many milliseconds.
+  backTries = 0                        # (starts left after a loss, before the processor takes the window)
+  freshTries = 0                       # (new windows asked for since the GPU last drew)
+  freshAwaited = false
 
 proc gpuComing*(): bool =
   ## (0.99.62) No GPU draws the frames yet, and one is about to: the processor shows an app's first, and those after a loss.
   not gpuOn and gpuWanted != gmCpu and (gpuStartDue or gpuStartNext or gpuRetryIn > 0)
+
+proc startAgainIn(ms: int) =
+  ## (the GPU tried with the next frame, which the app's loop draws in `ms`)
+  gpuTried = false
+  gpuStartDue = true
+  gpuStartNext = true
+  gpuStartIn = ms
+
+proc windowAway(): bool =
+  ## (0.99.63) There is no window now: the app is in the background, its picture on the way to another.
+  cpuTakesWindow and windowRelays.nativeWindow != nil and windowRelays.nativeWindow().a == nil
 
 proc cpuFirstNow(): bool =
   ## (0.99.27) The first frame of an app drawn by the GPU shown by the processor while the GPU
@@ -7840,6 +7864,16 @@ proc present*(devW, devH: int; force: bool): bool =
     if gpuRetryIn == 0: gpuTried = false
   if not drawingExtra and not gpuTried and gpuWanted != gmCpu and
      (gpuRelays.startGpu != nil or gpuRendererRelays != nil):
+    if windowAway():
+      # (0.99.63: nothing to start it on -- OpenGL's start ended the app here --; the window that comes has its frame drawn whole)
+      gpuStartDue = true
+      return false
+    if cpuTakesWindow and freshTries < 3 and windowRelays.freshWindow != nil and windowRelays.freshWindow():
+      if not freshAwaited: inc freshTries
+      freshAwaited = true
+      startAgainIn(50)
+      return false
+    freshAwaited = false
     if cpuFirstNow():
       # (0.99.27: the first frame shown by the processor -- on Xvfb 49 ms after the start where
       # OpenGL's came at 77, 66 where Vulkan's came at 97 --, the GPU started for the next, asked
@@ -7847,10 +7881,17 @@ proc present*(devW, devH: int; force: bool): bool =
       gpuStartNext = true
       gpuStartDue = true
     elif (gpuStartDue = false; startGpu()):
+      backTries = 0
+      freshTries = 0
       fb = @[]
       fbMem = nil
       fbSurface = false
       force = true
+    elif backTries > 0:
+      # (0.99.63: just lost -- its window may be on the way from one surface to another --: tried again, the processor kept off it)
+      dec backTries
+      startAgainIn(80)
+      return false
   if gpuOn and not drawingExtra:
     if not be.ready():
       return false                  # (no surface now: in the background -- the backend's, 0.99.5)
@@ -7872,6 +7913,11 @@ proc present*(devW, devH: int; force: bool): bool =
     force = true
     if gpuLosses < 3:
       inc gpuLosses
+      if cpuTakesWindow:
+        # (0.99.63: no frame by the processor: it would have the window for good)
+        backTries = 12
+        startAgainIn(1)
+        return false
       gpuRetryIn = 8
     else: gpuWhyNot = "its context was lost three times in a row"
   # the window's own pixels when the driver lends them (nothing copied on

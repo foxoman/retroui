@@ -265,4 +265,37 @@ block:
   check ui.focus == 0, "both closed: as before them"
   ui.touch = wasTouch
 
+# ---- (0.99.63, Ramsa TV) the box a dialog is opened for, on an app's first frames: its dialog is there, is not, is there ----
+block:
+  let wasTouch = ui.touch
+  ui.touch = true
+  ui.focus = 0
+  var open = false
+  var name = ""
+  var there = true
+  template firstFrames() =
+    label "Films"
+    if there:
+      dialog open, "Your code", 300: edit name
+  frames 2: firstFrames()
+  open = true
+  focusFirstText(inDialog = true)
+  frames 2: firstFrames()
+  there = false
+  frames 1: firstFrames()
+  there = true
+  frames 4: firstFrames()
+  check ui.focus != 0 and not ui.textFocusWanted, "a dialog left out of one frame: its box has the keys again"
+  typed "42"
+  frames 2: firstFrames()
+  check name == "42", "... and is typed into"
+  there = false
+  frames 3: firstFrames()
+  there = true
+  frames 4: firstFrames()
+  check ui.focus == 0 and not ui.textFocusWanted, "... but not once somebody typed"
+  open = false
+  frames 4: firstFrames()
+  ui.touch = wasTouch
+
 echo "test_v09962: ", passed, " ok"

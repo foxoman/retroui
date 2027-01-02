@@ -2,7 +2,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[os, monotimes, times, exitprocs, strutils]
+import std/[os, monotimes, times, exitprocs, strutils, locks]
 import retroui, retroui/[threadstart, htmlview, webnative, downloads]
 from retroui/uirelays/services import dataDir, ownDataDir
 import harness
@@ -41,26 +41,44 @@ when defined(linux) and not defined(android) and sizeof(int) == 8:      # (32 bi
     for c in l:
       if c == ' ': break
       result = result * 10 + ord(c) - ord('0')
+  # (0.99.63: the C library keeps the stacks of threads that ended, and a new one has such a stack with no room asked for:
+  # they are all taken first, and it is tried again when one ended meanwhile)
+  var gate: Lock
+  initLock(gate)
+  proc held() {.thread.} =
+    {.cast(gcsafe).}: withLock gate: discard
+  var holders: array[40, Thread[void]]
+  acquire(gate)
   block:
     var was, tight: RLimit
     discard getrlimit(limitAs, was)
     tight = was
-    # (room for the program's own small needs, none for a thread's stack of megabytes)
-    tight.rlim_cur = pagesNow() * 4096 + 1500 * 1024
-    doAssert setrlimit(limitAs, tight) == 0
     var t, u: Thread[void]
     var once, again, waited = 0.0
     var a, b, c = true
-    once = ms(proc () = a = startThread(t, nothing, wait = false))
-    again = ms(proc () = b = startThread(t, nothing, wait = false))
-    waited = ms(proc () = c = startThread(u, nothing))
-    discard setrlimit(limitAs, was)
+    for attempt in 0 .. 3:
+      for h in 0 ..< 10: createThread(holders[attempt * 10 + h], held)
+      # (room for the program's own small needs, none for a thread's stack of megabytes)
+      tight.rlim_cur = pagesNow() * 4096 + 1500 * 1024
+      doAssert setrlimit(limitAs, tight) == 0
+      once = ms(proc () = a = startThread(t, nothing, wait = false))
+      again = ms(proc () = b = startThread(t, nothing, wait = false))
+      waited = ms(proc () = c = startThread(u, nothing))
+      discard setrlimit(limitAs, was)
+      if not (a or b or c) or attempt == 3:
+        break
+      if a or b: joinThread(t)
+      if c: joinThread(u)
+      sleep(1050)
     check not a and not b and not c, "no room for a thread: refused"
     check once < 5 and again < 5, "asked for once: answered in " & $int(max(once, again) * 1000) & " us"
     check waited >= 48, "... waited for where nothing draws: " & $int(waited) & " ms"
     sleep(1050)
     check startThread(t, nothing, wait = false), "... and there again once there is room"
     joinThread(t)
+  release(gate)
+  for h in holders.mitems:
+    if h.running: joinThread(h)
 
 # ---- a web view (from Rate Monitor): scrolled away, and settings made before it is first shown ----------------
 when not defined(retroNoHtml):

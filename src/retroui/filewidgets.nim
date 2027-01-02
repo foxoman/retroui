@@ -34,6 +34,8 @@ import gfx, core, widgets, business, extras, nerdicons, pixelicons, platform, fi
 import uirelays/services
 import textfold, digest
 when not defined(wasm): import systemfiles   # (a web page has the browser's chooser)
+else:
+  proc canAskStorage(): bool = false
 
 template th: untyped = ui.theme
 
@@ -3125,8 +3127,13 @@ proc askStorage*(app, why: string; then: proc () = nil): bool =
   ## True when the user's files can be used now (always, but on Android
   ## without "All files access"). Else opens `storageDialog`, which asks
   ## for it and explains `why`; `then` runs when the user goes on without
-  ## it (to work in the app's own folder).
+  ## it (to work in the app's own folder). (0.99.63) An APK that does not name the permission has nothing to ask:
+  ## false, and `then` at once.
   if platformName() != "android" or storageAccess(): return true
+  if not canAskStorage():
+    # (0.99.63: an APK that may not ask for it: nothing to allow -- on without it, in the app's own folder)
+    if then != nil: then()
+    return false
   storageAsk = (true, app, why, then)
   false
 
@@ -3243,7 +3250,7 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
       popupMenu("pickerplaces"):
         for (name, dir) in places():
           if menuItem(name.replace("&", "&&")): m.open(dir)
-        if platformName() == "android" and not storageAccess():
+        if platformName() == "android" and not storageAccess() and canAskStorage():
           menuSeparator()
           if menuItem("Allow Access to Your Files..."): requestStorageAccess()
       if picker.crumbsOf != m.dir:
@@ -3268,9 +3275,11 @@ proc filePicker*(open: var bool; path: var string; mode = fmOpen;
       picker.access = has
       if not has:
         row:
-          label("Your folders -- Pictures, Download, Documents -- need Android's permission.",
-                color = secondaryText())
-          if button("&Allow..."): requestStorageAccess()
+          if canAskStorage():
+            label("Your folders -- Pictures, Download, Documents -- need Android's permission.",
+                  color = secondaryText())
+            if button("&Allow..."): requestStorageAccess()
+          else: label("Only the app's own folder: it may not ask for the others.", color = secondaryText())
     let compactPv = showPreview and isCompact()
     let listH = if isCompact(): max(dp(160), ui.h - dp(250) - (if compactPv: dp(120) else: 0))
                 else: dp(330)

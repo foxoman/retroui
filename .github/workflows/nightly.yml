@@ -301,7 +301,7 @@ jobs:
         run: sh tools/apt.sh xvfb
       - name: The system fails
         run: |
-          apps=$(ls examples/*.nim | sed 's|.*/||; s|\.nim$||' | grep -v '^book$' | awk -v d="$(date +%j)" 'NR % 5 == d % 5')
+          apps=$(ls examples/*.nim | sed 's|.*/||; s|\.nim$||' | grep -vE '^(book|magazine)$' | awk -v d="$(date +%j)" 'NR % 5 == d % 5')
           echo "tonight: $apps"
           bad=0
           for app in $apps; do

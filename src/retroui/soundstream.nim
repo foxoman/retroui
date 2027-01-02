@@ -9,7 +9,7 @@
 ## Windows       waveIn                              waveOut
 ## macOS, iOS    AudioQueue                          AudioQueue
 ## Android app   AAudio (Android 8 on)               AAudio
-## Web page      not yet (`error` says so)           the page's Web Audio, by the kit's mixer
+## Web page      the browser's (0.99.63), in frames  the page's Web Audio, by the kit's mixer
 ## ============  ==================================  ==================================
 ##
 ## Nothing is linked: each system's library is loaded the first time. The system asks the user for the microphone once; until
@@ -31,7 +31,10 @@
 import std/[math, monotimes, exitprocs]
 import uirelays/target
 import threadstart, allow
-when defined(wasm): import mediaaudio
+when defined(wasm):
+  import std/strutils
+  import mediaaudio
+  import uirelays/services
 elif compileOption("threads"):
   import std/[typedthreads, dynlib]
   from std/os import sleep, getEnv
@@ -116,9 +119,35 @@ when defined(wasm):
           dst[f * 2] = int16(clamp(int(dst[f * 2]) + int(one[0]), -32768, 32767))
           dst[f * 2 + 1] = int16(clamp(int(dst[f * 2 + 1]) + int(one[if s.channels > 1: 1 else: 0]), -32768, 32767))
 
+  # (0.99.63) the microphone: the page's script keeps what came, `pullMic` takes it as the stream is read -- on the
+  # page's own thread, in frames
+  var micPiece: array[2 * 4096, int16]
+
+  proc pullMic(s: SoundStream) =
+    let id = cast[int](s.sh.dev)
+    if id == 0: return
+    for _ in 0 .. 15:
+      let said = systemCall("mic.take", $id & " " & $cast[int](addr micPiece[0]) & " " & $(micPiece.len div s.channels)).split(' ', 2)
+      if said.len < 3: return
+      let n = try: parseInt(said[0]) except ValueError: 0
+      s.sh.lost += (try: parseInt(said[1]) except ValueError: 0)
+      s.waiting = said[2] == "waiting"
+      if said[2] == "gone": s.sh.dead = true
+      elif said[2] == "denied": s.error = "The app may not listen: the browser was told no."
+      elif said[2].startsWith("error"): s.error = said[2][6 .. ^1]
+      if n <= 0: return
+      ringPut(s.sh, cast[ptr UncheckedArray[int16]](addr micPiece[0]), n)
+      if n < micPiece.len div s.channels: return
+
   proc openDevice(s: SoundStream) =
     if s.mic:
-      s.error = "A page does not read the microphone this way yet (recordSound does)."
+      let id = try: parseInt(systemCall("mic.open", $s.rate & " " & $s.channels & " " & $ord(s.call) & " " & $s.sh.cap))
+               except ValueError: 0
+      if id == 0: s.error = NotHere
+      else:
+        s.sh.dev = cast[pointer](id)
+        s.device = "webaudio"
+        s.waiting = true
       return
     for k in 0 .. webOut.high:
       if webOut[k] == nil:
@@ -130,6 +159,10 @@ when defined(wasm):
     s.error = NotHere
 
   proc closeDevice(s: SoundStream) =
+    if s.mic and s.sh.dev != nil:
+      discard systemCall("mic.close", $cast[int](s.sh.dev))
+      s.sh.dev = nil
+      return
     for k in 0 .. webOut.high:
       if webOut[k] == s.sh: webOut[k] = nil
 
@@ -706,6 +739,10 @@ proc close*(s: SoundStream) =
 
 proc again(s: SoundStream) =
   ## (asked and answered meanwhile, or the device went -- headphones pulled out --: opened again, twice a second at most)
+  when defined(wasm):
+    if s.mic and s.opened:
+      pullMic(s)
+      if s.waiting: return
   if s.opened and not s.sh.dead.on or s.error.len > 0 and not s.waiting and not s.sh.dead.on: return
   if now() - s.askedAt < 500: return
   if s.waiting:
@@ -724,11 +761,13 @@ proc ready*(s: SoundStream): bool =
   ## Sound is coming or going.
   if s == nil or s.sh == nil: return false
   again(s)
-  s.opened and s.error.len == 0
+  s.opened and not s.waiting and s.error.len == 0
 
 proc available*(s: SoundStream): int =
   ## Microphone: the frames that can be read now. Speakers: the frames `write` would take now.
   if s == nil or s.sh == nil: return 0
+  when defined(wasm):
+    if s.mic: again(s)
   if s.mic: clamp(s.sh.w.rd - s.sh.r, 0, s.sh.cap)
   else: s.sh.cap - max(0, s.sh.w - s.sh.r.rd)
 

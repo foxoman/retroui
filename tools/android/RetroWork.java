@@ -8,8 +8,10 @@ import android.app.Service;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
 
 /** (0.99.62, from Ramsa TV) Work that goes on with the app away (retroui/workservice): downloads, a stream recorded. A
  *  foreground service of the data sync kind while there is any, its notification the work's own -- what, how
@@ -48,6 +50,36 @@ public class RetroWork extends Service {
     return b.build();
   }
 
+  // (0.99.63, from Ramsa TV: with the screen off the processor sleeps, and the Wi-Fi with it, service or none -- a
+  // download stopped, a recording had a hole. Both kept awake from its start to its end)
+  static PowerManager.WakeLock awake;
+  static WifiManager.WifiLock wifi;
+
+  static synchronized void stayAwake(Context c, boolean on) {
+    try {
+      if (on && awake == null) {
+        awake = ((PowerManager) c.getApplicationContext().getSystemService(Context.POWER_SERVICE))
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, c.getPackageName() + ":work");
+        awake.setReferenceCounted(false);
+      }
+      if (awake != null) { if (on) { if (!awake.isHeld()) awake.acquire(); } else if (awake.isHeld()) awake.release(); }
+    } catch (Throwable t) { }
+    try {
+      if (on && wifi == null) {
+        // (FULL_HIGH_PERF: the network at its speed with the screen off; Android 14 on makes it its own newer kind)
+        wifi = ((WifiManager) c.getApplicationContext().getSystemService(Context.WIFI_SERVICE))
+            .createWifiLock(3, c.getPackageName() + ":work");
+        wifi.setReferenceCounted(false);
+      }
+      if (wifi != null) { if (on) { if (!wifi.isHeld()) wifi.acquire(); } else if (wifi.isHeld()) wifi.release(); }
+    } catch (Throwable t) { }
+  }
+
+  /** The processor and the Wi-Fi kept awake for the work (the tests'). */
+  public static synchronized boolean awakeNow(Context c) {
+    return awake != null && awake.isHeld() && wifi != null && wifi.isHeld();
+  }
+
   boolean toForeground() {
     try {
       if (Build.VERSION.SDK_INT >= 29) {
@@ -55,6 +87,7 @@ public class RetroWork extends Service {
             .invoke(this, Id, build(this), 1);        // FOREGROUND_SERVICE_TYPE_DATA_SYNC
       } else startForeground(Id, build(this));
       foreground = true;
+      if (on) stayAwake(this, true);
       return true;
     } catch (Throwable t) { return false; }
   }
@@ -62,6 +95,7 @@ public class RetroWork extends Service {
   void end() {
     on = false;
     foreground = false;
+    stayAwake(this, false);
     try { stopForeground(true); } catch (Throwable t) { }
     stopSelf();
   }
@@ -76,7 +110,7 @@ public class RetroWork extends Service {
   /** (Android 15: its six hours are over; not ended now, Android ends the app) */
   public void onTimeout(int startId, int type) { end(); }
 
-  @Override public void onDestroy() { foreground = false; super.onDestroy(); }
+  @Override public void onDestroy() { foreground = false; stayAwake(this, false); super.onDestroy(); }
   @Override public IBinder onBind(Intent i) { return null; }
 
   /** What goes on now: started, or its words brought up to date. False where there is no such service, or
@@ -106,6 +140,7 @@ public class RetroWork extends Service {
   public static boolean stop(Context c) {
     if (!on) return true;
     on = false;
+    stayAwake(c, false);
     // (not in the foreground yet: it ends itself once it is)
     if (foreground) c.getApplicationContext().stopService(new Intent(c.getApplicationContext(), RetroWork.class));
     return true;

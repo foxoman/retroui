@@ -36,7 +36,7 @@ from typeset import nil           # (0.99.36: a font's first use, the kit's time
 from parallel import deviceHot
 export busy
 
-const RetroVersion* = "0.99.62"
+const RetroVersion* = "0.99.63"
   ## The toolkit's version (shown in About boxes' Credits).
 const
   RetroDeveloper* = "Sultan Al Isaiee"
@@ -177,6 +177,9 @@ type
     filledRow: bool                ## rows: a cell took the rest of the line (0.99.38: what comes
                                    ## after it is told of, in a debug build)
     title: string
+
+const TurnSlack* = 0.12
+  ## (0.99.63) Two fingers turned by less than this (radians: seven degrees) only pinch: `ui.turn` stays 0.
 
 const
   Classic* = Theme(
@@ -929,6 +932,8 @@ type Ctx* = object
                                  ## text box with the focus shows it at its caret)
   composeCaret*: int             ## ... and the caret in it (bytes)
   now*: int                      ## the time of this frame, in milliseconds
+  nowFine*: float                ## (0.99.63) ... with parts of one, and even from frame to frame: for what moves a few pixels
+                                 ## in each (at 144 Hz a frame is 6.94 ms, 6 or 7 by `now`)
   dt*: float                     ## seconds since the last frame (0 on the first; at most 0.25, so
                                  ## a pause doesn't make what moves jump): an animation of the app's
                                  ## own goes `speed * ui.dt` a frame (0.87)
@@ -976,6 +981,11 @@ type Ctx* = object
   focusWanted: bool
   textFocusWanted*: bool         ## the next text box takes the focus (`focusFirstText`)
   textFocusInDialog*: bool       ## ... the next one in a dialog
+  textFocusId*: Id               ## (0.99.63) ... the box that took it, while it may still lose it to the app's own first frames
+  textFocusAt: int               # (... when it was asked for)
+  turnAngle, turnSum: float      # (two fingers: the line between them as last seen, how far it turned in all)
+  turnFrom: float                # (... the slack taken off it, once it turned on purpose: 0 not yet)
+  textFocusAgain: bool           # (... asked for once more by the kit)
   wakeAt*: int                   ## when to run a frame without input (see `wakeIn`)
   redrawNow*: bool               ## run another frame right away: read and set it as `ui.redraw`
   redrawCount, lastPresent: int
@@ -996,6 +1006,9 @@ type Ctx* = object
                                  ## (1: not at all; 2: twice as far) -- zoom by it, round
   pinchX*, pinchY*: int          ## ... their middle
   panDX*, panDY*: float          ## ... how far their middle moved (logical pixels)
+  turn*: float                   ## (0.99.63) ... how far they have turned since they came down, in radians, clockwise: 0 until
+                                 ## they turned on purpose (`TurnSlack` taken off, so nothing jumps), for a picture or a map
+                                 ## turned with two fingers -- its angle when the pinch began, and this added to it
   pinchFrom*: Point              ## (0.99.62) ... where their middle was as they came down (`pinchIn`)
   gesturing*: bool               ## two fingers are down (a pinch or a two-finger drag)
   fingers*: array[2, tuple[x, y: float]]   ## (0.99.62) ... and where each is, the one that came down first before the
@@ -1791,8 +1804,8 @@ proc panIn*(r: Rect): bool =
 
 proc pinchIn*(r: Rect): bool =
   ## (0.99.62) Two fingers pinch or drag what is in `r`: they came down in it with nothing over it there. A control that
-  ## zooms goes by `ui.pinch`, `ui.panDX` and `ui.panDY` then, about `ui.pinchX`, `ui.pinchY`.
-  (ui.gesturing or ui.pinch != 1 or ui.panDX != 0 or ui.panDY != 0) and freeAt(r, ui.pinchFrom)
+  ## zooms goes by `ui.pinch`, `ui.panDX` and `ui.panDY` then, about `ui.pinchX`, `ui.pinchY`; one that turns, by `ui.turn`.
+  (ui.gesturing or ui.pinch != 1 or ui.panDX != 0 or ui.panDY != 0 or ui.turn != 0) and freeAt(r, ui.pinchFrom)
 
 proc hover*(r: Rect): bool = canInput() and mouseIn(r)
   ## The mouse is over `r` and its layer takes input (see `mouseIn`).
@@ -2584,9 +2597,16 @@ var wakesAsked: int
   ## (0.99.44: every `wakeIn` counted, the soonest or not -- a `memo` whose code asked for a frame
   ## is not kept, though something before it in the frame asked for one as soon)
 
+var quickTurn: int
+  ## (0.99.63) What moves asks for its next frame in 16 ms (`wakeIn(16)`), 60 a second. A phone's system gives such a
+  ## frame the screen's next refresh, whatever its rate; a computer's went by the clock, and a list flung on a screen of
+  ## 144 Hz moved 60 times a second. This is the screen's own turn then, in whole ms (6 at 144 Hz, 8 at 120, 4 at 240);
+  ## 0 where the system paces the frames, on a screen of 75 Hz and less, and while a frame's work takes longer than that.
+
 proc wakeInFrom*(ms: int; file: string; line: int): bool {.discardable.} =
   ## `wakeIn`, told where it was called (for the inspector); true when it is the soonest asked.
   inc wakesAsked
+  let ms = if quickTurn > 0 and ms in 15 .. 17: quickTurn else: ms
   let t = ui.now + max(max(1, ms), wakeFloorMs)
   if ui.wakeAt == 0 or t <= ui.wakeAt:
     result = true
@@ -2597,7 +2617,9 @@ proc wakeInFrom*(ms: int; file: string; line: int): bool {.discardable.} =
       wakeRect = Rect()
 
 template wakeIn*(ms: int) =
-  ## Run another frame after `ms` milliseconds even without input.
+  ## Run another frame after `ms` milliseconds even without input. 16: what moves, its next step -- with the screen's next
+  ## refresh, 60, 120 or 144 times a second as the screen goes (Android, iOS, a web page; 0.99.63 computers too): go by
+  ## `ui.now`, not by how many frames there were.
   const at = instantiationInfo(-1)
   wakeInFrom(ms, at.filename, at.line)
 
@@ -3239,6 +3261,7 @@ type
     pos, fromPos, target: float   ## pixels
     t0, lastT: int                ## when the glide began; the fling's last step
     vel: float                    ## a fling's speed, pixels per millisecond
+    lastF: float                  ## (0.99.63: `lastT` on the frames' even clock, `ui.nowFine`; 0 none yet)
     dur: int                      ## a glide's length (0: GlideMs; a snap's: `ScrollFeel.snapMs`)
     shown: int                    ## the position handed out last
     samples: array[8, tuple[t: int; d: float]]   ## a finger's last moves
@@ -3809,7 +3832,7 @@ proc scrollTick*(id: Id; v: var int; hi: int): bool {.discardable.} =
   case a.mode
   of smGlide:
     a.target = clamp(a.target, 0, top)
-    let t = float(ui.now - a.t0) / float(if a.dur > 0: a.dur else: GlideMs)
+    let t = (ui.nowFine - float(a.t0)) / float(if a.dur > 0: a.dur else: GlideMs)
     if t >= 1:
       a.pos = a.target
       done = true
@@ -3817,8 +3840,9 @@ proc scrollTick*(id: Id; v: var int; hi: int): bool {.discardable.} =
       let p = 1 - pow(1 - max(0.0, t), 3)
       a.pos = a.fromPos + (a.target - a.fromPos) * p
   of smFling:
-    let dt = float(max(0, ui.now - a.lastT))
+    let dt = max(0.0, ui.nowFine - (if a.lastF > 0: a.lastF else: float(a.lastT)))
     a.lastT = ui.now
+    a.lastF = ui.nowFine
     let decay = exp(-dt / scrollFeel.flingTau)
     a.pos += a.vel * scrollFeel.flingTau * (1 - decay)
     a.vel *= decay
@@ -3892,6 +3916,9 @@ proc focusFirstText*(inDialog = false) =
   ## boxes come after the window's own (a palette's) in the next frame.
   ui.textFocusWanted = true
   ui.textFocusInDialog = inDialog
+  ui.textFocusId = 0
+  ui.textFocusAt = getTicks()
+  ui.textFocusAgain = false
   ui.redraw = true
 
 proc heldFor*(): int =
@@ -4047,6 +4074,10 @@ proc noteMenuBar*(first: Id) =
 var
   accessOn*: bool
     ## The frame builds the tree: a screen reader listens, or $RETRO_ACCESS=1.
+  accessWordToo* = androidApp or defined(ios)
+    ## (0.99.63) A text box tells a screen reader of the word the keyboard still holds, underlined at the caret, with its text, as
+    ## the phones' own boxes do: a phone's keyboard keeps each word until it is done, and nothing typed was heard before the
+    ## space. Elsewhere an input method says its own.
   accessTree*: seq[AccessNode]
     ## This frame's tree so far (node 0 the window). See `accessNode`.
   accessFocusAt: int = -1          # the focused node's index
@@ -7321,6 +7352,22 @@ proc underTake(e: Event): bool =
     return true
   false
 
+proc keepFirstText() =
+  ## (0.99.63, from Ramsa TV: `focusFirstText`'s box, its first two seconds. An app's first frames come and go -- its
+  ## dialog left out of one while a page loads, drawn by another branch once the window's size is known --, and the
+  ## focus went with the frame that had no box. Asked for again then, until somebody presses or types something)
+  if getTicks() - ui.textFocusAt > 2000 or ui.pressed or ui.key != KeyNone or ui.typed.len > 0:
+    ui.textFocusId = 0
+    if ui.textFocusAgain: ui.textFocusWanted = false
+    return
+  if ui.focus != 0 or ui.textFocusWanted: return
+  # (a dialog over the box's: it has the focus again when that one closes)
+  for b in ui.focusBefore:
+    if b.focus == ui.textFocusId: return
+  ui.textFocusWanted = true
+  ui.textFocusAgain = true
+  ui.redraw = true
+
 proc passViews(dialogsMoved: bool) =
   ## (0.99.52, as a frame ends: the places of the system's views under the picture, less the app's controls on
   ## them, told to the system's side when they changed -- none while a menu or a dialog is over them. The same
@@ -7473,7 +7520,23 @@ proc applyEvent(e: Event): bool =
     ui.panDY += e.dy.float / zoom.float
     ui.pinchX = mirroredX(e.x div zoom)
     ui.pinchY = e.y div zoom
-    if e.phase == gsBegin or not ui.gesturing: ui.pinchFrom = point(ui.pinchX, ui.pinchY)
+    # (the turn as it is seen on the screen: an interface mirrored right to left mirrors its places, not its pictures)
+    let across = float(e.fingers[2] - e.fingers[0])
+    let down = float(e.fingers[3] - e.fingers[1])
+    let angle = if abs(across) + abs(down) < 1: ui.turnAngle else: arctan2(down, across)
+    if e.phase == gsBegin or not ui.gesturing:
+      ui.pinchFrom = point(ui.pinchX, ui.pinchY)
+      ui.turn = 0
+      ui.turnSum = 0
+      ui.turnFrom = 0
+    else:
+      var step = angle - ui.turnAngle
+      if step > PI: step -= 2 * PI
+      elif step < -PI: step += 2 * PI
+      ui.turnSum += step
+      if ui.turnFrom == 0 and abs(ui.turnSum) > TurnSlack: ui.turnFrom = (if ui.turnSum > 0: TurnSlack else: -TurnSlack)
+      if ui.turnFrom != 0: ui.turn = ui.turnSum - ui.turnFrom
+    ui.turnAngle = angle
     ui.gesturing = e.phase != gsEnd
     for i in 0 .. 1:
       let (fx, fy) = (e.fingers[2 * i].float / zoom.float, e.fingers[2 * i + 1].float / zoom.float)
@@ -7892,6 +7955,12 @@ proc takeEvent(e: Event): bool =
     # (another window's: kept for its frame, which runs in this one)
     routeToWindow(e)
     return false
+  if ui.composing.len > 0 and keyboardSees and e.kind == KeyDownEvent and
+     (e.key in {KeyF1 .. KeyEnter, KeyEsc .. KeyEnd} or e.mods * {CtrlPressed, GuiPressed, AltPressed} != {}):
+    # (0.99.63: a key pressed while the phone's keyboard holds a word -- a tablet's keyboard, Gboard: an arrow moved the caret
+    # with the word at it, "say hello" was "sayhello " --: the word goes into the box first, then the key does what it does)
+    ui.typed.add ui.composing
+    keyboardForget()
   if waitsForText(e):
     deferred.insert(e, 0)           # (the next frame's)
     return true
@@ -8869,7 +8938,7 @@ var appSpan: MonoTime                ## (the frame's span of the app's own code:
 var
   judder: array[128, float32]        # (0.99.37: the last moves' distance off the screen's pace, px)
   judderN = 0
-  judderWas: tuple[area: Rect; offset, at: int]
+  judderWas: tuple[area: Rect; offset: int; at: float]
 
 proc judderStats*(): tuple[n: int; median, p95, most: float] =
   ## (0.99.37) While a page moves -- a scroll, a fling --, how far each frame's move of its biggest
@@ -8890,11 +8959,11 @@ proc noteJudder() =
   when defined(retroTiny): return
   let (area, offset) = biggestScroll()
   if area.w > 0 and area == judderWas.area and offset != judderWas.offset:
-    let dt = ui.now - judderWas.at
+    let dt = ui.nowFine - judderWas.at
     let hz = if screenRefreshHz() > 0: screenRefreshHz() else: 60   # (not known yet: most screens')
     if dt > 0 and dt < 200:
-      let v = float(abs(offset - judderWas.offset) * max(1, pxScale)) / float(dt)
-      let err = v * abs(float(dt) - 1000 / float(hz))
+      let v = float(abs(offset - judderWas.offset) * max(1, pxScale)) / dt
+      let err = v * abs(dt - 1000 / float(hz))
       judder[judderN mod judder.len] = float32(err)
       inc judderN
       if profOn: profCount("judder (device px)", err)
@@ -8904,7 +8973,7 @@ proc noteJudder() =
                       formatFloat(st.p95, ffDecimal, 1) & " for 95 in 100, " & formatFloat(st.most, ffDecimal, 1) &
                       " the most (each move of the scrolled page against the screen's pace: its speed times its " &
                       "frame's time off a refresh; the last " & $min(st.n, 128) & " moves)")
-  judderWas = (area, offset, ui.now)
+  judderWas = (area, offset, ui.nowFine)
 
 var
   pace: PaceWatch
@@ -9138,6 +9207,32 @@ proc screenRefreshHz*(): int =
     if d <= 0.1 and d < best:
       best = d
       result = r
+
+var
+  rateSaid = 0                     # (the screen's rate as the system says it; 0 not known)
+  rateAskedAt = low(int) div 2
+  rateForced = -1                  # ($RETRO_SCREEN_HZ: tests, a system that says it wrong)
+
+proc screenRateSaid(): int =
+  ## (asked every two seconds at most, while something moves: the window may have gone to another screen)
+  if rateForced < 0:
+    rateForced = try: parseInt(getEnv("RETRO_SCREEN_HZ", "0")) except ValueError: 0
+  if rateForced > 0: return rateForced
+  if ui.now - rateAskedAt > 2000 or ui.now < rateAskedAt:
+    rateAskedAt = ui.now
+    rateSaid = if windowRelays.refreshRate != nil: windowRelays.refreshRate() else: 0
+  rateSaid
+
+proc quickTurnNow() =
+  ## (as a frame begins: how long what moves waits for its next one, `quickTurn`)
+  when androidApp or defined(ios) or defined(wasm) or defined(emscripten): discard
+  else:
+    let hz = screenRateSaid()
+    let turn = 1000 / float(max(1, hz))
+    # (a frame that takes most of a refresh to make would have the processor at it all the time and still miss every
+    # second one: 60 a second then, evenly)
+    let room = if quickTurn > 0: 0.8 else: 0.6
+    quickTurn = if hz > 75 and wakeFloorMs == 0 and frameWork() < turn * room: max(1, int(turn)) else: 0
 
 proc frameVerdict*(): FrameVerdict =
   ## (0.99.9) How the frames shown one after another lately kept up with the screen
@@ -9523,6 +9618,7 @@ proc frameReset() =
     ui.mods.excl ShiftPressed
     wheelShift = false
   ui.pinch = 1
+  if not ui.gesturing: ui.turn = 0
   ui.panDX = 0
   ui.panDY = 0
   ui.wheelUsed = false
@@ -9646,6 +9742,37 @@ proc motionNow(): int =
       if v > 0 and hz > 0 and v <= result and result - v <= 1500 div hz and v >= ui.now:
         result = v
 
+var fine: tuple[base, last, gap: float]   # (getTicks' clock less the system's; the frame before; how far apart they come)
+
+proc fineClock() =
+  ## (0.99.63) `ui.nowFine`: this frame's time in milliseconds and parts of one, evened out. At 144 Hz a refresh is
+  ## 6.94 ms: by whole ones a page flung at 3 pixels a ms moved 18, then 21; and a computer's frame begins a little after
+  ## the refresh, now more, now less. Android: the refresh's own time. Elsewhere the clock, its frames taken to be as far
+  ## apart as they have been lately -- a frame that is late by half of that or more is where the clock says.
+  when androidApp:
+    if motionOnBeat:
+      let v = uirelaysVsyncLastNs()
+      if int(v div 1_000_000) == ui.now:
+        ui.nowFine = float(v) / 1e6
+        return
+    ui.nowFine = max(ui.nowFine, float(ui.now))
+  else:
+    let here = float(getMonoTime().ticks) / 1e6
+    if abs(here + fine.base - float(ui.now)) > 1.5:
+      # (the first frame; or a clock that is not the system's: a test's goes as it says)
+      fine = (float(ui.now) - here, 0.0, 0.0)
+      ui.nowFine = float(ui.now)
+      return
+    var t = here + fine.base
+    let gap = t - fine.last
+    if fine.gap > 0 and abs(gap - fine.gap) < fine.gap * 0.5:
+      let off = gap - fine.gap
+      t = fine.last + fine.gap + off * 0.2
+      fine.gap += off * 0.05
+    else: fine.gap = if gap > 1 and gap < 60: gap else: 0
+    fine.last = t
+    ui.nowFine = max(t, ui.nowFine)
+
 var frameGround: Color      # (0.99.43: the window color the frame began with -- its ground)
 var themeSettle: int        # (0.99.43: frames still drawn whole after a scheme changed)
 
@@ -9702,6 +9829,8 @@ proc frameSetup(main: bool) =
     setUpSpan = profBegin("frame: set up")   # (after the frame's start: a span is inside its frame)
     gpuEarlyTick()                           # (0.99.26: the early GPU thread's guard)
   ui.now = motionNow()
+  if main: fineClock()
+  if main and ui.wakeAt > 0: quickTurnNow()
   # (0.99.43: a frame asked for by now is this one: let go of, so a `wakeIn` in it is not lost
   # behind it -- the soonest asked is kept, and a passed one was let go of as the next frame began)
   if main and ui.wakeAt > 0 and ui.wakeAt <= ui.now: ui.wakeAt = 0
@@ -11305,6 +11434,7 @@ proc frameFinish(main: bool) =
       ui.focus = 0
     ui.dialogTop = ui.dialogTopNow
     ui.redraw = true
+  if ui.textFocusId != 0: keepFirstText()
   if main: passViews(dialogsMoved)
   if ui.released or not ui.mouseDown and ui.active != 0 and not ui.spaceDown:
     ui.active = 0
@@ -11446,7 +11576,8 @@ proc endFrame*() =
   if gpuStartNext:
     # (0.99.27: the first frame shown by the processor: the GPU starts with the next, at once)
     gpuStartNext = false
-    wakeIn(1)
+    wakeIn(max(1, gpuStartIn))
+    gpuStartIn = 1
   if gpuMoreToSend:
     # (0.99.7: the GPU held new pictures back for the next frame -- `gpuUploadBudget`)
     gpuMoreToSend = false

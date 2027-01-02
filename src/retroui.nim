@@ -152,9 +152,11 @@ when defined(retroHot):
 import std/[macros, os, locks]
 when androidApp: from retroui/uirelays/input import interruptWaitEvent
 from retroui/uirelays/services import systemCall, dataDir
+from retroui/uirelays/exits import letGoOfCaught
 from retroui/ttf import fontCacheDir
 
 var appLook = ""   # (the settings `app`'s `look` keeps the look in)
+var caughtBefore: ref Exception    # (the one the app was opened for, in an `except` branch: an error's window)
 
 proc keepLook*(name: string) =
   ## Stores the look the user chose (`storeAppearance`) in the settings
@@ -340,6 +342,7 @@ proc openApp*(title: string; w, h: int; theme = ui.theme; frame = wfAsBuilt;
   ##   appFrameDone()
   ## closeApp()
   ## ```
+  caughtBefore = getCurrentException()
   if id.len > 0: appIdent = id
   if version.len > 0: reportedVersion = version
   userFrameChoice = userFrame
@@ -418,9 +421,11 @@ proc appFrameDone*() =
   if appLook.len > 0 and lookChanged(): keepLook(appLook)
   followSystemColors()
   followSystemText()
+  letGoOfCaught(caughtBefore)
 
 proc closeApp*() =
   ## `app`'s end: the look kept (`look`), the window closed.
+  ## Not from inside a frame, whose window would be gone under it: `quitApp()` ends the app from a button.
   if appLook.len > 0: keepLook(appLook)
   stopApp()
 

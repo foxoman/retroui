@@ -30,6 +30,7 @@ proc cGlSwap(): cint {.importc: "cocoa_glSwap", cdecl.}
 proc cGlProc(name: cstring): pointer {.importc: "cocoa_glProc", cdecl.}
 proc cPresentSurface(x, y, w, h: cint) {.importc: "cocoa_presentSurface", cdecl.}
 proc cWaitVblank(): cint {.importc: "cocoa_waitVblank", cdecl.}
+proc cRefreshRate(): cint {.importc: "cocoa_refreshRate", cdecl.}
 
 # --- C bindings to cocoa_backend.m ---
 # All procs use {.importc.} with explicit C names to avoid Nim's
@@ -76,6 +77,7 @@ const
   neWindowHidden = 15.cint
   neWindowShown = 16.cint
   neGlobalKey = 17.cint
+  nePinch = 18.cint
 
   neModShift = 1.cint
   neModCtrl = 2.cint
@@ -311,6 +313,8 @@ proc modsOf(m: cint): set[Modifier] =
 
 proc cMarkedText(caret: ptr cint): cstring {.importc: "cocoa_markedText", cdecl.}
 
+var gPad: PadPinch
+
 proc translateNEEvent(ne: NEEvent; e: var input.Event) =
   e = input.Event(kind: NoEvent, hasMods: true)
   e.mods = modsOf(ne.mods)
@@ -386,6 +390,15 @@ proc translateNEEvent(ne: NEEvent; e: var input.Event) =
     e.y = ne.y
     e.dx = ne.wheelX
     e.dy = ne.wheelY
+  of nePinch:
+    # (0.99.63: two fingers on the touch pad)
+    let held = e.mods
+    e = gPad.padPinch((case ne.button
+                       of 0: gsBegin
+                       of 2: gsEnd
+                       else: gsChange), ne.x, ne.y, 1 + ne.wheelX.float, ne.wheelY.float)
+    e.hasMods = true
+    e.mods = held
   of neTextEdit:
     var caret: cint
     let t = cMarkedText(addr caret)
@@ -580,6 +593,7 @@ proc initCocoaDriver*() =
     setTransparent: proc (on: bool): bool = cSetClear(cint(ord(on))) != 0,
     setWindowSize: proc (w, h: int): bool {.nimcall.} = cSetWindowSize(cint(w), cint(h)) != 0,
     setAbove: proc (on: bool): bool = cSetAbove(cint(ord(on))) != 0,
+    refreshRate: proc (): int = int(cRefreshRate()),
     waitVblank: proc (): bool = cWaitVblank() != 0,        # (0.99.1: CVDisplayLink)
     nativeWindow: proc (): tuple[kind: string; a, b: pointer] =
       let v = cMainView()

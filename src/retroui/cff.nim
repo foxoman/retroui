@@ -112,7 +112,7 @@ proc readIndex2(s: string; at: int): (seq[(int, int)], int) =
   for i in 0 .. count:
     var v = 0
     for k in 0 ..< offSize: v = (v shl 8) or u8(s, at + 5 + i * offSize + k)
-    offs[i] = v
+    offs[i] = clamp(v, 0, s.len)          # (as above, 0.99.63)
   var items: seq[(int, int)]
   for i in 0 ..< count: items.add cffItem(s, base + offs[i], base + offs[i + 1])
   (items, base + offs[count])

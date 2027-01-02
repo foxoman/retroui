@@ -1,9 +1,16 @@
 # Speed, memory, the frame report, the speed log
 
-(Retro Nim UI 0.99.62 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.63 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 How fast a frame is and why, what the app holds in memory, and a log a person can send from
 their phone.
+
+## New in 0.99.63
+
+- What moves on a computer goes at its screen's rate: 144 frames a second at 144 Hz. Move by time (`ui.nowFine`, ms with parts), never by frames. A frame over six tenths of a
+  refresh goes at an even 60: keep `frameWork()` under 3.5 ms for 144 Hz.
+- `RETRO_SCREEN_HZ=144` tries it on any screen. `python3 tools/bench.py --scroll vulkan,gl,cpu` in the kit's own tree is the target held: 99 frames in 100 in half a refresh.
+- A new letter, a new picture, a shadow of a new size cost their first frame: `warmText`, `pictureAsync` for what a fling brings in; `gpuUploadBudget` spreads the pictures.
 
 ## New in 0.99.51
 

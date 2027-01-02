@@ -44,6 +44,7 @@ import threadstart
 import gfx, files, imaging, core, thumbcache, docfs, frameprof
 from uirelays/input import getTicks
 from uirelays/services import places
+from uirelays/exits import letGoOfCaught
 when compileOption("threads"):
   import std/[typedthreads, cpuinfo]
   import parallel
@@ -278,6 +279,7 @@ when compileOption("threads"):
         t = takeNext()
         release(lock)
         runTask(t)
+      letGoOfCaught()
 
   proc askWork() {.thread.} =
     runAlone()
@@ -292,6 +294,7 @@ when compileOption("threads"):
         t = takeAsk()
         release(lock)
         runTask(t)
+      letGoOfCaught()
 
 proc takeDone()
 proc backgroundQuiet*(waitMs = 2000)

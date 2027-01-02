@@ -232,6 +232,22 @@ always. `RETRO_D3D_DEBUG=1` puts Direct3D's debug words on the console. The shad
 once and made ahead into SPIR-V, GLSL, MSL, HLSL and WGSL (`tools/shaders.py`); the pipelines are
 kept on the disk for the next start.
 
+## At 144 Hz and more
+
+What moves asks for its next frame with `wakeIn(16)`, and that is the screen's next refresh (0.99.63):
+6.94 ms at 144 Hz, 4.17 at 240, whatever screen the window was dragged to. A frame that takes more than
+six tenths of a refresh to make goes at an even 60 a second instead, where it would miss every other one.
+Two things an app does for it:
+
+- **Move by time, not by frames**: `x += speed * (ui.nowFine - last)`. `ui.nowFine` is `ui.now` in parts of
+  a millisecond, evened out from frame to frame; `motion`, `sprung`, `animated` and every scroll do it by themselves.
+- **Keep the frame under half a refresh**, 3.5 ms: `frameWork()` says it, F12 and the frame report say where it went.
+
+The kit holds itself to that: `python3 tools/bench.py --scroll vulkan,gl` asks for 144 frames a second of
+nine scenes that scroll, and fails when the drawing thread takes more than half of a frame in one of a
+hundred, or more than a whole one at all. CI runs it with each push; [the tables](../benchmarks.md#scrolling-at-144-hz-09963).
+`RETRO_SCREEN_HZ=144` has the kit take the screen for one of 144 Hz, to try it on another.
+
 ## From a touch to the glass
 
 A frame is begun by the input, not by the clock, so most of the wait is the screen's own. For an

@@ -1075,6 +1075,7 @@ module retroui/core
   const TouchSlop
   const TouchTarget
   const TouchTextEm
+  const TurnSlack
   const Twilight
   const WebDark
   const WebLight
@@ -1573,7 +1574,7 @@ module retroui/core
   type CaptionAlign enum: caCenter caLeft
   type CaptionButtons enum: cbWin95 cbWin31
   type ControlSizes enum: csAuto csDesktop csTouch
-  type Ctx fields: running frameNo w h theme m captionLeft touch sizes k paused hidden safe title ownCaption captionH ownFrame frameBorder unified titleH titleL titleR pageY pageMax pageOn pageView blockers pageX pageMaxX mx my mouseDown pressed released rpressed rmouseDown pressUsed mpressed menuKey mouseMoved active31 clicks wheel wheelX wheelPx wheelPxX wheelEnd wheelUsed doubleClick doubleClickId dragsActive panX panY panFrom panUsed panOwner panAlong key mods keyUp keysHeld modKey modKeyUp modKeysHeld keyUsed typed mnemonic composing composeCaret now dt hot active focus lastId lastRect focusRect focusMoved focusByKeys focusCues takesEnter prevTakesEnter takesText keyboard keyboardEnter keyboardCaps nextKeyboard editsText textFocusWanted textFocusInDialog wakeAt redrawNow spaceDown lastFault rtl pen pressure pinch pinchX pinchY panDX panDY pinchFrom gesturing fingers tilt azimuth twist eraser penButton barY bottom floatInset floatTaken prevBottom winX winY inertDepth measuring placed inputLayer popup popupRect popupRectNow popupOwner popupHi menuOpen dialogTop dialogTopNow curDialog tip keyTip keyTipRect cursor popupRect2Now popupOpened altTapped overlay overlayNow overlayLayer overlayLayerNow overlayOwner drag
+  type Ctx fields: running frameNo w h theme m captionLeft touch sizes k paused hidden safe title ownCaption captionH ownFrame frameBorder unified titleH titleL titleR pageY pageMax pageOn pageView blockers pageX pageMaxX mx my mouseDown pressed released rpressed rmouseDown pressUsed mpressed menuKey mouseMoved active31 clicks wheel wheelX wheelPx wheelPxX wheelEnd wheelUsed doubleClick doubleClickId dragsActive panX panY panFrom panUsed panOwner panAlong key mods keyUp keysHeld modKey modKeyUp modKeysHeld keyUsed typed mnemonic composing composeCaret now nowFine dt hot active focus lastId lastRect focusRect focusMoved focusByKeys focusCues takesEnter prevTakesEnter takesText keyboard keyboardEnter keyboardCaps nextKeyboard editsText textFocusWanted textFocusInDialog textFocusId wakeAt redrawNow spaceDown lastFault rtl pen pressure pinch pinchX pinchY panDX panDY turn pinchFrom gesturing fingers tilt azimuth twist eraser penButton barY bottom floatInset floatTaken prevBottom winX winY inertDepth measuring placed inputLayer popup popupRect popupRectNow popupOwner popupHi menuOpen dialogTop dialogTopNow curDialog tip keyTip keyTipRect cursor popupRect2Now popupOpened altTapped overlay overlayNow overlayLayer overlayLayerNow overlayOwner drag
   type Decimal
   type DesktopSystem enum: dsMacos dsWindows dsLinux
   type DragInfo fields: active kind items label glyph source files moveFiles
@@ -1621,6 +1622,7 @@ module retroui/core
   var accessSends
   var accessSet
   var accessTree
+  var accessWordToo
   var agentActing
   var agentMarks
   var agentMarksLast
@@ -3148,6 +3150,7 @@ module retroui/gfx
   var cheapGlass
   var cheapGlassAuto
   var clearGround
+  var cpuTakesWindow
   var defaultUiFont
   var dotsInLook
   var dropFrameHooks
@@ -3173,6 +3176,7 @@ module retroui/gfx
   var gpuReadBacks
   var gpuRendererRelays
   var gpuScreenAges
+  var gpuStartIn
   var gpuStartNext
   var gpuStartTries
   var gpuStrips
@@ -3364,7 +3368,7 @@ module retroui/gpubackend
   type Blend enum: blOver blCopy blKeepOut blAdd
   type FxPass enum: fxBlit fxDown fxBox fxGlass fxCopy fxCut fxLens fxMaterial
   type GpuApi enum: gaGl gaVulkan gaMetal gaD3D12 gaD3D11 gaWebGpu
-  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw drawInst copyOut fx canPass readBack present trim drawCalls warm video effect asPicture
+  type GpuBackend fields: api start stop info ready generation bufferAge begin newTexture updateTexture freeTexture target clip clear draw drawInst copyOut fx canPass readBack present trim rest drawCalls warm video effect asPicture
   type GpuBackendMaker
   type GpuEffect fields: id info es100 es300 spirv msl hlsl wgsl cpu
   type GpuInfo fields: api renderer version software maxTexture shaders targets copies blendColor etc2 instances
@@ -4314,6 +4318,31 @@ module retroui/liveshapes
   type LiveShape enum: lsArrow lsDoubleArrow lsChevron lsBubble lsCloud lsBadge lsRibbon lsHeart lsGear lsPolygon lsStar lsRoundRect lsCross lsRing lsTriangle lsParallelogram lsTrapezoid lsTag lsPie lsBlob lsDiamond lsDoubleStar lsSquareStar lsSegment lsCalloutRect lsCalloutEllipse lsTear lsCrescent lsCloudShape lsCat
   type ShapeParams fields: kind v
 
+module retroui/livevideo
+  iterator livePackets(codec: LiveCodec; stream: string): Slice[int]
+  proc close(v: LiveVideo)
+  proc decoder(v: LiveVideo): string
+  proc draw(v: LiveVideo; r: Rect): bool
+  proc error(v: LiveVideo): string
+  proc feed(v: LiveVideo; packet: openArray[byte]; tag = 0'i64): bool
+  proc feed(v: LiveVideo; packet: string; tag = 0'i64): bool
+  proc height(v: LiveVideo): int
+  proc liveVideoReady(codec = lcH264): bool
+  proc liveVideoSize(codec: LiveCodec; packet: openArray[byte]): tuple[w, h: int]
+  proc liveView(v: LiveVideo; height = -1; w = 0; stretch = false): Rect
+  proc needsKey(v: LiveVideo): bool
+  proc openLiveVideo(codec = lcH264): LiveVideo
+  proc picture(v: LiveVideo): Bitmap
+  proc poll(v: LiveVideo): bool
+  proc shownTag(v: LiveVideo): int64
+  proc stats(v: LiveVideo): LiveStats
+  proc waitForKey(v: LiveVideo)
+  proc width(v: LiveVideo): int
+  type LiveCodec enum: lcH264 lcH265
+  type LiveStats fields: fed decoded dropped waiting delayMs
+  type LiveVideo fields: behind onNeedKey
+  var liveDecoders
+
 module retroui/llm
   const llmArchs
   proc chat(m: Llm; s: LlmState; system: string; user: string; maxTokens = 256; how = sampling(); onText: proc (text: string): bool {.closure.} = nil): string
@@ -4619,6 +4648,7 @@ module retroui/media
   proc videoInfo(path: string): VideoInfo
   proc videoPlayersOpen(): int
   proc videoPlaysInWindow(): bool
+  proc videoSizeFor(w: int; h: int; fps = 30.0): tuple[w, h: int]
   proc videoTracks(key: string): seq[VideoTrack]
   proc videoView(path: string; height = -1; w = 0; autoplay = false; controls = true; key = ""; audio = false; speed = 1.0; title = ""; headers: openArray[(string, string)] = []): VideoEvent
   proc videoView(path: string; height = -1; w = 0; autoplay = false; controls = true; key = ""; audio = false; speed = 1.0; title = ""; under: bool; headers: openArray[(string, string)] = []): VideoEvent
@@ -5536,11 +5566,15 @@ module retroui/notify
 module retroui/notifyat
   proc askExactAllowed()
   proc cancelNotifyAt(tag: string)
+  proc cancelWakeApp(tag: string)
   proc exactAllowed(): bool
   proc nextDay(at: int64; mask: int; after = 0'i64): int64
   proc notifyAt(at: Time; title: string; body: string; tag: string; repeatDays: set[WeekDay] = {}): bool
   proc notifyAtTags(): seq[string]
   proc notifyAtTagsKept(): tuple[known: bool, tags: seq[string]]
+  proc onAppWoken(work: AppWake)
+  proc wakeAppAt(at: Time; tag: string; repeatDays: set[WeekDay] = {}): bool
+  type AppWake
 
 module retroui/ntlm
   proc hmacMd5(key: string; data: string): string
@@ -8964,6 +8998,7 @@ module retroui/systemall
 
 module retroui/systemfiles
   proc adoptSystemFile(path: string; origin: string)
+  proc canAskStorage(): bool
   proc copyToShared(file: string; folder = sfPictures; name = ""): string
   proc flushSystemFolders()
   proc hasSystemFiles(): bool
@@ -9930,6 +9965,7 @@ module retroui/uirelays/input
   proc getClipboardText(): string
   proc getTicks(): int
   proc interruptWaitEvent()
+  proc padPinch(p: var PadPinch; phase: GesturePhase; x: int; y: int; scale = 1.0; turn = 0.0; dx = 0.0; dy = 0.0): Event
   proc pollEvent(e: var Event; flags: set[InputFlag] = {}): bool
   proc putClipboardHtml(html: string; text: string): bool
   proc putClipboardImage(png: string; w: int; h: int; px: seq[uint32]): bool
@@ -9955,6 +9991,7 @@ module retroui/uirelays/input
   type ModKey enum: modNone modShift modShiftRight modCtrl modCtrlRight modAlt modAltRight modGui modGuiRight
   type Modifier enum: ShiftPressed CtrlPressed AltPressed GuiPressed
   type MouseButton enum: LeftButton RightButton MiddleButton BackButton ForwardButton
+  type PadPinch fields: on
   type WaitSource fields: fds ready fd1
   var clipboardRelays
   var globalKeyRelays
@@ -10012,7 +10049,7 @@ module retroui/uirelays/screen
   type ScreenLayout fields: width height pitch scaleX scaleY uiScale fullScreen safeTop safeBottom safeLeft safeRight touch
   type SurfaceRelays fields: lockSurface presentSurface dropSurface
   type TextExtent fields: w h
-  type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank shownId glassNs setWindowTitle setTransparent presentAnyThread fingers keysAway passZones passPressed setAbove setWindowSize setBlurBehind nativeWindow
+  type WindowRelays fields: createWindow getWindowLayout refresh saveState restoreState setClipRect setCursor pointerHeight waitVblank refreshRate freshWindow shownId glassNs setWindowTitle setTransparent presentAnyThread fingers keysAway passZones passPressed setAbove setWindowSize setBlurBehind nativeWindow
   type WindowsRelays fields: openWindow closeWindow setTitle layout target toFront framed
   var drawRelays
   var fontRelays

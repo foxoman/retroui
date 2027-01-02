@@ -31,6 +31,7 @@
 
 import std/[hashes, os]
 import targets
+import ../../src/retroui/uirelays/exits
 
 const fuzzTarget {.strdefine.} = "png"
 var target = fuzzTarget
@@ -73,6 +74,7 @@ proc LLVMFuzzerTestOneInput(data: ptr UncheckedArray[byte]; len: csize_t): cint 
     try: writeFile("crash-defect-" & $hash(s), s)
     except IOError: discard
     abort()
+  letGoOfCaught()                    # (0.99.63: what Nim keeps of each one refused: a chain of a hundred thousand at the end)
   0
 
 when defined(fuzzStandalone):

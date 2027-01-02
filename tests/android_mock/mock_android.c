@@ -601,6 +601,7 @@ int main(void) {
   _exit(0);
 }
 #else
+ANativeWindow *ANativeWindow_fromSurface(JNIEnv *env, jobject s) { (void)env; (void)s; return NULL; }   /* (0.99.63: a live video's) */
 int main(void) {
   setUp();
   ANativeActivityCallbacks cb;

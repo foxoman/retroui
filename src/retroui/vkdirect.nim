@@ -1499,8 +1499,13 @@ proc vdTrim() {.nimcall.} =
   dropOwnImage()
   if vdBack.buf != 0: freeBuf(vdBack)      # (0.99.37: made again at the next read back)
   if vdTurnPic > 0 and vdTurnPic <= gTexes.len: dropTex(gTexes[vdTurnPic - 1])   # (0.99.25: made again when needed)
-  collect()
+  restRings()
   vkTrimBlocks()                 # (0.99.26: the blocks left empty)
+
+proc vdRest() {.nimcall.} =
+  ## (0.99.63: the light rest)
+  restRings()
+  vkTrimBlocks()
 
 proc vdVideo(buf: pointer; into: Tex; uv: array[6, float32]): bool {.nimcall.} =
   ## (0.99.12, Android: `gpuVulkanVideo` and a device with all it needs) A video decoder's buffer
@@ -1546,7 +1551,7 @@ proc vulkanBackend*(): GpuBackend {.nimcall.} =
              freeTexture: vdFreeTexture, target: vdSetTarget, clip: vdSetClip, clear: vdClear, draw: vdDraw,
              drawInst: vdDrawInst,
              copyOut: vdCopyOut, fx: vdFx, effect: vdEffect, asPicture: vdAsPicture, canPass: vdCanPass, readBack: vdReadBack, present: vdPresent,
-             trim: vdTrim, drawCalls: proc (): int {.nimcall.} = vdCalls, warm: vdWarm, video: vdVideo)
+             trim: vdTrim, rest: vdRest, drawCalls: proc (): int {.nimcall.} = vdCalls, warm: vdWarm, video: vdVideo)
 
 proc vulkanBackendOffscreen*(w, h: int) =
   ## (0.99.5, for tests and pictures made off the screen) The Vulkan backend draws into an image

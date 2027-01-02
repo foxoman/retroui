@@ -6019,6 +6019,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   if ui.textFocusWanted and enabled and canInput() and
      (not ui.textFocusInDialog or layer() >= LayerDialog):
     ui.textFocusWanted = false
+    ui.textFocusId = id
     ui.focus = id
   let focusBefore = ui.focus
   # (0.99.44, Ramsa TV's 9: its text set from outside while it has the keys -- a word tapped in
@@ -6310,6 +6311,7 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
   let composes = focusedNow and not pass and not readOnly and ui.composing.len > 0
   var plain: tuple[s: string; caret, anchor: int]
   var composed: tuple[a, b: int]
+  var composedAt = 0
   if composes:
     let a = min(st.caret, st.anchor)
     let b = max(st.caret, st.anchor)
@@ -6452,7 +6454,8 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
     noteTextCaret(rect(globalX(gc.left - st.scrollX + vxOf(s, cl, st.caret, pass, gc)),
                        (if multi: ty + ln * FontH - st.scrollY else: ty), 1, FontH))
   if composes:
-    swap(plain.s, s)
+    swap(plain.s, s)                   # (`plain.s` with the word in it from here on)
+    composedAt = st.caret
     st.caret = plain.caret
     st.anchor = plain.anchor
     shownLines(editLines, id, s, wrapW, multi)
@@ -6562,8 +6565,12 @@ proc editAt*(id: Id; s: var string; r: Rect; multi, pass, enabled: bool;
                  states = offWhen(enabled) + (if readOnly: {asReadOnly} else: {}) +
                           (if multi: {asMultiLine} else: {}) +
                           (if pass: {asProtected} else: {}))
-    let k = if pass: node("") else: node(s)
-    if not pass:
+    let withIt = composes and accessWordToo
+    let k = if pass: node("") elif withIt: node(plain.s) else: node(s)
+    if withIt:
+      let c = runeLenOf(plain.s, clamp(composedAt, 0, plain.s.len))
+      accessText(k, c, c, c)
+    elif not pass:
       let c = runeLenOf(s, clamp(st.caret, 0, s.len))
       let a = runeLenOf(s, clamp(min(st.caret, st.anchor), 0, s.len))
       let b = runeLenOf(s, clamp(max(st.caret, st.anchor), 0, s.len))

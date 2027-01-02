@@ -219,6 +219,11 @@ the screen turned, the safe area at the side (skipped where the emulator has no 
 not turn); a mouse's tap on a text box asking for the I-beam. What an emulator is not: a real
 phone's gesture bar, a camera at the side, DeX.
 
+(0.99.63) Four more there: a closed app woken by its alarm, its work held with the screen's window away and the
+processor kept awake for as long (`wakecheck.sh`); a file picked in the phone's own picker by an app that may not
+ask for the user's files (`pickcheck.sh`); the GPU lost in front and in the background, and a window the processor has
+made anew for it (`gpucheck.sh`); live video decoded by the system, H.264 and H.265 (`livecheck.sh`).
+
 ## Checks to run again
 
 ```sh
@@ -226,6 +231,10 @@ nim c -r tests/test_androidaudit.nim
 nim c -r tests/test_systemtext.nim
 nim c -r tests/test_apk.nim
 sh tests/android/auditcheck.sh          # on a running emulator or phone (adb)
+sh tests/android/wakecheck.sh           # the app closed and woken at a time
+sh tests/android/pickcheck.sh           # a file picked in the phone's own picker (an emulator)
+sh tests/android/gpucheck.sh            # the GPU lost and back
+sh tests/android/livecheck.sh           # live video from packets
 sh tests/android/foldcheck.sh           # on an emulator that folds (a Pixel Fold's)
 sh tests/android/keyscheck.sh           # a keyboard app: typed on, turned, read, on the lock screen (an emulator)
 ```

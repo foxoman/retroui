@@ -1468,8 +1468,10 @@ installed:
   in ~/.local, no administrator (so its updates can replace it);
   `sh install.sh --uninstall` takes it away
 - `PKGBUILD` -- Arch (`makepkg -si` beside the .tar.gz)
-- with `--appimage` (0.99.62) `Notes-x86_64.AppImage`: one file that runs anywhere, its menu entry, icon and `--files` in it
-  (appimagetool is fetched once, into ~/.cache/retro-appimage)
+- with `--appimage` (0.99.62) `Notes-1.2-x86_64.AppImage` (0.99.63: its version in the name, as the others'): one file that
+  runs anywhere, its menu entry, icon and `--files` in it (appimagetool is fetched once, into ~/.cache/retro-appimage)
+
+What Nim and the C compiler leave behind is kept in `~/.cache/retro-linux` for the next build, not beside the packages.
 
 **Which computers it starts on** is the compiler's doing. One of a new system makes programs for that system's glibc, and Ubuntu
 26.04's (GitHub's ubuntu-latest) for processors since 2013 (x86-64-v3): on an older one they stop as they start, and nobody sees it where they were
@@ -1917,6 +1919,7 @@ starts.
 | `RETRO_TEST=1` | a test's run (`setTestMode`, 0.99.4): the window exactly `RETRO_SIZE`, the controls exactly `RETRO_SCALE`, nothing the user kept brought back |
 | `RETRO_ZOOM=2` | whole driver pixels per design pixel (1-4; `setZoom`) |
 | `RETRO_TOUCH=1`, `RETRO_CONTROLS=touch` / `desktop` / `auto` | a finger, finger-sized controls (a phone, a tablet); the controls' sizes only: `RETRO_TOUCH=1 RETRO_CONTROLS=auto` is a laptop with a touch screen, or a tablet in Classic (`setTouchScreen`, `setControlSizes`) |
+| `RETRO_SCREEN_HZ=144` | (0.99.63) the screen taken for one of that rate: what moves comes that often on a computer (`wakeIn(16)` is one refresh) |
 | `RETRO_SCROLL=ios` / `android` / `desktop` | scrolling as that system's: a flick's slowing, a pull past an end (`scrollFeel = platformScrollFeel(...)`, 0.99.4) |
 | `RETRO_FINE_SCROLL=0` | (0.99.59) views that scroll moved by whole units of the layout, as before, not by the screen's own pixels (`setFineScroll`) |
 | `RETRO_THEME=Dark` | a built-in theme; `light` or `dark`: the look's own colors (`ui.theme`) |
@@ -2022,6 +2025,7 @@ starts.
 | `RETRO_BENCH=SCENE`, `RETRO_BENCH_OUT=FILE` | tools/bench.nim's scene (rest, list, dashboard, document, type, phone, feed, gallery, bunnymark, springs, spinner, memo; `all`: one after another, the default on Android and in a page) and where its numbers go (`python3 tools/bench.py` runs them all; `--compare REF --check` against another commit) |
 | `RETRO_BENCH_FACTS=1` | tools/bench.nim at rest prints the memory's parts to stderr -- the process's (libraries, the heap, the GPU's driver) beside the kit's (fonts, pictures, the GPU's textures and buffers): `memoryFacts`, 0.99.30 |
 | `RETRO_BENCH_HASH=1` | (0.99.57) tests/bench.nim says a hash of the pixels beside each line: two builds that draw the same say the same |
+| `RETRO_BENCH_HZ=144` | (0.99.63) tools/bench.nim asks for its frames that often, not 60 times a second; 0: each right after the last. With `RETRO_BENCH_PROFILE=1` it says what the drawing thread did in each (`python3 tools/bench.py --scroll`) |
 | `RETRO_BENCH_REST=MS` | how long tools/bench.nim's window rests before a scene (5000) |
 | `RETRO_KNOBS=1` | (0.99.37) the knobs of `retroui/knobs` in a release build too: F11 shows their panel, their values kept in the app's knobs.txt (`setKnobs`; on in a debug build) |
 | `RETRO_STRICT=1` | each frame over 8 ms, each file read or download started in a frame, said on the standard error with where it was (0.97; `strictOn`) |

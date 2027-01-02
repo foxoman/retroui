@@ -84,6 +84,8 @@ var
   watched: seq[Watched]
   folders: seq[WatchedFolder]
   picking = ""                         # (the dialog waiting for the picker)
+  pickingFor: pointer                  # (... and whose: its `open` -- two of one mode with no title are two, 0.99.63)
+  storageSaid = 0                      # (Android: 1 the APK may ask for the user's files, -1 not; 0 not looked)
   lastLook: MonoTime
   saves = 0
   note = ""
@@ -106,10 +108,23 @@ proc systemFiles*(on: bool) = wanted = on
   ## The kit's Open and Save As dialogs are the system's own picker from
   ## now on, where there is one.
 
-proc systemFilesOn*(): bool = wanted and hasSystemFiles()
-  ## The system's picker is what `fileDialog` and `filePicker` show.
+proc canAskStorage*(): bool =
+  ## (0.99.63) The app may ask for the user's files (`requestStorageAccess`, `askStorage`): always, but in an Android APK
+  ## that does not name the permission (MANAGE_EXTERNAL_STORAGE, `retroapk --storage`) -- the settings' switch is grey there.
+  when androidApp:
+    if storageSaid == 0: storageSaid = (if systemCall("storageDeclared", "") == "0": -1 else: 1)
+    storageSaid > 0
+  else: storageSaid >= 0
 
-proc systemFoldersOn*(): bool = wanted and hasSystemFolders()
+proc noStorageToAsk(): bool {.inline.} =
+  ## (the user's folders are closed to the app, and cannot be opened: the system's picker is the one way to them)
+  when defined(ios): false else: not storageAccess() and not canAskStorage()
+
+proc systemFilesOn*(): bool = hasSystemFiles() and (wanted or noStorageToAsk())
+  ## The system's picker is what `fileDialog` and `filePicker` show: after `systemFiles(true)`, and (0.99.63) by itself in
+  ## an Android APK that may not ask for the user's files (`canAskStorage`).
+
+proc systemFoldersOn*(): bool = hasSystemFolders() and (wanted or noStorageToAsk())
   ## ... and, picking a folder, the system's folder picker.
 
 proc systemFilesNote*(): string =
@@ -269,18 +284,20 @@ proc systemFileDialog*(open: var bool; path: var string; save: bool; key: string
   ## An Open or Save As through the system's picker while `open`: true
   ## once, with `path` set to a file of the app's own to read or to write
   ## (`fileDialog` and `filePicker` call it when `systemFilesOn`). `key`
-  ## tells one dialog of an app from another. (0.99.53) `patterns`: only these files offered to open, `["*.png"]` or
+  ## tells one dialog of an app from another, and so does its `open` (0.99.63). (0.99.53) `patterns`: only these files offered to open, `["*.png"]` or
   ## `["image/*"]` (`kindsAsked`).
   pumpSystemFiles()
+  let mine = pickingFor == cast[pointer](addr open) and picking == key
   if not open:
-    if picking == key: picking = ""
+    if mine: picking = ""
     return false
   if backend.askOpen == nil:
     open = false
     return false
   if not save:
-    if picking != key:
+    if not mine:
       picking = key
+      pickingFor = cast[pointer](addr open)
       let kinds = if backend.askOpenOf != nil: kindsAsked(patterns) else: @[]
       if not (if kinds.len > 0: backend.askOpenOf(kinds) else: backend.askOpen()):
         picking = ""
@@ -313,8 +330,9 @@ proc systemFileDialog*(open: var bool; path: var string; save: bool; key: string
     watch(path, "", fresh = true)
     open = false
     return true
-  if picking != key:
+  if not mine:
     picking = key
+    pickingFor = cast[pointer](addr open)
     if not backend.askSave(name, mimeOf(name)):
       picking = ""
       open = false
@@ -335,14 +353,16 @@ proc systemFolderDialog*(open: var bool; path: var string; key: string): bool =
   ## folder picked by itself when it is left alone for a moment (`pumpSystemFiles`). `fileDialog`
   ## and `filePicker` call it when `systemFoldersOn`.
   pumpSystemFiles()
+  let mine = pickingFor == cast[pointer](addr open) and picking == key
   if not open:
-    if picking == key: picking = ""
+    if mine: picking = ""
     return false
   if backend.askFolder == nil:
     open = false
     return false
-  if picking != key:
+  if not mine:
     picking = key
+    pickingFor = cast[pointer](addr open)
     if not backend.askFolder():
       picking = ""
       open = false

@@ -58,7 +58,9 @@ moment it is made, as Android 12 and later want), on iOS with
 `UIBackgroundModes` audio (`retroios` adds it); `seekVideo` and
 `playVideo` move and start it from the app. `videoInfo`, `videoFrameAt`
 and `videoFrames` read a video's pictures; `beginVideo`, `addFrame` and
-`finish` write an MP4.
+`finish` write an MP4; `videoSizeFor(900, 1800)` (0.99.63) is the largest
+size of that shape the device's encoder takes, and what to give `beginVideo`
+on a phone: many refuse a tall one of a size they take lying down.
 
 On Linux a decoder that leaves its pictures in the GPU's memory (VA-API's) can hand them to the
 window as they are (`setDmabufVideo()` from `retroui/videotexture`, or
@@ -166,5 +168,34 @@ cameraClose("call")
 
 `available`, `queued` and `lost` say how much waits and what was not read in time; `level` how loud
 it is. A thread of the app's own may read or write. Linux by PulseAudio or ALSA, Windows, macOS and
-iOS, Android 8 and later; a page has the speakers, not yet the microphone. `retroapk` adds the
+iOS, Android 8 and later, web pages (0.99.63: the microphone there too, over https). `retroapk` adds the
 permissions for an app that names these.
+
+### Live video from a socket (0.99.63)
+
+A computer's screen far away, a phone's screen on a computer, a camera over the network: a picture
+a tenth of a second late is late. `videoView` keeps seconds ready; this keeps nothing.
+
+```nim
+import retroui, retroui/livevideo
+
+let screen = openLiveVideo(lcH264)                       # lcH265 where liveVideoReady(lcH265)
+screen.onNeedKey = proc () {.gcsafe.} = askForKeyFrame()   # your protocol's: a picture that stands by itself
+
+# in the thread that reads the socket, one picture a packet (NAL units after start codes, Annex B)
+screen.feed(packet, tag = number)
+if lostOne: screen.waitForKey()                          # nothing wrong is drawn until the next key picture
+
+app "Far away", 1280, 800:
+  let r = liveView(screen)                               # fitted into the room left; returns where it is
+  if ui.pressed and hover(r):                            # a click, in the far screen's own pixels
+    click((ui.mx - r.x) * screen.width div max(1, r.w), (ui.my - r.y) * screen.height div max(1, r.h))
+```
+
+The system's decoder does it, the graphics chip's where there is one: MediaCodec in its
+low-latency mode on Android, into the GPU's texture; Media Foundation on Windows, VideoToolbox on
+macOS and iOS, GStreamer on Linux, WebCodecs in a page. Nothing is linked for it. Only the newest
+picture is drawn: when more than `screen.behind` packets wait, the rest are let go of until the next key
+picture, and `onNeedKey` asks for one. `screen.stats` has what came, what was shown, what was let go of and
+the time from a packet to its picture; `screen.error` why nothing shows; `screen.decoder` what decodes.
+The quickest sender holds no picture back: x264's `tune=zerolatency`, no B-pictures, a key picture when asked.

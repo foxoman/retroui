@@ -1,6 +1,6 @@
 # The device: phones, tablets, the system
 
-(Retro Nim UI 0.99.62 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.63 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 What a phone or a tablet has that a desktop does not, and the system's own parts: links,
 notifications, the media controls, the floating window, the camera, the files, the hardware.
@@ -27,6 +27,16 @@ appleListen("NSWorkspaceDidWakeNotification", proc () = refresh(), acWorkspace) 
 
 Listeners: once, as the app starts, not each frame. WMI and a service that must start first: from a `job`. Look in docs/system.md first:
 the battery, the network, notifications, the camera have calls of the kit's.
+
+## Live video, two fingers, files (0.99.63)
+
+- `retroui/livevideo`: `let v = openLiveVideo(lcH264)`; `v.feed(packet, tag)` from the socket's thread, one picture a packet, Annex B; `let r = liveView(v)` in the
+  window (returns where the picture is: a click is `(ui.mx - r.x) * v.width div max(1, r.w)`); `v.onNeedKey`, `v.waitForKey()` after a lost packet; `v.stats`, `v.error`,
+  `v.close()`. `liveVideoReady(lcH265)` before H.265. Every system and a page (Chromium, Safari 16.4).
+- `ui.turn` beside `ui.pinch`, where `pinchIn(r)`: radians, clockwise, 0 for a plain pinch. `if not ui.gesturing: kept = angle` each frame, else `angle = kept + ui.turn`.
+- Android: with no `retroapk --storage`, `filePicker` and `fileDialog` are the phone's own picker; `canAskStorage()` is false.
+- `let (w, h) = videoSizeFor(900, 1800)` then `beginVideo(path, w, h, fps = 30)` (`retroui/media`): a phone's encoder refuses tall sizes; (0, 0): no videos here.
+- `openMicrophone` (`retroui/soundstream`) in a page too: https, and from a click.
 
 ## New in 0.99.47
 

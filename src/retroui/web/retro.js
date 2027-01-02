@@ -12,6 +12,24 @@
 
 (function (root) {
 
+// (0.99.63: this script run on the browser's sound thread (an AudioWorklet), for the microphone: its samples a few
+// hundred at a time, and nothing else of this. This script, for a page's security policy lets no other in)
+if (typeof registerProcessor === "function") {
+  registerProcessor("retro-mic", class extends AudioWorkletProcessor {
+    constructor(o) { super(); this.ch = o.processorOptions.ch; this.b = null; this.n = 0; }
+    process(inputs) {
+      const i = inputs[0];
+      if (!i || !i.length) return true;
+      const k = i[0].length;
+      if (!this.b) { this.b = new Float32Array(4 * k * this.ch); this.n = 0; }
+      for (let f = 0; f < k; f++) for (let c = 0; c < this.ch; c++) this.b[this.n++] = (i[c] || i[0])[f];
+      if (this.n >= this.b.length) { this.port.postMessage(this.b, [this.b.buffer]); this.b = null; }
+      return true;
+    }
+  });
+  return;
+}
+
 const textDecoder = new TextDecoder("utf-8");
 const textEncoder = new TextEncoder();
 // (a memory shared with threads cannot be decoded in place: copied first)
@@ -707,7 +725,7 @@ const CURSORS = ["default", "default", "text", "wait", "crosshair", "pointer", "
                  "ew-resize", "nwse-resize", "nesw-resize", "move"];
 const EV = { move: 1, down: 2, up: 3, wheel: 4, keyDown: 5, keyUp: 6, text: 7, resize: 8,
              focus: 9, blur: 10, hide: 11, show: 12, compose: 13, leave: 14, close: 15, drop: 16,
-             full: 17 };
+             full: 17, gesture: 18 };
 
 class RetroWeb {
   constructor(root) {
@@ -1058,7 +1076,83 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
   }
   listen() {
     const c = this.surface, t = this.input, page = c !== this.canvas;
+    // (0.99.63) two fingers on the glass are a gesture, as Android's: the first one's press let go of far away, so
+    // nothing is clicked; then their middle, how far apart and where each is; after it the finger left is no press
+    // until all are up
+    const fingers = new Map();             // (each finger down: its place)
+    let two = null, rest = false;
+    const gesture = (phase) => {
+      const [a, b] = two.ids.map((id) => fingers.get(id));
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, far = Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
+      const e = { kind: EV.gesture, x: Math.round(mx), y: Math.round(my), button: phase, pressure: 1, dx: 0, dy: 0 };
+      e.clicks = Math.round(a[0]) - e.x;
+      e.flags = Math.round(a[1]) - e.y;
+      if (phase === 1) {
+        e.pressure = far / two.far;
+        e.dx = mx - two.x;
+        e.dy = my - two.y;
+        // (moves not read yet become one: their changes multiplied and added)
+        const l = this.events[this.events.length - 1];
+        if (l && l.kind === EV.gesture && l.button === 1) {
+          e.pressure *= l.pressure;
+          e.dx += l.dx;
+          e.dy += l.dy;
+          this.events.pop();
+        }
+      }
+      two.x = mx;
+      two.y = my;
+      two.far = far;
+      this.push(e);
+    };
+    // (true: the gesture's, not a press or a move of the page's)
+    const gestured = (kind, e) => {
+      if (e.pointerType !== "touch") return false;
+      if (kind === EV.move && !fingers.has(e.pointerId)) return false;
+      const was = fingers.size;
+      if (kind === EV.up) {
+        if (two && two.ids.includes(e.pointerId)) {
+          gesture(2);
+          two = null;
+          rest = true;
+        }
+        fingers.delete(e.pointerId);
+        const mine = rest || !!two;
+        if (!fingers.size) rest = false;
+        return mine;
+      }
+      fingers.set(e.pointerId, this.at(e));
+      if (kind === EV.down) {
+        if (!was) { rest = false; return false; }
+        if (two || rest) return true;
+        const first = fingers.keys().next().value;
+        this.unchoose();
+        this.push({ kind: EV.move, x: -100000, y: -100000, mods: 0, flags: 0 });
+        this.push({ kind: EV.up, x: -100000, y: -100000, button: 0, mods: 0, flags: 0 });
+        two = { ids: [first, e.pointerId], x: 0, y: 0, far: 1 };
+        try { c.setPointerCapture(e.pointerId); } catch (x) {}
+        gesture(0);
+        return true;
+      }
+      if (two && two.ids.includes(e.pointerId)) gesture(1);
+      return !!two || rest;
+    };
+    // (Safari tells of two fingers on a touch pad -- how far they spread and turned, against their beginning --: two
+    // made round the pointer that do the same. On an iPhone's glass it tells of them too: those are counted above)
+    const padded = (phase) => (e) => {
+      if (phase === 0 ? fingers.size || two : !two || two.ids[0] !== -1) return;
+      e.preventDefault();
+      const [x, y] = phase === 0 ? this.at(e) : [two.x, two.y];
+      const a = phase === 0 ? 0 : (e.rotation || 0) * Math.PI / 180, far = phase === 0 ? 100 : 100 * (e.scale || 1);
+      fingers.set(-1, [x - Math.cos(a) * far, y - Math.sin(a) * far]);
+      fingers.set(-2, [x + Math.cos(a) * far, y + Math.sin(a) * far]);
+      if (phase === 0) two = { ids: [-1, -2], x, y, far: 200 };
+      gesture(phase);
+      if (phase === 2) { fingers.delete(-1); fingers.delete(-2); two = null; }
+    };
+    ["gesturestart", "gesturechange", "gestureend"].forEach((n, i) => c.addEventListener(n, padded(i), { passive: false }));
     const pointer = (kind) => (e) => {
+      if (gestured(kind, e)) { if (kind !== EV.move) e.preventDefault(); return; }
       const [x, y] = this.at(e);
       // (0.99.54: a pen's eraser end, 4, and the button on its side, 8; how it leans in dx and dy)
       const pen = e.pointerType === "pen";
@@ -1260,6 +1354,7 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
     t.addEventListener("paste", (e) => {
       const s = e.clipboardData ? e.clipboardData.getData("text/plain") : "";
       if (s) this.clip = s;
+      this.clipHtml = e.clipboardData ? e.clipboardData.getData("text/html") : "";      // (0.99.63: `getClipboardHtml`)
       e.preventDefault();
       // (0.99.11: a picture pasted -- read, then the key that pasted it: retroui/imaging's
       // pastePicture has it by then)
@@ -1292,7 +1387,11 @@ void main() { vec4 c = texture(t, uv); o = vec4(c.b, c.g, c.r, 1.0); }`);
         this.fieldEnd();
         return;
       }
-      if (e.clipboardData && this.clip && this.clipFresh) { e.clipboardData.setData("text/plain", this.clip); e.preventDefault(); }
+      if (e.clipboardData && this.clip && this.clipFresh) {
+        e.clipboardData.setData("text/plain", this.clip);
+        if (this.clipHtml) e.clipboardData.setData("text/html", this.clipHtml);
+        e.preventDefault();
+      }
     };
     t.addEventListener("copy", copied(false));
     t.addEventListener("cut", copied(true));
@@ -2211,9 +2310,41 @@ registerProcessor("retro-sound", RetroSound);`;
       // (0.99.48: Paste in a menu of the program's: the browser gives the clipboard's text when it is
       // asked -- it may ask the user first --, and it comes to the box as Ctrl+V)
       if (!nav.clipboard || !nav.clipboard.readText) return "0";
-      nav.clipboard.readText().then((s) => { this.clip = s; }).catch(() => {})
-        .then(() => this.push({ kind: EV.keyDown, key: "KeyV", mods: 2 }));
+      // (0.99.63: its HTML with it, where the browser gives more than text)
+      (async () => {
+        try {
+          if (nav.clipboard.read) {
+            let plain = null, html = "";
+            for (const i of await nav.clipboard.read()) {
+              if (i.types.includes("text/plain")) plain = await (await i.getType("text/plain")).text();
+              if (i.types.includes("text/html")) html = await (await i.getType("text/html")).text();
+            }
+            if (plain !== null) this.clip = plain;
+            this.clipHtml = html;
+            return;
+          }
+        } catch (e) { /* (only text, or only after a question: asked as before) */ }
+        this.clip = await nav.clipboard.readText();
+        this.clipHtml = "";
+      })().catch(() => {}).then(() => this.push({ kind: EV.keyDown, key: "KeyV", mods: 2 }));
       return "1";
+    // (0.99.63) the clipboard's HTML (`getClipboardHtml`, `putClipboardHtml`): what the last paste brought, or the
+    // program put there itself
+    case "clip.html":
+      return this.clipHtml || "";
+    case "clip.puthtml": {
+      // (the plain words, a byte 1, the HTML)
+      const cut = arg.indexOf("\u0001");
+      this.clip = arg.slice(0, cut);
+      this.clipHtml = arg.slice(cut + 1);
+      this.clipFresh = true;
+      if (nav.clipboard && nav.clipboard.write && typeof ClipboardItem !== "undefined")
+        nav.clipboard.write([new ClipboardItem({ "text/html": new Blob([this.clipHtml], { type: "text/html" }),
+                                                 "text/plain": new Blob([this.clip], { type: "text/plain" }) })])
+          .catch(() => { if (nav.clipboard.writeText) nav.clipboard.writeText(this.clip).catch(() => {}); });
+      else if (nav.clipboard && nav.clipboard.writeText) nav.clipboard.writeText(this.clip).catch(() => {});
+      return "1";
+    }
     case "dark":
       return typeof matchMedia !== "undefined" && matchMedia("(prefers-color-scheme: dark)").matches ? "1" : "0";
     case "online":
@@ -2484,6 +2615,245 @@ registerProcessor("retro-sound", RetroSound);`;
     }
     case "installed":
       return typeof matchMedia !== "undefined" && matchMedia("(display-mode: standalone)").matches ? "1" : "0";
+    // ---- (0.99.63) the microphone as it comes (retroui/soundstream): an AudioWorklet's pieces of 10 ms, kept until
+    // the program takes them, written into its memory as 16-bit numbers ----
+    case "mic.open": {
+      if (!nav.mediaDevices || !nav.mediaDevices.getUserMedia || typeof AudioContext === "undefined") return "0";
+      const [rate, ch, call, keep] = String(arg).split(" ").map(Number);
+      const id = (st.nextMic = (st.nextMic || 0) + 1);
+      const mic = { state: "waiting", q: [], n: 0, at: 0, lost: 0, ch, part: 0 };
+      (st.mics = st.mics || new Map()).set(id, mic);
+      // (`f`: samples, the channels one beside the other, `step` of them for one of the program's)
+      const came = (f, step) => {
+        let out;
+        const n = f.length / ch;
+        if (step === 1) {
+          out = new Int16Array(f.length);
+          for (let i = 0; i < f.length; i++) out[i] = Math.max(-32768, Math.min(32767, f[i] * 32767));
+        } else {
+          // (a browser that keeps the device's rate: between the two samples each place is)
+          const l = [];
+          let p = mic.part;
+          for (; p < n - 1; p += step) {
+            const i = Math.floor(p), k = p - i;
+            for (let c = 0; c < ch; c++) {
+              const a = i < 0 ? (mic.last ? mic.last[c] : f[c]) : f[i * ch + c];
+              l.push(Math.max(-32768, Math.min(32767, (a + (f[(i + 1) * ch + c] - a) * k) * 32767)));
+            }
+          }
+          mic.part = p - n;
+          mic.last = f.slice((n - 1) * ch);
+          out = Int16Array.from(l);
+        }
+        mic.q.push(out);
+        mic.n += out.length / ch;
+        while (mic.n > keep && mic.q.length > 1) {
+          const k = (mic.q.shift().length - mic.at) / ch;
+          mic.at = 0;
+          mic.n -= k;
+          mic.lost += k;
+        }
+      };
+      const fail = (e) => {
+        mic.state = e && e.name === "NotAllowedError" ? "denied" : "error " + (e && e.message || e);
+        this.schedule();
+      };
+      nav.mediaDevices.getUserMedia({ audio: { channelCount: { ideal: ch }, echoCancellation: !!call, noiseSuppression: !!call,
+                                               autoGainControl: !!call } }).then(async (stream) => {
+        if (mic.closed) { stream.getTracks().forEach((t) => t.stop()); return; }
+        mic.stream = stream;
+        stream.getAudioTracks()[0].addEventListener("ended", () => { mic.state = "gone"; this.schedule(); });
+        let ctx, src;
+        try {
+          ctx = new AudioContext({ sampleRate: rate, latencyHint: "interactive" });
+          src = ctx.createMediaStreamSource(stream);
+        } catch (e) {
+          // (Firefox joins no microphone to a context of another rate than its own)
+          if (ctx) ctx.close().catch(() => {});
+          ctx = new AudioContext({ latencyHint: "interactive" });
+          src = ctx.createMediaStreamSource(stream);
+        }
+        mic.ctx = ctx;
+        const step = ctx.sampleRate / rate;
+        ctx.resume().catch(() => {});
+        const worklet = ctx.audioWorklet && typeof AudioWorkletNode !== "undefined" &&
+          await ctx.audioWorklet.addModule(scriptUrl).then(() => true, () => false);
+        if (worklet) {
+          const node = mic.node = new AudioWorkletNode(ctx, "retro-mic", { numberOfInputs: 1, numberOfOutputs: 0, processorOptions: { ch } });
+          node.port.onmessage = (e) => { if (!mic.closed) came(e.data, step); };
+          src.connect(node);
+        } else {
+          const node = mic.node = ctx.createScriptProcessor(1024, ch, 1);
+          node.onaudioprocess = (e) => {
+            if (mic.closed) return;
+            const b = e.inputBuffer, f = new Float32Array(b.length * ch);
+            for (let c = 0; c < ch; c++) {
+              const d = b.getChannelData(Math.min(c, b.numberOfChannels - 1));
+              for (let i = 0; i < b.length; i++) f[i * ch + c] = d[i];
+            }
+            came(f, step);
+          };
+          src.connect(node);
+          node.connect(ctx.destination);
+        }
+        if (mic.closed) { ctx.close().catch(() => {}); return; }
+        mic.state = "ok";
+        this.schedule();
+      }).catch(fail);
+      return String(id);
+    }
+    case "mic.take": {
+      // (arg: which, where in the program's memory, how many frames there is room for; the answer: how many were
+      // written, how many were let go of since, how it is)
+      const [id, at, most] = String(arg).split(" ").map(Number);
+      const mic = st.mics && st.mics.get(id);
+      if (!mic) return "0 0 gone";
+      if (mic.ctx && mic.ctx.state === "suspended" && typeof navigator !== "undefined" && navigator.userActivation &&
+          navigator.userActivation.hasBeenActive) mic.ctx.resume().catch(() => {});
+      const room = most * mic.ch, out = new Int16Array(this.rt.mem.buffer, at, room);
+      let n = 0;
+      while (n < room && mic.q.length) {
+        const b = mic.q[0], k = Math.min(room - n, b.length - mic.at);
+        out.set(b.subarray(mic.at, mic.at + k), n);
+        n += k;
+        mic.at += k;
+        if (mic.at >= b.length) { mic.q.shift(); mic.at = 0; }
+      }
+      mic.n -= n / mic.ch;
+      const lost = mic.lost;
+      mic.lost = 0;
+      return n / mic.ch + " " + lost + " " + mic.state;
+    }
+    case "mic.close": {
+      const mic = st.mics && st.mics.get(+arg);
+      if (!mic) return "0";
+      mic.closed = true;
+      st.mics.delete(+arg);
+      if (mic.node) { if (mic.node.port) mic.node.port.onmessage = null; try { mic.node.disconnect(); } catch (e) {} }
+      if (mic.stream) mic.stream.getTracks().forEach((t) => t.stop());
+      if (mic.ctx) mic.ctx.close().catch(() => {});
+      return "1";
+    }
+    // ---- (0.99.63) live video (retroui/livevideo): the browser's decoder fed a packet at a time, its newest picture
+    // kept as the kit's pixels until a frame takes it ----
+    case "live.can": {
+      const can = st.liveCan = st.liveCan || ["", ""], k = +arg ? 1 : 0;
+      if (can[k] === "") {
+        can[k] = "0";
+        if (typeof VideoDecoder === "function")
+          VideoDecoder.isConfigSupported({ codec: k ? "hev1.1.6.L93.B0" : "avc1.42E01E", optimizeForLatency: true })
+            .then((r) => { if (r.supported) { can[k] = "1"; this.schedule(); } }).catch(() => {});
+      }
+      return can[k];
+    }
+    case "live.open": {
+      if (typeof VideoDecoder !== "function" || typeof EncodedVideoChunk !== "function") return "0";
+      const id = (st.nextLive = (st.nextLive || 0) + 1);
+      (st.lives = st.lives || new Map()).set(id, { which: +arg ? "H.265" : "H.264", codec: "", d: null, at: new Map(), pictures: 0, n: 0,
+        w: 0, h: 0, px: null, spare: null, fresh: false, ms: 0, err: "", next: null, copying: false });
+      return String(id);
+    }
+    case "live.feed": {
+      // (arg: which, the parameter sets' place and length, the packet's, 1 for a key picture, its number, its codec)
+      const a = String(arg).split(" "), v = st.lives && st.lives.get(+a[0]);
+      if (!v) return "0";
+      const head = +a[2], len = +a[4], key = a[5] === "1", n = +a[6];
+      // (one copied at a time; those that came meanwhile but the newest are let go of)
+      const copy = async () => {
+        v.copying = true;
+        while (v.next && !v.closed) {
+          const f = v.next;
+          v.next = null;
+          const w = f.displayWidth, h = f.displayHeight, r = f.visibleRect;
+          const b = v.spare && v.spare.length === w * h * 4 ? v.spare : new Uint8Array(w * h * 4);
+          let ok = false;
+          v.spare = null;
+          if (!v.noCopy && r && r.width === w && r.height === h) {
+            try {
+              await f.copyTo(b, { format: "BGRA", layout: [{ offset: 0, stride: w * 4 }] });
+              ok = true;
+            } catch (e) { v.noCopy = true; }              // (an older browser: no other format than its own)
+          }
+          if (!ok) {
+            if (!v.cv || v.cv.width !== w || v.cv.height !== h) {
+              v.cv = new OffscreenCanvas(w, h);
+              v.cx = v.cv.getContext("2d", { willReadFrequently: true });
+            }
+            try {
+              v.cx.drawImage(f, 0, 0, w, h);
+              const d = new Uint32Array(v.cx.getImageData(0, 0, w, h).data.buffer), o = new Uint32Array(b.buffer);
+              for (let i = 0; i < d.length; i++) { const p = d[i]; o[i] = (p & 0xFF00FF00) | (p & 255) << 16 | (p >>> 16 & 255); }
+              ok = true;
+            } catch (e) { /* (this one is lost) */ }
+          }
+          const at = f.timestamp;
+          f.close();
+          if (!ok) { v.spare = b; continue; }
+          v.spare = v.px;
+          v.px = b; v.w = w; v.h = h; v.n = at; v.fresh = true;
+          this.schedule();
+        }
+        v.copying = false;
+      };
+      const made = (frame) => {
+        const t = v.at.get(frame.timestamp);
+        for (const k of v.at.keys()) if (k <= frame.timestamp) v.at.delete(k);
+        v.pictures++;
+        if (t !== undefined) { const ms = performance.now() - t; v.ms = v.pictures < 2 ? ms : v.ms * 0.9 + ms * 0.1; }
+        if (v.next) v.next.close();
+        v.next = frame;
+        if (!v.copying) copy();
+      };
+      if (key && (!v.d || v.d.state === "closed" || v.codec !== a[7])) {
+        try {
+          if (v.d && v.d.state !== "closed") v.d.close();
+          v.d = new VideoDecoder({ output: made, error: (e) => {
+            v.err = e && e.name === "NotSupportedError" ? "!This browser does not decode this " + v.which + " video." : ".";
+            v.at.clear();
+            this.schedule();
+          } });
+          v.d.configure({ codec: a[7], optimizeForLatency: true });
+          v.codec = a[7];
+        } catch (e) { v.err = "!This browser does not decode this " + v.which + " video."; return "0"; }
+      }
+      if (!v.d || v.d.state !== "configured") return "0";
+      const m = new Uint8Array(this.rt.mem.buffer), data = new Uint8Array(head + len);
+      if (head) data.set(m.subarray(+a[1], +a[1] + head));
+      data.set(m.subarray(+a[3], +a[3] + len), head);
+      v.at.set(n, performance.now());
+      try { v.d.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: n, data })); }
+      catch (e) { v.at.delete(n); return "0"; }
+      return "1";
+    }
+    case "live.waiting": {
+      const v = st.lives && st.lives.get(+arg);
+      return v && v.d && v.d.state === "configured" ? String(v.d.decodeQueueSize) : "0";
+    }
+    case "live.state": {
+      // (how many pictures, the newest's number, its width and height, 1 when it is new, milliseconds a picture, what
+      // decodes it, "." for a decoder that stopped or "!" and why there is none)
+      const v = st.lives && st.lives.get(+arg);
+      if (!v) return "";
+      const err = v.err;
+      v.err = "";
+      return [v.pictures, v.n, v.w, v.h, v.fresh ? 1 : 0, v.ms.toFixed(3), v.codec ? "WebCodecs " + v.codec : "", err].join("\t");
+    }
+    case "live.take": {
+      const a = String(arg).split(" "), v = st.lives && st.lives.get(+a[0]);
+      if (!v || !v.px || !v.fresh) return "0";
+      v.fresh = false;
+      new Uint8Array(this.rt.mem.buffer, +a[1], v.px.length).set(v.px);
+      return "1";
+    }
+    case "live.close": {
+      const v = st.lives && st.lives.get(+arg);
+      if (!v) return "0";
+      v.closed = true;
+      st.lives.delete(+arg);
+      if (v.next) v.next.close();
+      try { if (v.d && v.d.state !== "closed") v.d.close(); } catch (e) {}
+      return "1";
+    }
     // ---- the camera (retroui/capture): a stream into a hidden <video>,
     // its pictures read by rw_camera_frame ----
     case "camera.list": {
@@ -3303,6 +3673,7 @@ registerProcessor("retro-sound", RetroSound);`;
       },
       rw_clip_put: (p, n) => {
         self.clip = text(p, n);
+        self.clipHtml = "";
         self.clipFresh = true;
         if (navigator.clipboard && navigator.clipboard.writeText)
           navigator.clipboard.writeText(self.clip).catch(() => {});

@@ -140,6 +140,8 @@ what it needs (see "What the app declares").
 | pictures on the clipboard (`copyPicture`, `pastePicture`) | ✓ X11, Wayland, GTK 4 | ✓ DIB and PNG | ✓ PNG, TIFF | ✓ *0.99.11: PNG* | ✓ *0.99.11: PNG* | ✓ copy; *0.99.11:* paste *(a picture pasted into the page)* |
 | shortcuts of the whole desktop (`globalHotkey`) | ✓ X11; Wayland *0.99.11: the shortcuts portal* | ✓ | ✓ | – | – | – |
 | notifications at a time with the app closed (`notifyAt`) | ✓ *0.99.11: a systemd timer, notify-send* | ✓ *0.99.11: toasts' schedule* | ✓ *0.99.11: the notification center, or launchd* | ✓ the alarm clock | ✓ *0.99.11* | – *while the page is open* |
+| the app woken at a time with its window closed (`wakeAppAt`, 0.99.63) | – *while it runs; a missed one at its next start* | – *the same* | – *the same* | ✓ the alarm clock | – *the same* | – *while the page is open* |
+| live video from a socket, H.264 and H.265 (`openLiveVideo`, 0.99.63) | ✓ GStreamer | ✓ Media Foundation | ✓ VideoToolbox | ✓ MediaCodec | ✓ VideoToolbox | ✓ WebCodecs |
 | notifications' buttons (`notify(actions)`) | ✓ | ✓ *0.99.11: toasts; 0.99.12: with the app closed too, started for them* | ✓ *0.99.11: an app in a bundle; 0.99.12: a bare program through a helper bundle* | ✓ | ✓ *0.99.11* | ✓ *0.99.59: through the page's service worker, the page opened for one when it was closed; Chrome, Edge* |
 | other apps' media sessions (`mediaSessions`) | ✓ MPRIS | ✓ *0.99.11* | – | ✓ *Notification access* | – | – |
 | time zones (`retroui/timezones`) | ✓ zoneinfo | ✓ *0.99.11: ICU* | ✓ zoneinfo | ✓ | ✓ zoneinfo | ✓ *0.99.59: the browser's own* |
@@ -171,7 +173,8 @@ required, so the app installs on a device without a camera or GPS.
 | in a file manager's "Open with" (`sharedIn`, `adoptSystemFile`) | | `--opens:image/*,application/pdf` |
 | a widget on the home screen (`homeWidget`) | | `--widget` |
 | the app is a keyboard (`retroui/ime`) | | `--ime:en_US,ar` |
-| downloads, a recording, any work that goes on with the app away (`keepRunning`, `holdWork`) | ✓ (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, the work's service) | -- |
+| downloads, a recording, any work that goes on with the app away (`keepRunning`, `holdWork`) | ✓ (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, the work's service) | -- |
+| a notification or the app itself at a time (`notifyAt`, `wakeAppAt`) | ✓ (`SCHEDULE_EXACT_ALARM`, `RECEIVE_BOOT_COMPLETED`, `POST_NOTIFICATIONS`, `WAKE_LOCK`, the alarm's receiver) | -- |
 | a sound playing on in the background (`audioView`, `audioPlayer`) | ✓ (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, the playback service) | `--permission:FOREGROUND_SERVICE --permission:FOREGROUND_SERVICE_MEDIA_PLAYBACK` |
 | the equalizer (`setPlayerEqualizer`) | ✓ (`MODIFY_AUDIO_SETTINGS`) | `--permission:MODIFY_AUDIO_SETTINGS` |
 | the music on the phone (`askMusicAccess`) | ✓ (`READ_MEDIA_AUDIO`; `READ_EXTERNAL_STORAGE` up to Android 12) | `--permission:READ_MEDIA_AUDIO` |
@@ -268,6 +271,23 @@ imports `retroui/notifyat`, with the permissions it asks for. Until its user all
 `uses-permission android:name=android.permission.USE_EXACT_ALARM` with `--manifest`. Elsewhere it
 comes while the app runs, kept in the app's folder: one whose time passed while the app was closed
 comes as it starts.
+
+The app itself woken at a time (0.99.63), to do something and show nothing -- a recording of tonight's
+programme, a sync:
+
+```nim
+import std/times, retroui, retroui/[notifyat, workservice]
+
+onAppWoken(proc (tag: string) {.nimcall, gcsafe.} =         # at every start, before `app`
+  record(tag))                                              # a thread of its own, no window; `keepRunning` may begin here
+wakeAppAt(programme.start, "rec-" & programme.id)           # another at the same tag takes its place
+cancelWakeApp("rec-12")
+```
+
+On Android the alarm clock starts the app, closed or with the phone asleep, and its start runs up
+to the window: what the work needs is set up before `app`. An alarm missed while the phone was off
+comes as it starts, so look at the clock first. Elsewhere it comes while the program runs, a missed
+one at its next start. `tests/android/wakecheck.sh` plays it on a device.
 
 None of it waits in a frame (0.99.14): Android's alarm, and Linux's systemd timers, are set on a
 thread of the kit's for calls into the system (`retroui/offframe`: `offFrame`), in the order
@@ -786,7 +806,8 @@ one); `CameraEvent.zoom` is the zoom now.
 
 The pictures and the sound themselves, as they come (0.99.62): `cameraStream(key, onPicture = ...)`, drawn or not, until
 `cameraClose(key)`; `openMicrophone`, `openSpeaker` (`retroui/soundstream`), samples of 16 bits read and written a few
-hundredths of a second after they were spoken. In a page the speakers alone.
+hundredths of a second after they were spoken, in a page too (0.99.63). The other way, pictures that come packed from
+a socket -- a screen far away, a camera over the network -- are `retroui/livevideo`'s (0.99.63; manual/sound-video-camera.md).
 
 ## The media keys and the lock screen
 
@@ -984,6 +1005,12 @@ there without asking); on iOS Files asks where it goes. The app needs no
 access to the storage for it. `systemFilesNote()` says what could not be
 written back; an app that does not call its dialogs every frame calls
 `pumpSystemFiles()` (`retroui/systemfiles`).
+
+(0.99.63) An Android app that does not ask for all the user's files -- no
+`retroapk --storage`, the usual case: Google Play wants a reason for it --
+has the system's picker with no line at all, as the user's folders are
+closed to it. `canAskStorage()` says which it is. The app is woken as the
+file comes.
 
 A file the user should find without the app -- a picture the app made, a
 report -- goes where they look with no dialog (0.99.42):

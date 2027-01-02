@@ -1898,6 +1898,7 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
   if ui.textFocusWanted and enabled and canInput() and
      (not ui.textFocusInDialog or layer() >= LayerDialog):
     ui.textFocusWanted = false
+    ui.textFocusId = id
     ui.focus = id
   let focusBefore = ui.focus
   d.box = area
@@ -2305,9 +2306,18 @@ proc richEdit*(d: var RichDoc; height = -1; key = ""; placeholder = "";
     # (its text, the caret and the selection counted in characters)
     let (sa, sb) = selRange(d)
     accessNameOr(tr(placeholder))
-    let k = accessNode(arTextArea, value = plainOf(d), id = id, r = area,
-                       states = accessStates(enabled) + {asMultiLine})
-    accessText(k, charsAt(d, clampPos(d, d.caret)), charsAt(d, sa), charsAt(d, sb))
+    var all = plainOf(d)
+    var (caret, a, b) = (charsAt(d, clampPos(d, d.caret)), charsAt(d, sa), charsAt(d, sb))
+    if focused and accessWordToo and ui.composing.len > 0:
+      # (0.99.63: with the word the keyboard holds)
+      let (first, last) = (all.runeOffset(a), all.runeOffset(b))
+      let (i, j) = ((if first < 0: all.len else: first), (if last < 0: all.len else: last))
+      all = all[0 ..< i] & ui.composing & all[j .. ^1]
+      caret = a + ui.composing[0 ..< clamp(ui.composeCaret, 0, ui.composing.len)].runeLen
+      a = caret
+      b = caret
+    let k = accessNode(arTextArea, value = all, id = id, r = area, states = accessStates(enabled) + {asMultiLine})
+    accessText(k, caret, a, b)
   ui.lastId = id
   ui.lastRect = r
   result = d.dirty

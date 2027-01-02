@@ -55,6 +55,7 @@ type
     tracks: seq[StreamTrack]
     waiting: StreamWait
     waitedMs: int
+    pausedBy: StreamPause
     unplayable: seq[string]
     ffmpeg: bool
     opened: MonoTime                # (elsewhere: when it was opened, for its time out)
@@ -85,6 +86,11 @@ type
     ## an answer from its server or its file, its header (the first bytes in, its tracks not read
     ## yet), a key frame (its tracks read, no picture yet).
     swNone, swConnecting, swHeader, swKeyFrame
+  StreamPause* = enum
+    ## (0.8) Who paused a stream (`StreamEvent.pausedBy`): nobody -- it plays, or waits for more, or ended --; the user
+    ## or the app (`streamPlay(key, false)`, the headset's key); another app's sound, a call (it goes on by itself
+    ## when that was for a moment); its sound had nowhere to go: headphones pulled out.
+    spNone, spUser, spFocus, spNoisy
   StreamEvent* = object
     ## What a `streamView` is doing.
     playing*, ended*: bool       ## playing; played to its end (this frame)
@@ -98,6 +104,8 @@ type
     error*: string               ## why it cannot play ("" when it can)
     waiting*: StreamWait         ## (0.3) while nothing shows: what for (`swNone` once it shows)
     waitedMs*: int               ## (0.3) how long it has waited so (0 once it shows)
+    pausedBy*: StreamPause       ## (0.8) who paused it, as the system says it: nobody, the user, another app's sound, the
+                                 ## headphones pulled out (Android; elsewhere only what the app itself paused)
     unplayable*: seq[string]     ## (0.3) its sounds no decoder here plays ("audio/ac3"; Android)
     ffmpeg*: bool                ## (0.3) FFmpeg's sound decoders are in the APK (Android)
     bitrate*: int                ## (0.4) bits a second it plays at: its picture's, else the
@@ -118,7 +126,7 @@ proc clock(ms: int): string =
 
 proc readState(e: Exo; st: string) =
   ## (the player's state as ExoGlue posts it when it changes: position, duration, playing, its
-  ## state, buffering, live, ended, what it waits for, for how long)
+  ## state, buffering, live, ended, what it waits for, for how long, who paused it)
   let s = st.split('\t')
   if s.len < 7: return
   e.pos = (try: parseInt(s[0]) except ValueError: e.pos)
@@ -133,6 +141,7 @@ proc readState(e: Exo; st: string) =
                      of "key": swKeyFrame
                      else: swNone)
   e.waitedMs = if s.len < 9: 0 else: (try: parseInt(s[8]) except ValueError: 0)
+  e.pausedBy = if s.len < 10 or s[9].len != 1 or s[9][0] notin '0' .. '3': spNone else: StreamPause(ord(s[9][0]) - ord('0'))
 
 proc listen() =
   ## (what ExoPlayer says, on the channel "exo": "event", "key\tdata")
@@ -384,6 +393,8 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
     else: e.waitedMs = 0
     result.waiting = e.waiting
     result.waitedMs = e.waitedMs
+    if v.playing: e.pausedBy = spNone
+    result.pausedBy = e.pausedBy
     if result.error.len == 0: result.error = e.error
     discard (audioLanguage, textLanguage, light, texture, shape)
   else:
@@ -440,7 +451,7 @@ proc streamView*(url: string; r: Rect; key = "stream"; headers: openArray[(strin
     result = StreamEvent(playing: e.playing, ended: e.endedNow, buffering: e.buffering, live: e.live,
                          positionMs: e.pos, durationMs: e.dur, width: e.w, height: e.h, format: e.format,
                          tracks: e.tracks, cue: e.cue, error: e.error, waiting: e.waiting,
-                         waitedMs: e.waitedMs, unplayable: e.unplayable, ffmpeg: e.ffmpeg,
+                         waitedMs: e.waitedMs, pausedBy: e.pausedBy, unplayable: e.unplayable, ffmpeg: e.ffmpeg,
                          bitrate: e.bitrate, droppedFrames: e.dropped, soundFormat: e.sound,
                          recordedBytes: e.recorded)
     e.endedNow = false
@@ -474,6 +485,7 @@ proc streamPreload*(url: string; key: string; headers: openArray[(string, string
 proc streamPlay*(key: string; play = true) =
   ## Plays (or with `play` false pauses) the `streamView` of `key` -- after its time out, tried again.
   let e = players.getOrDefault(key)
+  if e != nil: e.pausedBy = if play: spNone else: spUser
   if e != nil and play:
     when defined(android):
       e.error = ""

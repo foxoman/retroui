@@ -16,11 +16,13 @@
 # (tests/web/touch.js, 0.99.43): a finger on a page whose browser says it has no touch screen;
 # tests/web/pagecheck.nim (tests/web/page.js, 0.99.48): the page as pages are;
 # tests/web/startcheck.nim (tests/web/start.js, 0.99.49): how a page starts;
-# tests/web/syscheck.nim (tests/web/sys.js, 0.99.59): what a page asks of the browser.
+# tests/web/syscheck.nim (tests/web/sys.js, 0.99.59): what a page asks of the browser;
+# tests/web/handscheck.nim (tests/web/hands.js, 0.99.63): two fingers, the clipboard's HTML, the microphone as it comes.
 #
 #   sh tests/web/run.sh            (all of them)
 #   sh tests/web/run.sh start      (how a page starts, alone)
 #   sh tests/web/run.sh sys        (what a page asks of the browser, alone)
+#   sh tests/web/run.sh hands      (two fingers, HTML pasted, the microphone, alone)
 #
 # Exit code: 0 when every check passed.
 
@@ -66,7 +68,19 @@ syscheck() {
   drive tests/web/sys.js "http://localhost:$PORT/" || failed=$((failed + 1))
   kill $server 2> /dev/null
 }
+# (0.99.63) two fingers, the clipboard's HTML, the microphone as it comes (tests/web/handscheck)
+handscheck() {
+  "$OUT/retroweb" tests/web/handscheck.nim --no-threads --out:"$OUT/handscheck" --path:src \
+    > "$OUT/handscheck.log" 2>&1 || { echo "FAIL handscheck's build"; tail "$OUT/handscheck.log"; exit 1; }
+  ( cd "$OUT/handscheck" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
+  server=$!
+  sleep 1
+  echo "== two fingers, a paste's HTML, the microphone as it comes"
+  drive tests/web/hands.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
+  kill $server 2> /dev/null
+}
 if [ "${1:-}" = start ]; then startcheck; exit $failed; fi
+if [ "${1:-}" = hands ]; then handscheck; exit $failed; fi
 if [ "${1:-}" = sys ]; then syscheck; exit $failed; fi
 "$OUT/retroweb" tests/web/webcheck.nim --no-threads --out:"$OUT/page" --files:"$OUT/files" --path:src || exit 1
 ( cd "$OUT/page" && python3 -m http.server "$PORT" --bind 127.0.0.1 > "$OUT/http.log" 2>&1 ) &
@@ -91,6 +105,7 @@ drive tests/web/page.js "http://127.0.0.1:$PORT/" || failed=$((failed + 1))
 kill $server 2> /dev/null
 startcheck
 syscheck
+handscheck
 # with threads: through a server that says nothing of isolation (the
 # service worker does)
 "$OUT/retroweb" tests/web/webcheck.nim --threads --out:"$OUT/page-threads" --files:"$OUT/files" \

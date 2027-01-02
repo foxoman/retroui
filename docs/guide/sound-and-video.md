@@ -278,6 +278,30 @@ proc videoCue*(key: string): string
 (0.99.4) The words of the subtitles chosen for the `videoView` of `key`, shown now ("" none;
 lines apart by a new line) -- for the app to draw on the picture where it likes.
 
+## liveView
+
+(0.99.63) Video as it comes from a socket, a moment later on the screen: a computer far away, a phone's screen, a camera over the
+network. `retroui/livevideo`; the packets are H.264 or H.265, decoded by the system. What a player with a film is, is `videoView`.
+
+```nim
+let screen = openLiveVideo(lcH264)
+screen.onNeedKey = proc () {.gcsafe.} = askForKeyFrame()
+# the thread that reads the socket:   screen.feed(packet)
+let r = liveView(screen)
+if ui.pressed and hover(r): click((ui.mx - r.x) * screen.width div max(1, r.w), (ui.my - r.y) * screen.height div max(1, r.h))
+```
+
+```nim
+proc liveView*(v: LiveVideo; height = -1; w = 0; stretch = false): Rect
+proc draw*(v: LiveVideo; r: Rect): bool
+proc openLiveVideo*(codec = lcH264): LiveVideo
+proc feed*(v: LiveVideo; packet: openArray[byte]; tag = 0'i64): bool
+```
+
+`liveView` fits the picture into the room left (`height`, `w`; `stretch` fills it) and returns where it is; "Waiting for the
+picture..." or why there is none shows in its place. `draw` puts it in a rectangle of the app's own. The manual has
+[the whole of it](../manual/sound-video-camera.md#live-video-from-a-socket-09963).
+
 ## cameraView
 
 The camera's live picture in the window, drawn by the kit under its menus and dialogs, through the system's own API (Video4Linux, Media Foundation, AVFoundation, Camera2; getUserMedia in a web page): photos, videos of it, and sound recorded from the microphone. On an Android phone the picture stands up as the phone is held, a photo is the sensor's whole size, two fingers zoom and a tap focuses; `cameraCaps` says what the camera lets the app set.

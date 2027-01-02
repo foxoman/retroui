@@ -410,6 +410,7 @@ bar the kit leaves the room (0.98); `build/drive/tour --touch` finds those that 
 | Swipe from the left edge | Back |
 | Pull down at the top | refreshes (`pullRefresh`) |
 | Pinch | zooms what it began on (an app's own view asks `pinchIn(r)` -- a card over it takes the fingers, 0.99.62 --, then reads `ui.pinch`; `ui.fingers` is where the two are) |
+| Two fingers turned | turns what they are on -- a photo, a sticker, a map --: `ui.turn`, radians since they came down, 0 for a plain pinch (0.99.63). Offer a button that sets it straight again |
 | Flick | scrolls quickly, slowing to a stop |
 | Drag a row's grip (edit mode) | moves it (`editTableGroup`) |
 | Tap the status bar or the bar's title | back to the top of the page (`askScrollTop`: the kit does it) |

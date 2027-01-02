@@ -330,6 +330,8 @@ const toolkitArabic* = [
   ("Android asks once: turn on \"Allow access to manage all files\" for ", "يطلب Android مرة واحدة: فعّل \"السماح بالوصول لإدارة كل الملفات\" لـ "),
   (", then come back.", "، ثم عد."),
   ("Allow...", "السماح..."),
+  ("Waiting for the picture...", "في انتظار الصورة..."),
+  ("Only the app's own folder: it may not ask for the others.", "مجلد التطبيق وحده: لا يمكنه طلب غيره."),
   ("Not Now", "ليس الآن"),
   ("Choose a Folder", "اختيار مجلد"),
   ("Save As", "حفظ باسم"),

@@ -1,5 +1,85 @@
 # Changes
 
+## 0.99.63
+
+Scrolling at 144 Hz and more with a target that is held, live video for a remote desktop, and what Ramsa TV, Daftar, Jamra and a file picker on Android asked for.
+
+**Scrolling at 144 Hz**
+
+- **On a computer what moves goes at the screen's own rate.** A page thrown, a spring, a spinner asked for a frame each 16 ms and had 60 a second, on a screen of 144 too. The kit asks the
+  system for the rate of the screen the window is on (X11, Wayland, Windows, macOS), and a frame comes each 6.5 ms there. Where a frame takes most of a refresh to make it stays at an even 60.
+  Phones and web pages went by their screen already. At rest nothing is asked and nothing drawn, as before.
+- **A page thrown moves evenly.** It went by whole milliseconds: at 144 Hz a refresh is 6.94, so it moved 18 pixels, then 21. `ui.nowFine` is the frame's time in parts of one, evened out:
+  a frame's step strays half as far from the one before (0.21 ms, where it was 0.44). For what an app moves itself too.
+- **The target**: 99 frames in a hundred done by the drawing thread in half of a 144 Hz frame (3.47 ms), none longer than all of it (6.94). Nine scenes that scroll are held to it in CI on
+  Vulkan and OpenGL: a list, messages, a sidebar, a table, a phone's page, a feed with photos, a gallery, a page of 3,000 rows, and a new one, `flick`, a page thrown at 9,000 pixels a second
+  where every card is new. Measured: 0.21 to 1.27 ms on Vulkan, 0.46 to 1.84 on OpenGL, 0.57 to 2.13 by the processor alone.
+  `python3 tools/bench.py --scroll` measures yours; the tables are in docs/benchmarks.md.
+- **Vulkan's memory for sending goes back** (from Daftar): its rings double for a heavy frame and stayed so, 12 to 19 MB at 3000 x 2000 with nothing drawn. At rest they are at their first size again.
+
+**Live video** (`retroui/livevideo`)
+
+- **`openLiveVideo(lcH264)`, `v.feed(packet)`, `liveView(v)`**: H.264 and H.265 packets from a socket, decoded by the system's own decoder and drawn a moment later. For a remote desktop, a
+  phone's screen, a camera over the network. MediaCodec in its low-latency mode on Android, straight into the graphics card's texture; Media Foundation on Windows, VideoToolbox on macOS and iOS,
+  GStreamer on Linux, WebCodecs in a page. Nothing is linked: `liveVideoReady(codec)` says whether it is there.
+- Only the newest picture is shown and nothing waits behind it. A decoder that cannot keep up, or a packet the network lost (`v.waitForKey()`), lets go of what follows until the next key picture;
+  `v.onNeedKey` asks the sender for one. `v.stats` has the time from a packet to its picture, `v.shownTag` which packet is on the screen.
+
+**An Android app stayed slow after the GPU was lost** (from Qaws)
+
+- Android gives a window to one drawer alone. After a loss -- a driver that started again, memory taken back -- the kit drew one frame with the processor, OpenGL and Vulkan were refused on that window from then on,
+  and the whole app was drawn by the processor until it was closed. Nothing is drawn by it there now: the last picture stays for the moment the GPU takes to start again.
+- A window the processor does have -- the GPU wanted after `setGpuMode(gmCpu)`, or after it was gone for a while -- is made anew for the GPU.
+- **OpenGL started while the window was gone** -- the app in the background -- ended the app. Nothing is started before there is a window.
+
+**Two fingers** (from Daftar)
+
+- **`ui.turn`**: how far two fingers turned since they came down, in radians, beside `ui.pinch`. It is 0 until they turn by seven degrees (`TurnSlack`), and starts from there, so a pinch turns nothing and
+  nothing jumps. Android, iOS, web pages, and touch pads on macOS, Wayland and X11.
+- **A touch pad's pinch** is a pinch in an app on macOS, Wayland and X11 (XInput 2.4), where it did nothing.
+
+**Work with the app away** (from Ramsa TV)
+
+- **`wakeAppAt(time, tag)` with `onAppWoken`**: the app woken at a time, closed or the phone asleep, and its work done with no window: a recording set for the night. It may begin
+  `keepRunning`. `cancelWakeApp(tag)`; `repeatDays` for each week. Elsewhere it comes while the program runs.
+- **The processor and the Wi-Fi stay awake while `keepRunning` or `holdWork` has work**, and no longer. A download stopped a few minutes after the screen went dark.
+- **retro_exoplayer 0.8**: `ev.pausedBy` says who paused the film: `spUser`, `spFocus` (a call, another app's sound), `spNoisy` (headphones pulled out).
+- `focusFirstText` in an app's first frames: the box gets the keys though its dialog was left out of a frame on the way.
+
+**Files on Android**
+
+- **An app that does not ask for the user's files** (no `MANAGE_EXTERNAL_STORAGE` in its APK) has the phone's own file picker by itself: `filePicker` and `fileDialog` showed "Allow...", and the switch
+  behind it was grey. `canAskStorage()` says which it is.
+- Two pickers of one kind with no title shared one place, and the file picked for the one that was open was lost. Each goes by its own `open` now.
+- A file picked wakes the app at once: no `wakeIn` while a picker is open. So does what another app drops on it, `droppedFromApps` (from Daftar).
+
+**Videos and manifests** (from Daftar)
+
+- **`videoSizeFor(w, h)`**: the largest size of a shape the device can write with `beginVideo`. Android 11's own encoder takes 1920 x 1088 and not 900 x 1800: it says 544 x 1088 for that. The encoder is asked, then tried.
+- A value in the `manifest.txt` of `--java` may hold spaces, in quotes: `android:label="Quick note"`.
+
+**Web pages**
+
+- **Two fingers** (`ui.pinch`, `ui.turn`, `ui.fingers`; Safari's own gestures too), **the clipboard's HTML** (`getClipboardHtml`, `putClipboardHtml`) and **the microphone as it comes** (`openMicrophone`).
+
+**Linux and macOS packages, a snack bar** (from Jamra)
+
+- The AppImage has its version in its name, as the others: `Notes-1.2-x86_64.AppImage`. **A script that looks for the old name wants the new one.**
+- `retrokit linux APP.nim` and `retrokit mac` leave only the packages in `-o`: what was built on the way is in `~/.cache/retro-linux` and `retro-mac`.
+- `showSnackbar` has a thin light edge in every look and scheme: over a dark side bar Gloss's could not be seen.
+
+**Faults mended** (most found by GitHub's runs of 0.99.62: on 32 bits, on Android 8, by the night's fuzzers)
+
+- **A date in an .xlsx was read wrong in a web page and on a 32-bit phone**: 2018 came as 1882. It came with 0.99.62, which counted its seconds in a number too small there.
+- **TalkBack was told nothing of a word until it was finished**: Gboard and most phones' keyboards hold the word being written, underlined, and the box told only of what was settled. It is told letter by letter now,
+  in `edit`, `richEdit` and `codeEdit`, and the code box tells where its caret is.
+- **With a keyboard at a tablet, an arrow, Home or Backspace while a word was held took the word along with the caret**: "say hello" and Left was "sayhello ". The word goes into the box first, then the key.
+- **A hundred bytes kept for ever with each file or answer refused**, and a program that had refused some tens of thousands crashed as it ended: Nim does not let go of an exception whose `except` branch calls
+  a proc that raises another. What is left is taken apart after each frame, each job and at the end (docs/nim-bugs.md, 17).
+- A fax page that ends in zeros took 24 seconds to refuse; 0.02 now. A font's damaged table (CFF2) ended a program on 32 bits.
+- `retrokit linux` on a 32-bit computer read no processor level from a program.
+- The smallest program with the GPU (`retrokit tiny --gpu`) is 2 KB larger at most.
+
 ## 0.99.62
 
 What a browser of its own asked of the kit, three things a screen reader was not told, pictures of more kinds, and every look gone over by eye.

@@ -839,6 +839,10 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   kept 1 - the weight, then added -- as `mixPx` mixes all four (`tests/test_under.nim`).
   `backdropBlur` draws its cheaper form where the GPU has no shaders for it and where the CPU
   is slow at it (`blurCostly`; the tests' harness sets `cheapGlassAuto = false`).
+- Live video (0.99.63, `src/retroui/livevideo.nim`, a file a system included into it: `_gst`, `_android`, `_win`, `_apple`, `_web`): packets in, the
+  newest picture out, no queue behind it. What is common -- numbers, tags, the key pictures asked for, the counts -- is in the one file and is tested with a decoder made up
+  (`tests/test_livevideo.nim`), then with the system's own on the kit's two small streams (`tests/data/media/live.h264`, `live.h265`);
+  `tests/android/livecheck.sh` and `tests/web/run.sh hands` do so on a device and in Chromium.
 - A video into the GPU's texture (0.99.2, Android, `src/retroui/videotexture.nim`): the kit makes
   an external (OES) texture, `RetroMedia`'s `tex*` calls put a SurfaceTexture on it -- on the
   app's thread, where the context is current: `updateTexImage` must be called there -- and the
@@ -1991,6 +1995,33 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
   - A CI cache is kept by a step of its own (`actions/cache/save`, `if: always()`) right after
     the work it speeds up: `actions/cache` keeps it only when the whole job passes, and a job that
     fails once builds everything anew from then on -- slower, then out of time.
+- **What 0.99.63 taught** (keep to it):
+  - **The screen's rate is asked, never taken for 60**: `quickTurn` (core.nim) is what `wakeIn(16)` waits on a computer. A new driver gives `windowRelays.refreshRate` (0 where it
+    does not know, and before its window or its connection is there: X11's crashed when asked too early). `$RETRO_SCREEN_HZ` tries it.
+  - **What moves goes by `ui.nowFine`**, in `float`s: whole milliseconds are a seventh of a 144 Hz frame. A test's clock (the harness's ticks) is given back as it is.
+  - **The target for scrolling is held by `tools/bench.py --scroll --check`** (perf.yml): the drawing thread's own processor time, so it says the same on a runner with no graphics card.
+    A scene that scrolls goes into `SCROLL_SCENES`. Frames a second on lavapipe say nothing of a real card, and are told, not judged.
+  - **A thread the system made has no Nim heap** (GStreamer's, MediaCodec's, VideoToolbox's, Media Foundation's callbacks): what it allocates is `c_malloc`'s, what it touches is not a
+    `ref`, a `seq` or a `string`; `allocShared` crashed there.
+  - **A decoder is asked for nothing before its first key picture**, is let wait longer for the first picture than for the others (an emulator's takes seconds), and gives its own times back:
+    match pictures to packets by those you gave, by order where they are not yours.
+  - **A page's own rules refuse a blob's script** (CSP): an AudioWorklet's processor is in retro.js itself, which the worklet loads by its own address. `rt.mem` in a page is a `WebAssembly.Memory`: views are on `.buffer`, made anew
+    after it grew.
+  - **Two of one thing are told apart by their owner** (`addr open`), not by what they say: two pickers with no title shared a key.
+  - What comes from a thread of the system's -- a file picked, a picture decoded -- wakes the loop itself (`interruptWaitEvent`, `wakeNow`): an app must not poll for it.
+  - A permission that is not in the manifest cannot be granted: ask the package (`storageDeclared`) before showing a button for it.
+  - **An Android window goes to one drawer alone.** `ANativeWindow_lock` takes it for the processor for good; EGL and Vulkan are refused on it then. Nothing of the processor's is shown there while the GPU
+    is wanted and may come (`cpuTakesWindow`, `gpuComing`); `freshWindow` makes it anew. No graphics start without a window (`windowAway`). `tests/test_windowowner.nim`, `tests/android/gpucheck.sh`.
+  - What came back to what it was is looked at on the device: the script's `gpulost` ended as soon as a frame was drawn, by the processor too, and said nothing of the GPU that never came.
+  - **`int` has 32 bits in a web page and on an old phone**: seconds since 1899, bytes of a big file, 0xC0000002 do not fit. `int(x * 86400)` read a date of 2018 as one of 1882.
+    `sh tests/run32.sh test_xlsx` (gcc-multilib) for what counts days, bytes or flags, before the release, not after it.
+  - **A phone's keyboard holds the word being written** (`ui.composing`): it is on the screen and not in the app's text. What tells of a box -- a reader, a search, a count -- asks for
+    both (`withWord`, `accessWordToo`), and a key that moves the caret settles it first (`takeEvent`). Try typing with `TextEditingEvent`, not with `typeText` alone.
+  - **Raise in an `except` branch itself**, not through a proc that does: Nim 2.4.4 keeps the exception caught there for ever (docs/nim-bugs.md, 17). A thread's loop of the kit's calls `letGoOfCaught()` after each job.
+  - The nightly is read the morning after a release, each red job in its own log, before the next one is made: 0.99.62's held seven faults.
+  - Looking on from the next bit, each time from the start, is quadratic: a search goes through its bytes once (`toMark` in faxcodec.nim).
+  - Android 11's `input tap` names no finger: some of the system's lists leave such a touch alone. `adb emu event mouse X Y 0 1` is a finger, in an emulator.
+  - Work with the app away needs three things, not one: a service, a wake lock and a Wi-Fi lock (`RetroWork.stayAwake`). Each is let go of with the last work.
 - **What 0.99.62 taught** (keep to it):
   - **A look is gone over whole, by eye, with every control on one sheet**: light and dark, desktop and finger, right to left, each look beside the others. What
     a list of reports never said was there at once: a 1995 balloon in Windows 11's look, sixteen-color icons in the web's. What only Classic draws (`box`, `fill` with
@@ -2042,7 +2073,7 @@ alike. To build an app *with* the kit, read `skills/retroui/SKILL.md`.
     `tests/test_scenes.nim` (random pictures: part == whole, card == processor, right to left == the mirror), `SHOTS_PARTS`, `SHOTS_BOTH` and
     `SHOTS_SCHEMES` of tools/shots.nim (every example so), `tests/test_cmdhash.nim` (every field of every command). A new kind of command goes into
     the first (`Kind`) and the last; a new control has them all by its example in tools/shots.nim.
-  - **No place is turned by hand.** The frame is mirrored whole (`mirrorW`), and `ui.mouseX` with it: `if ui.rtl: x = r.x + r.w - ...` turns it twice.
+  - **No place is turned by hand.** The frame is mirrored whole (`mirrorW`), and `ui.mx` with it: `if ui.rtl: x = r.x + r.w - ...` turns it twice.
     Left to do: `wayKey()` for arrow keys, `inWay(glyph)` for an arrow that is a letter, `beginKeepSides`/`unmirrored` for what is read from its left
     everywhere. What goes out of the kit in the screen's own places (`deviceRect`, `nodeRect`, the port, the input method's caret) goes through `onScreenRect`.
   - **Numbers go into a command's hash by `mix`, one after another**, or each in bits of its own: xor-ed or multiplied together, a shape and its mirror

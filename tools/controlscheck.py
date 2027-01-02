@@ -228,7 +228,7 @@ NOT_CONTROLS = {
         "==", "$", "soundPlaying", "stopSound", "stopAllSounds", "setSoundVolume",
         "videoPlaysInWindow", "closeVideo", "ffmpegExe", "videoInfo",
         "videoFrameAt", "closeVideoReader", "videoFrame", "videoDuration",
-        "videoFrames", "addVideoPreviews", "videoEncodeAvailable", "beginVideo",
+        "videoFrames", "addVideoPreviews", "videoEncodeAvailable", "beginVideo", "videoSizeFor",
         "addFrame", "finish",
     },
     "qrcode": {

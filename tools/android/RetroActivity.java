@@ -379,7 +379,11 @@ public class RetroActivity extends NativeActivity {
    *  there, a video's subtitles, a page, the window's own ground, was cut away.) */
   boolean pictureOverOn;
   void pictureOver(boolean on) {
-    if (on == pictureOverOn || surface == null) return;
+    if (on != pictureOverOn) pictureRemade(on);
+  }
+
+  void pictureRemade(boolean on) {
+    if (surface == null) return;
     try {
       SurfaceView old = surface;
       ViewGroup parent = (ViewGroup) old.getParent();
@@ -683,6 +687,23 @@ public class RetroActivity extends NativeActivity {
     if (Build.VERSION.SDK_INT >= 23)
       return checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE") == 0;
     return true;
+  }
+
+  /** (0.99.63) The APK names the permission `askStorage` asks for: without it the settings' switch is grey. */
+  static boolean storageDeclared(android.content.Context c) {
+    try {
+      String want = Build.VERSION.SDK_INT >= 30 ? "android.permission.MANAGE_EXTERNAL_STORAGE"
+                                                : "android.permission.WRITE_EXTERNAL_STORAGE";
+      String[] names = c.getPackageManager().getPackageInfo(c.getPackageName(),
+          android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
+      if (names != null) for (String n : names) if (want.equals(n)) return true;
+    } catch (Throwable t) { }
+    return false;
+  }
+
+  /** (0.99.63) The app's loop woken for a frame: something it asked for is there, put there on another thread. */
+  static void wakeNow() {
+    try { nativeWake(); } catch (Throwable t) { }
   }
 
   /** Ask for that: the "All files access" settings page, or the
@@ -1241,6 +1262,7 @@ public class RetroActivity extends NativeActivity {
   public Object uirelaysObject(String name, String arg) {
     try {
       if (name.equals("media.texBuffer")) return RetroMedia.texBuffer(arg);
+      if (name.equals("media.surface")) return RetroMedia.surface(arg);      // (0.99.63: a live video's decoder draws in it)
       if (name.equals("web.buffer")) return RetroWeb.hbBuffer(arg);     // (0.99.21: a page's)
     } catch (Throwable t) { }
     return null;
@@ -1274,6 +1296,12 @@ public class RetroActivity extends NativeActivity {
           } catch (Throwable t) { }
         }
       });
+      return "1";
+    }
+    if (name.equals("pictureAnew")) {
+      // (0.99.63) the picture's surface made anew: the processor drew on this one, and no graphics API gets it then
+      if (surface == null || RetroFloat.ready) return "0";
+      runOnUiThread(new Runnable() { public void run() { pictureRemade(pictureOverOn); } });
       return "1";
     }
     if (name.equals("displayMaxHz")) {
@@ -1347,6 +1375,7 @@ public class RetroActivity extends NativeActivity {
       });
       return "1";
     }
+    if (name.equals("storageDeclared")) return storageDeclared(this) ? "1" : "0";
     if (name.equals("picked")) {           // what was picked, taken ("": not yet)
       synchronized (shared) {
         String r = pickedOpen;
@@ -1511,6 +1540,7 @@ public class RetroActivity extends NativeActivity {
         } catch (Throwable t) { }
       }
       synchronized (shared) { pickedTree = r; }
+      wakeNow();
       return;
     }
     if (request == PICK_OPEN) {
@@ -1522,6 +1552,7 @@ public class RetroActivity extends NativeActivity {
       }
       if (uris.isEmpty()) {
         synchronized (shared) { pickedOpen = "\u0001"; }
+        wakeNow();
         return;
       }
       keepOpenFolder(uris.get(0));
@@ -1539,6 +1570,7 @@ public class RetroActivity extends NativeActivity {
             b.append(p).append('\t').append(u.toString());
           }
           synchronized (shared) { pickedOpen = b.length() > 0 ? b.toString() : "\u0001"; }
+          wakeNow();
         }
       }).start();
       return;
@@ -1551,6 +1583,7 @@ public class RetroActivity extends NativeActivity {
         r = data.getData().toString();
       }
       synchronized (shared) { pickedSave = r; }
+      wakeNow();
       return;
     }
     super.onActivityResult(request, result, data);

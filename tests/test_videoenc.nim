@@ -5,7 +5,7 @@
 ## what was written. The calls to Android's side are checked with a fake
 ## one. Without an encoder here (no ffmpeg), the writing part is skipped.
 
-import std/[os, strutils, math]
+import std/[sequtils, os, strutils, math]
 import retroui/[gfx, media, mediagst]
 import retroui/uirelays/services
 
@@ -67,6 +67,9 @@ systemRelays.call = proc (name, arg: string): string {.gcsafe, nimcall.} =
     let a = arg.split('\t')
     case name
     of "media.encAvailable": "1"
+    of "media.encSize":
+      doAssert a.len == 3 and a[0] == "900" and a[1] == "1800" and a[2].startsWith("30"), arg
+      "816\t1632"
     of "media.encBegin":
       doAssert a.len == 7 and a[1] == fakeVideo and a[2] == "322" and a[3] == "182" and
                a[4].startsWith("24.") and a[6] == "601", arg
@@ -94,6 +97,9 @@ systemRelays.call = proc (name, arg: string): string {.gcsafe, nimcall.} =
 block android:
   mediaThroughSystem = true
   doAssert videoEncodeAvailable()
+  # (0.99.63, from Daftar: a size the encoder takes, asked for once)
+  doAssert videoSizeFor(900, 1800) == (816, 1632) and videoSizeFor(900, 1800) == (816, 1632)
+  doAssert calls.countIt(it == "media.encSize") == 1 and videoSizeFor(0, 5) == (0, 0)
   let v = beginVideo(fakeVideo, W, H, Fps)
   doAssert v.error == "" and v.width == 322 and v.height == 182 and v.codec == "MediaCodec c2.fake.avc.encoder"
   let red = newBitmap(W, H, 0xFFFF0000'u32)

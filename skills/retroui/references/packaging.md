@@ -1,9 +1,14 @@
 # Build and package
 
-(Retro Nim UI 0.99.62 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.63 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 Builds for each system and the packages that ship: Windows, macOS, Linux, Android (APK and
 AAB, without the NDK), iOS, a web page; signing, icons, translations.
+
+## New in 0.99.63
+
+- The AppImage is `NAME-VERSION-ARCH.AppImage`. `-o:DIR` holds the packages alone; what the build leaves is in `~/.cache/retro-linux`, `~/.cache/retro-mac`.
+- `retroapk` adds `WAKE_LOCK` by itself for an app with `keepRunning`, `holdWork`, `notifyAt` or `wakeAppAt`, and the alarm's receiver.
 
 ## New in 0.99.62
 
@@ -227,7 +232,7 @@ Details per OS in BUILDING.md.
 
 **Retro packages** (docs/packages.md): a Nimble package an app imports and
 has nothing else to do for -- `import retro_gauges` (`dial`, a dial gauge),
-`import retro_exoplayer` (`exoView`: ExoPlayer on Android, `videoView`
+`import retro_exoplayer` (0.8: `pausedBy`; `exoView`: ExoPlayer on Android, `videoView`
 elsewhere; 0.2: `streamView(url, r, key, headers, audioLanguage, textLanguage,
 texture, shape)` -- a stream's picture alone for a TV's player: HLS,
 DASH, MPEG-TS, retries, `StreamEvent.tracks` and `.cue`, `streamChoose`,

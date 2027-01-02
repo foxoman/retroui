@@ -170,7 +170,16 @@ app "Notes", 420, 300:
   is the work's own progress; several works share one. It begins while the
   app is on the screen, and Android 15 gives it six hours a day. Google
   Play asks in its console what a data sync service is for: say what the
-  app fetches, and that the user started it.
+  app fetches, and that the user started it. (0.99.63) The processor and
+  the Wi-Fi stay awake for as long as there is work, the screen dark or
+  not.
+- **The app woken at a time** (`retroui/notifyat`, 0.99.63):
+  `onAppWoken(proc (tag: string) {.nimcall, gcsafe.} = ...)` at every
+  start, before the window, then `wakeAppAt(time, "record-7")`. At that
+  time Android starts the app with no window, or finds it running, and the
+  work is done on a thread of its own: a recording, a sync, and with
+  `keepRunning` it goes on for as long as it must. To the minute where the
+  user allows alarms on time (`exactAllowed`, `askExactAllowed`).
 - **Graphs that lay themselves out** (`retroui/forcegraph`):
   `graphView(g, h, sel)` shows a `ForceGraph` -- nodes that push each
   other away, links that pull -- moving until it settles, its nodes

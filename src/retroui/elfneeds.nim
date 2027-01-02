@@ -80,10 +80,9 @@ proc elfNeeds*(data: string): ElfNeeds =
       if num(at + 8, 4) == 5 and name == 4 and num(text, 4) == 0x554E47:      # ("GNU", a property note)
         let ends = p + desc
         while p + 8 <= ends:
-          let kind = num(p, 4)
           let bytes = num(p + 4, 4)
           if bytes > ends - p - 8: break
-          if kind == 0xC0008002 and bytes == 4:
+          if num(p, 2) == 0x8002 and num(p + 2, 2) == 0xC000 and bytes == 4:    # (in halves: too much for an int of 32 bits)
             let bits = num(p + 8, 4)
             for level in 2 .. 4:
               if (bits and (1 shl (level - 1))) != 0: result.x86Level = level

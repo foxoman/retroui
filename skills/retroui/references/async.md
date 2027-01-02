@@ -1,6 +1,6 @@
 # Work off the frame: jobs, queries, the system's calls
 
-(Retro Nim UI 0.99.62 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
+(Retro Nim UI 0.99.63 -- a reference of the `retroui` skill: SKILL.md says when to read it.)
 
 The frame never waits: what is slow -- the network, a big file, a call into the system that
 waits for another thread -- runs elsewhere and comes back in a later frame.
@@ -155,7 +155,10 @@ waits for another thread -- runs elsewhere and comes back in a later frame.
   `resume`, `remove(id, deleteFile = true)` (`retroui/downloads`: kept across runs, resumed).
 - With the app away (0.99.62, Android): `dl.keepRunning()` once, after `openDownloads`; `rec.keepRunning("Recording", file)`
   for a `recordStream` or another job; else `holdWork("sync", "Sending", "12 of 40", 0.3)` as it goes and `dropWork("sync")`
-  (`retroui/workservice`). False: not here, or not allowed to begin with the app away.
+  (`retroui/workservice`). False: not here, or not allowed to begin with the app away. The processor and the Wi-Fi stay awake with it (0.99.63).
+- At a time, the app closed (0.99.63, `retroui/notifyat`): `onAppWoken(proc (tag: string) {.nimcall, gcsafe.} = ...)` before `app`, at every start; then
+  `wakeAppAt(time, "rec-7", repeatDays = {})`, `cancelWakeApp("rec-7")`. The work has a thread and no window: files, `httpRequest`, `notify`, `keepRunning`;
+  nothing of `ui`. `exactAllowed()` / `askExactAllowed()` for the minute itself.
 - `httpRequest` (0.99.62): with `onChunk`, ask `r.ok and r.error.len == 0` -- cut half way it is a 200 with an `error`;
   `maxBytes = 20_000_000` for an address that may be a stream.
 

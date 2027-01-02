@@ -10,6 +10,9 @@
 ##   let rec = recordStream(url, file)
 ##   rec.keepRunning("Recording BBC Arabic", file)             # until it ends; how much so far is said
 ##
+## The processor and the Wi-Fi are kept awake meanwhile (0.99.63), with the screen off too. Work that begins with no window --
+## a recording at nine, `retroui/notifyat`'s `wakeAppAt` and `onAppWoken` -- is held in the same way.
+##
 ## Anything else: `holdWork("sync", "Sending photos", "12 of 40", 0.3)` as it goes, `dropWork("sync")` at its end.
 ##
 ## It begins while the app is seen: Android lets none begin with the app away (false then, and the work goes on as long as
@@ -18,8 +21,8 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/atomics
-import jobs, core, native
+import std/[atomics, rlocks]
+import jobs, core, native, threadstart
 from files import sizeText
 import uirelays/[input, services]
 import uirelays/target   # (androidApp: an APK, not a program in Termux)
@@ -41,6 +44,9 @@ proc stayAlive*(who: int; on: bool) =
 type Work = object
   key, title, text: string
   progress: float                     ## 0..1; under 0: not known
+
+var workLock: RLock                   # (what follows is the window's thread's, and the pump's where there is no window)
+initRLock(workLock)
 
 var
   works: seq[Work]
@@ -72,57 +78,91 @@ proc say(): bool =
   shown = result
   said = t
 
+proc lookAll() =
+  withRLock workLock:
+    for k in countdown(followed.high, 0):
+      if k < followed.len and not followed[k].look(): followed.delete(k)
+
 proc workPoll(): bool {.nimcall.} =
   ## (every 50 ms while there is work: with the app away a frame of it once a second, which nobody sees -- its queue goes on, its
   ## words are brought up to date)
   let now = getTicks()
   if now - looked < 1000 and now >= looked: return false
   looked = now
-  for k in countdown(followed.high, 0):
-    if k < followed.len and not followed[k].look(): followed.delete(k)
+  lookAll()
   ui.paused
+
+when compileOption("threads") and not defined(wasm):
+  import std/typedthreads
+  import std/os
+  # (0.99.63: work begun with no window -- an alarm woke the app, `onAppWoken` --: no frame sees to it, so a thread
+  # does, once a second, until it is over or there is a window)
+  var pump: Thread[void]
+  var pumping: Atomic[bool]
+
+  proc pumpWork() {.thread.} =
+    while true:
+      os.sleep(1000)
+      {.cast(gcsafe).}:
+        if appRunning(): break
+        lookAll()
+        withRLock workLock:
+          if works.len == 0: break
+    pumping.store(false)
 
 proc polled(on: bool) =
   let i = idlePollers.find(workPoll)
   if on and i < 0: idlePollers.add workPoll
   elif not on and i >= 0: idlePollers.delete(i)
 
+proc seeTo() =
+  ## (somebody looks at the work once a second)
+  when compileOption("threads") and not defined(wasm):
+    if not appRunning():
+      if not pumping.exchange(true):
+        if not startThread(pump, pumpWork): pumping.store(false)
+      return
+  polled(true)
+
 proc holdWork*(key, title, text: string; progress = -1.0): bool {.discardable.} =
   ## The work called `key` goes on: `title` what, `text` how far in words, `progress` 0..1 (under 0: not known). Called as it
   ## goes; the same words again cost nothing. True: the system shows it and leaves the app be until `dropWork`. False: not
   ## here, or Android did not let it begin -- show a notification of your own then.
-  var at = -1
-  for i, w in works:
-    if w.key == key: at = i
-  if at < 0:
-    at = works.len
-    works.add Work(key: key)
-  works[at].title = title
-  works[at].text = text
-  works[at].progress = progress
-  result = say()
-  if result:
-    stayAlive(2, true)
-    polled(true)
-  else: works.delete(at)
+  withRLock workLock:
+    var at = -1
+    for i, w in works:
+      if w.key == key: at = i
+    if at < 0:
+      at = works.len
+      works.add Work(key: key)
+    works[at].title = title
+    works[at].text = text
+    works[at].progress = progress
+    result = say()
+    if result:
+      stayAlive(2, true)
+      seeTo()
+    else: works.delete(at)
 
 proc dropWork*(key: string) =
   ## The work called `key` is over, or stopped: with the last one the service ends and its notification goes.
-  for i in countdown(works.high, 0):
-    if works[i].key == key: works.delete(i)
-  if works.len > 0:
-    discard say()
-    return
-  if followed.len == 0: polled(false)
-  if not shown: return
-  shown = false
-  stayAlive(2, false)
-  discard javaStatic("org.retro.RetroWork", "stop", jactivity())
+  withRLock workLock:
+    for i in countdown(works.high, 0):
+      if works[i].key == key: works.delete(i)
+    if works.len > 0:
+      discard say()
+      return
+    if followed.len == 0 and appRunning(): polled(false)
+    if not shown: return
+    shown = false
+    stayAlive(2, false)
+    discard javaStatic("org.retro.RetroWork", "stop", jactivity())
 
 proc workHeld*(key = ""): bool =
   ## The system keeps the app for the work called `key` ("": for any).
-  for w in works:
-    if key.len == 0 or w.key == key: return shown
+  withRLock workLock:
+    for w in works:
+      if key.len == 0 or w.key == key: return shown
   false
 
 proc keepRunning*[T](j: Job[T]; title: string; dest = ""): bool {.discardable.} =
@@ -140,10 +180,12 @@ proc keepRunning*[T](j: Job[T]; title: string; dest = ""): bool {.discardable.} 
     true
   if j.ended or not look(): return false
   result = workHeld(key)
-  if result: followed.add (key, look)
+  if result:
+    withRLock workLock: followed.add (key, look)
 
 # (the window's close -- Back, the app's Exit -- while there is work, on Android: the app goes to the background and its work on)
 endFrameHooks.add proc () {.nimcall.} =
+  if shown: polled(true)            # (0.99.63: begun with no window, and now there is one)
   if shown and closeRequested():
     cancelClose()
     minimizeApp()

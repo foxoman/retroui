@@ -8,7 +8,10 @@
 # check (tests/android/javacheck.sh, 0.99.16: the cache folder, a sound off the frame, the polls'
 # garbage in Java, notifyAt with the app closed; its results in live/java), the audit check
 # (tests/android/auditcheck.sh, 0.99.34: a WebView's keys and its telling the app, Back over a
-# dialog, the font size, a cutout sideways, a mouse's pointer; its results in live/audit), GeckoView's pages
+# dialog, the font size, a cutout sideways, a mouse's pointer; its results in live/audit), an app closed and woken
+# by its alarm (tests/android/wakecheck.sh, 0.99.63; live/wake), a file picked (tests/android/pickcheck.sh, 0.99.63; live/pick),
+# the GPU lost and back (tests/android/gpucheck.sh, 0.99.63; live/gpuback), live video (tests/android/livecheck.sh, 0.99.63;
+# live/live), GeckoView's pages
 # (tests/android/gecko.sh, 0.99.52: typed in, its lists and dates, a window, downloads; live/gecko), then
 # every app opened and driven (tests/android/apps.sh). Ends with 1 when one of them failed.
 #
@@ -75,6 +78,22 @@ if [ -f build/hellotiny.apk ]; then
     org.retro.hellotinygpu build/hellotinygpu.apk org.retro.tinythreads build/tinythreads.apk \
     org.retro.hellopgo build/hellopgo.apk; tiny=$?
 fi
+wake=0
+if [ -f build/wakecheck.apk ]; then
+  bounded sh tests/android/wakecheck.sh build/wakecheck.apk live/wake; wake=$?
+fi
+pick=0
+if [ -f build/pickcheck.apk ]; then
+  bounded sh tests/android/pickcheck.sh build/pickcheck.apk live/pick; pick=$?
+fi
+back=0
+if [ -f build/gpucheck.apk ]; then
+  bounded sh tests/android/gpucheck.sh build/gpucheck.apk live/gpuback; back=$?
+fi
+video=0
+if [ -f build/livecheck.apk ]; then
+  LIVE_API=gl bounded sh tests/android/livecheck.sh build/livecheck.apk live/live; video=$?
+fi
 gecko=0
 if [ -f build/geckocheck.apk ]; then
   bounded sh tests/android/gecko.sh build/geckocheck.apk live/gecko; gecko=$?
@@ -83,4 +102,4 @@ sh tests/android/apps.sh build/apps/list.txt; apps=$?
 alive || echo "FAIL the emulator stopped answering during the apps"
 [ $live -eq 0 ] && [ $gpu -eq 0 ] && [ $dev -eq 0 ] && [ $stream -eq 0 ] && [ $java -eq 0 ] &&
   [ $audit -eq 0 ] && [ $launcher -eq 0 ] && [ $tiny -eq 0 ] && [ $gecko -eq 0 ] &&
-  [ $apps -eq 0 ]
+  [ $wake -eq 0 ] && [ $pick -eq 0 ] && [ $back -eq 0 ] && [ $video -eq 0 ] && [ $apps -eq 0 ]

@@ -333,6 +333,7 @@ public class RetroMedia {
     if (what.equals("info")) return info(args);
     if (what.equals("encAvailable")) return avcEncoders().isEmpty() ? "0" : "1";
     if (what.equals("encBegin")) return encBegin(args);
+    if (what.equals("encSize")) return encSize(Integer.parseInt(args[0]), Integer.parseInt(args[1]), Float.parseFloat(args[2]));
     if (what.equals("encFrame")) return encFrame(args);
     if (what.equals("encEnd")) return encEnd(args);
     if (what.equals("decode")) return decode(args);
@@ -708,6 +709,55 @@ public class RetroMedia {
     return r;
   }
 
+  /** The colour format it takes: flexible YUV 4:2:0 (Image input) where it can, else semi-planar or planar; 0 none. */
+  private static int yuvOf(MediaCodecInfo.CodecCapabilities caps) {
+    int cf = 0;
+    for (int c : caps.colorFormats) if (c == FLEXIBLE) cf = c;
+    if (cf == 0) for (int c : caps.colorFormats) if (c == SEMIPLANAR) cf = c;
+    if (cf == 0) for (int c : caps.colorFormats) if (c == PLANAR) cf = c;
+    return cf;
+  }
+
+  /** (0.99.63, from Daftar) The largest size of this shape, none larger than it, an H.264 encoder here takes: "w\th", "0\t0" none.
+   *  What the encoder says of itself first, then tried on it: one that refuses a size it named is asked for a smaller one. */
+  static String encSize(int w, int h, float fps) {
+    int bestW = 0, bestH = 0;
+    for (MediaCodecInfo ci : avcEncoders()) {
+      MediaCodecInfo.CodecCapabilities caps;
+      try { caps = ci.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC); } catch (Throwable t) { continue; }
+      int cf = yuvOf(caps);
+      MediaCodecInfo.VideoCapabilities vc = caps.getVideoCapabilities();
+      if (cf == 0 || vc == null) continue;
+      int wa = Math.max(2, vc.getWidthAlignment()), ha = Math.max(2, vc.getHeightAlignment());
+      int tries = 0;
+      for (int ah = h / ha * ha; ah >= ha && tries < 8; ) {
+        int aw = (int) Math.round(w * (double) ah / h / wa) * wa;
+        if (aw > w) aw -= wa;
+        if (aw < wa || aw * (long) ah <= bestW * (long) bestH) break;
+        if (!vc.isSizeSupported(aw, ah)) { ah -= ha; continue; }
+        tries++;
+        MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, aw, ah);
+        int br = (int) Math.max(300000, Math.min(2.0e9, aw * (double) ah * Math.max(1, fps) * 0.12));
+        try { br = vc.getBitrateRange().clamp(br); } catch (Throwable t) { }
+        f.setInteger(MediaFormat.KEY_COLOR_FORMAT, cf);
+        f.setInteger(MediaFormat.KEY_BIT_RATE, br);
+        f.setInteger(MediaFormat.KEY_FRAME_RATE, Math.max(1, Math.round(fps)));
+        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+        MediaCodec c = null;
+        boolean ok = false;
+        try {
+          c = MediaCodec.createByCodecName(ci.getName());
+          c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
+          ok = true;
+        } catch (Throwable t) { }
+        if (c != null) try { c.release(); } catch (Throwable t) { }
+        if (ok) { bestW = aw; bestH = ah; break; }
+        ah = (int) (ah * 0.88) / ha * ha;
+      }
+    }
+    return bestW + "\t" + bestH;
+  }
+
   static String encBegin(String[] a) {
     String id = a[0], path = a[1];
     int w = Integer.parseInt(a[2]), h = Integer.parseInt(a[3]);
@@ -719,11 +769,7 @@ public class RetroMedia {
     for (MediaCodecInfo ci : avcEncoders()) {
       MediaCodecInfo.CodecCapabilities caps;
       try { caps = ci.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC); } catch (Throwable t) { continue; }
-      // the colour format: flexible YUV 4:2:0 (Image input) where it can, else planar or semi-planar
-      int cf = 0;
-      for (int c : caps.colorFormats) if (c == FLEXIBLE) cf = c;
-      if (cf == 0) for (int c : caps.colorFormats) if (c == SEMIPLANAR) cf = c;
-      if (cf == 0) for (int c : caps.colorFormats) if (c == PLANAR) cf = c;
+      int cf = yuvOf(caps);
       if (cf == 0) { err = ci.getName() + " takes no YUV 4:2:0 pictures."; continue; }
       int aw = w, ah = h, br = bitrate;
       MediaCodecInfo.VideoCapabilities vc = caps.getVideoCapabilities();
@@ -997,12 +1043,14 @@ public class RetroMedia {
     // (0.99.12: the pictures as HardwareBuffers Vulkan reads in place -- an ImageReader's, the
     // last few kept open while frames may read them)
     boolean hb;
+    volatile int serial;               // (0.99.63: which Surface this is, one more each time it is made)
     android.media.ImageReader reader;
     int rw, rh, turn;
     final ArrayList<Image> held = new ArrayList<Image>();
     final ArrayList<Object> heldBufs = new ArrayList<Object>();
     Object now;
   }
+  static volatile int serials;
   static final HashMap<String, TexVideo> texVideos = new HashMap<String, TexVideo>();
   static final HashMap<String, Runnable> surfaceWatch = new HashMap<String, Runnable>();
 
@@ -1047,6 +1095,7 @@ public class RetroMedia {
     if (t.st != null) t.st.release();
     t.st = st;
     t.surface = s;
+    t.serial = ++serials;
     t.fresh = true;
     if (t.made != null) t.made.run();
   }
@@ -1079,6 +1128,7 @@ public class RetroMedia {
       t.rw = w;
       t.rh = h;
       t.surface = r.getSurface();
+      t.serial = ++serials;
       t.fresh = true;
     }
     if (t.made != null) t.made.run();
@@ -1225,6 +1275,8 @@ public class RetroMedia {
     synchronized (texVideos) { t = texVideos.get(key); }
     if (what.equals("Close")) { texClose(key); return "1"; }
     if (t == null) return "";
+    if (what.equals("Turn")) return String.valueOf(t.serial);      // (0.99.63: retroui/livevideo's)
+    if (what.equals("Size")) { surfaceSize(key, Integer.parseInt(args[1]), Integer.parseInt(args[2])); return "1"; }
     if (what.equals("Frame")) {
       // (a new picture taken into the texture: "1", its size and the texture's matrix; else "0")
       if (t.hb) return texTake(t);

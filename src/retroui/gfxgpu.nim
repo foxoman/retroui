@@ -599,7 +599,9 @@ proc gpuTrimAtRest(deep = true) =
     for t in texCache[k].tiles: freeTile(t)
     texCache.del k
   if profOn: profCount("GPU textures let go of at rest", float(gone.len))
-  if not deep: return
+  if not deep:
+    if be.rest != nil: be.rest()
+    return
   restAtlases()
   # (the kept frame and a scroll's rows: a screen's worth each, made again when the next frame
   # comes -- drawn whole then; Vulkan's own image of the frame the same, `be.trim`)

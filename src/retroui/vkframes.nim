@@ -342,6 +342,8 @@ var
   gEpoch = 0                             ## (recordings begun: a buffer's copy in the ring is of one)
   gSlots: array[2, GSlot]
   gSlot = 0
+  gRingNeed = 0                          ## (0.99.63: the most a frame has put in its ring since the last rest)
+  gRingNext = RingBytes                  ## (... and before it: what a ring too small becomes at once)
   gSent = 0                              ## (command buffers sent: each one's number)
   gDone = 0                              ## (the last of them the GPU has finished, and all before it)
   gRecording, gInPass = false
@@ -434,8 +436,9 @@ proc ringAlloc(bytes, align: int): tuple[buf: VkObj; off: int; p: ptr UncheckedA
     s.extra.add b
     return (b.buf, 0, cast[ptr UncheckedArray[byte]](b.data))
   # (0.99.10: the ring full -- a frame asking more than it held --: one twice as big from here on,
-  # the full one kept until the GPU is done with this frame)
-  var b = ringBuf(min(RingMost, max(bytes, s.ring.cap * 2)))
+  # the full one kept until the GPU is done with this frame; 0.99.63: as big at once as the frames before the last
+  # rest needed, not by five steps in the first frame that moves)
+  var b = ringBuf(min(RingMost, max(max(bytes, RingBytes), max(s.ring.cap * 2, gRingNext))))
   if b.buf == 0: return (0'u64, 0, nil)
   if s.ring.buf != 0: s.extra.add s.ring
   s.ring = b
@@ -642,6 +645,9 @@ proc submit(wait, signal: VkObj; waitStage: uint32): bool =
   s.busy = true
   inc gSent
   s.frame = gSent
+  var took = s.used
+  for b in s.extra: took += b.cap
+  gRingNeed = max(gRingNeed, took)
   true
 
 proc flushWait(): bool =
@@ -650,6 +656,26 @@ proc flushWait(): bool =
   if not submit(0, 0, 0): return false
   waitSlot(gSlot)
 
+proc restRings() =
+  ## (0.99.63, from Daftar: the app resting) The rings of what is sent back to their first size: a heavy frame made them up
+  ## to 16 MB each, and they stayed so while nothing was drawn. Only where the GPU is done with them, asked, not waited for.
+  if not gSlotsMade or gLost: return
+  if gRecording and not flushWait(): return        # (what was sent between frames -- letters made ahead: done first)
+  for i in 0 ..< gSlots.len:
+    template s: untyped = gSlots[i]
+    if s.busy and (vk.f.waitForFences(vk.dev, 1, addr s.fence, 1, 0'u64) != 0 or not waitSlot(i)): continue
+    for b in s.extra.mitems: freeBuf(b)
+    s.extra.setLen 0
+    if s.ring.cap > RingBytes:
+      freeBuf(s.ring)
+      s.ring = ringBuf(RingBytes)
+      s.used = 0
+  if gRingNeed > 0:
+    gRingNext = RingBytes
+    while gRingNext < gRingNeed and gRingNext < RingMost: gRingNext *= 2
+  gRingNeed = 0
+  collect()
+
 # ---- textures ---------------------------------------------------------------------------------------------
 
 proc dropTex(t: var GTex) =
@@ -657,8 +683,11 @@ proc dropTex(t: var GTex) =
   if t.img != 0 or t.mem.mem != 0:
     # (0.99.3: by the commands sent next -- what is being recorded now may use it; a frame's
     # number freed it with them in flight once a read back mid-frame had waited for that frame)
-    gGraveyard.add (gSent + 1, t.img, t.mem, t.view, t.fb)
-    if t.fbView != 0: gGraveyard.add (gSent + 1, VkObj(0), VkPiece(blk: -1), t.fbView, VkObj(0))
+    # (0.99.63: none being recorded -- the app at rest --, by the last sent: freed there and then, not at the next
+    # frame, which may be hours away)
+    let by = gSent + ord(gRecording)
+    gGraveyard.add (by, t.img, t.mem, t.view, t.fb)
+    if t.fbView != 0: gGraveyard.add (by, VkObj(0), VkPiece(blk: -1), t.fbView, VkObj(0))
   t.fbView = 0
   t.img = 0
   t.mem = VkPiece(blk: -1)

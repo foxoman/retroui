@@ -22,12 +22,26 @@
 ## while the app runs (a notification of the system's, as `notify`), kept in the app's own
 ## folder: one whose time passed while the app was closed comes when it starts.
 ##
+## 0.99.63: `wakeAppAt` wakes the app itself at a time, with no window and nothing shown: a recording that begins at nine, a
+## backup at night. What is to be done then is registered at every start, before the window:
+##
+## .. code-block:: nim
+##   proc woken(tag: string) {.nimcall, gcsafe.} =
+##     {.cast(gcsafe).}:
+##       let t = timerOf(tag)                                   # (your own list, from its file)
+##       let rec = recordStream(t.url, t.file, t.seconds)
+##       rec.keepRunning("Recording " & t.name, t.file)         # retroui/workservice: goes on with no window
+##   onAppWoken(woken)
+##   app "TV", 900, 600:
+##     if button("Record it"): wakeAppAt(film.begins, tag = film.id)
+##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
 import std/[times, strutils, os, locks]
 import wholefile
-import core, notify, glue, offframe
+import core, notify, glue, offframe, bgcheck, threadstart
 import uirelays/services
+when defined(android): import native   # (`javaStatic`)
 when defined(windows): import wintoast
 elif defined(ios) or defined(macosx): import applenote
 when not (defined(android) or defined(ios) or defined(windows)): import std/osproc
@@ -308,6 +322,36 @@ proc systemSet(p: Pending; had = true): bool =
              "--on-calendar=" & calendarSpec(p.at, p.days), "--timer-property=AccuracySec=1s",
              ns, "-a", getAppFilename().splitFile.name, p.title, p.body])
 
+type AppWake* = proc (tag: string) {.nimcall, gcsafe.}
+  ## (0.99.63) What is done when the app is woken (`onAppWoken`): `tag` the one `wakeAppAt` was given.
+
+const WakeMark = "\x01wake"           # (an alarm that wakes the app: in the title's place, as RetroAlarm.java has it)
+var theWake: AppWake
+
+when compileOption("threads"):
+  from std/typedthreads import Thread
+  proc wokenThread(tag: string) {.thread.} =
+    try: theWake(tag)
+    except CatchableError, Defect:
+      try: stderr.writeLine "onAppWoken: " & getCurrentExceptionMsg()
+      except IOError: discard
+
+proc wokenHere(tag: string) =
+  ## (its time came while the program runs: the work on a thread of its own, as where the system wakes it)
+  if theWake == nil: return
+  when compileOption("threads"):
+    let t = cast[ptr Thread[string]](allocShared0(sizeof(Thread[string])))   # (the program's life: it may still run)
+    if startThread(t[], wokenThread, tag): return
+  theWake(tag)
+
+proc onAppWoken*(work: AppWake) =
+  ## (0.99.63, from Ramsa TV) Registers what is done when a time set with `wakeAppAt` comes: on a thread of its own, the
+  ## window open or not. Call it at every start, before the window (before `app`): a closed app is started for it with no
+  ## window, and its start runs up to there. Files, the network, `notify`, `recordStream`; anything longer than a few
+  ## seconds is told to the system with `retroui/workservice` -- `keepRunning`, `holdWork` --, which an alarm on time may
+  ## begin with the app away.
+  theWake = work
+
 proc due() =
   ## (each frame: the ones whose time came posted, the repeating set for their next day, the app
   ## woken for the next one)
@@ -332,7 +376,8 @@ proc due() =
     template p: untyped = pendingAt[i]
     if p.at <= now:
       # (one in the system's schedule: the system showed it)
-      if not p.sys: notify(p.title, p.body, tag = "notify-at-" & p.tag)
+      if p.title == WakeMark: wokenHere(p.tag)
+      elif not p.sys: notify(p.title, p.body, tag = "notify-at-" & p.tag)
       changed = true
       let n = if p.days != 0: nextDay(p.at, p.days, now) else: 0
       if n > 0:
@@ -435,6 +480,50 @@ proc cancelNotifyAt*(tag: string) =
       else: systemUnset(tag)
     clearNotification("notify-at-" & tag)
 
+proc wakeAppAt*(at: Time; tag: string; repeatDays: set[WeekDay] = {}): bool {.discardable.} =
+  ## (0.99.63, from Ramsa TV) The app woken at `at` -- again each week at that hour on `repeatDays` --, closed or with the
+  ## phone asleep: `onAppWoken`'s work is done then, with no window and nothing shown. `tag` names it: another at the same
+  ## tag takes its place, `cancelWakeApp` takes it away.
+  ##
+  ## Android: the system's alarm clock, set again when the phone starts -- one whose time passed while it was off comes
+  ## then: look at the clock. To the minute, and allowed to begin work that goes on (`keepRunning`), where the user lets
+  ## the app set alarms on time (`exactAllowed`, `askExactAllowed`: Android 12 on); else a few minutes late, and such work
+  ## ends with Android's patience. Elsewhere it comes while the program runs; one missed comes as it starts.
+  when defined(android):
+    droidSet(tag)
+    let ms = $(at.toUnix * 1000 + at.nanosecond div 1_000_000)
+    let days = $daysMask(repeatDays)
+    offOrNow("system: wakeAppAt", proc () {.gcsafe.} =
+      {.cast(gcsafe).}: discard javaStatic("org.retro.RetroAlarm", "wake", jactivity(), tag, ms, days))
+    true
+  else:
+    hook()
+    for i in countdown(pendingAt.high, 0):
+      if pendingAt[i].tag == tag: pendingAt.delete(i)
+    pendingAt.add (tag, at.toUnix, daysMask(repeatDays), WakeMark, "", false)
+    save()
+    wakeIn(1)
+    true
+
+proc cancelWakeApp*(tag: string) =
+  ## (0.99.63) The app not woken for `tag` any more.
+  when defined(android):
+    if not droidCancel(tag): return
+    offOrNow("system: cancelWakeApp", proc () {.gcsafe.} =
+      {.cast(gcsafe).}: discard javaStatic("org.retro.RetroAlarm", "unwake", jactivity(), tag))
+  else:
+    hook()
+    for i in countdown(pendingAt.high, 0):
+      if pendingAt[i].tag == tag:
+        pendingAt.delete(i)
+        save()
+
+headlessHooks.add proc (what, arg: string): bool {.nimcall, gcsafe.} =
+  if what != "wake": return false
+  {.cast(gcsafe).}:
+    if theWake != nil: theWake(arg)
+  true
+
 proc notifyAtTags*(): seq[string] =
   ## The tags of the notifications set and still to come (not on Android: the system keeps them).
   when not defined(android):
@@ -444,7 +533,7 @@ proc notifyAtTags*(): seq[string] =
 proc exactAllowed*(): bool =
   ## Android 12 and on: the app may set alarms on time (its user allowed it, or it is an alarm
   ## clock's); elsewhere always.
-  when defined(android): glueCall("org.retro.RetroAlarm", "exact") == "1"
+  when defined(android): javaStatic("org.retro.RetroAlarm", "exact", jactivity()) == "true"
   else: true
 
 proc askExactAllowed*() =

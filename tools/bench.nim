@@ -39,6 +39,9 @@
 ##              changing every frame: shapes with no shader of their own (on the GPU, strips)
 ##   long       (0.99.54) 3,000 rows of a round, texts, a pill, a bar, every one laid out in each frame
 ##              though thirty are seen, 8 pixels lower each: what a page costs that leaves nothing out
+##   flick      (0.99.63) a page flicked again and again, 9,000 pixels a second at first, slowing: cards with a
+##              shadow, a round face, words in two scripts and never the same twice, pills, icons, a photo of its
+##              own in every second card -- all of it new to the screen and to every cache. What a finger asks for
 ##   drag       (0.99.25) a finger dragging the list of `list`, the moves from the system --
 ##              `tools/bench.py --latency` sends them through X11's XTest, 120 a second --, the
 ##              frames as they come: each input's time to the screen (`inputToScreenStats`: its
@@ -73,6 +76,11 @@
 ## (`renderer`: "CPU", or `gpuDescription`'s -- RETRO_GPU=1 RETRO_GPU_API=vulkan asks for one, 0.99.5);
 ## `medianMs` and `p99Ms` are the time between frames, the median and the 99th percentile.
 ##
+## RETRO_BENCH_HZ=144 (0.99.63): the frames asked for that often, not 60 times a second; 0: each at once after
+## the last. With the profiler on, `frameWork`: what the drawing thread itself ran in each frame, milliseconds --
+## the median, the 95th and the 99th in a hundred, the longest, and how many took more than such a frame has
+## (`tools/bench.py --scroll`).
+##
 ## RETRO_BENCH_SOAK=SECONDS (0.99.26): the scene run that long instead of 600 frames, the memory
 ## (resident) read every 5 seconds -- `soakKb` --, and how fast its floor rose after the first
 ## third of the time (`growthKbPerMinute`: the least of the middle third against the least of the
@@ -94,7 +102,11 @@ import retroui/[frameprof, motion, feed, game, lottie, memwatch]
 
 const AllScenes = ["rest", "list", "dashboard", "document", "type", "feed", "gallery", "bunnymark",
                    "springs", "spinner", "memo", "sidebar", "table", "messages", "quotes", "phone",
-                   "lottie", "turned", "shapes", "glass", "paths", "long"]
+                   "lottie", "turned", "shapes", "glass", "paths", "long", "flick"]
+let hz = parseInt(getEnv("RETRO_BENCH_HZ", "60"))
+let frameMs = (if hz == 60: 16 elif hz <= 0: 0 else: 1000 div hz)
+var works = newSeqOfCap[float32](700)      # (each frame's own work, the profiler's word)
+var worst: FrameProfile                    # (... the one that took the most of it)
 let wanted = getEnv("RETRO_BENCH", when defined(android) or defined(wasm): "all" else: "rest")
   ## (an app on a phone or in a page has no environment of its own to be given: every scene, one
   ## after another, in one run)
@@ -292,6 +304,68 @@ proc setUp() =
 
 var figure: string
 
+# (0.99.63: `flick`'s posts: their photos made as they come, kept a while as an app keeps them)
+var flickFeed: Feed
+var flickSpeed = 0.0
+var flickLeft = 0.0
+var flickPhotos: array[48, tuple[post: int; pic: Bitmap]]
+const FlickWords = ["sea", "morning", "market", "boats", "quiet", "harbour", "coffee", "early", "numbers", "faster",
+                    "البحر", "الصباح", "السوق", "القوارب", "قهوة", "مبكرا", "ميناء", "هادئ", "أرقام", "أسرع"]
+
+proc flickPhoto(i: int): Bitmap =
+  let k = addr flickPhotos[i mod flickPhotos.len]
+  if k.pic == nil or k.post != i:
+    k.post = i
+    k.pic = newBitmap(360, 200)
+    for y in 0 ..< 200:
+      for x in 0 ..< 360:
+        k.pic.px[y * 360 + x] = 0xFF000000'u32 or uint32((x + i * 31) and 255) shl 16 or uint32((y * 2 + i * 17) and 255) shl 8 or
+                                uint32((x xor y) and 255)
+    k.pic.opaque = true
+    changed(k.pic)
+  k.pic
+
+proc flickCard(i, w: int) =
+  ## (a card of `flick`)
+  withId(i):
+    let tall = if i mod 2 == 0: dp(188) else: dp(104)
+    let r = place(w, tall)
+    softRoundRect(rect(r.x + dp(8), r.y + dp(6), r.w - dp(16), r.h - dp(10)), 14, 10, color(0, 0, 0, 60))
+    roundRect(rect(r.x + dp(8), r.y + dp(6), r.w - dp(16), r.h - dp(12)), 14, color(255, 255, 255))
+    roundRect(rect(r.x + dp(18), r.y + dp(16), dp(36), dp(36)), 18, color(uint8(60 + i * 40 mod 160), 0x66, 0xF1))
+    text(r.x + dp(28), r.y + dp(26), nfBell, color(255, 255, 255))
+    figure.setLen(0)
+    figure.add Names[i mod Names.len]
+    figure.add " "
+    figure.addInt i * 7919 mod 100_000
+    text(r.x + dp(64), r.y + dp(16), figure, color(20, 24, 32), true)
+    for line in 0 .. 1:
+      figure.setLen(0)
+      let first = (i + line) mod 2 * 10
+      for k in 0 ..< 7:
+        if k > 0: figure.add ' '
+        figure.add FlickWords[first + (i * (k + 3) + line * 5 + k) mod 10]
+      figure.add ' '
+      figure.addInt i * 104729 mod 1_000_000
+      text(r.x + dp(64), r.y + dp(36 + line * 18), figure, color(90, 96, 110))
+    for k in 0 .. 2:
+      let pill = rect(r.x + dp(64 + k * 76), r.y + dp(74), dp(68), dp(20))
+      roundRect(pill, 10, color(0xE0, 0xF2, 0xFE))
+      figure.setLen(0)
+      figure.addInt i * (k + 3) mod 9973
+      text(pill.x + dp(20), pill.y + dp(3), figure, color(3, 105, 161))
+    if i mod 2 == 0:
+      drawBitmap(rect(r.x + r.w - dp(190), r.y + dp(16), dp(172), dp(96)), flickPhoto(i), 10)
+
+proc flickStep(): int =
+  ## (how many pixels lower this frame: a flick each second and a quarter, slowing as a page does)
+  let dt = (if frameMs > 0: float(frameMs) else: 1000 / 144) / 1000
+  if flickSpeed < 120: flickSpeed = 9000
+  flickLeft += flickSpeed * dt
+  flickSpeed *= exp(-dt * 3.4)
+  result = int(flickLeft)
+  flickLeft -= float(result)
+
 proc add2(s: var string; n: int) =
   if n < 10: s.add '0'
   s.addInt n
@@ -377,6 +451,17 @@ proc finish() =
     res["p99Ms"] = %gaps[min(gaps.high, int(gaps.len.float * 0.99))]
     let span = (frameStarts[^1] - frameStarts[0]).inNanoseconds.float / 1e9
     res["fps"] = %(gaps.len.float / max(1e-9, span))
+  if works.len > 0:
+    works.sort()
+    template at(p: float): float = float(works[min(works.high, int(float(works.len) * p))])
+    let most = (if hz <= 0: 1000 / 144 else: 1000 / float(hz))
+    var over = 0
+    for w in works: (if float(w) > most: inc over)
+    var spans = newJArray()
+    for s in worst.spans:
+      if s.dur > 200: spans.add %(s.name & " " & formatFloat(s.dur / 1000, ffDecimal, 2))
+    res["worstFrame"] = spans
+    res["frameWork"] = %*{"median": at(0.5), "p95": at(0.95), "p99": at(0.99), "most": float(works[^1]), "over": over, "frames": works.len}
   res["peakKb"] = %memKb(if wanted == "all": "VmRSS" else: "VmHWM")   # (all: the process's most is the earlier scenes' too)
   if profOn:
     let s = summary(lastFrames())
@@ -441,7 +526,14 @@ app "Bench", 800, 600:
       res["restCpuPct"] = %((cpuSeconds() - restCpu0) / max(0.001, rested.float / 1000) * 100)
       if scene == "rest": finish()
       phase = 2
-      if getEnv("RETRO_BENCH_PROFILE") == "1": startTrace()
+      if getEnv("RETRO_BENCH_PROFILE") == "1":
+        startTrace()
+        works.setLen(0)
+        frameWatchers = @[proc (f: FrameProfile) {.nimcall.} =
+          if phase == 2 and frameStarts.len > 2 and works.len < SceneFrames:
+            let ran = if f.ranMs >= 0: f.ranMs else: f.workMs
+            works.add float32(ran)
+            if ran > max(worst.ranMs, worst.workMs * float(ord(worst.ranMs < 0))): worst = f]
       sceneCpu0 = cpuSeconds()
       wakeIn(16)
   of 2:
@@ -543,7 +635,7 @@ app "Bench", 800, 600:
           res["spritesAt60"] = %int(float(bunnies.len) * 16.6 /
                                     max(0.01, (cpuSeconds() - sceneCpu0) * 1000 / SceneFrames.float))
         finish()
-      wakeIn(16)
+      if frameMs > 0: wakeIn(frameMs) else: ui.redraw = true
   else: discard
 
   let n = frameStarts.len
@@ -625,6 +717,9 @@ app "Bench", 800, 600:
     # (0.97's `feed`: the rows in view and the screen after them run, each kept at its height)
     if phase == 2: scrollBy(news, 8)
     for i in feed(5000, news, rowH = 300): post(i, available())
+  of "flick":
+    if phase == 2: scrollBy(flickFeed, flickStep())
+    for i in feed(50_000, flickFeed, rowH = dp(146)): flickCard(i, available())
   of "gallery":
     let area = place(0, remainingH(), fill = true)
     const cell = 200

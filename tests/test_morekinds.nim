@@ -4,7 +4,7 @@
 ##
 ## Developed by Sultan Al Isaiee @foxoman -- www.foxoman.net -- sultan@foxoman.net
 
-import std/[strutils, os, random]
+import std/[strutils, os, random, times]
 import retroui/[gfx, imaging, imageformats, bigpicture, webp, gifanim, apng, animated, faxcodec]
 import faxfiles
 
@@ -60,6 +60,11 @@ every "jpeg-rgb.tif", jpegRgb, isColors(it, 40)
 every "jpeg-ycc.tif", jpegYcc, isColors(it, 40)
 check faxDecode([], 8, 2, fkGroup4) == @[0'u8, 0], "a fax of nothing: a white page"
 check faxDecode([0x80'u8], 8, 1, fkGroup4) == @[0'u8] and faxDecode([0xFF'u8], 0, 5, fkGroup3).len == 0, "... a line as the white over it"
+block:
+  # (0.99.63, a fuzzer's: a page whose end is zeros was looked through from each of its bits anew: 24 seconds)
+  let t0 = cpuTime()
+  let page = faxDecode(@[0xA3'u8, 0x5C, 0x0B] & newSeq[byte](60_000), 1700, 60, fkGroup3)
+  check page.len == 213 * 60 and cpuTime() - t0 < 2, "a fax that ends in zeros: refused at once"
 
 # ---- BMP packed by runs, OS/2's ---------------------------------------------------------------------------
 proc le(v, n: int): string =

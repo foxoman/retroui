@@ -156,10 +156,13 @@ compose("da")
 check find.len == 0 and found == @["d", "da"], "a search told of each letter of the word held: " & $found
 check withWord(find) == "da" and withWord(other) == "some words", "`withWord`: the box's own words with it, no other box's"
 settle("da ")
-compose("mu")
 queue.add Event(kind: KeyDownEvent, key: KeyHome)
 run(1)
+compose("mu")
 check withWord(find) == "muda ", "at the caret: " & withWord(find)
+queue.add Event(kind: KeyDownEvent, key: KeyEnd)
+run(3)
+check find == "muda " and withWord(find) == "muda " and ui.composing.len == 0, "a key pressed meanwhile: the word goes into the box where it is, not along with the caret"
 settle("")
 compose("")
 find = ""

@@ -12,6 +12,9 @@ name: Performance
 #   desktop  Linux (Xvfb: drawn by the processor), Windows, macOS
 #   android  the emulator (x86_64, Android 15), every scene in one run of the APK
 #   web      headless Chromium, every scene in one run of the page
+#   scroll   (0.99.63) everything that scrolls with its frames asked for 144 times a second, on Vulkan
+#            and OpenGL: 99 frames in a hundred done in half of such a frame by the drawing thread, none
+#            longer than it, or the job fails (tools/bench.py --scroll); on macOS's Metal told only
 #   soak     (0.99.26) three scenes three minutes each, on the CPU and Vulkan: memory whose floor
 #            keeps rising fails it (tools/scenesoak.py); 0.99.27: a live HLS stream played six
 #            minutes each way (issue 12)
@@ -160,6 +163,33 @@ jobs:
         with:
           name: native-${{ runner.os }}
           path: build/bench/native.json
+
+  # Scrolling at 144 Hz and more (0.99.63): the drawing thread's own work in each frame of every scene that
+  # scrolls, held against the target whatever came before. The runner draws with its processor in the
+  # graphics card's place: the frames a second it shows are told, not judged.
+  scroll:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            apis: vulkan,gl
+            check: --check
+          - os: macos-latest
+            apis: metal
+            check: ""
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/nim
+        with:
+          nim-version: ${{ env.NIM_VERSION }}
+      - name: Xvfb, Mesa's Vulkan and OpenGL on the CPU
+        if: runner.os == 'Linux'
+        run: sh tools/apt.sh xvfb libvulkan1 mesa-vulkan-drivers libegl1 libgles2 libegl-mesa0
+      - name: What scrolls, 144 times a second
+        run: python3 tools/bench.py --scroll ${{ matrix.apis }} --hz 144 --runs 3 ${{ matrix.check }}
 
   # Memory that keeps growing (0.99.26: tools/scenesoak.py): three of the bench's scenes -- a feed of
   # pictures, a list of messages, Lottie -- three minutes each, drawn by the processor and by

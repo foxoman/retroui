@@ -643,7 +643,8 @@ proc snackbar*(): bool =
   if glassLook():
     elevation(r, rad, elFloat)
     roundRect(r, rad, color(48, 48, 48))
-    if themeIsDark(ui.theme): roundFrame(r, rad, 1, color(82, 82, 84))
+    # (its edge a line lighter than it in every scheme: the light ones have dark side bars it may lie over, 0.99.63)
+    roundFrame(r, rad, 1, color(82, 82, 84))
   else:
     fill(rect(r.x + 3, r.y + 3, r.w, r.h), th.shadow)
     fill(r, color(48, 48, 48))

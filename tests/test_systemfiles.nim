@@ -4,7 +4,8 @@
 ## the app writes later is handed back by itself.
 
 import std/[os, strutils]
-import retroui/systemfiles
+import retroui/systemfiles {.all.}
+import retroui/uirelays/services
 
 let dir = getTempDir() / "retro-systemfiles-test"
 removeDir(dir)
@@ -206,6 +207,39 @@ block someKinds:
     var open = true
     discard systemFileDialog(open, path, false, key, pats)
     doAssert got == want, key & ": " & $got
+
+# ---- two of one mode with no title (0.99.63): each its own, whichever is open
+block twoOfThem:
+  var asks = 0
+  var reply = ""
+  setSystemFilesBackend SystemFilesBackend(
+    askOpen: (proc (): bool = (inc asks; true)), opened: (proc (): string = (result = reply; reply = "")),
+    askSave: (proc (name, mime: string): bool = true), saveTo: (proc (): string = ""),
+    write: (proc (origin, path: string): bool = true), cache: (proc (): string = dir))
+  let file = dir / "two.txt"
+  writeFile(file, "2")
+  var closed = false
+  var open = true
+  var p1, p2 = ""
+  for i in 1 .. 5:
+    doAssert not systemFileDialog(closed, p1, false, "fmOpen:")
+    doAssert not systemFileDialog(open, p2, false, "fmOpen:")
+  doAssert asks == 1, "asked once, not in every frame: " & $asks
+  reply = file & "\tdoc:2"
+  doAssert not systemFileDialog(closed, p1, false, "fmOpen:")
+  doAssert systemFileDialog(open, p2, false, "fmOpen:") and p2 == file and p1 == "" and not open, "the open one has the file"
+
+# ---- an APK that may not ask for the user's files (0.99.63): the system's picker by itself
+block noPermission:
+  systemFiles(false)
+  doAssert canAskStorage() and not systemFilesOn(), "not asked for: the kit's own dialogs"
+  let was = systemRelays.storageAccess
+  systemRelays.storageAccess = proc (): bool {.nimcall.} = false
+  doAssert not systemFilesOn(), "the files closed, but the user can be asked: the kit's own, with its button"
+  storageSaid = -1
+  doAssert not canAskStorage() and systemFilesOn(), "nothing to ask: the system's picker"
+  storageSaid = 0
+  systemRelays.storageAccess = was
 
 removeDir(dir)
 echo "test_systemfiles: ok"

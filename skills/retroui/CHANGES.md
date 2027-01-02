@@ -3,6 +3,24 @@
 The skill's own notes, release by release, newest first: what to call now, what to stop doing.
 The whole list of every change is the kit's CHANGELOG.md.
 
+## 0.99.63 (144 Hz, live video, the app woken at a time, two fingers turned)
+
+- **Move by time**: on a computer `wakeIn(16)` is the screen's next refresh now, 7 ms at 144 Hz. What moves so much a frame goes twice as fast there: move by `ui.now`, or by
+  `ui.nowFine` (parts of a millisecond, evened out) for what moves a few pixels a frame. `motion`, `sprung`, `animated`, scrolling: nothing to do.
+- **`retroui/livevideo`** for H.264 or H.265 from a socket -- a remote desktop, a network camera --: `openLiveVideo(lcH264)`, `feed(packet)` from any thread, `liveView(v)` in the
+  window, `onNeedKey`, `waitForKey` after a lost packet. Drop an ffmpeg process or a `MediaCodec` of your own. Ask `liveVideoReady(lcH265)` before H.265.
+- **`ui.turn`**: how far two fingers turned, radians, 0 for a plain pinch. Keep the angle the thing had when the pinch began and add it. Touch pads pinch on computers too.
+- **`onAppWoken(work)` before `app`, `wakeAppAt(time, tag)`**: work at a time with the app closed (a recording, a sync). It runs on a thread with no window: no `ui`, no controls.
+- **`keepRunning` and `holdWork`** hold the processor and the Wi-Fi: drop a wake lock of your own.
+- **An Android app without `--storage`** has the phone's own picker in `filePicker` and `fileDialog`: drop `systemFiles(true)`, "Allow..." screens, and a `wakeIn` while a picker is open.
+  `canAskStorage()` tells. Ask for all files only in a file manager.
+- **retro_exoplayer 0.8**: `ev.pausedBy`.
+- **After a GPU loss an Android app is fast again by itself**, and one in the background does not end: drop a restart of the activity or of the app that was there for it.
+- **`videoSizeFor(w, h)`** before `beginVideo(path, w, h, fps)`: a size the device takes. Drop a loop that tried smaller ones.
+- `droppedFromApps()` wakes the app: no `wakeIn` for it. `manifest.txt`: `android:label="Two words"`.
+- **A web page** has two fingers, the clipboard's HTML and `openMicrophone`.
+- **The AppImage's name has its version**: `Notes-1.2-x86_64.AppImage`; change a script that looked for it.
+
 ## 0.99.62 (looks gone over, sound and camera as they come, fonts of a part, Linux packages that start)
 
 - **Every look**: `toast`, `showSnackbar`, `breadcrumb`, dialogs and icons are the look's own in the newer looks. Drop a toast, a dimmed back behind a

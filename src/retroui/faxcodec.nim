@@ -118,6 +118,19 @@ proc pastMark(b: var Bits): bool =
       return true
   false
 
+proc toMark(b: var Bits): bool =
+  ## Past the next mark, wherever it is; false, and at the end, when there is none. (0.99.63: in one go. Looked for from each
+  ## bit anew, a page that ends in zeros was read to its end as often as it has bits: six kilobytes took 24 seconds.)
+  var zeros = 0
+  while b.at < b.n:
+    let x = int(b.p[b.at shr 3])
+    let k = b.at and 7
+    inc b.at
+    if (if b.mirrored: (x shr k) and 1 else: (x shr (7 - k)) and 1) == 0: inc zeros
+    elif zeros >= 11: return true
+    else: zeros = 0
+  false
+
 proc blacken(row: ptr UncheckedArray[byte]; a, b: int) {.inline.} =
   ## Pixels `a ..< b` of a row made black.
   var x = a
@@ -228,11 +241,7 @@ proc faxDecode*(data: openArray[byte]; w, h: int; kind: FaxKind; mirrored = fals
     if broken:
       if kind == fkGroup4 or kind == fkRuns and b.at >= b.n: break
       # (on from the next mark; this line as the one over it)
-      var tries = 0
-      while b.at < b.n and not b.pastMark():
-        b.at += 1
-        inc tries
-      if b.at >= b.n: break
+      if not b.toMark() or b.at >= b.n: break
       b.at -= 12                                 # (the mark is the next line's: eleven zeros and the one)
       if y > 0: copyMem(addr result[y * stride], addr result[(y - 1) * stride], stride)
       continue

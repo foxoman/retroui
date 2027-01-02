@@ -78,6 +78,11 @@ These still build on 0.99, with a warning, and go in 1.0:
 | 0.99.62 | what a key types comes in the key's own frame, not in the next | nothing |
 | 0.99.62 | `RETRO_SNAPSHOT` with no steps is a picture of the app at rest, not of its first frame | nothing |
 | 0.99.62 | `retrokit linux` takes the machine from the program, and its .deb asks for the program's glibc | build with `retrokit linux APP.nim` for older systems |
+| 0.99.63 | the AppImage is `NAME-VERSION-ARCH.AppImage`; before, with no version | a script that looks for the old name |
+| 0.99.63 | on a computer `wakeIn(16)` is the screen's next refresh, 7 ms at 144 Hz, where there is time for it | move by `ui.now` or `ui.nowFine`, not by so much a frame |
+| 0.99.63 | an Android app with no right to all files has the phone's own picker in `filePicker` and `fileDialog` | drop `systemFiles(true)`, or keep it |
+| 0.99.63 | on Android no frame is drawn by the processor while a lost GPU is started again; before, one was, and the GPU never came back | drop what started the app again |
+| 0.99.63 | a pinch on a computer's touch pad is `ui.pinch`; before, nothing | nothing |
 
 ## If something does not build
 

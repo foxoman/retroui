@@ -5,7 +5,7 @@
 ## was). On lavapipe where there is no GPU; skipped without Vulkan that draws. CI runs it under
 ## Vulkan's validation layer too.
 
-import std/strutils
+import std/[strutils, os]
 import retroui/[vulkan, gpubackend]
 import retroui/uirelays/coords
 
@@ -82,6 +82,36 @@ check right, "... each in its place"
 check sheetAt(2, 2) == 0xFFFF0000'u32 and sheetAt(5, 5) == 0xFF00FF00'u32 and sheetAt(7, 7) == 0xFF00FF00'u32,
       "one over another: the later one on it"
 check vulkanCopiesInPass == 0, "none inside a render pass"
+
+# (0.99.63, from Daftar) a heavy frame's rings let go of at the rest, and the pictures with them, at once
+be.target(Tex(0), true)
+proc fact(name: string): string =
+  for (k, v) in gpuBackendFacts():
+    if k == name: return v
+proc megabytes(s: string): float = parseFloat(s.split(", ")[1].split(' ')[0])
+proc heavy() =
+  for i in 0 .. 1:                       # (a frame in each of the two slots)
+    doAssert be.ready() and be.begin(32, 32, false)
+    be.target(Tex(0), true)
+    be.clear(0x333333'u32, 255)
+    var photo = filled(1500 * 1000, 0xFF336699'u32)
+    let t = be.newTexture(1500, 1000, tkColor, addr photo[0])
+    doAssert be.present([])
+    be.freeTexture(t)
+heavy()
+let after = megabytes(fact("Vulkan buffers"))
+check after >= 8, "a picture of 6 MB sent in a frame: the rings grew (" & fact("Vulkan buffers") & ")"
+sleep(300)                               # (the app rests some seconds after its last frame: the GPU has long finished)
+be.rest()
+check megabytes(fact("Vulkan buffers")) <= 1.1, "at rest: their first size again (" & fact("Vulkan buffers") & ")"
+check fact("Vulkan let go of, not yet destroyed") == "0", "... and the pictures let go of are gone, not kept for the next frame"
+let sentBefore = back.len
+heavy()
+back.setLen(0)
+be.target(sheet, false)
+seen.setLen(0)
+be.readBack(rect(0, 0, 64, 64), seen)
+check sheetAt(2, 2) == 0xFFFF0000'u32 and sentBefore > 0, "drawn on after it: the textures kept are as they were"
 be.target(Tex(0), true)
 be.stop()
 echo "test_vkupload: ", passed, " checks passed"

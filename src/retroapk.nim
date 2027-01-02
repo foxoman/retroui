@@ -339,6 +339,7 @@ proc permissionsOfCode*(caches: openArray[string]): seq[tuple[name, why: string]
     need("FOREGROUND_SERVICE", "work that goes on with the app away (retroui/workservice)")
     need("FOREGROUND_SERVICE_DATA_SYNC", "work that goes on with the app away (retroui/workservice)")
     need("POST_NOTIFICATIONS", "that work's notification (retroui/workservice)")
+    need("WAKE_LOCK", "the processor and the Wi-Fi awake for it, the screen off (retroui/workservice)")
     need("WORK_SERVICE", "its service (retroui/workservice)")
   if uses("system", ["homeWidget"]) or uses("retroui", ["homeWidgetPicture"]):
     # (0.99.34: not a permission: the widget's receiver -- retroapk adds it, as --widget does)
@@ -529,7 +530,7 @@ proc bAttr(name: string; id: uint32; v: bool): XAttr =
 # ---- an app's own manifest entries (--java, --manifest) --------------------------------
 #
 # manifest.txt: one element a line, its name and then its attributes as
-# name=value (no spaces in a value); two more spaces of indent put an element
+# name=value, a value with spaces in quotes (0.99.63: android:label="Quick note"); two more spaces of indent put an element
 # inside the one above; # starts a comment. uses-permission, uses-feature,
 # permission and queries go in <manifest>, the rest in <application>, whose own
 # attributes a line `application android:allowBackup=false` gives (0.99.53). A
@@ -641,6 +642,30 @@ proc makeHome*(activity: var XNode) =
   activity.attrs.add bAttr("clearTaskOnLaunch", 0x01010015, true)
   activity.attrs.add bAttr("stateNotNeeded", 0x01010016, true)
 
+proc entryWords(body: string): seq[string] =
+  ## (0.99.63, from Daftar) A line's words, a value in quotes one with its spaces -- android:label="Quick note" --, a quote in
+  ## it written \". Raises ValueError for one left open.
+  var i = 0
+  while i < body.len:
+    if body[i] in Whitespace:
+      inc i
+      continue
+    var w = ""
+    while i < body.len and body[i] notin Whitespace:
+      if body[i] == '"' and w.endsWith("="):
+        inc i
+        while i < body.len and body[i] != '"':
+          if body[i] == '\\' and i + 1 < body.len and body[i + 1] in {'"', '\\'}: inc i
+          w.add body[i]
+          inc i
+        if i >= body.len: raise newException(ValueError, "a quote is not closed: " & w)
+        inc i
+        if i < body.len and body[i] notin Whitespace: raise newException(ValueError, "letters behind a closing quote: " & w)
+      else:
+        w.add body[i]
+        inc i
+    result.add w
+
 proc parseManifestEntries*(text: string): seq[XNode] =
   ## The elements of a manifest.txt, with those inside them. Raises
   ## ValueError for a line it cannot read.
@@ -661,7 +686,8 @@ proc parseManifestEntries*(text: string): seq[XNode] =
     if stack.len == 0 and indent > 0:
       raise newException(ValueError, "line " & $(n + 1) & ": indented with nothing above it")
     close(indent)
-    let parts = strutils.splitWhitespace(body)
+    let parts = try: entryWords(body)
+                except ValueError as x: raise newException(ValueError, "line " & $(n + 1) & ": " & x.msg)
     var e = XNode(name: parts[0])
     for p in parts[1 .. ^1]:
       let eq = p.find('=')

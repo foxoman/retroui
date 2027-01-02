@@ -33,6 +33,14 @@ run 5 times (taking turns), the medians written to docs/benchmarks.md.
                                        wheel 60 times a second -- through XTest:
                                        each input's time to the screen, the
                                        memory at the end, the processor's share)
+    python3 tools/bench.py --scroll [vulkan,gl] [--hz 144] [--runs N] [--check]
+                                      (0.99.63: everything that scrolls, its frames
+                                       asked for 144 times a second: what the drawing
+                                       thread itself works in each, held against the
+                                       target -- 99 frames in a hundred done in half of
+                                       such a frame, and none longer than it --; written
+                                       to docs/benchmarks.md's "Scrolling at 144 Hz";
+                                       --check: nothing written, 1 when it is missed)
     python3 tools/bench.py --compare REF [--check] [--json FILE]
                                       (this tree against git's REF -- HEAD~1,
                                        a branch, a tag -- built and run in turn
@@ -57,7 +65,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "build", "bench")
 SCENES = ["rest", "list", "dashboard", "document", "type", "phone", "feed", "gallery",
           "bunnymark", "springs", "spinner", "memo", "sidebar", "table", "messages", "quotes",
-          "lottie", "turned", "shapes", "glass", "paths", "long"]
+          "lottie", "turned", "shapes", "glass", "paths", "long", "flick"]
 BUSY = SCENES[1:]
 NAMES = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame",
          "dashboard": "A dashboard: 600 cells, each its own color and a number changing every frame",
@@ -79,7 +87,9 @@ NAMES = {"list": "A list: 100,000 rows of three texts, scrolled 8 pixels a frame
          "shapes": "Shapes: 60 cards whose corners and shadows change every frame, arcs growing, hands turning, 0.99.11",
          "glass": "Glass: six panes of the glass material, one growing and shrinking every frame, 0.99.11",
          "paths": "Paths: 12 blobs of 64 points and a chart's area of 100, their shapes changing every frame, 0.99.24",
-         "long": "A long page: 3,000 rows laid out in every frame, thirty of them seen, 8 pixels lower each, 0.99.54"}
+         "long": "A long page: 3,000 rows laid out in every frame, thirty of them seen, 8 pixels lower each, 0.99.54",
+         "flick": "A page flicked: cards with shadows, two scripts, pills and a new photo in every second one, up to 9,000 "
+                  "pixels a second, 0.99.63"}
 BUDGET_REST_KB = 20 * 1024     # (a plain window at rest on Linux: 14 to 16 MB in 0.97)
 # (what --check holds a scene to: no more than 10% worse, and worse by more than the noise)
 GATES = [("cpuMsPerFrame", 0.10, 0.05, "a frame"), ("peakKb", 0.10, 1024, "memory at most"),
@@ -102,20 +112,20 @@ BUDGETS = {
               "springs": (4, 31, 1), "spinner": (1, 34, 1), "memo": (1, 35, 1), "sidebar": (2.5, 35, 1),
               "table": (2.5, 35, 1), "messages": (1, 36, 1), "quotes": (1.5, 34, 1), "lottie": (8.5, 39, 1),
               "turned": (48.5, 33, 1), "shapes": (12, 31, 1), "glass": (2.5, 53, 1), "paths": (2.5, 31, 1),
-              "long": (4.5, 36, 1)},
+              "long": (4.5, 36, 1), "flick": (3.5, 48, 95)},
     "Darwin": {"list": (6.5, 186, 1), "dashboard": (9.5, 185, 1), "document": (9.5, 195, 1),
                "type": (10, 263, 1), "phone": (7.5, 186, 1), "feed": (6.5, 318, 1), "gallery": (5.5, 268, 1),
                "bunnymark": (26, 198, 1), "springs": (10, 179, 1), "spinner": (3.5, 184, 1),
                "memo": (2.5, 184, 1), "sidebar": (8.5, 188, 1), "table": (8.5, 187, 1),
                "messages": (3.5, 188, 1), "quotes": (6.5, 186, 1), "lottie": (7.5, 196, 1),
                "turned": (10.5, 185, 1), "shapes": (6.5, 180, 1), "glass": (6, 180, 1), "paths": (10, 184, 1),
-               "long": (14, 190, 1)},
+               "long": (14, 190, 1), "flick": (14, 300, 95)},
     "Windows": {"list": (2.5, 48, 1), "dashboard": (4, 47, 1), "document": (3, 54, 1), "type": (3, 58, 1),
                 "phone": (4, 48, 1), "feed": (2.5, 107, 1), "gallery": (2.5, 105, 1), "bunnymark": (41, 54, 1),
                 "springs": (3.5, 45, 1), "spinner": (1, 48, 1), "memo": (1.5, 49, 1), "sidebar": (2.5, 48, 1),
                 "table": (4.5, 48, 1), "messages": (1, 48, 1), "quotes": (2, 48, 1), "lottie": (10.5, 54, 1),
                 "turned": (196.5, 49, 1), "shapes": (25, 45, 1), "glass": (2.5, 68, 1), "paths": (4.5, 46, 1),
-                "long": (8.5, 49, 1)}}
+                "long": (8.5, 49, 1), "flick": (8.5, 110, 95)}}
 
 
 # What a release makes slower on purpose, and why (0.99.60): scene -> how much more of the time before it may take, against
@@ -433,6 +443,99 @@ def gpu(apis, runs):
     print("written:", path)
 
 
+SCROLL_SCENES = ["list", "messages", "sidebar", "table", "phone", "feed", "gallery", "long", "flick"]
+
+
+def scroll(apis, hz, runs, check):
+    """(0.99.63) What scrolls, its frames asked for `hz` times a second, on each of `apis` (vulkan, gl, metal, d3d12 ...,
+    cpu): the drawing thread's own work in each frame -- what the kit has in its hands, whatever draws: a machine
+    with no graphics card shows fewer frames of the same work -- against the target. 99 frames in a hundred done in
+    half of a frame's time, so the system, the app's own work and the card's have the other half; none longer than
+    the whole of it. Judged by the best of `runs`: another program in the way of one is not the kit's."""
+    frame = 1000.0 / hz
+    os.makedirs(OUT, exist_ok=True)
+    exe = exe_name("bench-scroll")
+    build(ROOT, exe)
+    env = dict(os.environ, RETRO_BENCH_HZ=str(hz), RETRO_SCREEN_HZ=str(hz))
+    xvfb = screen(env)
+    res, missed = {}, []
+
+    def work(a, s, key):
+        v = [r["frameWork"][key] for r in res.get((a, s), []) if "frameWork" in r]
+        return min(v) if v else float("nan")
+
+    def judge(a, s):
+        p99, most = work(a, s, "p99"), work(a, s, "most")
+        if p99 != p99:
+            return "no numbers"
+        if p99 > frame / 2:
+            return "99 in a hundred: %.2f ms, over half a frame (%.2f)" % (p99, frame / 2)
+        if most > frame:
+            return "the longest: %.2f ms, over a frame (%.2f)" % (most, frame)
+        return ""
+
+    def rounds(pairs, n):
+        for _ in range(n):
+            for a, s in pairs:
+                e = dict(env, RETRO_GPU="0") if a == "cpu" else dict(env, RETRO_GPU="1", RETRO_GPU_API=a)
+                r = run(exe, s, e, True, rest_ms=300)
+                if r:
+                    res.setdefault((a, s), []).append(r)
+    try:
+        pairs = [(a, s) for a in apis for s in SCROLL_SCENES]
+        rounds(pairs, runs)
+        again = [p for p in pairs if judge(*p)]
+        if again:
+            print("bench: again, to be sure: " + ", ".join("%s on %s" % (s, a) for a, s in again), flush=True)
+            rounds(again, runs)
+    finally:
+        if xvfb:
+            xvfb.terminate()
+    lines = ["## Scrolling at %d Hz (0.99.63)" % hz, "",
+             "`python3 tools/bench.py --scroll %s --hz %d --runs %d` on %s: everything here that" % (
+                 ",".join(apis), hz, runs, platform.system()),
+             "scrolls, its frames asked for %d times a second. What the drawing thread itself" % hz,
+             "works in each of 600 frames, milliseconds; a frame has %.2f. The target: 99 in a" % frame,
+             "hundred done in half of that, none longer than all of it. The best of the runs."]
+    for a in apis:
+        who = [r.get("renderer", "?") for s in SCROLL_SCENES for r in res.get((a, s), [])]
+        who = max(set(who), key=who.count) if who else "?"
+        lines += ["", "### %s, %s" % (a, who), "",
+                  "| Scene | Median | 95 in 100 | 99 in 100 | The longest | Frames a second here | Draw calls | "
+                  "Allocations | |", "|---|---|---|---|---|---|---|---|---|"]
+        for s in SCROLL_SCENES:
+            why = judge(a, s)
+            if why:
+                missed.append("%s on %s: %s" % (s, a, why))
+            best = {s: res.get((a, s), [])}
+            lines.append("| %s | %.2f | %.2f | %.2f | %.2f | %.0f | %.0f | %.0f | %s |" % (
+                s, work(a, s, "median"), work(a, s, "p95"), work(a, s, "p99"), work(a, s, "most"),
+                med(best, s, "fps"), med(best, s, "drawCalls") if a != "cpu" else 0,
+                med(best, s, "allocsPerFrame"), "missed" if why else "held"))
+    lines.append("")
+    print("\n".join(lines))
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as f:
+            f.write("\n".join(lines) + "\n")
+    for m in missed:
+        print("bench: missed: " + m)
+    if check:
+        sys.exit(1 if missed else 0)
+    path = os.path.join(ROOT, "docs", "benchmarks.md")
+    old = open(path).read()
+    at = re.search(r"\n## Scrolling at \d+ Hz[^\n]*\n", old)
+    if at:
+        b = old.find("\n## ", at.end())
+        new = old[:at.start() + 1] + "\n".join(lines) + (old[b:] if b >= 0 else "")
+    else:
+        b = old.find("\n## Against GPUI Fast")
+        b = b if b >= 0 else len(old)
+        new = old[:b + 1] + "\n".join(lines) + "\n" + old[b + 1:]
+    open(path, "w").write(new)
+    print("written:", path)
+
+
 def finger(display, ready, x, y, moves, step, hz):
     """(0.99.25) A finger through X11's XTest -- what the X server sends as a person's own:
     pressed at `x`, `y` once `ready` is set, `moves` moves of `step` pixels up, `hz` a second,
@@ -663,6 +766,13 @@ def main():
             else ["cpu"]
         guibench(int(sys.argv[sys.argv.index("--runs") + 1]) if "--runs" in sys.argv else 3, apis)
         return
+    if "--scroll" in sys.argv:
+        i = sys.argv.index("--scroll")
+        apis = sys.argv[i + 1].split(",") if i + 1 < len(sys.argv) and not sys.argv[i + 1].startswith("-") \
+            else {"Darwin": ["metal"], "Windows": ["d3d12", "d3d11"]}.get(platform.system(), ["vulkan", "gl"])
+        scroll(apis, int(sys.argv[sys.argv.index("--hz") + 1]) if "--hz" in sys.argv else 144,
+               int(sys.argv[sys.argv.index("--runs") + 1]) if "--runs" in sys.argv else 3, "--check" in sys.argv)
+        return
     if "--latency" in sys.argv:
         i = sys.argv.index("--latency")
         apis = sys.argv[i + 1].split(",") if i + 1 < len(sys.argv) and not sys.argv[i + 1].startswith("-") \
@@ -760,7 +870,7 @@ def main():
     try:
         old = open(path).read()
         # (the sections this does not write -- earlier releases' measures, the apps' -- kept)
-        at = [old.index(h) for h in ["\n## Against GPUI Fast", "\n## On the GPU", "\n## The Glass look",
+        at = [old.index(h) for h in ["\n## Scrolling at ", "\n## Against GPUI Fast", "\n## On the GPU", "\n## The Glass look",
                                      "\n## The apps"] if h in old]
         if at:
             kept = old[min(at) + 1:]

@@ -6,8 +6,8 @@
 import std/[os, osproc, strutils]
 import retroui/[elfneeds, linuxpkg]
 
-proc le(v, n: int): string =
-  for k in 0 ..< n: result.add char((v shr (8 * k)) and 255)
+proc le(v: int64; n: int): string =                     # (0.99.63: `v` of 64 bits: 0xC0000002 is no int where one has 32)
+  for k in 0 ..< n: result.add char(int((v shr (8 * k)) and 255))
 
 proc program(machine, isa: int; glibc: openArray[string]; wide = true): string =
   ## An ELF of headers alone: a load, a dynamic section with what it asks libc for, the property note.

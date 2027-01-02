@@ -17,6 +17,7 @@
 import std/[locks, atomics]
 import threadstart
 import busy, codec
+from uirelays/exits import letGoOfCaught
 {.used.}   # (0.99.52: imported by a tool for what it sets as it starts: `codec.compressPieces`)
 when compileOption("threads"):
   import std/[typedthreads, cpuinfo, os, strutils]
@@ -74,6 +75,7 @@ proc work() {.thread.} =
     release(lock)
     {.cast(gcsafe).}:
       runChunks()
+    letGoOfCaught()
     acquire(lock)
     dec active
     broadcast(doneCond)

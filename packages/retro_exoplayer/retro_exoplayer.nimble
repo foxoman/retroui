@@ -1,6 +1,6 @@
 # A Retro package with Java of its own: Media3's ExoPlayer in Retro Nim UI apps on Android, the
 # kit's player elsewhere (docs/packages.md)
-version       = "0.7.0"
+version       = "0.8.0"
 author        = "Sultan Al Isaiee"
 description   = "retro_exoplayer: Media3's ExoPlayer for Retro Nim UI apps on Android"
 license       = "MIT"

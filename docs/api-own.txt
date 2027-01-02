@@ -1358,6 +1358,7 @@ retroui/uirelays/input addPadScroll
 retroui/uirelays/input eachWaitFd
 retroui/uirelays/input getClipboardImage
 retroui/uirelays/input getTicks
+retroui/uirelays/input padPinch
 retroui/uirelays/input pollEvent
 retroui/uirelays/input putClipboardImage
 retroui/uirelays/input registerGlobalKey

@@ -1085,7 +1085,8 @@ proc droppedFromApps*(): AppDrop =
     result.at = Point(x: int(d.x) * 100 div max(1, uiScale()), y: int(d.y) * 100 div max(1, uiScale()))
     ui.redraw = true
   when androidApp:
-    if not javaAvailable(): return
+    var asked {.global.}: JavaAsked
+    if not javaAvailable() or not askJava(asked): return        # (0.99.63: asked when something came, not in every frame)
     let t = javaStatic("org.retro.RetroDevice", "takeDrop")
     if t.len == 0: return
     let lines = t.split('\n')

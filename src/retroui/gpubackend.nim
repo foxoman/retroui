@@ -180,6 +180,9 @@ type
       ## false when the surface was lost.
     trim*: proc () {.nimcall.}
       ## Short of memory: what it keeps for itself let go of (made again when needed).
+    rest*: proc () {.nimcall.}
+      ## (0.99.63; may be nil) The app rests, `restTrimMs` after the last frame: what only a heavy frame needed let go of --
+      ## Vulkan's upload rings, the pictures it is done with --, nothing the next frame has to make again.
     drawCalls*: proc (): int {.nimcall.}
       ## (the draw calls the last `draw` made: for `frameprof`)
     warm*: proc (): bool {.nimcall.}

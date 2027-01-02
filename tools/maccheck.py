@@ -21,7 +21,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 root = pathlib.Path(__file__).resolve().parent.parent
 PROGRAMS = ["examples/gallery.nim", "examples/navigator.nim", "src/retrokit.nim",
-            "tests/test_widgets.nim", "tests/test_soundstream.nim"]
+            "tests/test_widgets.nim", "tests/test_soundstream.nim",
+            "tests/test_livevideo.nim"]
 
 # Apple's headers that zig does not carry: what the kit and Nim's library call of each, as Apple declares it.
 HEADERS = {

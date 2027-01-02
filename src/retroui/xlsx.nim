@@ -80,9 +80,9 @@ proc builtinDate(id: int): bool =
 proc serialToDate(v: float; date1904: bool): string =
   ## An Excel date serial as "yyyy-mm-dd" (and " hh:mm" with a time).
   if v.isNaN or v < 0 or v > 2_958_465: return ""
-  let secs = int(round(v * 86400))               # (rounded first: 23:59:59.9 is the next day's 00:00)
-  var days = secs div 86400
-  let left = secs mod 86400
+  let secs = int64(round(v * 86400))             # (rounded first: 23:59:59.9 is the next day's 00:00; 0.99.63: 64 bits -- in a web page an int has 32)
+  var days = int(secs div 86400)
+  let left = int(secs mod 86400)
   if days == 0 and v < 1:
     # (no day at all: a time of the day)
     return align($(left div 3600), 2, '0') & ":" & align($(left div 60 mod 60), 2, '0') &

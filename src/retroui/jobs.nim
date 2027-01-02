@@ -40,6 +40,7 @@ from std/strutils import parseBiggestInt, parseInt, startsWith, endsWith, splitL
                          toLowerAscii, find
 import uirelays/drivers/winimport   # (Windows' functions in the import table: winapi)
 import core, http, fetch
+from uirelays/exits import letGoOfCaught
 from frameprof import profOn, profAddSpan
 import std/[monotimes, times]       # (0.99.44: an onDone's time, with threads or without -- 0.99.45:
                                     # its `inNanoseconds` is times', the web's build has no threads)
@@ -154,6 +155,7 @@ when compileOption("threads"):
         busy.atomicInc
         release(lock)
       r.r()
+      letGoOfCaught()
       {.cast(gcsafe).}:
         acquire(lock)
         pool.ran.add move(r)

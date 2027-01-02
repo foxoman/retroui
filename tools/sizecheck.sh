@@ -32,7 +32,8 @@ one hello-small 4700000 small examples/hello.nim
 one hello-lean 2500000 small examples/hello.nim --lean
 if command -v clang > /dev/null && command -v ld.lld > /dev/null; then
   one hello-tiny 1032000 tiny examples/hello.nim --looks:classic
-  one hello-tiny-gpu 1484000 tiny examples/hello.nim --looks:classic --gpu
+  # (0.99.63: two kilobytes more for the GPU's: a window that goes to one drawer, the screen's own rate)
+  one hello-tiny-gpu 1486000 tiny examples/hello.nim --looks:classic --gpu
 else
   echo "sizecheck: no clang and lld: the tiny one not built"
 fi

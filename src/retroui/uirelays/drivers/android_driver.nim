@@ -71,6 +71,7 @@ proc urJavaPosted(): cint {.importc: "uirelays_java_posted", cdecl, gcsafe.}
 proc urConfigured(night: ptr cint): cint {.importc: "uirelays_configured", cdecl, gcsafe.}
 proc urWebChanged(): cint {.importc: "uirelays_web_changed", cdecl, gcsafe.}
 proc urMemoryWarning(): cint {.importc: "uirelays_memory_warning", cdecl.}
+proc urFreshWindow(): cint {.importc: "uirelays_fresh_window", cdecl.}
 proc urGlStart(): cint {.importc: "uirelays_gl_start", cdecl.}
 proc urGlStop() {.importc: "uirelays_gl_stop", cdecl.}
 proc urGlSwap(): cint {.importc: "uirelays_gl_swap", cdecl.}
@@ -209,6 +210,7 @@ proc initAndroidDriver*() =
   windowRelays.nativeWindow = proc (): tuple[kind: string; a, b: pointer] =
     let w = urNativeWindow()
     if w == nil: ("", nil, nil) else: ("android", w, nil)
+  windowRelays.freshWindow = proc (): bool = urFreshWindow() != 0
   # the mouse's pointer (a mouse or a touchpad on a tablet, DeX, a desktop window): the
   # activity's `pointer`, Android 7 on
   windowRelays.setCursor = proc (c: CursorKind) = urPointer(cint(ord(c)))

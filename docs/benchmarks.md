@@ -58,6 +58,55 @@ stops at the 62 frames a second the scenes ask for (one each 16 ms); the
 slowest frames are the time between frames as each starts. Bunnymark's
 pictures in a 60 Hz frame, at this rate: 26126.
 
+## Scrolling at 144 Hz (0.99.63)
+
+`python3 tools/bench.py --scroll vulkan,gl,cpu --hz 144 --runs 2` on Linux: everything here that
+scrolls, its frames asked for 144 times a second. What the drawing thread itself
+works in each of 600 frames, milliseconds; a frame has 6.94. The target: 99 in a
+hundred done in half of that, none longer than all of it. The best of the runs.
+
+### vulkan, GPU: llvmpipe (LLVM 20.1.2, 256 bits) (Vulkan 1.4)
+
+| Scene | Median | 95 in 100 | 99 in 100 | The longest | Frames a second here | Draw calls | Allocations | |
+|---|---|---|---|---|---|---|---|---|
+| list | 0.31 | 0.43 | 0.50 | 0.95 | 142 | 3 | 2 | held |
+| messages | 0.13 | 0.40 | 0.52 | 0.89 | 327 | 1 | 2 | held |
+| sidebar | 0.44 | 0.63 | 0.78 | 1.38 | 138 | 3 | 2 | held |
+| table | 0.45 | 0.62 | 0.69 | 1.14 | 132 | 4 | 2 | held |
+| phone | 0.28 | 0.38 | 0.50 | 1.04 | 136 | 1 | 2 | held |
+| feed | 0.25 | 0.36 | 0.58 | 5.11 | 146 | 3 | 3 | held |
+| gallery | 0.11 | 0.16 | 0.21 | 0.32 | 143 | 1 | 2 | held |
+| long | 0.73 | 1.09 | 1.27 | 1.66 | 139 | 1 | 2 | held |
+| flick | 0.36 | 0.55 | 0.83 | 1.09 | 132 | 5 | 13 | held |
+
+### gl, GPU: llvmpipe (LLVM 20.1.2, 256 bits) (OpenGL)
+
+| Scene | Median | 95 in 100 | 99 in 100 | The longest | Frames a second here | Draw calls | Allocations | |
+|---|---|---|---|---|---|---|---|---|
+| list | 0.80 | 1.07 | 1.16 | 1.66 | 156 | 3 | 2 | held |
+| messages | 0.13 | 1.11 | 1.24 | 1.41 | 380 | 1 | 2 | held |
+| sidebar | 1.30 | 1.55 | 1.84 | 2.05 | 164 | 3 | 2 | held |
+| table | 1.09 | 1.51 | 1.81 | 1.94 | 149 | 4 | 2 | held |
+| phone | 0.66 | 0.88 | 1.03 | 1.30 | 160 | 1 | 2 | held |
+| feed | 0.63 | 0.91 | 1.08 | 3.96 | 162 | 3 | 3 | held |
+| gallery | 0.30 | 0.38 | 0.46 | 0.59 | 161 | 1 | 2 | held |
+| long | 1.25 | 1.65 | 1.84 | 2.09 | 158 | 1 | 2 | held |
+| flick | 0.80 | 1.11 | 1.40 | 1.65 | 144 | 5 | 13 | held |
+
+### cpu, CPU
+
+| Scene | Median | 95 in 100 | 99 in 100 | The longest | Frames a second here | Draw calls | Allocations | |
+|---|---|---|---|---|---|---|---|---|
+| list | 0.64 | 0.76 | 0.85 | 0.90 | 60 | 0 | 2 | held |
+| messages | 0.16 | 0.69 | 0.73 | 0.85 | 153 | 0 | 2 | held |
+| sidebar | 0.69 | 0.78 | 0.89 | 1.00 | 61 | 0 | 2 | held |
+| table | 0.86 | 1.03 | 1.16 | 1.50 | 60 | 0 | 2 | held |
+| phone | 0.78 | 0.96 | 1.12 | 1.35 | 60 | 0 | 2 | held |
+| feed | 0.84 | 1.26 | 1.56 | 1.93 | 64 | 0 | 3 | held |
+| gallery | 0.39 | 0.49 | 0.57 | 0.67 | 60 | 0 | 2 | held |
+| long | 1.49 | 1.82 | 2.13 | 2.44 | 60 | 0 | 2 | held |
+| flick | 0.96 | 1.60 | 2.01 | 2.35 | 60 | 0 | 14 | held |
+
 ## Against GPUI Fast (0.99.4)
 
 GPUI Fast (github.com/longbridge/gpui-fast) is a fork of Zed's GPUI that reuses what did not

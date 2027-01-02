@@ -617,6 +617,28 @@ Expected: `nimInErrorMode = false` before `rawQuit(1)` there. In Retro Nim UI (t
 crashed on its way out, a terminal was left as the app had it. `retroui/uirelays/exits` ends the mode before the first of them: every
 program with the kit in it has all its exit procs run, its own too.
 
+## 17. An exception raised by a proc called in an `except` branch leaves the one caught behind
+
+```nim
+type Bad = object of CatchableError
+proc fail(s: string) = raise newException(Bad, s)
+proc read(): int =
+  try: result = parseInt("x")
+  except ValueError as e: fail("not a number: " & e.msg)      # `raise newException(...)` here: right
+for i in 1 .. 100_000:
+  try: discard read()
+  except Bad: discard
+echo getCurrentException() == nil                             # false, and 11 MB are held
+```
+
+The branch is left by the error that came back from `fail`, past the `popCurrentException` at its end: the `ValueError` stays the thread's
+current exception, and the next one caught hangs on it (`up`). A file refused, an answer that is no JSON: a hundred bytes each time, never given
+back. At the end of the program the chain is freed one inside the other, and a long one overflows the stack.
+
+Expected: the branch's exception popped on its way out by an error too, as after a `raise` in it. In Retro Nim UI `letGoOfCaught`
+(`retroui/uirelays/exits`) takes the chain apart one after another: after each job of its threads, each frame of an `app`, and at the end. The
+nightly's fuzzers found it in 0.99.62, where the end began to free it.
+
 ---
 
 The first two were found while running Retro Nim UI's tests under

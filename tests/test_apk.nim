@@ -385,7 +385,14 @@ uses-permission android:name=android.permission.FOREGROUND_SERVICE
     var utf16 = ""
     for c in s: utf16.add c & '\0'
     doAssert utf16 in bin, s
-  for bad in ["  service android:name=x", "service android:name", "service android:colour=red"]:
+  # (0.99.63, from Daftar: a value with spaces, in quotes)
+  block quoted:
+    let q = parseManifestEntries("activity-alias android:name=.Note android:label=\"Quick note\"  android:exported=true\n" &
+                                 "service android:name=x android:label=\"a \\\"b\\\" c=d\"")
+    doAssert q[0].attrs.len == 3 and q[0].attrs[1].str == "Quick note" and q[0].attrs[2].kind == TBool
+    doAssert q[1].attrs[1].str == "a \"b\" c=d", q[1].attrs[1].str
+  for bad in ["  service android:name=x", "service android:name", "service android:colour=red",
+              "service android:label=\"open", "service android:label=\"Quick\"note"]:
     var failed = false
     try: discard parseManifestEntries(bad)
     except ValueError: failed = true

@@ -67,6 +67,59 @@ public class RetroAlarm extends BroadcastReceiver {
     return "";
   }
 
+  // (0.99.63: an alarm that wakes the app, not one that is shown: this in the title's place)
+  static final String WAKE = "\u0001wake";
+
+  /** 0.99.63 (retroui/notifyat's `wakeAppAt`): the app's process woken at `at` (ms since 1970), again on `days` (Monday
+   *  1 .. Sunday 64; 0 once), its `onAppWoken` run with `tag` -- no window, no notification. */
+  public static boolean wake(Context c, String tag, String at, String days) {
+    try {
+      prefs(c).edit().putString(tag, at + "\n" + days + "\n" + WAKE + "\n").apply();
+      arm(c, tag, Long.parseLong(at));
+      return true;
+    } catch (Throwable t) {
+      return false;
+    }
+  }
+
+  public static boolean unwake(Context c, String tag) {
+    prefs(c).edit().remove(tag).apply();
+    ((AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(intent(c, tag));
+    return true;
+  }
+
+  /** The alarm came: the work on a thread of the app's (the kit's RetroBackground), the phone kept awake till it
+   *  returns, ten minutes at most; the broadcast itself over in nine seconds, as Android wants it -- what goes on
+   *  longer says so (`holdWork`, `keepRunning`), which an alarm on time may begin with the app away. */
+  void woken(Context c, String tag) {
+    final PendingResult done = goAsync();
+    final boolean[] over = new boolean[1];
+    final Runnable finish = new Runnable() { public void run() {
+      synchronized (over) { if (over[0]) return; over[0] = true; }
+      try { done.finish(); } catch (Throwable t) { }
+    } };
+    android.os.PowerManager.WakeLock lock = null;
+    try {
+      lock = ((android.os.PowerManager) c.getSystemService(Context.POWER_SERVICE))
+          .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, c.getPackageName() + ":woken");
+      lock.acquire(10 * 60 * 1000L);
+    } catch (Throwable t) { }
+    final android.os.PowerManager.WakeLock held = lock;
+    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(finish, 9000);
+    Runnable then = new Runnable() { public void run() {
+      finish.run();
+      try { if (held != null && held.isHeld()) held.release(); } catch (Throwable t) { }
+    } };
+    try {
+      java.lang.reflect.Method m = Class.forName("org.retro.RetroBackground")
+          .getDeclaredMethod("run", Context.class, String.class, String.class, Runnable.class);
+      m.setAccessible(true);
+      m.invoke(null, c, "wake", tag, then);
+    } catch (Throwable t) {
+      then.run();
+    }
+  }
+
   static SharedPreferences prefs(Context c) {
     return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
   }
@@ -79,7 +132,7 @@ public class RetroAlarm extends BroadcastReceiver {
     return PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_UPDATE_CURRENT | 0x04000000);  // FLAG_IMMUTABLE
   }
 
-  static boolean exact(Context c) {
+  public static boolean exact(Context c) {
     if (Build.VERSION.SDK_INT < 31) return true;
     try {
       AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
@@ -138,7 +191,7 @@ public class RetroAlarm extends BroadcastReceiver {
     if (e.length < 4) return;
     long at = Long.parseLong(e[0]);
     int days = Integer.parseInt(e[1]);
-    post(c, tag, e[2], e[3]);
+    if (e[2].equals(WAKE)) woken(c, tag); else post(c, tag, e[2], e[3]);
     long n = days != 0 ? next(at, days) : 0;
     if (n > 0) {
       p.edit().putString(tag, n + "\n" + days + "\n" + e[2] + "\n" + e[3]).apply();

@@ -30,6 +30,7 @@
 import std/[strutils, tables]
 import gfx, core, widgets, lspclient
 import uirelays/[input, access]
+from std/unicode import runeLen
 export lspclient
 
 template th: untyped = ui.theme
@@ -751,8 +752,17 @@ proc codeEdit*(s: var string; lines = 12; lang = clNim; w = 0; readOnly = false;
                  true, sy, 0, maxY, max(lh, inner.h - lh), step = lh):
     st.scrollY = sy
   if accessOn:
-    discard accessNode(arTextArea, value = s, id = id, r = r,
-                       states = (if readOnly: {asReadOnly} else: {}) + {asMultiLine})
+    # (0.99.63: with the word a phone's keyboard holds, and where the caret is: a reader heard of neither)
+    template node(v: string): int =
+      accessNode(arTextArea, value = v, id = id, r = r, states = (if readOnly: {asReadOnly} else: {}) + {asMultiLine})
+    let (a, b) = (clamp(min(st.caret, st.anchor), 0, s.len), clamp(max(st.caret, st.anchor), 0, s.len))
+    if focused and accessWordToo and ui.composing.len > 0:
+      let c = s.toOpenArray(0, a - 1).runeLen + ui.composing.toOpenArray(0, clamp(ui.composeCaret, 0, ui.composing.len) - 1).runeLen
+      accessText(node(s[0 ..< a] & ui.composing & s[b .. ^1]), c, c, c)
+    else:
+      let first = s.toOpenArray(0, a - 1).runeLen
+      let last = first + (if b > a: s.toOpenArray(a, b - 1).runeLen else: 0)
+      accessText(node(s), (if st.caret > st.anchor: last else: first), first, last)
   if server != nil:
     # (0.99.35) the completion list under the caret
     beginKeepSides(inner)

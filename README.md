@@ -97,7 +97,8 @@ and [llms.txt](llms.txt): the kit in the words it needs.
   ([Speed and size](docs/manual/speed-and-size.md)).
 - **Quick under a finger.** Only what changed is drawn, on the processor or
   with the system's own GPU API (Vulkan, Direct3D 12, Metal, WebGPU). A frame of
-  the kit allocates nothing.
+  the kit allocates nothing, and scrolling is held to half of a 144 Hz frame on
+  every push ([Benchmarks](docs/benchmarks.md#scrolling-at-144-hz-09963)).
 - **For everyone.** Screen readers on every platform, the keyboard for
   everything, input methods, Arabic and other right to left languages, India's
   scripts, spelling, the user's own text size and contrast -- with nothing for

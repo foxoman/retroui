@@ -73,7 +73,7 @@ Each module's own page, with every name in it, is in
 | `elfneeds`, `appimage` | (0.99.62) what a Linux program asks of the computer it runs on; the program as an AppImage (`retrokit linux`) |
 | `threadstart` | a thread started, or an answer that the system gives none (`startThread`; `wait = false`: at once, where a frame waits): never an app that ends for it |
 | `downloads`, `fetch` | downloads that go on after the app is closed; one file |
-| `workservice` | Android keeps the app while its downloads, a recording or other work goes on |
+| `workservice` | Android keeps the app, the processor and the Wi-Fi awake while its downloads, a recording or other work goes on; `notifyat`'s `wakeAppAt` begins it at a time |
 
 ## What the app remembers
 
@@ -100,6 +100,7 @@ Each module's own page, with every name in it, is in
 | `ime` | an app that is a keyboard (Android) |
 | `mediasession` | media keys, the lock screen, what other apps play |
 | `capture`, `scanner`, `barcode`, `qrcode` | the camera, the microphone; codes read and made |
+| `livevideo` | (0.99.63) H.264 and H.265 packets from a socket, decoded by the system and drawn a moment later: a remote desktop, a camera over the network |
 | `soundstream` | (0.99.62) the microphone's and the speakers' samples as they come and go (`openMicrophone`, `openSpeaker`) |
 | `sysmon`, `powerwatch` •, `memwatch` • | the processes, the processor, the memory; saving power; caches that let go |
 | `admin`, `install`, `update` | a command as administrator; installing for the user; updates in the app |
