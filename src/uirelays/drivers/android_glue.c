@@ -24,6 +24,7 @@
 #include <android/input.h>
 #include <android/keycodes.h>
 #include <android/native_window.h>
+#include <android/native_window_jni.h>
 #include <android/configuration.h>
 #include <android/log.h>
 #include <android/asset_manager.h>
@@ -1305,6 +1306,23 @@ void *uirelays_hardware_buffer(const char *name, int nn, const char *arg, int na
   return out;
 }
 
+/* The Surface of the kit's texture `key` (the activity's uirelaysObject, "media.surface") as a window a decoder
+ * draws its pictures into: to be let go of with ANativeWindow_release; NULL when there is none. Any thread. */
+void *uirelays_surface_window(const char *key, int n) {
+  JNIEnv *env = threadEnv();
+  ANativeActivity *act = env && g.objectMethod ? liveActivity(1) : NULL;
+  if (!act) return NULL;
+  void *out = NULL;
+  (*env)->PushLocalFrame(env, 4);
+  jstring jn = newString(env, "media.surface", 13);
+  jstring ja = newString(env, key, n);
+  jobject o = (*env)->CallObjectMethod(env, act->clazz, g.objectMethod, jn, ja);
+  if (!jniFailed(env) && o) out = ANativeWindow_fromSurface(env, o);
+  jniFailed(env);
+  (*env)->PopLocalFrame(env, NULL);
+  return out;
+}
+
 /* The status and navigation bars take the colors drawn under them: `t` under the status bar,
    `b` under the navigation bar (RGB), told to the activity when they change. */
 static void reportSystemBars(uint32_t t, uint32_t b) {
@@ -1439,6 +1457,30 @@ void uirelays_fill(int x, int y, int w, int h, uint32_t c) {
   markDirty(y0, y1);
 }
 
+/* (0.99.63) The window the processor drew on last: Android lends a window to one at a time, and
+ * ANativeWindow_lock takes it for the processor for good -- EGL and Vulkan are refused on it then
+ * (EGL_BAD_ALLOC, VK_ERROR_NATIVE_WINDOW_IN_USE_KHR). */
+static ANativeWindow *cpuWindow;
+static int64_t freshAskedAt;       /* (a new window asked for: when; -1 it never came) */
+
+/* (0.99.63) 1: the window is the processor's, and a new one was asked for (`pictureAnew`): it comes as
+ * the app's start brought the first. 0: the graphics card may have this one, or there is no other. */
+int uirelays_fresh_window(void) {
+  if (!g.window || cpuWindow != g.window || freshAskedAt < 0) return 0;
+  int64_t t = nowMs();
+  if (freshAskedAt) {
+    if (t - freshAskedAt < 1500) return 1;
+    freshAskedAt = -1;
+    return 0;
+  }
+  int len = 0;
+  char *s = uirelays_call("pictureAnew", 11, "", 0, &len);
+  int ok = s && len == 1 && s[0] == '1';
+  free(s);
+  freshAskedAt = ok ? t : -1;
+  return ok;
+}
+
 /* Put the changed rows of the frame on the screen. */
 void uirelays_refresh(void) {
   /* g.window changes only on this (the app) thread: no lock, so a slow
@@ -1448,6 +1490,7 @@ void uirelays_refresh(void) {
   ANativeWindow_Buffer buf;
   ARect dirty = { 0, g.dirty0, g.shW, g.dirty1 };
   if (ANativeWindow_lock(win, &buf, &dirty) == 0) {
+    cpuWindow = win;
     /* the system may ask for more than we changed: copy all it wants */
     int top = dirty.top < 0 ? 0 : dirty.top;
     int bottom = dirty.bottom > buf.height ? buf.height : dirty.bottom;
@@ -1918,6 +1961,9 @@ int uirelays_gl_front(int on) {
 
 int uirelays_gl_start(void) {
   if (gl.on) return 1;
+  /* (0.99.63: no window now -- the app in the background --: a context with no surface is current
+     nowhere, and the first question asked of it ended the app) */
+  if (!g.window) return 0;
   if (!glLoad()) return 0;
   gl.dpy = gl.GetDisplay(0);
   EGLint_ ma, mi;
@@ -1949,7 +1995,7 @@ int uirelays_gl_start(void) {
     gl.dpy = 0;
     return 0;
   }
-  if (g.window && !glSurfaceMake()) {
+  if (!glSurfaceMake()) {
     gl.DestroyContext(gl.dpy, gl.ctx);
     gl.ctx = 0;
     gl.Terminate(gl.dpy);
@@ -1979,7 +2025,16 @@ void uirelays_gl_stop(void) {
   markDirty(0, g.shH);
 }
 
-int uirelays_gl_ready(void) { return gl.on && gl.surf != 0; }
+int uirelays_gl_ready(void) {
+  /* (0.99.63: the window there and no surface on it -- the system was not done with the old one as it
+     came --: asked for again, ten times a second) */
+  static int64_t last;
+  if (gl.on && !gl.surf && g.window && nowMs() - last >= 100) {
+    last = nowMs();
+    glSurfaceMake();
+  }
+  return gl.on && gl.surf != 0;
+}
 
 /* The window shows what is behind it where its pixels are clear (`on`), or is opaque: its
  * buffers' format with alpha or without, and -- drawing with the GPU -- a context whose
@@ -2101,6 +2156,7 @@ static void processCmd(int cmd) {
   case CMD_WINDOW:
     pthread_mutex_lock(&g.mu);
     if (gl.on) glSurfaceDrop();     /* off the old window before it goes */
+    if (g.window != g.pendingWindow) { cpuWindow = NULL; freshAskedAt = 0; }
     g.window = g.pendingWindow;
     if (g.window) {
       ANativeWindow_setBuffersGeometry(g.window, 0, 0,

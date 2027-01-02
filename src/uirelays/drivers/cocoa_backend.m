@@ -32,7 +32,9 @@ enum {
   NE_TEXT_EDIT,       /* what an input method composes changed: cocoa_markedText */
   NE_WINDOW_HIDDEN,   /* minimized into the Dock, or covered all over */
   NE_WINDOW_SHOWN,    /* seen again */
-  NE_GLOBAL_KEY       /* a shortcut taken from the whole desktop: its number (x) */
+  NE_GLOBAL_KEY,      /* a shortcut taken from the whole desktop: its number (x) */
+  NE_PINCH            /* two fingers on the touch pad: how much further apart since the last (wheelX: 0.1 a tenth), how
+                         far they turned (wheelY, radians, clockwise); button: 0 begun, 1 changed, 2 ended */
 };
 
 enum {
@@ -1424,6 +1426,39 @@ static int currentButtons(NSEvent *event) {
   }
   e.mods = translateModifiers(event.modifierFlags);
   pushEvent(e);
+}
+
+/* ---- Two fingers on the touch pad: spread (magnify) and turned (rotate) ----
+   AppKit tells them as two gestures, each with its own beginning and end: one to the app, from the first
+   that begins to the last that ends. */
+
+static int padGestures = 0;              /* 1 spreading, 2 turning */
+
+- (void)padGesture:(NSEvent *)event which:(int)which grown:(double)grown turned:(double)turned {
+  NSEventPhase ph = event.phase;
+  int was = padGestures;
+  if (ph & (NSEventPhaseEnded | NSEventPhaseCancelled)) padGestures &= ~which;
+  else padGestures |= which;
+  if (!was && !padGestures) return;
+  NSPoint p = [self convertPoint:event.locationInWindow fromView:nil];
+  NEEvent e = {0};
+  e.kind = NE_PINCH;
+  e.button = !was ? 0 : !padGestures ? 2 : 1;
+  e.x = (int)p.x;
+  e.y = (int)p.y;
+  e.wheelX = (float)grown;
+  e.wheelY = (float)turned;
+  e.mods = translateModifiers(event.modifierFlags);
+  pushEvent(e);
+}
+
+- (void)magnifyWithEvent:(NSEvent *)event {
+  [self padGesture:event which:1 grown:event.magnification turned:0];
+}
+
+- (void)rotateWithEvent:(NSEvent *)event {
+  /* (AppKit's degrees go the other way round) */
+  [self padGesture:event which:2 grown:0 turned:-event.rotation * 3.14159265358979 / 180.0];
 }
 
 /* ---- Files dropped from the Finder ---- */
@@ -3204,6 +3239,24 @@ static int caStart(void) API_AVAILABLE(macos(14.0)) {
   return 1;
 }
 #endif
+
+/* (0.99.63) The refresh rate of the display the window is on, Hz: the most it goes to where it has several
+   (ProMotion). 0: not said (a panel of its own rate, before macOS 12). */
+int cocoa_refreshRate(void) {
+  @autoreleasepool {
+    NSScreen *sc = mainWindow ? [mainWindow screen] : [NSScreen mainScreen];
+    if (!sc) return 0;
+    if ([sc respondsToSelector:@selector(maximumFramesPerSecond)]) {
+      NSInteger most = [[sc valueForKey:@"maximumFramesPerSecond"] integerValue];
+      if (most > 0) return (int)most;
+    }
+    NSNumber *num = [[sc deviceDescription] objectForKey:@"NSScreenNumber"];
+    CGDisplayModeRef mode = num ? CGDisplayCopyDisplayMode((CGDirectDisplayID)[num unsignedIntValue]) : NULL;
+    double hz = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+    if (mode) CGDisplayModeRelease(mode);
+    return (int)(hz + 0.5);
+  }
+}
 
 /* The display's next refresh waited for (50 ms at most), on the display the window is on: 1 when
    it came. */

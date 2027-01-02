@@ -8,6 +8,7 @@ import penaxes, cursorart, keysyms, cliphtml
 export cursorart.classicCursorArt
 from ../pixelutils import resizedRGBA
 import std/[strutils, os, dynlib, unicode, monotimes]
+from std/math import degToRad
 when defined(nimony):
   {.feature: "lenientnils".}
   {.feature: "assumeSync".}
@@ -1355,6 +1356,22 @@ type
     mods: XIModifierState
     group: XIModifierState
 
+  XIPinchEvent {.pure.} = object
+    theType: cint
+    serial: culong
+    send_event: XBool
+    display: pointer
+    extension: cint
+    evtype: cint
+    time: XTime
+    deviceid, sourceid, detail: cint
+    root, event, child: XID
+    root_x, root_y, event_x, event_y: cdouble
+    delta_x, delta_y, plain_x, plain_y: cdouble
+    scale, delta_angle: cdouble       # (against the beginning; degrees since the last, clockwise)
+    flags: cint
+    mods, group: XIModifierState
+
   XDeviceInfoXI1 {.pure.} = object
     ## XInput 1's `XDeviceInfo`: what is left of a device's type ("ERASER").
     id: XID
@@ -1382,6 +1399,9 @@ const
   XI_ButtonRelease = 5.cint
   XI_Motion = 6.cint
   XI_HierarchyChanged = 11.cint
+  XI_PinchBegin = 27.cint       # (0.99.63, XInput 2.4: two fingers on a touch pad)
+  XI_PinchUpdate = 28.cint
+  XI_PinchEnd = 29.cint
   XITouchClass = 8.cint         # (a touch screen's or a touch pad's class, XInput 2.2)
   XIDirectTouch = 1.cint        # (... a screen's: the finger is where it touches)
   XIScrollClass = 3.cint        # (a device's valuator that scrolls, XInput 2.1)
@@ -1417,6 +1437,9 @@ var
   gPenTablet = -1       ## the tablet the newest pen event came from
   gPenTime: XTime       ## ... and its time: the core event of that time is the pen's
   gTouchScreens: seq[cint]   ## (touch screens' devices: their pointer events made from a finger)
+  gPinches = false      ## (0.99.63: the server tells of a touch pad's pinches)
+  gPad: PadPinch
+  gPadScale = 1.0
   gFingerTime: XTime    ## ... the newest of those: the core event of that time is a finger's
   gScrollers: seq[SmoothScroller]   ## (0.99.48) touch pads and fine wheels, which scroll in parts of a notch
   gSmoothTime: XTime    ## ... when one last did: the wheel buttons the server makes of it are not taken
@@ -1496,6 +1519,11 @@ proc scanTablets() =
     let o = 4 * (i + 1)
     for ev in [XI_ButtonPress, XI_ButtonRelease, XI_Motion]:
       bits[o + (ev shr 3)] = bits[o + (ev shr 3)] or uint8(1 shl (ev and 7))
+    var pad = false
+    for s in gScrollers: pad = pad or s.id.cint == devs[i]
+    if gPinches and pad:
+      for ev in [XI_PinchBegin, XI_PinchUpdate, XI_PinchEnd]:
+        bits[o + (ev shr 3)] = bits[o + (ev shr 3)] or uint8(1 shl (ev and 7))
     masks[i + 1] = XIEventMask(deviceid: devs[i], mask_len: 4, mask: addr bits[o])
   # A device that went away in the meantime is an X error, which by default
   # ends the program: not this one.
@@ -1529,8 +1557,9 @@ proc startPenInput() =
                      addr firstError) == 0:
     return
   var major: cint = 2
-  var minor: cint = 2              # (2.2: touch screens say so, and what a finger made)
+  var minor: cint = 4              # (2.2: touch screens say so, and what a finger made; 2.4: a touch pad's pinch)
   if queryVersion(gDisplay, addr major, addr minor) != 0 or major < 2: return
+  gPinches = major > 2 or minor >= 4
   # libXi stays open: it decodes the events from now on.
   gXiOpcode = opcode
   scanTablets()
@@ -1540,6 +1569,17 @@ proc processXiEvent(xev: var XEvent) =
   ## the core event that follows), or devices came or went.
   if gXGetEventData(gDisplay, addr xev.xcookie) == 0: return
   let evtype = xev.xcookie.evtype
+  if evtype in XI_PinchBegin .. XI_PinchEnd:
+    let d = cast[ptr XIPinchEvent](xev.xcookie.data)
+    let phase = if evtype == XI_PinchBegin: gsBegin elif evtype == XI_PinchEnd: gsEnd else: gsChange
+    if phase == gsBegin: gPadScale = 1
+    if phase == gsBegin or gPad.on:
+      var e = gPad.padPinch(phase, int(d.event_x), int(d.event_y), (if d.scale > 0: d.scale / gPadScale else: 1.0),
+                            degToRad(d.delta_angle), d.delta_x, d.delta_y)
+      if d.scale > 0: gPadScale = d.scale
+      e.hasMods = true
+      e.mods = translateMods(cuint(d.mods.effective))
+      pushEvent(e)
   if evtype == XI_Motion or evtype == XI_ButtonPress or evtype == XI_ButtonRelease:
     let d = cast[ptr XIDeviceEvent](xev.xcookie.data)
     if (d.flags and XIPointerEmulated) != 0 and d.deviceid in gTouchScreens: gFingerTime = d.time
@@ -2610,6 +2650,14 @@ proc dpiFromResources(): int =
 # must not keep the app from starting.
 
 type
+  XRRModeInfo = object
+    id: culong
+    width, height: cuint
+    dotClock: culong
+    hSyncStart, hSyncEnd, hTotal, hSkew, vSyncStart, vSyncEnd, vTotal: cuint
+    name: cstring
+    nameLength: cuint
+    modeFlags: culong                       # (0x10 interlaced, 0x20 each line twice)
   XRRScreenResources = object
     timestamp, configTimestamp: culong
     ncrtc: cint
@@ -2617,7 +2665,7 @@ type
     noutput: cint
     outputs: ptr UncheckedArray[culong]
     nmode: cint
-    modes: pointer
+    modes: ptr UncheckedArray[XRRModeInfo]
   XRROutputInfo = object
     timestamp: culong
     crtc: culong
@@ -2629,9 +2677,21 @@ type
     timestamp: culong
     x, y: cint
     width, height: cuint
+    mode: culong
 
-var gMonitors: seq[tuple[x, y, w, h, dpi: int; primary: bool]]
-  ## The connected monitors: where they are on the screen and their density.
+var gWindowAt = (x: -1, y: -1)  ## the window's middle on the screen, when known
+
+var gMonitors: seq[tuple[x, y, w, h, dpi: int; primary: bool; hz: int]]
+  ## The connected monitors: where they are on the screen, their density, how often they refresh (0: not said).
+
+proc rateOfMode(res: ptr XRRScreenResources; mode: culong): int =
+  for i in 0 ..< int(res.nmode):
+    let m = addr res.modes[i]
+    if m.id == mode and m.hTotal > 0 and m.vTotal > 0:
+      var hz = float(m.dotClock) / (float(m.hTotal) * float(m.vTotal))
+      if (m.modeFlags and 0x10) != 0: hz *= 2
+      if (m.modeFlags and 0x20) != 0: hz /= 2
+      return int(hz + 0.5)
 
 proc readMonitors() =
   ## The monitors from RandR (their sizes from EDID).
@@ -2671,9 +2731,22 @@ proc readMonitors() =
         # (projectors and some cables say 0 mm: no density of their own)
         let dpi = if info.mmWidth >= 100: int(float(crtc.width) * 25.4 / float(info.mmWidth)) else: 0
         gMonitors.add (int(crtc.x), int(crtc.y), int(crtc.width), int(crtc.height),
-                       (if dpi in 60 .. 600: dpi else: 0), o == primary)
+                       (if dpi in 60 .. 600: dpi else: 0), o == primary, rateOfMode(res, crtc.mode))
         freeCrtc(crtc)
     freeOut(info)
+
+var gMonitorsAsked = false
+
+proc x11RefreshRate(): int =
+  ## (0.99.63) The refresh rate of the monitor the window's middle is on, else of the quickest
+  if gDisplay == nil: return 0
+  if gMonitors.len == 0 and not gMonitorsAsked:
+    gMonitorsAsked = true
+    readMonitors()
+  for m in gMonitors:
+    let p = gWindowAt
+    if p.x >= m.x and p.y >= m.y and p.x < m.x + m.w and p.y < m.y + m.h and m.hz > 0: return m.hz
+  for m in gMonitors: result = max(result, m.hz)
 
 proc dpiFromMonitor(at = (x: -1, y: -1)): int =
   ## Pixels per inch of the monitor at `at` (a point of the screen), else of
@@ -2703,7 +2776,6 @@ when androidShell:
 
 var
   gScaleOfMonitor = false     ## the scale is the monitors' (nothing else set it)
-  gWindowAt = (x: -1, y: -1)  ## the window's middle on the screen, when known
 
 proc computeUiScale(): int =
   ## X11 coordinates are raw device pixels and nothing on the way to the screen
@@ -4701,7 +4773,7 @@ proc initX11Driver*() =
       discard XMoveResizeWindow(gDisplay, gWindow, r.x.cint, r.y.cint, w.cuint, h.cuint)
       discard XFlush(gDisplay)
       true,
-    setAbove: x11SetAbove, waitVblank: x11WaitVblank,
+    setAbove: x11SetAbove, waitVblank: x11WaitVblank, refreshRate: x11RefreshRate,
     nativeWindow: proc (): tuple[kind: string; a, b: pointer] =
       if gWindow == 0: ("", nil, nil) else: ("x11", gDisplay, cast[pointer](gWindow)))
   fontRelays = FontRelays(

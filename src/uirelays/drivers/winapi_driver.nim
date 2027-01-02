@@ -1047,6 +1047,28 @@ proc workArea(hwnd: HWND): tuple[monitor, work: WINAPIRECT] =
     discard SystemParametersInfoW(0x0030, 0, addr result.work, 0)   # SPI_GETWORKAREA
     result.monitor = result.work
 
+proc EnumDisplaySettingsW(device: pointer; mode: uint32; devMode: pointer): BOOL {.stdcall, winapi: "user32", importc.}
+
+var gRate: tuple[monitor: HANDLE; hz: int; at: uint64]
+proc winRefreshRate(): int =
+  ## (0.99.63) The refresh rate of the monitor the window is on (asked again when it is on another, or after ten seconds)
+  let m = MonitorFromWindow(gHwnd, MONITOR_DEFAULTTONEAREST)
+  let now = GetTickCount64()
+  if m == gRate.monitor and now - gRate.at < 10_000: return gRate.hz
+  gRate.monitor = m
+  gRate.at = now
+  gRate.hz = 0
+  # (MONITORINFOEXW: a MONITORINFO, then the device's name. DEVMODEW: its size at 68, its frequency at 184)
+  var info: array[104, byte]
+  var mode: array[220, byte]
+  cast[ptr uint32](addr info[0])[] = 104
+  cast[ptr uint16](addr mode[68])[] = 220
+  if GetMonitorInfoW(m, cast[ptr MONITORINFO](addr info[0])) != 0 and
+     EnumDisplaySettingsW(addr info[40], 0xFFFF_FFFF'u32, addr mode[0]) != 0:
+    let hz = cast[ptr uint32](addr mode[184])[]
+    if hz in 24'u32 .. 1000'u32: gRate.hz = int(hz)        # (0, 1: the hardware's own, not said)
+  gRate.hz
+
 proc styleWord(style: uint32): int {.inline.} = cast[int](uint(style))
 
 var gResizable = true     ## the user may size and maximize the window
@@ -3087,7 +3109,7 @@ proc initWinapiDriver*() =
     setClipRect: winSetClipRect, setCursor: winSetCursor,
     pointerHeight: winPointerHeight,
     # (the compositor's next frame waited for: what moves drawn in step with the screen, 0.97)
-    waitVblank: proc (): bool = DwmFlush() == 0,
+    waitVblank: proc (): bool = DwmFlush() == 0, refreshRate: winRefreshRate,
     nativeWindow: proc (): tuple[kind: string; a, b: pointer] =
       if gHwnd == nil: ("", nil, nil) else: ("win32", cast[pointer](gHinstance), cast[pointer](gHwnd)),
     setWindowTitle: winSetWindowTitle,

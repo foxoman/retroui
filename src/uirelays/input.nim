@@ -12,6 +12,7 @@
 
 when defined(nimony):
   {.feature: "assumeSync".}
+import std/math
 
 type
   KeyCode* = enum
@@ -162,7 +163,8 @@ type
                            ## the touch pad and the system does not go on by
                            ## itself (Wayland, X11): a flick is the program's
     fingers*: array[4, float32]   ## GestureEvent: where the two fingers are: x, y of the one that came down first,
-                           ## x, y of the other (`x`, `y` is their middle)
+                           ## x, y of the other (`x`, `y` is their middle). A touch pad says how far they spread and
+                           ## turned, not where they are: two made round the pointer then (`PadPinch`)
     files*: seq[string]    ## FileDropEvent: the files' paths (UTF-8); empty,
                            ## and nothing allocated, for every other kind
     composing*: string     ## TextEditingEvent: the text being composed (UTF-8);
@@ -230,6 +232,27 @@ type
       ## `x` = `id`; false when the system refuses it (another program
       ## has it)
     unregister*: proc (id: int) {.nimcall.}   ## gives the shortcut `id` back
+
+type PadPinch* = object
+  ## (drivers) Two fingers on a touch pad, as the system tells of them -- how much further apart, how far they turned,
+  ## how far they moved --, made a GestureEvent's: two places round the pointer that spread, turn and move so.
+  on*: bool                ## a pinch goes on
+  x, y, spread, angle: float
+
+proc padPinch*(p: var PadPinch; phase: GesturePhase; x, y: int; scale = 1.0; turn = 0.0; dx = 0.0; dy = 0.0): Event =
+  ## The event: `scale` against the last one, `turn` since it in radians, clockwise; `x`, `y`: the pointer, as it began.
+  if phase == gsBegin or not p.on:
+    p = PadPinch(on: true, x: float(x), y: float(y), spread: 100)
+  let s = if scale > 0.01 and scale < 100: scale else: 1.0
+  p.spread = clamp(p.spread * s, 4.0, 20_000.0)
+  p.angle += turn
+  p.x += dx
+  p.y += dy
+  if phase == gsEnd: p.on = false
+  let ax = cos(p.angle) * p.spread
+  let ay = sin(p.angle) * p.spread
+  result = Event(kind: GestureEvent, phase: phase, x: int(p.x), y: int(p.y), scale: float32(s), dx: float32(dx), dy: float32(dy),
+                 fingers: [float32(p.x - ax), float32(p.y - ay), float32(p.x + ax), float32(p.y + ay)])
 
 var globalKeyRelays* = GlobalKeyRelays()
   ## (nil until a driver that can fills them)

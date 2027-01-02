@@ -46,6 +46,8 @@ const
   weClose = 15'i32
   weDrop = 16'i32
   weFull = 17'i32
+  weGesture = 18'i32               # (0.99.63: two fingers, as Android's: `button` the phase, `clicks` and `flags` where the
+                                   # first is from their middle, `pressure` how much farther apart, `dx`, `dy` their way)
 
 proc rwWindowOpen(title: cstring; w, h, flags: cint) {.importc: "rw_window_open", cdecl.}
 proc rwWindowSize(out4: ptr array[4, int32]) {.importc: "rw_window_size", cdecl.}
@@ -325,6 +327,11 @@ proc translate(w: WebEvent) =
     # (0.99.53: the page's full screen begun, or left with Esc: its size comes by itself)
     fullScreenIs(w.x != 0)
     queue.add input.Event(kind: NoEvent)
+  of weGesture:
+    queue.add input.Event(kind: GestureEvent, x: w.x, y: w.y, scale: w.pressure, dx: w.dx, dy: w.dy,
+                          phase: GesturePhase(clamp(w.button, 0, 2)),
+                          fingers: [float32(w.x + w.clicks), float32(w.y + w.flags), float32(w.x - w.clicks),
+                                    float32(w.y - w.flags)])
   of weDrop:
     # (files dropped: the page put them in /tmp/dropped; their paths, one a line)
     var files: seq[string]
@@ -485,6 +492,15 @@ proc webCall(name, arg: string): string =
   buf.setLen(n)
   buf
 
+proc webGetHtml(): string =
+  ## (0.99.63) The HTML of what was pasted last, or what the program put there.
+  result = webCall("clip.html", "")
+  if result == "\0": result = ""
+
+proc webPutHtml(html, text: string): bool =
+  clipboardText = text.replace("\1", "")
+  webCall("clip.puthtml", clipboardText & "\1" & html) == "1"
+
 # ---- screen readers: the tree mirrored as ARIA in the page (retro.js) ----
 
 proc webAccessStart(): bool =
@@ -560,7 +576,7 @@ proc initWebDriver*() =
                             interruptWaitEvent: proc () {.gcsafe.} = discard raiseInterrupt(),
                             getTicks: webTicks, sleep: webSleep, shutdown: webShutdown)
   clipboardRelays = ClipboardRelays(getText: webGetClip, putText: webPutClip,
-                                    putImage: webPutClipImage)
+                                    putImage: webPutClipImage, getHtml: webGetHtml, putHtml: webPutHtml)
   frameRelays.setFullScreen = proc (on: bool) =
     if webCall("fullscreen", if on: "1" else: "0") != "1" and on: fullScreenIs(false)
   textCaretRelay = proc (x, y, w, h: int) = rwTextCaret(cint(x), cint(y), cint(w), cint(h))

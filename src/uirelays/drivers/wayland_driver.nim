@@ -34,7 +34,7 @@
 ## X11 and this one, and takes this one when `RETRO_DRIVER=wayland`, or when
 ## there is a Wayland session and no X display (see `backend`).
 
-import std/[posix, os, strutils, tables]
+import std/[posix, os, strutils, tables, math]
 import ../[coords, input, screen, services, access, atspi, waitinterrupt, pixelutils]
 import wlwire, pixbuf, ftfonts, xkbload, keysyms, cursorart, wakepipe, gpuread, cliphtml
 
@@ -44,7 +44,7 @@ type
     okWmBase, okXdgSurface, okToplevel, okSeat, okPointer, okKeyboard, okTouch,
     okOutput, okDataManager, okDataDevice, okDataSource, okDataOffer,
     okDecoManager, okDeco, okFracManager, okFrac, okViewporter, okViewport,
-    okShapeManager, okShapeDevice, okTextInputManager, okTextInput, okActivation,
+    okShapeManager, okShapeDevice, okTextInputManager, okTextInput, okGestures, okPinch, okActivation,
     okActivationToken, okCursorSurface, okBlurManager, okBlur, okEffectManager, okEffect, okRegion,
     okTearingManager, okTearing, okPresentation, okFeedback
 
@@ -91,6 +91,7 @@ type
     name: uint32      ## the registry's
     scale: int
     w, h: int         ## its mode, in pixels
+    hz: int           ## ... its refresh rate
 
   Global = object
     name: uint32
@@ -104,6 +105,9 @@ var
   registry: uint32
   compositorId, shmId, wmBaseId, seatId, dataManagerId, decoManagerId: uint32
   fracManagerId, viewporterId, shapeManagerId, textInputManagerId, activationId: uint32
+  gesturesId, pinchId: uint32     ## (0.99.63: zwp_pointer_gestures_v1 -- a touch pad's pinch and turn)
+  pinchScale: float               ## (... its scale is against its beginning: the last one)
+  pad: PadPinch
   tearingManagerId: uint32        ## (0.99.28: wp_tearing_control_manager_v1, bound with RETRO_TEARING=1)
   presentationId: uint32          ## (0.99.29: wp_presentation -- when each frame was on the glass)
   presClock = 1'i32               ## (... the clock its times are in: CLOCK_MONOTONIC unless it says)
@@ -496,6 +500,7 @@ proc ensureConn(): bool =
     of "wp_viewporter": viewporterId = bindGlobal(g, okViewporter, 1)
     of "wp_cursor_shape_manager_v1": shapeManagerId = bindGlobal(g, okShapeManager, 1)
     of "zwp_text_input_manager_v3": textInputManagerId = bindGlobal(g, okTextInputManager, 1)
+    of "zwp_pointer_gestures_v1": gesturesId = bindGlobal(g, okGestures, 1)
     of "xdg_activation_v1": activationId = bindGlobal(g, okActivation, 1)
     of "ext_background_effect_manager_v1": effectManagerId = bindGlobal(g, okEffectManager, 1)
     of "org_kde_kwin_blur_manager": blurManagerId = bindGlobal(g, okBlurManager, 1)
@@ -526,6 +531,9 @@ proc bindSeatParts() =
     if shapeManagerId != 0:
       shapeDeviceId = newObj(okShapeDevice)
       conn.send(shapeManagerId, 1, wu(shapeDeviceId), wu(pointerId))
+    if gesturesId != 0:
+      pinchId = newObj(okPinch)
+      conn.send(gesturesId, 1, wu(pinchId), wu(pointerId))    # get_pinch_gesture
   if (seatCaps and 2) != 0 and keyboardId == 0:
     keyboardId = newObj(okKeyboard)
     conn.send(seatId, 1, wu(keyboardId))                      # get_keyboard
@@ -871,6 +879,34 @@ proc releaseDrag() =
       e.x = w.toPx(pointerX)
       e.y = w.toPx(pointerY)
     pushEvent(e, max(0, pointerWin))
+
+proc pinchEvent(m: var WlMsg) =
+  ## (0.99.63) Two fingers on a touch pad: begin, update, end.
+  if m.obj != pinchId: return
+  let w = winById(pointerWin)
+  if w == nil: return
+  var e: input.Event
+  case m.op
+  of 0:
+    pinchScale = 1
+    e = pad.padPinch(gsBegin, w.toPx(pointerX), w.toPx(pointerY))
+  of 1:
+    if not pad.on: return
+    wlTime = m.u32
+    let dx = m.fixed
+    let dy = m.fixed
+    let scale = m.fixed
+    let turned = m.fixed                                      # (degrees, clockwise, since the last one)
+    let unit = float(w.toPx(1000)) / 1000
+    e = pad.padPinch(gsChange, 0, 0, (if pinchScale > 0 and scale > 0: scale / pinchScale else: 1.0), degToRad(turned),
+                     dx * unit, dy * unit)
+    if scale > 0: pinchScale = scale
+  else:
+    if not pad.on: return
+    e = pad.padPinch(gsEnd, 0, 0)
+  e.hasMods = true
+  e.mods = mods
+  pushEvent(e, w.id)
 
 proc pointerEvent(m: var WlMsg) =
   if m.obj != pointerId: return                               # (one let go of)
@@ -1282,6 +1318,9 @@ proc dispatchOne(m: var WlMsg) =
         if shapeDeviceId != 0:
           conn.send(shapeDeviceId, 0)
           shapeDeviceId = 0
+        if pinchId != 0:
+          conn.send(pinchId, 0)                                # zwp_pointer_gesture_pinch_v1.destroy
+          pinchId = 0
         if seatVersion >= 3: conn.send(pointerId, 1)         # wl_pointer.release
         pointerId = 0
         pointerWin = -1
@@ -1307,9 +1346,11 @@ proc dispatchOne(m: var WlMsg) =
       let flags = m.u32
       let w = m.i32
       let h = m.i32
+      let rate = m.i32                                        # (thousandths of a Hz)
       if (flags and 1) != 0:
         outputs[i].w = w
         outputs[i].h = h
+        outputs[i].hz = (int(rate) + 500) div 1000
     of 3: outputs[i].scale = max(1, int(m.i32))               # scale
     of 2:                                                     # done
       for w in wins:
@@ -1365,6 +1406,7 @@ proc dispatchOne(m: var WlMsg) =
         for b in w.bufs.mitems:
           if b.id == m.obj: b.busy = false
   of okPointer: pointerEvent(m)
+  of okPinch: pinchEvent(m)
   of okKeyboard: keyboardEvent(m)
   of okTouch: touchEvent(m)
   of okDataDevice: dataDeviceEvent(m)
@@ -1500,6 +1542,11 @@ proc wlGlassNs(id: int64): int64 =
   ## (0.99.29) When frame `id` was on the glass, CLOCK_MONOTONIC ns; -2 not yet told, -1 never.
   let g = glassOf[id mod glassOf.len]
   if g.id == id: g.ns else: -1'i64
+
+proc wlRefreshRate(): int =
+  ## (0.99.63) The refresh rate of the monitor the window is on (several: the quickest)
+  for o in outputs:
+    if wins.len == 0 or wins[0].outputs.len == 0 or o.id in wins[0].outputs: result = max(result, o.hz)
 
 proc wlWaitVblank(): bool =
   ## (an animation's next frame when the compositor wants it -- its frame callback, the
@@ -1888,7 +1935,7 @@ proc initWaylandDriver*() =
                                 target: wlTarget, framed: wlWindowFramed)
   windowRelays = WindowRelays(
     createWindow: wlCreateWindow, getWindowLayout: wlGetWindowLayout,
-    refresh: wlRefresh, waitVblank: wlWaitVblank, shownId: wlShownId, glassNs: wlGlassNs, saveState: wlSaveState, restoreState: wlRestoreState,
+    refresh: wlRefresh, waitVblank: wlWaitVblank, refreshRate: wlRefreshRate, shownId: wlShownId, glassNs: wlGlassNs, saveState: wlSaveState, restoreState: wlRestoreState,
     setClipRect: wlSetClipRect, setCursor: wlSetCursor, pointerHeight: wlPointerHeight,
     setWindowTitle: wlSetWindowTitle, setTransparent: wlSetTransparent, setBlurBehind: wlSetBlurBehind)
   fontRelays = ftFontRelays()
