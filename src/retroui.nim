@@ -139,6 +139,10 @@ when not (defined(emscripten) or defined(retroTiny)):
 when defined(macosx) and not defined(ios):
   import retroui/macmenu       # (the menus in the system's menu bar)
   export macmenu
+when (defined(linux) or defined(bsd)) and not defined(android) and not defined(wasm) and
+     not defined(retroTiny):
+  import retroui/globalmenu    # (the menus in the desktop's global menu, where it has one)
+  export globalmenu
 
 # (0.99.4: `retrokit run --live` keeps the kit's own state across its runs -- the scrolls, the
 # fields, the focus --: retroui/keep, nothing done in a program run any other way; not exported:
